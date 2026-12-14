@@ -1,7 +1,7 @@
 # Open Workspace — Docker Compose (supports both `docker compose build` via Dockerfile and prebuilt GHCR image)
 services:
   open-workspace:
-    image: ${OPEN_WORKSPACE_IMAGE:-ghcr.io/literally-davca/open-workspace:latest}
+    image: ghcr.io/literally-davca/open-workspace:latest
     build:
       context: .
       dockerfile: Dockerfile
