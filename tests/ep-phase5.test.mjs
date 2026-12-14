@@ -9,6 +9,7 @@ import { resolveWorkspaceAppIcon, WORKSPACE_APP_ICONS } from "../src/lib/apps/wo
 import { BUILTIN_TEMPLATES, classifyDriveFile, workspaceFileUrl } from "../src/lib/workspace/files.ts";
 import { parseWorkspaceSearchQuery } from "../src/lib/workspace/search-query.ts";
 import { blobStorageKey, computeBlobHash } from "../src/lib/drive/versions.ts";
+import { createLiveKitToken, sanitizeRoomCode } from "../src/lib/workspace/livekit.ts";
 
 test("Collabora WOPI tokens sign, verify, reject tampering, and sanitize file IDs", () => {
 	const env = { WOPI_SECRET: "test-wopi-secret-xyz" };
@@ -115,4 +116,20 @@ test("git-style Drive version hashing is deterministic and content-addressed", (
 	assert.notEqual(h1, h3);
 	assert.equal(h1.length, 64);
 	assert.equal(blobStorageKey(h1), `drive-blobs/${h1.slice(0, 2)}/${h1}`);
+});
+
+test("LiveKit HS256 JWT token signing and room code sanitization work", () => {
+	assert.equal(sanitizeRoomCode("Team-Sync_01"), "team-sync_01");
+	assert.throws(() => sanitizeRoomCode("ab"));
+	const jwt = createLiveKitToken(
+		{ apiKey: "devkey", apiSecret: "devsecret" },
+		{ identity: "usr_1", name: "David", room: "team-sync" },
+	);
+	const parts = jwt.split(".");
+	assert.equal(parts.length, 3);
+	const payload = JSON.parse(Buffer.from(parts[1], "base64url").toString("utf8"));
+	assert.equal(payload.iss, "devkey");
+	assert.equal(payload.sub, "usr_1");
+	assert.equal(payload.video.room, "team-sync");
+	assert.equal(payload.video.roomJoin, true);
 });
