@@ -22,7 +22,7 @@ jobs:
     # Update Mailflare copies .github/workflows into every installation
     # repository; this keeps the image from being built (and using Actions
     # minutes) there.
-    if: github.repository == 'emptypockets-development/mailflare'
+    if: github.repository == 'Literally-davca/open-workspace'
     strategy:
       fail-fast: false
       matrix:
@@ -86,7 +86,7 @@ jobs:
           retention-days: 1
 
   merge:
-    if: github.repository == 'emptypockets-development/mailflare'
+    if: github.repository == 'Literally-davca/open-workspace'
     runs-on: ubuntu-24.04
     needs: build
     permissions:

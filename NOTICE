@@ -1,6 +1,7 @@
-EP Workspace (fork of Mailflare)
+Open Workspace (hard-fork of Mailflare)
+Repository: https://github.com/Literally-davca/open-workspace
 Copyright (c) coworkinc / Mailflare contributors
-Modifications Copyright (c) 2026 Empty Pockets Development
+Modifications Copyright (c) 2026 Literally-davca / Empty Pockets Development
 
 This project is licensed under the GNU Affero General Public License v3.0 (AGPL-3.0).
 See LICENSE in the repository root and in each vendored package under packages/.

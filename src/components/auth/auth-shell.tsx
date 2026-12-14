@@ -64,7 +64,7 @@ export function AuthShell({
           <div className="mt-auto hidden pt-8 lg:flex lg:items-center lg:justify-between lg:gap-4">
             <LanguageSelector variant="text" />
             <a
-              href="https://github.com/emptypockets-development/mailflare"
+              href="https://github.com/Literally-davca/open-workspace"
               target="_blank"
               rel="noopener noreferrer"
               className="text-xs text-neutral-500 underline-offset-4 hover:text-neutral-800 hover:underline"
@@ -102,7 +102,7 @@ export function AuthShell({
           <div className="mt-auto flex items-center justify-between gap-4 pt-8 lg:hidden">
             <LanguageSelector variant="text" />
             <a
-              href="https://github.com/emptypockets-development/mailflare"
+              href="https://github.com/Literally-davca/open-workspace"
               target="_blank"
               rel="noopener noreferrer"
               className="text-xs text-neutral-500 underline-offset-4 hover:text-neutral-800 hover:underline"
