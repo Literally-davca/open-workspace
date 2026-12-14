@@ -2,10 +2,12 @@
 
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Plus, Search, Trash2, X } from "@/components/icons";
-import { AppsMenu } from "@/components/apps-menu";
+import { Archive, Bell, CheckSquare2, ChevronDown, ChevronRight, Image, Menu, Pencil, Plus, RotateCcw, Search, Tag, Trash2, X } from "@/components/icons";
+import { WorkspaceAppControls } from "@/components/workspace/workspace-app-controls";
 import { WORKSPACE_APP_ICONS } from "@/lib/apps/workspace-icons";
 import { authFetch } from "@/lib/auth/client";
+
+type KeepView = "notes" | "reminders" | "archive" | "trash";
 
 type KeepNote = {
 	id: string;
@@ -13,27 +15,33 @@ type KeepNote = {
 	content: string;
 	color: string;
 	pinned: boolean;
-	archived?: boolean;
+	archived: boolean;
+	labels: string[];
+	reminderAt: string | null;
+	imageKey: string | null;
+	trashedAt: number | null;
 	updatedAt: number;
 };
 
 const COLOR_STYLES: Record<string, string> = {
-	default: "bg-white border-neutral-200 dark:bg-[#292a2d] dark:border-[#3c4043]",
-	yellow: "bg-amber-50 border-amber-200 dark:bg-amber-950/40 dark:border-amber-800/50",
-	blue: "bg-blue-50 border-blue-200 dark:bg-blue-950/40 dark:border-blue-800/50",
-	green: "bg-emerald-50 border-emerald-200 dark:bg-emerald-950/40 dark:border-emerald-800/50",
-	pink: "bg-rose-50 border-rose-200 dark:bg-rose-950/40 dark:border-rose-800/50",
-	purple: "bg-purple-50 border-purple-200 dark:bg-purple-950/40 dark:border-purple-800/50",
+	default: "bg-surface border-line",
+	yellow: "bg-amber-50 border-amber-200 dark:bg-amber-950/35 dark:border-amber-800/50",
+	blue: "bg-blue-50 border-blue-200 dark:bg-blue-950/35 dark:border-blue-800/50",
+	green: "bg-emerald-50 border-emerald-200 dark:bg-emerald-950/35 dark:border-emerald-800/50",
+	pink: "bg-rose-50 border-rose-200 dark:bg-rose-950/35 dark:border-rose-800/50",
+	purple: "bg-purple-50 border-purple-200 dark:bg-purple-950/35 dark:border-purple-800/50",
 };
 
 const COLOR_DOTS: Record<string, string> = {
-	default: "bg-white border-neutral-300",
+	default: "bg-white border-neutral-300 dark:bg-[#202124] dark:border-neutral-600",
 	yellow: "bg-amber-200 border-amber-400",
 	blue: "bg-blue-200 border-blue-400",
 	green: "bg-emerald-200 border-emerald-400",
 	pink: "bg-rose-200 border-rose-400",
 	purple: "bg-purple-200 border-purple-400",
 };
+
+const CUSTOM_LABELS_KEY = "ep-workspace:keep-labels";
 
 type InlineToken =
 	| { type: "text"; text: string }
@@ -47,24 +55,15 @@ function tokenizeInline(line: string): InlineToken[] {
 	let last = 0;
 	let match: RegExpExecArray | null;
 	while ((match = regex.exec(line)) !== null) {
-		if (match.index > last) {
-			tokens.push({ type: "text", text: line.slice(last, match.index) });
-		}
+		if (match.index > last) tokens.push({ type: "text", text: line.slice(last, match.index) });
 		const seg = match[0];
-		if (seg.startsWith("**") && seg.endsWith("**")) {
-			tokens.push({ type: "bold", text: seg.slice(2, -2) });
-		} else if (seg.startsWith("__") && seg.endsWith("__")) {
-			tokens.push({ type: "underline", text: seg.slice(2, -2) });
-		} else if (seg.startsWith("*") && seg.endsWith("*")) {
-			tokens.push({ type: "italic", text: seg.slice(1, -1) });
-		} else {
-			tokens.push({ type: "text", text: seg });
-		}
+		if (seg.startsWith("**") && seg.endsWith("**")) tokens.push({ type: "bold", text: seg.slice(2, -2) });
+		else if (seg.startsWith("__") && seg.endsWith("__")) tokens.push({ type: "underline", text: seg.slice(2, -2) });
+		else if (seg.startsWith("*") && seg.endsWith("*")) tokens.push({ type: "italic", text: seg.slice(1, -1) });
+		else tokens.push({ type: "text", text: seg });
 		last = regex.lastIndex;
 	}
-	if (last < line.length) {
-		tokens.push({ type: "text", text: line.slice(last) });
-	}
+	if (last < line.length) tokens.push({ type: "text", text: line.slice(last) });
 	return tokens;
 }
 
@@ -100,8 +99,7 @@ function applyTextFormat(
 		return;
 	}
 
-	const prefix =
-		kind === "h1" ? "# " : kind === "h2" ? "## " : kind === "bullet" ? "- " : "- [ ] ";
+	const prefix = kind === "h1" ? "# " : kind === "h2" ? "## " : kind === "bullet" ? "- " : "- [ ] ";
 	const lineStart = value.lastIndexOf("\n", Math.max(0, start - 1)) + 1;
 	const lineEndIdx = value.indexOf("\n", end);
 	const lineEnd = lineEndIdx === -1 ? value.length : lineEndIdx;
@@ -110,13 +108,11 @@ function applyTextFormat(
 		.split("\n")
 		.map((line) => (line.startsWith(prefix) ? line.slice(prefix.length) : `${prefix}${line}`))
 		.join("\n");
-	const next = `${value.slice(0, lineStart)}${transformed}${value.slice(lineEnd)}`;
-	onChange(next);
-	requestAnimationFrame(() => {
-		textarea?.focus();
-	});
+	onChange(`${value.slice(0, lineStart)}${transformed}${value.slice(lineEnd)}`);
+	requestAnimationFrame(() => textarea?.focus());
 }
 
+/** Google Keep-style note body: separates completed checklist items into a collapsible "N completed items" section. */
 function KeepNoteBody({
 	content,
 	onToggleCheck,
@@ -124,61 +120,88 @@ function KeepNoteBody({
 	content: string;
 	onToggleCheck?: (lineIndex: number) => void;
 }) {
+	const [showCompleted, setShowCompleted] = useState(false);
 	if (!content) return null;
+
 	const lines = content.split("\n");
+	const regularOrOpen: { idx: number; raw: string; checkText?: string }[] = [];
+	const completed: { idx: number; text: string }[] = [];
+
+	lines.forEach((raw, idx) => {
+		const m = /^- \[([ xX])\] (.*)$/.exec(raw);
+		if (m) {
+			if (m[1]!.toLowerCase() === "x") {
+				completed.push({ idx, text: m[2]! });
+			} else {
+				regularOrOpen.push({ idx, raw, checkText: m[2]! });
+			}
+		} else {
+			regularOrOpen.push({ idx, raw });
+		}
+	});
+
 	return (
-		<div className="mt-2 space-y-1 text-sm text-neutral-700">
-			{lines.map((raw, idx) => {
-				const checkMatch = /^- \[([ xX])\] (.*)$/.exec(raw);
-				if (checkMatch) {
-					const checked = checkMatch[1]!.toLowerCase() === "x";
+		<div className="mt-2 space-y-1 text-sm text-fg-body">
+			{regularOrOpen.map((entry) => {
+				if (entry.checkText !== undefined) {
 					return (
 						<label
-							key={idx}
+							key={entry.idx}
 							onClick={(e) => e.stopPropagation()}
 							className="flex cursor-pointer items-start gap-2 text-sm"
 						>
 							<input
 								type="checkbox"
-								checked={checked}
-								onChange={() => onToggleCheck?.(idx)}
+								checked={false}
+								onChange={() => onToggleCheck?.(entry.idx)}
 								className="mt-1 shrink-0 rounded"
 							/>
-							<span className={checked ? "text-neutral-400 line-through" : ""}>
-								{renderInline(checkMatch[2]!)}
-							</span>
+							<span>{renderInline(entry.checkText)}</span>
 						</label>
 					);
 				}
-				if (raw.startsWith("## ")) {
-					return (
-						<h4 key={idx} className="text-sm font-semibold text-neutral-900">
-							{renderInline(raw.slice(3))}
-						</h4>
-					);
-				}
-				if (raw.startsWith("# ")) {
-					return (
-						<h3 key={idx} className="text-base font-semibold text-neutral-900">
-							{renderInline(raw.slice(2))}
-						</h3>
-					);
-				}
+				const raw = entry.raw;
+				if (raw.startsWith("## ")) return <h4 key={entry.idx} className="text-sm font-semibold text-fg">{renderInline(raw.slice(3))}</h4>;
+				if (raw.startsWith("# ")) return <h3 key={entry.idx} className="text-base font-semibold text-fg">{renderInline(raw.slice(2))}</h3>;
 				if (raw.startsWith("- ")) {
 					return (
-						<div key={idx} className="flex items-start gap-2">
-							<span className="mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full bg-neutral-400" />
+						<div key={entry.idx} className="flex items-start gap-2">
+							<span className="mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full bg-fg-muted" />
 							<span>{renderInline(raw.slice(2))}</span>
 						</div>
 					);
 				}
-				if (!raw.trim()) return <div key={idx} className="h-2" />;
-				return (
-					<p key={idx} className="whitespace-pre-wrap">
-						{renderInline(raw)}
-					</p>
-				);
+				if (!raw.trim()) return <div key={entry.idx} className="h-1.5" />;
+				return <p key={entry.idx} className="whitespace-pre-wrap">{renderInline(raw)}</p>;
 			})}
+
+			{completed.length > 0 && (
+				<div className="pt-2" onClick={(e) => e.stopPropagation()}>
+					<button
+						type="button"
+						onClick={() => setShowCompleted((v) => !v)}
+						className="flex items-center gap-1 text-xs font-medium text-fg-muted hover:text-fg"
+					>
+						{showCompleted ? <ChevronDown size={13} /> : <ChevronRight size={13} />}
+						{completed.length} completed {completed.length === 1 ? "item" : "items"}
+					</button>
+					{showCompleted && (
+						<div className="mt-1.5 space-y-1 pl-0.5">
+							{completed.map((item) => (
+								<label key={item.idx} className="flex cursor-pointer items-start gap-2 text-sm">
+									<input
+										type="checkbox"
+										checked={true}
+										onChange={() => onToggleCheck?.(item.idx)}
+										className="mt-1 shrink-0 rounded"
+									/>
+									<span className="text-fg-muted line-through">{renderInline(item.text)}</span>
+								</label>
+							))}
+						</div>
+					)}
+				</div>
+			)}
 		</div>
 	);
 }
@@ -192,81 +215,145 @@ function FormatToolbar({
 	value: string;
 	onChange: (next: string) => void;
 }) {
-	const btn =
-		"rounded px-2 py-1 text-xs font-medium text-neutral-600 transition-colors hover:bg-black/5 hover:text-neutral-900";
+	const btn = "rounded px-2 py-1 text-xs font-medium text-fg-muted transition-colors hover:bg-black/5 hover:text-fg dark:hover:bg-white/10";
 	return (
-		<div className="flex flex-wrap items-center gap-0.5 border-y border-black/8 py-1">
-			<button type="button" title="Heading 1" onClick={() => applyTextFormat(textareaRef.current, value, onChange, "h1")} className={btn}>
-				H1
-			</button>
-			<button type="button" title="Heading 2" onClick={() => applyTextFormat(textareaRef.current, value, onChange, "h2")} className={btn}>
-				H2
-			</button>
-			<span className="mx-1 h-3.5 w-px bg-black/10" />
-			<button type="button" title="Bold (Ctrl+B)" onClick={() => applyTextFormat(textareaRef.current, value, onChange, "bold")} className={btn}>
-				<strong>B</strong>
-			</button>
-			<button type="button" title="Italic (Ctrl+I)" onClick={() => applyTextFormat(textareaRef.current, value, onChange, "italic")} className={btn}>
-				<em>I</em>
-			</button>
-			<button type="button" title="Underline" onClick={() => applyTextFormat(textareaRef.current, value, onChange, "underline")} className={btn}>
-				<u>U</u>
-			</button>
-			<span className="mx-1 h-3.5 w-px bg-black/10" />
-			<button type="button" title="Bullet list" onClick={() => applyTextFormat(textareaRef.current, value, onChange, "bullet")} className={btn}>
-				• List
-			</button>
-			<button type="button" title="Checklist" onClick={() => applyTextFormat(textareaRef.current, value, onChange, "checkbox")} className={btn}>
-				☑ Checklist
-			</button>
+		<div className="flex flex-wrap items-center gap-0.5 border-y border-line py-1">
+			<button type="button" title="Heading 1" onClick={() => applyTextFormat(textareaRef.current, value, onChange, "h1")} className={btn}>H1</button>
+			<button type="button" title="Heading 2" onClick={() => applyTextFormat(textareaRef.current, value, onChange, "h2")} className={btn}>H2</button>
+			<span className="mx-1 h-3.5 w-px bg-line" />
+			<button type="button" title="Bold (Ctrl+B)" onClick={() => applyTextFormat(textareaRef.current, value, onChange, "bold")} className={btn}><strong>B</strong></button>
+			<button type="button" title="Italic (Ctrl+I)" onClick={() => applyTextFormat(textareaRef.current, value, onChange, "italic")} className={btn}><em>I</em></button>
+			<button type="button" title="Underline" onClick={() => applyTextFormat(textareaRef.current, value, onChange, "underline")} className={btn}><u>U</u></button>
+			<span className="mx-1 h-3.5 w-px bg-line" />
+			<button type="button" title="Bullet list" onClick={() => applyTextFormat(textareaRef.current, value, onChange, "bullet")} className={btn}>• List</button>
+			<button type="button" title="Checklist" onClick={() => applyTextFormat(textareaRef.current, value, onChange, "checkbox")} className={btn}>☑ Checklist</button>
 		</div>
 	);
 }
 
 export default function KeepPage() {
+	const [view, setView] = useState<KeepView>("notes");
+	const [activeLabel, setActiveLabel] = useState<string | null>(null);
+	const [sidebarOpen, setSidebarOpen] = useState(true);
+	const [layoutMode, setLayoutMode] = useState<"grid" | "list">("grid");
 	const [notes, setNotes] = useState<KeepNote[]>([]);
 	const [loading, setLoading] = useState(true);
 	const [searchQuery, setSearchQuery] = useState("");
+	const [savedLabels, setSavedLabels] = useState<string[]>([]);
+	const [editLabelsOpen, setEditLabelsOpen] = useState(false);
+	const [newLabelDraft, setNewLabelDraft] = useState("");
+
+	// Collapsed-by-default create bar (Google Keep style)
+	const [composerOpen, setComposerOpen] = useState(false);
 	const [title, setTitle] = useState("");
 	const [content, setContent] = useState("");
 	const [color, setColor] = useState("default");
+	const [createLabels, setCreateLabels] = useState<string[]>([]);
+	const [createReminder, setCreateReminder] = useState("");
+	const [createImageKey, setCreateImageKey] = useState<string | null>(null);
+	const [uploadingImage, setUploadingImage] = useState(false);
 	const createTextareaRef = useRef<HTMLTextAreaElement | null>(null);
+	const createFileInputRef = useRef<HTMLInputElement | null>(null);
 
-	// Edit modal state
+	// Edit modal
 	const [editing, setEditing] = useState<KeepNote | null>(null);
 	const [editTitle, setEditTitle] = useState("");
 	const [editContent, setEditContent] = useState("");
 	const [editColor, setEditColor] = useState("default");
 	const [editPinned, setEditPinned] = useState(false);
+	const [editNoteLabels, setEditNoteLabels] = useState<string[]>([]);
+	const [editReminder, setEditReminder] = useState("");
+	const [editImageKey, setEditImageKey] = useState<string | null>(null);
 	const [savingEdit, setSavingEdit] = useState(false);
 	const editTextareaRef = useRef<HTMLTextAreaElement | null>(null);
+	const editFileInputRef = useRef<HTMLInputElement | null>(null);
+
+	useEffect(() => {
+		try {
+			const raw = localStorage.getItem(CUSTOM_LABELS_KEY);
+			if (raw) {
+				const parsed = JSON.parse(raw);
+				if (Array.isArray(parsed)) setSavedLabels(parsed.filter((v): v is string => typeof v === "string"));
+			}
+		} catch {
+			// ignore
+		}
+	}, []);
+
+	const persistSavedLabels = useCallback((next: string[]) => {
+		const unique = [...new Set(next.map((l) => l.trim()).filter(Boolean))];
+		setSavedLabels(unique);
+		try {
+			localStorage.setItem(CUSTOM_LABELS_KEY, JSON.stringify(unique));
+		} catch {
+			// ignore
+		}
+	}, []);
 
 	const reload = useCallback(async () => {
 		setLoading(true);
 		try {
-			const res = await authFetch("/api/workspace/keep");
+			const queryView = activeLabel ? "notes" : view;
+			const res = await authFetch(`/api/workspace/keep?view=${encodeURIComponent(queryView)}`);
 			if (res.ok) setNotes(((await res.json()) as { notes?: KeepNote[] }).notes ?? []);
 		} finally {
 			setLoading(false);
 		}
-	}, []);
+	}, [activeLabel, view]);
 
 	useEffect(() => {
 		void reload();
 	}, [reload]);
 
+	const allLabels = useMemo(() => {
+		const set = new Set<string>(savedLabels);
+		for (const n of notes) {
+			for (const l of n.labels ?? []) set.add(l);
+		}
+		return [...set].sort((a, b) => a.localeCompare(b));
+	}, [notes, savedLabels]);
+
+	async function uploadKeepImage(file: File): Promise<string | null> {
+		setUploadingImage(true);
+		try {
+			const fd = new FormData();
+			fd.append("file", file);
+			const res = await authFetch("/api/workspace/keep/image", { method: "POST", body: fd });
+			if (!res.ok) return null;
+			const data = (await res.json()) as { imageKey?: string };
+			return data.imageKey ?? null;
+		} finally {
+			setUploadingImage(false);
+		}
+	}
+
 	async function onCreate(e: React.FormEvent) {
 		e.preventDefault();
-		if (!title.trim() && !content.trim()) return;
+		if (!title.trim() && !content.trim() && !createImageKey) {
+			setComposerOpen(false);
+			return;
+		}
+		const labels = activeLabel && !createLabels.includes(activeLabel) ? [...createLabels, activeLabel] : createLabels;
 		const res = await authFetch("/api/workspace/keep", {
 			method: "POST",
 			headers: { "Content-Type": "application/json" },
-			body: JSON.stringify({ title: title.trim(), content: content.trim(), color }),
+			body: JSON.stringify({
+				title: title.trim(),
+				content: content.trim(),
+				color,
+				labels,
+				reminderAt: createReminder || null,
+				imageKey: createImageKey,
+			}),
 		});
 		if (res.ok) {
 			setTitle("");
 			setContent("");
 			setColor("default");
+			setCreateLabels([]);
+			setCreateReminder("");
+			setCreateImageKey(null);
+			setComposerOpen(false);
 			await reload();
 		}
 	}
@@ -277,6 +364,9 @@ export default function KeepPage() {
 		setEditContent(note.content);
 		setEditColor(note.color || "default");
 		setEditPinned(note.pinned);
+		setEditNoteLabels(note.labels ?? []);
+		setEditReminder(note.reminderAt ?? "");
+		setEditImageKey(note.imageKey ?? null);
 	}
 
 	const saveEdit = useCallback(
@@ -293,6 +383,9 @@ export default function KeepPage() {
 						content: editContent,
 						color: editColor,
 						pinned: editPinned,
+						labels: editNoteLabels,
+						reminderAt: editReminder || null,
+						imageKey: editImageKey,
 					}),
 				});
 				if (res.ok) {
@@ -303,7 +396,7 @@ export default function KeepPage() {
 				setSavingEdit(false);
 			}
 		},
-		[editColor, editContent, editPinned, editTitle, editing, reload, savingEdit],
+		[editColor, editContent, editImageKey, editNoteLabels, editPinned, editReminder, editTitle, editing, reload, savingEdit],
 	);
 
 	useEffect(() => {
@@ -318,34 +411,21 @@ export default function KeepPage() {
 		return () => window.removeEventListener("keydown", onKey);
 	}, [editing, saveEdit]);
 
-	async function togglePin(n: KeepNote, e?: React.MouseEvent) {
+	async function patchNote(id: string, body: Record<string, unknown>, e?: React.MouseEvent) {
 		e?.stopPropagation();
 		await authFetch("/api/workspace/keep", {
 			method: "PUT",
 			headers: { "Content-Type": "application/json" },
-			body: JSON.stringify({ id: n.id, pinned: !n.pinned }),
+			body: JSON.stringify({ id, ...body }),
 		});
+		if (editing?.id === id && (body.archived || body.trashed)) setEditing(null);
 		await reload();
 	}
 
-	async function changeNoteColor(n: KeepNote, nextColor: string, e: React.MouseEvent) {
-		e.stopPropagation();
-		await authFetch("/api/workspace/keep", {
-			method: "PUT",
-			headers: { "Content-Type": "application/json" },
-			body: JSON.stringify({ id: n.id, color: nextColor }),
-		});
-		await reload();
-	}
-
-	async function archiveNote(n: KeepNote, e?: React.MouseEvent) {
+	async function deleteForever(id: string, e?: React.MouseEvent) {
 		e?.stopPropagation();
-		await authFetch("/api/workspace/keep", {
-			method: "PUT",
-			headers: { "Content-Type": "application/json" },
-			body: JSON.stringify({ id: n.id, archived: true }),
-		});
-		if (editing?.id === n.id) setEditing(null);
+		await authFetch(`/api/workspace/keep?id=${encodeURIComponent(id)}`, { method: "DELETE" });
+		if (editing?.id === id) setEditing(null);
 		await reload();
 	}
 
@@ -353,13 +433,9 @@ export default function KeepPage() {
 		const lines = n.content.split("\n");
 		const line = lines[lineIndex];
 		if (!line) return;
-		if (/^- \[ \] /.test(line)) {
-			lines[lineIndex] = line.replace(/^- \[ \] /, "- [x] ");
-		} else if (/^- \[[xX]\] /.test(line)) {
-			lines[lineIndex] = line.replace(/^- \[[xX]\] /, "- [ ] ");
-		} else {
-			return;
-		}
+		if (/^- \[ \] /.test(line)) lines[lineIndex] = line.replace(/^- \[ \] /, "- [x] ");
+		else if (/^- \[[xX]\] /.test(line)) lines[lineIndex] = line.replace(/^- \[[xX]\] /, "- [ ] ");
+		else return;
 		const nextContent = lines.join("\n");
 		setNotes((prev) => prev.map((item) => (item.id === n.id ? { ...item, content: nextContent } : item)));
 		await authFetch("/api/workspace/keep", {
@@ -369,90 +445,157 @@ export default function KeepPage() {
 		});
 	}
 
-	async function removeNote(id: string, e?: React.MouseEvent) {
-		e?.stopPropagation();
-		await authFetch(`/api/workspace/keep?id=${encodeURIComponent(id)}`, { method: "DELETE" });
-		if (editing?.id === id) setEditing(null);
-		await reload();
-	}
-
 	const filtered = useMemo(() => {
+		let list = notes;
+		if (activeLabel) list = list.filter((n) => (n.labels ?? []).includes(activeLabel));
 		const q = searchQuery.trim().toLowerCase();
-		if (!q) return notes;
-		return notes.filter(
-			(n) => n.title.toLowerCase().includes(q) || n.content.toLowerCase().includes(q),
-		);
-	}, [notes, searchQuery]);
+		if (q) list = list.filter((n) => n.title.toLowerCase().includes(q) || n.content.toLowerCase().includes(q));
+		return list;
+	}, [activeLabel, notes, searchQuery]);
 
-	const pinnedNotes = filtered.filter((n) => n.pinned);
-	const otherNotes = filtered.filter((n) => !n.pinned);
+	const pinnedNotes = view === "notes" ? filtered.filter((n) => n.pinned) : [];
+	const otherNotes = view === "notes" ? filtered.filter((n) => !n.pinned) : filtered;
+
+	const gridClass =
+		layoutMode === "list"
+			? "mx-auto max-w-2xl space-y-3"
+			: "columns-1 gap-4 space-y-4 sm:columns-2 lg:columns-3 xl:columns-4";
 
 	const renderCard = (n: KeepNote) => (
 		<article
 			key={n.id}
 			onClick={() => openEditor(n)}
-			className={`group break-inside-avoid cursor-pointer rounded-2xl border p-4 shadow-2xs transition-[transform,box-shadow] duration-150 ease-[var(--ep-ease-out)] [@media(hover:hover)]:hover:-translate-y-0.5 [@media(hover:hover)]:hover:shadow-md ${COLOR_STYLES[n.color] ?? COLOR_STYLES.default}`}
+			className={`group break-inside-avoid cursor-pointer overflow-hidden rounded-2xl border shadow-2xs transition-[transform,box-shadow] duration-150 ease-[var(--ep-ease-out)] [@media(hover:hover)]:hover:-translate-y-0.5 [@media(hover:hover)]:hover:shadow-md ${COLOR_STYLES[n.color] ?? COLOR_STYLES.default}`}
 		>
-			<div className="flex items-start justify-between gap-2">
-				<h2 className="text-sm font-semibold text-neutral-900">{n.title || "Untitled"}</h2>
-				<div className="flex shrink-0 items-center gap-1">
-					<button
-						type="button"
-						onClick={(e) => void togglePin(n, e)}
-						className={`whitespace-nowrap rounded-full px-2 py-0.5 text-[10px] font-medium transition-colors ${n.pinned ? "bg-amber-200 text-amber-900" : "text-neutral-400 hover:bg-black/5"}`}
-					>
-						{n.pinned ? "Pinned" : "Pin"}
-					</button>
-					<button
-						type="button"
-						onClick={(e) => void removeNote(n.id, e)}
-						aria-label="Delete note"
-						className="rounded-full p-1 text-neutral-400 hover:bg-black/5 hover:text-red-600"
-					>
-						<Trash2 size={14} />
-					</button>
-				</div>
-			</div>
-			<KeepNoteBody content={n.content} onToggleCheck={(idx) => void toggleChecklistLine(n, idx)} />
-			<div
-				onClick={(e) => e.stopPropagation()}
-				className="mt-3 flex items-center justify-between gap-2 pt-2 opacity-100 transition-opacity [@media(hover:hover)]:opacity-0 [@media(hover:hover)]:group-hover:opacity-100"
-			>
-				<div className="flex items-center gap-1">
-					{Object.keys(COLOR_DOTS).map((c) => (
+			{n.imageKey && (
+				<img
+					src={`/api/workspace/keep/image?key=${encodeURIComponent(n.imageKey)}`}
+					alt=""
+					className="max-h-48 w-full object-cover"
+				/>
+			)}
+			<div className="p-4">
+				<div className="flex items-start justify-between gap-2">
+					<h2 className="text-sm font-semibold text-fg">{n.title || "Untitled"}</h2>
+					{view !== "trash" && (
 						<button
-							key={c}
 							type="button"
-							onClick={(e) => void changeNoteColor(n, c, e)}
-							aria-label={`Color ${c}`}
-							className={`h-4 w-4 rounded-full border ${COLOR_DOTS[c]} ${n.color === c ? "ring-2 ring-blue-500" : ""}`}
-						/>
-					))}
+							onClick={(e) => void patchNote(n.id, { pinned: !n.pinned }, e)}
+							className={`shrink-0 whitespace-nowrap rounded-full px-2 py-0.5 text-[10px] font-medium transition-colors ${n.pinned ? "bg-amber-200 text-amber-900" : "text-fg-muted hover:bg-black/5"}`}
+						>
+							{n.pinned ? "Pinned" : "Pin"}
+						</button>
+					)}
 				</div>
-				<button
-					type="button"
-					onClick={(e) => void archiveNote(n, e)}
-					className="whitespace-nowrap rounded-full px-2 py-0.5 text-[11px] font-medium text-neutral-500 hover:bg-black/5 hover:text-neutral-800"
+
+				<KeepNoteBody content={n.content} onToggleCheck={(idx) => void toggleChecklistLine(n, idx)} />
+
+				{(n.reminderAt || (n.labels && n.labels.length > 0)) && (
+					<div className="mt-3 flex flex-wrap items-center gap-1.5">
+						{n.reminderAt && (
+							<span className="inline-flex items-center gap-1 rounded-full bg-black/5 px-2 py-0.5 text-[11px] text-fg-secondary dark:bg-white/10">
+								<Bell size={11} />
+								{new Date(n.reminderAt).toLocaleString([], { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" })}
+							</span>
+						)}
+						{(n.labels ?? []).map((lbl) => (
+							<span key={lbl} className="rounded-full bg-black/5 px-2 py-0.5 text-[11px] font-medium text-fg-secondary dark:bg-white/10">
+								{lbl}
+							</span>
+						))}
+					</div>
+				)}
+
+				<div
+					onClick={(e) => e.stopPropagation()}
+					className="mt-3 flex items-center justify-between gap-2 pt-2 opacity-100 transition-opacity [@media(hover:hover)]:opacity-0 [@media(hover:hover)]:group-hover:opacity-100"
 				>
-					Archive
-				</button>
+					{view === "trash" ? (
+						<div className="flex items-center gap-2">
+							<button
+								type="button"
+								onClick={(e) => void patchNote(n.id, { trashed: false }, e)}
+								className="inline-flex items-center gap-1 whitespace-nowrap rounded-full px-2.5 py-1 text-[11px] font-medium text-fg-secondary hover:bg-black/5"
+							>
+								<RotateCcw size={12} /> Restore
+							</button>
+							<button
+								type="button"
+								onClick={(e) => void deleteForever(n.id, e)}
+								className="whitespace-nowrap rounded-full px-2.5 py-1 text-[11px] font-medium text-red-600 hover:bg-red-500/10"
+							>
+								Delete forever
+							</button>
+						</div>
+					) : (
+						<>
+							<div className="flex items-center gap-1">
+								{Object.keys(COLOR_DOTS).map((c) => (
+									<button
+										key={c}
+										type="button"
+										onClick={(e) => void patchNote(n.id, { color: c }, e)}
+										aria-label={`Color ${c}`}
+										className={`h-4 w-4 rounded-full border ${COLOR_DOTS[c]} ${n.color === c ? "ring-2 ring-blue-500" : ""}`}
+									/>
+								))}
+							</div>
+							<div className="flex items-center gap-1">
+								<button
+									type="button"
+									onClick={(e) => void patchNote(n.id, { archived: !n.archived }, e)}
+									title={n.archived ? "Unarchive" : "Archive"}
+									aria-label={n.archived ? "Unarchive" : "Archive"}
+									className="rounded-full p-1 text-fg-muted hover:bg-black/5 hover:text-fg"
+								>
+									<Archive size={14} />
+								</button>
+								<button
+									type="button"
+									onClick={(e) => void patchNote(n.id, { trashed: true }, e)}
+									title="Move to Trash"
+									aria-label="Move to Trash"
+									className="rounded-full p-1 text-fg-muted hover:bg-black/5 hover:text-red-600"
+								>
+									<Trash2 size={14} />
+								</button>
+							</div>
+						</>
+					)}
+				</div>
 			</div>
 		</article>
 	);
 
+	const navItemClass = (active: boolean) =>
+		`flex w-full items-center gap-4 rounded-r-full py-2.5 pl-6 pr-4 text-sm font-medium transition-colors ${
+			active ? "bg-amber-100 text-amber-950 dark:bg-amber-500/20 dark:text-amber-200" : "text-fg-body hover:bg-surface-muted"
+		}`;
+
 	return (
-		<div className="min-h-dvh bg-canvas text-fg">
-			<header className="sticky top-0 z-20 flex h-16 items-center justify-between gap-4 border-b border-line bg-surface px-4 sm:px-6">
-				<Link href="/launch" className="flex items-center gap-2.5">
-					<img src={WORKSPACE_APP_ICONS.keep} alt="" className="h-9 w-9" />
-					<span className="text-xl font-medium tracking-tight">Keep</span>
-				</Link>
-				<div className="hidden h-11 w-full max-w-xl items-center gap-3 rounded-full bg-surface-muted px-4 text-sm md:flex">
+		<div className="flex min-h-dvh flex-col bg-canvas text-fg">
+			<header className="sticky top-0 z-20 flex h-16 items-center justify-between gap-3 border-b border-line bg-canvas px-3 sm:px-4 lg:pr-14">
+				<div className="flex items-center gap-2">
+					<button
+						type="button"
+						onClick={() => setSidebarOpen((v) => !v)}
+						aria-label="Toggle Keep menu"
+						className="flex h-10 w-10 items-center justify-center rounded-full text-fg-muted hover:bg-surface-muted hover:text-fg"
+					>
+						<Menu size={20} />
+					</button>
+					<Link href="/keep" className="flex items-center gap-2">
+						<img src={WORKSPACE_APP_ICONS.keep} alt="" className="h-8 w-8" />
+						<span className="text-xl font-medium tracking-tight">{activeLabel ?? "Keep"}</span>
+					</Link>
+				</div>
+
+				<div className="hidden h-11 w-full max-w-xl items-center gap-3 rounded-lg bg-surface-muted px-4 text-sm md:flex">
 					<Search size={18} className="shrink-0 text-fg-muted" />
 					<input
 						value={searchQuery}
 						onChange={(e) => setSearchQuery(e.target.value)}
-						placeholder="Search your notes…"
+						placeholder="Search notes…"
 						className="min-w-0 flex-1 bg-transparent text-sm text-fg outline-none placeholder:text-fg-muted"
 					/>
 					{searchQuery && (
@@ -461,173 +604,472 @@ export default function KeepPage() {
 						</button>
 					)}
 				</div>
-				<AppsMenu user={null} />
+
+				<div className="flex items-center gap-1.5">
+					<button
+						type="button"
+						onClick={() => setLayoutMode((m) => (m === "grid" ? "list" : "grid"))}
+						title={layoutMode === "grid" ? "List view" : "Grid view"}
+						className="hidden whitespace-nowrap rounded-full border border-line px-3 py-1.5 text-xs font-medium text-fg-muted hover:bg-surface-muted hover:text-fg sm:inline-flex"
+					>
+						{layoutMode === "grid" ? "List" : "Grid"}
+					</button>
+					<WorkspaceAppControls />
+				</div>
 			</header>
 
-			<main className="mx-auto max-w-5xl px-4 py-8 sm:px-6 lg:pr-16">
-				<form
-					onSubmit={(e) => void onCreate(e)}
-					className={`mx-auto mb-8 max-w-xl space-y-2.5 rounded-2xl border p-4 shadow-sm ${COLOR_STYLES[color] ?? COLOR_STYLES.default}`}
-				>
-					<input
-						value={title}
-						onChange={(e) => setTitle(e.target.value)}
-						placeholder="Title"
-						className="w-full bg-transparent text-sm font-semibold text-neutral-900 outline-none placeholder:text-neutral-400"
-					/>
-					<FormatToolbar textareaRef={createTextareaRef} value={content} onChange={setContent} />
-					<textarea
-						ref={createTextareaRef}
-						rows={3}
-						value={content}
-						onChange={(e) => setContent(e.target.value)}
-						onKeyDown={(e) => {
-							if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "b") {
-								e.preventDefault();
-								applyTextFormat(createTextareaRef.current, content, setContent, "bold");
-							} else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "i") {
-								e.preventDefault();
-								applyTextFormat(createTextareaRef.current, content, setContent, "italic");
-							}
-						}}
-						placeholder="Take a note… (supports headings, bold, italic, lists, and checklists)"
-						className="w-full resize-y bg-transparent text-sm text-neutral-700 outline-none placeholder:text-neutral-400"
-					/>
-					<div className="flex flex-wrap items-center justify-between gap-2 pt-1">
-						<div className="flex items-center gap-1.5">
-							{Object.keys(COLOR_DOTS).map((c) => (
+			<div className="flex min-h-0 flex-1 lg:pr-12">
+				{sidebarOpen && (
+					<aside className="w-60 shrink-0 py-3 pr-3">
+						<nav aria-label="Keep sections" className="space-y-0.5">
+							<button type="button" onClick={() => { setView("notes"); setActiveLabel(null); }} className={navItemClass(view === "notes" && !activeLabel)}>
+								<img src={WORKSPACE_APP_ICONS.keep} alt="" className="h-4 w-4" />
+								Notes
+							</button>
+							<button type="button" onClick={() => { setView("reminders"); setActiveLabel(null); }} className={navItemClass(view === "reminders")}>
+								<Bell size={16} />
+								Reminders
+							</button>
+							{allLabels.map((lbl) => (
 								<button
-									key={c}
+									key={lbl}
 									type="button"
-									onClick={() => setColor(c)}
-									aria-label={c}
-									className={`h-5 w-5 rounded-full border ${COLOR_DOTS[c]} ${color === c ? "ring-2 ring-blue-500" : ""}`}
-								/>
+									onClick={() => { setView("notes"); setActiveLabel(lbl); }}
+									className={navItemClass(activeLabel === lbl)}
+								>
+									<Tag size={16} />
+									<span className="truncate">{lbl}</span>
+								</button>
 							))}
-						</div>
-						<button
-							type="submit"
-							className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-full bg-amber-500 px-4 py-1.5 text-xs font-semibold text-white transition-[transform,background-color] duration-150 ease-[var(--ep-ease-out)] hover:bg-amber-600 active:scale-[0.97]"
-						>
-							<Plus size={14} /> Add note
-						</button>
-					</div>
-				</form>
-
-				{loading ? (
-					<p className="text-center text-sm text-fg-muted">Loading notes…</p>
-				) : filtered.length === 0 ? (
-					<p className="text-center text-sm text-fg-muted">
-						{searchQuery ? "No matching notes." : "Notes you add appear here."}
-					</p>
-				) : (
-					<div className="space-y-8">
-						{pinnedNotes.length > 0 && (
-							<section>
-								<p className="mb-3 text-[11px] font-semibold uppercase tracking-wide text-fg-muted">Pinned</p>
-								<div className="columns-1 gap-4 space-y-4 sm:columns-2 md:columns-3">
-									{pinnedNotes.map(renderCard)}
-								</div>
-							</section>
-						)}
-						{otherNotes.length > 0 && (
-							<section>
-								{pinnedNotes.length > 0 && (
-									<p className="mb-3 text-[11px] font-semibold uppercase tracking-wide text-fg-muted">Others</p>
-								)}
-								<div className="columns-1 gap-4 space-y-4 sm:columns-2 md:columns-3">
-									{otherNotes.map(renderCard)}
-								</div>
-							</section>
-						)}
-					</div>
+							<button type="button" onClick={() => setEditLabelsOpen(true)} className={navItemClass(false)}>
+								<Pencil size={16} />
+								Edit labels
+							</button>
+							<button type="button" onClick={() => { setView("archive"); setActiveLabel(null); }} className={navItemClass(view === "archive")}>
+								<Archive size={16} />
+								Archive
+							</button>
+							<button type="button" onClick={() => { setView("trash"); setActiveLabel(null); }} className={navItemClass(view === "trash")}>
+								<Trash2 size={16} />
+								Trash
+							</button>
+						</nav>
+					</aside>
 				)}
-			</main>
 
+				<main className="min-w-0 flex-1 px-4 py-6 sm:px-8">
+					{/* Google Keep collapsed-by-default Create Bar */}
+					{view !== "archive" && view !== "trash" && (
+						<div className="mx-auto mb-8 max-w-xl">
+							<input
+								ref={createFileInputRef}
+								type="file"
+								accept="image/png,image/jpeg,image/webp,image/gif"
+								className="hidden"
+								onChange={async (e) => {
+									const file = e.target.files?.[0];
+									if (!file) return;
+									setComposerOpen(true);
+									const key = await uploadKeepImage(file);
+									if (key) setCreateImageKey(key);
+									e.target.value = "";
+								}}
+							/>
+							{!composerOpen ? (
+								<div
+									onClick={() => setComposerOpen(true)}
+									className="flex cursor-text items-center justify-between gap-2 rounded-xl border border-line bg-surface px-4 py-3 shadow-sm transition-shadow hover:shadow-md"
+								>
+									<span className="text-sm text-fg-muted">Take a note…</span>
+									<div className="flex items-center gap-1" onClick={(e) => e.stopPropagation()}>
+										<button
+											type="button"
+											title="New list"
+											aria-label="New checklist note"
+											onClick={() => {
+												setContent("- [ ] ");
+												setComposerOpen(true);
+												requestAnimationFrame(() => createTextareaRef.current?.focus());
+											}}
+											className="flex h-9 w-9 items-center justify-center rounded-full text-fg-muted hover:bg-surface-muted hover:text-fg"
+										>
+											<CheckSquare2 size={18} />
+										</button>
+										<button
+											type="button"
+											title="New note with image"
+											aria-label="New note with image"
+											onClick={() => createFileInputRef.current?.click()}
+											className="flex h-9 w-9 items-center justify-center rounded-full text-fg-muted hover:bg-surface-muted hover:text-fg"
+										>
+											<Image size={18} />
+										</button>
+									</div>
+								</div>
+							) : (
+								<form
+									onSubmit={(e) => void onCreate(e)}
+									className={`overflow-hidden rounded-2xl border shadow-md ${COLOR_STYLES[color] ?? COLOR_STYLES.default}`}
+								>
+									{createImageKey && (
+										<div className="relative">
+											<img src={`/api/workspace/keep/image?key=${encodeURIComponent(createImageKey)}`} alt="" className="max-h-56 w-full object-cover" />
+											<button
+												type="button"
+												onClick={() => setCreateImageKey(null)}
+												aria-label="Remove image"
+												className="absolute right-2 top-2 rounded-full bg-black/60 p-1 text-white hover:bg-black/80"
+											>
+												<X size={14} />
+											</button>
+										</div>
+									)}
+									<div className="space-y-2.5 p-4">
+										<input
+											value={title}
+											onChange={(e) => setTitle(e.target.value)}
+											placeholder="Title"
+											className="w-full bg-transparent text-sm font-semibold text-fg outline-none placeholder:text-fg-muted"
+										/>
+										<FormatToolbar textareaRef={createTextareaRef} value={content} onChange={setContent} />
+										<textarea
+											ref={createTextareaRef}
+											rows={3}
+											autoFocus
+											value={content}
+											onChange={(e) => setContent(e.target.value)}
+											onKeyDown={(e) => {
+												if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "b") {
+													e.preventDefault();
+													applyTextFormat(createTextareaRef.current, content, setContent, "bold");
+												} else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "i") {
+													e.preventDefault();
+													applyTextFormat(createTextareaRef.current, content, setContent, "italic");
+												}
+											}}
+											placeholder="Take a note…"
+											className="w-full resize-y bg-transparent text-sm text-fg-body outline-none placeholder:text-fg-muted"
+										/>
+										<div className="flex flex-wrap items-center gap-2 text-xs">
+											<label className="inline-flex items-center gap-1 text-fg-muted">
+												<Bell size={13} />
+												<input
+													type="datetime-local"
+													value={createReminder}
+													onChange={(e) => setCreateReminder(e.target.value)}
+													className="rounded border border-line bg-surface px-2 py-0.5 text-[11px] text-fg"
+												/>
+											</label>
+											{allLabels.length > 0 && (
+												<select
+													value=""
+													onChange={(e) => {
+														const v = e.target.value;
+														if (v && !createLabels.includes(v)) setCreateLabels([...createLabels, v]);
+													}}
+													className="rounded border border-line bg-surface px-2 py-0.5 text-[11px] text-fg"
+												>
+													<option value="">+ Add label</option>
+													{allLabels.map((l) => (
+														<option key={l} value={l}>{l}</option>
+													))}
+												</select>
+											)}
+											{createLabels.map((l) => (
+												<span key={l} className="inline-flex items-center gap-1 rounded-full bg-black/5 px-2 py-0.5 text-[11px] dark:bg-white/10">
+													{l}
+													<button type="button" onClick={() => setCreateLabels(createLabels.filter((x) => x !== l))} aria-label={`Remove ${l}`}>
+														<X size={10} />
+													</button>
+												</span>
+											))}
+										</div>
+										<div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+											<div className="flex items-center gap-1.5">
+												{Object.keys(COLOR_DOTS).map((c) => (
+													<button
+														key={c}
+														type="button"
+														onClick={() => setColor(c)}
+														aria-label={c}
+														className={`h-5 w-5 rounded-full border ${COLOR_DOTS[c]} ${color === c ? "ring-2 ring-blue-500" : ""}`}
+													/>
+												))}
+												<button
+													type="button"
+													disabled={uploadingImage}
+													onClick={() => createFileInputRef.current?.click()}
+													title="Attach image"
+													className="ml-1 rounded-full p-1 text-fg-muted hover:bg-black/5 hover:text-fg"
+												>
+													<Image size={15} />
+												</button>
+											</div>
+											<div className="flex items-center gap-2">
+												<button
+													type="button"
+													onClick={() => setComposerOpen(false)}
+													className="whitespace-nowrap rounded-full px-3 py-1.5 text-xs font-medium text-fg-muted hover:bg-black/5"
+												>
+													Close
+												</button>
+												<button
+													type="submit"
+													className="inline-flex items-center gap-1 whitespace-nowrap rounded-full bg-amber-500 px-4 py-1.5 text-xs font-semibold text-white hover:bg-amber-600"
+												>
+													<Plus size={14} /> Add note
+												</button>
+											</div>
+										</div>
+									</div>
+								</form>
+							)}
+						</div>
+					)}
+
+					{loading ? (
+						<p className="text-center text-sm text-fg-muted">Loading notes…</p>
+					) : filtered.length === 0 ? (
+						<p className="py-12 text-center text-sm text-fg-muted">
+							{searchQuery
+								? "No matching notes."
+								: view === "trash"
+									? "Trash is empty."
+									: view === "archive"
+										? "Your archived notes appear here."
+										: view === "reminders"
+											? "Notes with upcoming reminders appear here."
+											: "Notes you add appear here."}
+						</p>
+					) : (
+						<div className="space-y-8">
+							{pinnedNotes.length > 0 && (
+								<section>
+									<p className="mb-3 text-[11px] font-semibold uppercase tracking-wide text-fg-muted">Pinned</p>
+									<div className={gridClass}>{pinnedNotes.map(renderCard)}</div>
+								</section>
+							)}
+							{otherNotes.length > 0 && (
+								<section>
+									{pinnedNotes.length > 0 && (
+										<p className="mb-3 text-[11px] font-semibold uppercase tracking-wide text-fg-muted">Others</p>
+									)}
+									<div className={gridClass}>{otherNotes.map(renderCard)}</div>
+								</section>
+							)}
+						</div>
+					)}
+				</main>
+			</div>
+
+			{/* Edit Labels Modal */}
+			{editLabelsOpen && (
+				<div
+					className="fixed inset-0 z-[300] flex items-center justify-center bg-black/45 p-4 backdrop-blur-[1px]"
+					onMouseDown={(e) => { if (e.target === e.currentTarget) setEditLabelsOpen(false); }}
+				>
+					<div className="ep-palette-in w-full max-w-xs space-y-3 rounded-2xl border border-line bg-surface p-5 shadow-2xl">
+						<h3 className="text-sm font-semibold text-fg">Edit labels</h3>
+						<form
+							onSubmit={(e) => {
+								e.preventDefault();
+								if (!newLabelDraft.trim()) return;
+								persistSavedLabels([...allLabels, newLabelDraft.trim()]);
+								setNewLabelDraft("");
+							}}
+							className="flex gap-2"
+						>
+							<input
+								value={newLabelDraft}
+								onChange={(e) => setNewLabelDraft(e.target.value)}
+								placeholder="Create new label…"
+								className="min-w-0 flex-1 rounded-lg border border-line bg-surface-subtle px-2.5 py-1.5 text-xs text-fg outline-none focus:border-blue-500"
+							/>
+							<button type="submit" className="whitespace-nowrap rounded-lg bg-amber-500 px-3 py-1.5 text-xs font-semibold text-white">
+								Add
+							</button>
+						</form>
+						<ul className="max-h-48 space-y-1 overflow-y-auto text-xs">
+							{allLabels.length === 0 ? (
+								<li className="text-fg-muted">No labels yet.</li>
+							) : (
+								allLabels.map((lbl) => (
+									<li key={lbl} className="flex items-center justify-between rounded-lg px-2 py-1.5 hover:bg-surface-muted">
+										<span className="truncate text-fg">{lbl}</span>
+										<button
+											type="button"
+											onClick={() => persistSavedLabels(allLabels.filter((x) => x !== lbl))}
+											aria-label={`Delete label ${lbl}`}
+											className="text-fg-muted hover:text-red-600"
+										>
+											<Trash2 size={13} />
+										</button>
+									</li>
+								))
+							)}
+						</ul>
+						<div className="flex justify-end">
+							<button type="button" onClick={() => setEditLabelsOpen(false)} className="whitespace-nowrap rounded-full px-4 py-1.5 text-xs font-medium text-fg-muted hover:bg-surface-muted">
+								Done
+							</button>
+						</div>
+					</div>
+				</div>
+			)}
+
+			{/* Edit Note Modal */}
 			{editing && (
 				<div
 					className="fixed inset-0 z-[300] flex items-center justify-center bg-black/45 p-4 backdrop-blur-[1px]"
-					onMouseDown={(e) => {
-						if (e.target === e.currentTarget) void saveEdit(true);
-					}}
+					onMouseDown={(e) => { if (e.target === e.currentTarget) void saveEdit(true); }}
 				>
-					<div
-						className={`ep-palette-in w-full max-w-xl space-y-3 rounded-2xl border p-5 shadow-2xl ${COLOR_STYLES[editColor] ?? COLOR_STYLES.default}`}
-					>
-						<div className="flex items-center justify-between gap-2">
-							<input
-								value={editTitle}
-								onChange={(e) => setEditTitle(e.target.value)}
-								placeholder="Title"
-								className="min-w-0 flex-1 bg-transparent text-base font-semibold text-neutral-900 outline-none placeholder:text-neutral-400"
+					<input
+						ref={editFileInputRef}
+						type="file"
+						accept="image/png,image/jpeg,image/webp,image/gif"
+						className="hidden"
+						onChange={async (e) => {
+							const file = e.target.files?.[0];
+							if (!file) return;
+							const key = await uploadKeepImage(file);
+							if (key) setEditImageKey(key);
+							e.target.value = "";
+						}}
+					/>
+					<div className={`ep-palette-in max-h-[85dvh] w-full max-w-xl overflow-y-auto rounded-2xl border shadow-2xl ${COLOR_STYLES[editColor] ?? COLOR_STYLES.default}`}>
+						{editImageKey && (
+							<div className="relative">
+								<img src={`/api/workspace/keep/image?key=${encodeURIComponent(editImageKey)}`} alt="" className="max-h-60 w-full object-cover" />
+								<button
+									type="button"
+									onClick={() => setEditImageKey(null)}
+									aria-label="Remove image"
+									className="absolute right-2 top-2 rounded-full bg-black/60 p-1 text-white hover:bg-black/80"
+								>
+									<X size={14} />
+								</button>
+							</div>
+						)}
+						<div className="space-y-3 p-5">
+							<div className="flex items-center justify-between gap-2">
+								<input
+									value={editTitle}
+									onChange={(e) => setEditTitle(e.target.value)}
+									placeholder="Title"
+									className="min-w-0 flex-1 bg-transparent text-base font-semibold text-fg outline-none placeholder:text-fg-muted"
+								/>
+								<button
+									type="button"
+									onClick={() => setEditPinned((v) => !v)}
+									className={`whitespace-nowrap rounded-full px-2.5 py-1 text-xs font-medium transition-colors ${editPinned ? "bg-amber-200 text-amber-900" : "text-fg-muted hover:bg-black/5"}`}
+								>
+									{editPinned ? "Pinned" : "Pin"}
+								</button>
+							</div>
+
+							<FormatToolbar textareaRef={editTextareaRef} value={editContent} onChange={setEditContent} />
+
+							<textarea
+								ref={editTextareaRef}
+								rows={8}
+								value={editContent}
+								onChange={(e) => setEditContent(e.target.value)}
+								onKeyDown={(e) => {
+									if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "b") {
+										e.preventDefault();
+										applyTextFormat(editTextareaRef.current, editContent, setEditContent, "bold");
+									} else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "i") {
+										e.preventDefault();
+										applyTextFormat(editTextareaRef.current, editContent, setEditContent, "italic");
+									} else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "s") {
+										e.preventDefault();
+										void saveEdit(false);
+									}
+								}}
+								placeholder="Write your note…"
+								className="w-full resize-y bg-transparent text-sm leading-relaxed text-fg-body outline-none placeholder:text-fg-muted"
 							/>
-							<button
-								type="button"
-								onClick={() => setEditPinned((v) => !v)}
-								className={`whitespace-nowrap rounded-full px-2.5 py-1 text-xs font-medium transition-colors ${editPinned ? "bg-amber-200 text-amber-900" : "text-neutral-500 hover:bg-black/5"}`}
-							>
-								{editPinned ? "Pinned" : "Pin"}
-							</button>
-						</div>
 
-						<FormatToolbar textareaRef={editTextareaRef} value={editContent} onChange={setEditContent} />
-
-						<textarea
-							ref={editTextareaRef}
-							rows={8}
-							value={editContent}
-							onChange={(e) => setEditContent(e.target.value)}
-							onKeyDown={(e) => {
-								if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "b") {
-									e.preventDefault();
-									applyTextFormat(editTextareaRef.current, editContent, setEditContent, "bold");
-								} else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "i") {
-									e.preventDefault();
-									applyTextFormat(editTextareaRef.current, editContent, setEditContent, "italic");
-								} else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "s") {
-									e.preventDefault();
-									void saveEdit(false);
-								}
-							}}
-							placeholder="Write your note…"
-							className="w-full resize-y bg-transparent text-sm leading-relaxed text-neutral-800 outline-none placeholder:text-neutral-400"
-						/>
-
-						<div className="flex flex-wrap items-center justify-between gap-3 border-t border-black/8 pt-3">
-							<div className="flex items-center gap-1.5">
-								{Object.keys(COLOR_DOTS).map((c) => (
-									<button
-										key={c}
-										type="button"
-										onClick={() => setEditColor(c)}
-										aria-label={`Color ${c}`}
-										className={`h-5 w-5 rounded-full border ${COLOR_DOTS[c]} ${editColor === c ? "ring-2 ring-blue-500" : ""}`}
+							<div className="flex flex-wrap items-center gap-2 text-xs">
+								<label className="inline-flex items-center gap-1 text-fg-muted">
+									<Bell size={13} />
+									<input
+										type="datetime-local"
+										value={editReminder}
+										onChange={(e) => setEditReminder(e.target.value)}
+										className="rounded border border-line bg-surface px-2 py-0.5 text-[11px] text-fg"
 									/>
+								</label>
+								{allLabels.length > 0 && (
+									<select
+										value=""
+										onChange={(e) => {
+											const v = e.target.value;
+											if (v && !editNoteLabels.includes(v)) setEditNoteLabels([...editNoteLabels, v]);
+										}}
+										className="rounded border border-line bg-surface px-2 py-0.5 text-[11px] text-fg"
+									>
+										<option value="">+ Add label</option>
+										{allLabels.map((l) => (
+											<option key={l} value={l}>{l}</option>
+										))}
+									</select>
+								)}
+								{editNoteLabels.map((l) => (
+									<span key={l} className="inline-flex items-center gap-1 rounded-full bg-black/5 px-2 py-0.5 text-[11px] dark:bg-white/10">
+										{l}
+										<button type="button" onClick={() => setEditNoteLabels(editNoteLabels.filter((x) => x !== l))} aria-label={`Remove ${l}`}>
+											<X size={10} />
+										</button>
+									</span>
 								))}
 							</div>
-							<div className="flex items-center gap-2">
-								<button
-									type="button"
-									onClick={() => void archiveNote(editing)}
-									className="whitespace-nowrap rounded-full px-3 py-1.5 text-xs font-medium text-neutral-600 hover:bg-black/5"
-								>
-									Archive
-								</button>
-								<button
-									type="button"
-									onClick={() => void removeNote(editing.id)}
-									className="whitespace-nowrap rounded-full px-3 py-1.5 text-xs font-medium text-red-600 hover:bg-red-500/10"
-								>
-									Delete
-								</button>
-								<button
-									type="button"
-									disabled={savingEdit}
-									onClick={() => void saveEdit(true)}
-									className="whitespace-nowrap rounded-full bg-amber-500 px-4 py-1.5 text-xs font-semibold text-white transition-[transform,background-color] duration-150 ease-[var(--ep-ease-out)] hover:bg-amber-600 active:scale-[0.97] disabled:opacity-50"
-								>
-									{savingEdit ? "Saving…" : "Save & Close"}
-								</button>
+
+							<div className="flex flex-wrap items-center justify-between gap-3 border-t border-line pt-3">
+								<div className="flex items-center gap-1.5">
+									{Object.keys(COLOR_DOTS).map((c) => (
+										<button
+											key={c}
+											type="button"
+											onClick={() => setEditColor(c)}
+											aria-label={`Color ${c}`}
+											className={`h-5 w-5 rounded-full border ${COLOR_DOTS[c]} ${editColor === c ? "ring-2 ring-blue-500" : ""}`}
+										/>
+									))}
+									<button
+										type="button"
+										disabled={uploadingImage}
+										onClick={() => editFileInputRef.current?.click()}
+										title="Attach image"
+										className="ml-1 rounded-full p-1 text-fg-muted hover:bg-black/5 hover:text-fg"
+									>
+										<Image size={15} />
+									</button>
+								</div>
+								<div className="flex items-center gap-2">
+									<button
+										type="button"
+										onClick={() => void patchNote(editing.id, { archived: !editing.archived })}
+										className="whitespace-nowrap rounded-full px-3 py-1.5 text-xs font-medium text-fg-muted hover:bg-black/5"
+									>
+										{editing.archived ? "Unarchive" : "Archive"}
+									</button>
+									<button
+										type="button"
+										onClick={() => void patchNote(editing.id, { trashed: true })}
+										className="whitespace-nowrap rounded-full px-3 py-1.5 text-xs font-medium text-red-600 hover:bg-red-500/10"
+									>
+										Trash
+									</button>
+									<button
+										type="button"
+										disabled={savingEdit}
+										onClick={() => void saveEdit(true)}
+										className="whitespace-nowrap rounded-full bg-amber-500 px-4 py-1.5 text-xs font-semibold text-white hover:bg-amber-600 disabled:opacity-50"
+									>
+										{savingEdit ? "Saving…" : "Save & Close"}
+									</button>
+								</div>
 							</div>
 						</div>
 					</div>

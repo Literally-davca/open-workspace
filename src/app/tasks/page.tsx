@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import { Plus, Search, Trash2 } from "@/components/icons";
-import { AppsMenu } from "@/components/apps-menu";
+import { WorkspaceAppControls } from "@/components/workspace/workspace-app-controls";
 import { WORKSPACE_APP_ICONS } from "@/lib/apps/workspace-icons";
 import { authFetch } from "@/lib/auth/client";
 
@@ -73,21 +73,21 @@ export default function TasksPage() {
 
 	return (
 		<div className="min-h-dvh bg-[#f8f9fa] text-neutral-900">
-			<header className="sticky top-0 z-20 flex h-16 items-center justify-between gap-4 border-b border-neutral-200 bg-white px-4 sm:px-6">
+			<header className="sticky top-0 z-20 flex h-16 items-center justify-between gap-4 border-b border-line bg-surface px-4 sm:px-6 lg:pr-14">
 				<Link href="/launch" className="flex items-center gap-2.5">
 					<img src={WORKSPACE_APP_ICONS.tasks} alt="" className="h-9 w-9" />
-					<span className="text-xl font-medium tracking-tight text-neutral-800">Tasks</span>
+					<span className="text-xl font-medium tracking-tight">Tasks</span>
 				</Link>
 				<button
 					type="button"
 					onClick={() => window.dispatchEvent(new KeyboardEvent("keydown", { key: "k", ctrlKey: true, bubbles: true }))}
-					className="hidden h-11 w-full max-w-xl items-center gap-3 rounded-full bg-[#f1f3f4] px-4 text-sm text-neutral-500 hover:bg-[#e8eaed] md:flex"
+					className="hidden h-11 w-full max-w-xl items-center gap-3 rounded-full bg-surface-muted px-4 text-sm text-fg-muted hover:bg-surface-strong md:flex"
 				>
 					<Search size={18} />
 					<span>Search Workspace…</span>
-					<kbd className="ml-auto rounded bg-white px-2 py-0.5 text-xs font-medium text-neutral-500 shadow-xs">Ctrl K</kbd>
+					<kbd className="ml-auto rounded bg-surface px-2 py-0.5 text-xs font-medium text-fg-muted shadow-xs">Ctrl K</kbd>
 				</button>
-				<AppsMenu user={null} />
+				<WorkspaceAppControls />
 			</header>
 
 			<main className="mx-auto max-w-3xl px-4 py-8 sm:px-6">

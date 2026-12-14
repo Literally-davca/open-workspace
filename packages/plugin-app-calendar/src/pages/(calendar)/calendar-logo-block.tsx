@@ -11,7 +11,7 @@ export function CalendarLogoBlock() {
 	const { minimal } = useSidebar();
 	return (
 		<div className="hidden shrink-0 px-3 transition-[width] duration-200 ease-in-out motion-reduce:transition-none md:block [&>div]:mb-0" style={{ width: minimal ? "4rem" : "calc(var(--sidebar-width) + 0.75rem)" }}>
-			<SidebarHeader href="/inbox" />
+			<SidebarHeader href="/calendar" icon="/icons/apps/calendar.svg" label="Calendar" />
 		</div>
 	);
 }

@@ -8,17 +8,18 @@ import type { SidebarHeaderProps } from "./sidebar-state-types";
 import { Tooltip } from "./ui/tooltip";
 import { useLanguage } from "./language-provider";
 
-export function SidebarHeader({ href, label }: SidebarHeaderProps) {
+export function SidebarHeader({ href, label, icon }: SidebarHeaderProps) {
 	const { t } = useLanguage();
 	const branding = useBranding();
 	const { minimal, toggle } = useSidebar();
+	const logoSrc = icon ?? branding.iconUrl;
 	const toggleButton = <button type="button" onClick={toggle} className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-neutral-600 hover:bg-neutral-200" aria-label={minimal ? t("navigation.expandMenu") : t("navigation.collapseMenu")}>
-		{minimal ? <img src={branding.iconUrl} height={32} width={32} alt="" /> : <Menu size={20} />}
+		{minimal ? <img src={logoSrc} height={32} width={32} alt="" /> : <Menu size={20} />}
 	</button>;
 	return (
 		<div className={`flex h-10 items-center ${minimal ? "" : "gap-2 px-1"}`}>
 			{minimal ? <Tooltip label={t("navigation.expandMenu")} placement="right">{toggleButton}</Tooltip> : toggleButton}
-			{!minimal && <Link href={href} className="flex min-w-0 items-center gap-3"><img src={branding.iconUrl} height={32} width={32} alt="" /><span className="truncate text-lg font-semibold text-neutral-800">{label ?? branding.appName}</span></Link>}
+			{!minimal && <Link href={href} className="flex min-w-0 items-center gap-3"><img src={logoSrc} height={32} width={32} alt="" /><span className="truncate text-lg font-semibold text-neutral-800">{label ?? branding.appName}</span></Link>}
 		</div>
 	);
 }

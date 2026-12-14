@@ -99,7 +99,20 @@ async function getHandler(request: Request) {
 	else conditions.push(isNull(driveItems.parentId));
 	if (typeFilter) conditions.push(typeFilter);
 	const rows = await db.select().from(driveItems).where(and(...conditions)).orderBy(desc(driveItems.updatedAt)).limit(query ? 200 : 1000);
-	return respond(await toDriveItemDtos(db, rows, user.id), { role: "owner" });
+	// Hide Shared Drive root folders from My Drive root so they only appear in the Shared Drives section.
+	let visibleRows = rows;
+	if (!query) {
+		try {
+			const { results: sharedDrives } = await env.DB.prepare(`SELECT id FROM ep_shared_drives`).all<{ id: string }>();
+			const sharedDriveIds = new Set((sharedDrives ?? []).map((d) => d.id));
+			if (sharedDriveIds.size > 0) {
+				visibleRows = rows.filter((row) => !sharedDriveIds.has(row.id));
+			}
+		} catch {
+			// ep_shared_drives table may not exist yet.
+		}
+	}
+	return respond(await toDriveItemDtos(db, visibleRows, user.id), { role: "owner" });
 }
 
 async function trimToSharedRoot(db: Parameters<typeof getDriveRole>[0], userId: string, chain: Awaited<ReturnType<typeof getDriveChain>>) {

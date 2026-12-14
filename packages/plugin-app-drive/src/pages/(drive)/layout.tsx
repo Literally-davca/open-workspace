@@ -26,11 +26,11 @@ function DriveFrame({ children }: { children: React.ReactNode }) {
 	const assistant = useAssistantPanel();
 	// Same grid and sidebar width as the dashboard, so the menu and the search line up and resizing carries over.
 	return (
-		<div className="safe-area grid h-dvh grid-cols-[minmax(0,1fr)] overflow-hidden bg-[#f6f8fc] transition-[grid-template-columns] md:grid-cols-[var(--sidebar-width)_minmax(0,1fr)]" style={{ transitionDuration: "var(--sidebar-transition-duration)" }}>
+		<div className="safe-area grid h-dvh grid-cols-[minmax(0,1fr)] overflow-hidden bg-[#f6f8fc] transition-[grid-template-columns] md:grid-cols-[var(--sidebar-width)_minmax(0,1fr)] lg:pr-12" style={{ transitionDuration: "var(--sidebar-transition-duration)" }}>
 			<SkipToContent />
 			<SidebarAside>
 				<div className="flex h-full min-h-0 flex-col">
-					<div className="shrink-0 px-3 pt-4"><SidebarHeader href="/inbox" /></div>
+					<div className="shrink-0 px-3 pt-4"><SidebarHeader href="/drive" icon="/icons/apps/drive.svg" label="Drive" /></div>
 					<Suspense fallback={null}><DriveNav onNavigate={mobile ? toggle : undefined} /></Suspense>
 				</div>
 				<SidebarResizeBoundary />

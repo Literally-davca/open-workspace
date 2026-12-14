@@ -44,20 +44,20 @@
 }
 
 .dark {
-	--background: oklch(0.14 0.012 var(--ep-hue));
-	--foreground: oklch(0.95 0.008 var(--ep-hue));
-	--card: oklch(0.175 0.013 var(--ep-hue));
-	--muted: oklch(0.21 0.014 var(--ep-hue));
+	--background: #1b1b1b;
+	--foreground: #e3e3e3;
+	--card: #131314;
+	--muted: #202124;
 	--border: oklch(0.98 0.005 var(--ep-hue) / 0.12);
-	--ep-bg-shell: var(--background);
-	--ep-bg-canvas: var(--card);
-	--ep-surface-1: oklch(0.21 0.014 var(--ep-hue));
-	--ep-surface-2: oklch(0.25 0.016 var(--ep-hue));
-	--ep-ink: var(--foreground);
-	--ep-ink-muted: oklch(0.68 0.014 var(--ep-hue));
+	--ep-bg-shell: #1b1b1b;
+	--ep-bg-canvas: #131314;
+	--ep-surface-1: #202124;
+	--ep-surface-2: #282a2c;
+	--ep-ink: #e3e3e3;
+	--ep-ink-muted: #9aa0a6;
 	--ep-border-subtle: oklch(0.98 0.005 var(--ep-hue) / 0.09);
 	--ep-border-strong: oklch(0.98 0.005 var(--ep-hue) / 0.18);
-	--ep-accent-soft: oklch(0.26 0.05 var(--ep-hue));
+	--ep-accent-soft: #004a77;
 }
 
 code, pre, kbd, .font-mono {
@@ -440,19 +440,19 @@ button {
    instead of dimming it. */
 .dark {
 	color-scheme: dark;
-	--background: oklch(0.14 0.012 var(--ep-hue));
-	--foreground: oklch(0.95 0.008 var(--ep-hue));
-	--card: oklch(0.175 0.013 var(--ep-hue));
-	--muted: oklch(0.21 0.014 var(--ep-hue));
+	--background: #1b1b1b;
+	--foreground: #e3e3e3;
+	--card: #131314;
+	--muted: #202124;
 	--border: oklch(0.98 0.005 var(--ep-hue) / 0.12);
-	--primary: oklch(0.74 0.14 var(--ep-hue));
-	--primary-foreground: oklch(0.15 0.014 var(--ep-hue));
-	--color-white: #292a2d;
+	--primary: #a8c7fa;
+	--primary-foreground: #062e6f;
+	--color-white: #1e1f20;
 	--color-black: #000;
-	--color-neutral-50: #303134;
-	--color-neutral-100: #35363a;
-	--color-neutral-200: #3c4043;
-	--color-neutral-300: #5f6368;
+	--color-neutral-50: #202124;
+	--color-neutral-100: #282a2c;
+	--color-neutral-200: #333537;
+	--color-neutral-300: #444746;
 	--color-neutral-400: #9aa0a6;
 	--color-neutral-500: #a8aeb4;
 	--color-neutral-600: #bdc1c6;
@@ -504,8 +504,8 @@ button {
 	--color-slate-800: #e8eaed;
 	--color-slate-900: #f1f3f4;
 	--color-slate-950: #ffffff;
-	--color-blue-50: #2c3d57;
-	--color-blue-100: #33486a;
+	--color-blue-50: #003b5c;
+	--color-blue-100: #004a77;
 	--color-blue-200: oklch(42.4% 0.199 265.638);
 	--color-blue-300: oklch(48.8% 0.243 264.376);
 	--color-blue-400: oklch(54.6% 0.245 262.881);
@@ -513,7 +513,7 @@ button {
 	--color-blue-600: oklch(70.7% 0.165 254.624);
 	--color-blue-700: oklch(80.9% 0.105 251.813);
 	--color-blue-800: oklch(88.2% 0.059 254.128);
-	--color-blue-900: oklch(93.2% 0.032 255.585);
+	--color-blue-900: #c2e7ff;
 	--color-blue-950: oklch(97% 0.014 254.604);
 	--color-red-50: oklch(25.8% 0.092 26.042);
 	--color-red-100: oklch(39.6% 0.141 25.723);

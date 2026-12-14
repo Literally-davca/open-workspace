@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
-import { AppsMenu } from "@/components/apps-menu";
+import { WorkspaceAppControls } from "@/components/workspace/workspace-app-controls";
 import { WORKSPACE_APP_ICONS } from "@/lib/apps/workspace-icons";
 
 function generateRoomCode(): string {
@@ -27,12 +27,12 @@ export default function MeetLobbyPage() {
 
 	return (
 		<div className="min-h-dvh bg-[#f8f9fa] text-neutral-900">
-			<header className="flex h-16 items-center justify-between border-b border-neutral-200 bg-white px-4 sm:px-6">
+			<header className="flex h-16 items-center justify-between border-b border-line bg-surface px-4 sm:px-6 lg:pr-14">
 				<Link href="/launch" className="flex items-center gap-2.5">
 					<img src={WORKSPACE_APP_ICONS.meet} alt="" className="h-9 w-9" />
-					<span className="text-xl font-medium tracking-tight text-neutral-800">Meet</span>
+					<span className="text-xl font-medium tracking-tight">Meet</span>
 				</Link>
-				<AppsMenu user={null} />
+				<WorkspaceAppControls />
 			</header>
 
 			<main className="mx-auto flex max-w-4xl flex-col items-center justify-center px-4 py-20 text-center">

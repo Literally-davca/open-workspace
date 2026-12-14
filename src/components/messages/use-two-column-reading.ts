@@ -1,18 +1,18 @@
 import { useCallback, useLayoutEffect, useState } from "react";
 
-const STORAGE_KEY = "mailflare-two-column-reading";
+const STORAGE_KEY = "open-workspace:two-column-reading-v2";
 const CHANGE_EVENT = "mailflare:two-column-reading-changed";
 
 function readStored() {
 	try {
-		return localStorage.getItem(STORAGE_KEY) !== "off";
+		return localStorage.getItem(STORAGE_KEY) === "on";
 	} catch {
-		return true;
+		return false;
 	}
 }
 
 export function useTwoColumnReading(): [boolean, (enabled: boolean) => void] {
-	const [enabled, setEnabled] = useState(true);
+	const [enabled, setEnabled] = useState(false);
 
 	useLayoutEffect(() => {
 		const sync = () => setEnabled(readStored());

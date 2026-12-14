@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
 import { Plus, Search, Trash2 } from "@/components/icons";
-import { AppsMenu } from "@/components/apps-menu";
+import { WorkspaceAppControls } from "@/components/workspace/workspace-app-controls";
 import { WORKSPACE_APP_ICONS } from "@/lib/apps/workspace-icons";
 import { authFetch } from "@/lib/auth/client";
 import type { WorkspaceFileKind } from "@/lib/workspace/files";
@@ -158,7 +158,7 @@ export function WorkspaceHub({ kind }: { kind: WorkspaceFileKind }) {
 
 	return (
 		<div className="min-h-dvh bg-canvas text-fg">
-			<header className="sticky top-0 z-20 flex h-16 items-center justify-between gap-4 border-b border-line bg-surface px-4 sm:px-6">
+			<header className="sticky top-0 z-20 flex h-16 items-center justify-between gap-4 border-b border-line bg-surface px-4 sm:px-6 lg:pr-14">
 				<div className="flex items-center gap-3">
 					<Link href="/launch" className="flex items-center gap-2.5">
 						<img src={cfg.icon} alt="" className="h-9 w-9" />
@@ -183,7 +183,7 @@ export function WorkspaceHub({ kind }: { kind: WorkspaceFileKind }) {
 					>
 						Drive
 					</Link>
-					<AppsMenu user={null} />
+					<WorkspaceAppControls />
 				</div>
 			</header>
 

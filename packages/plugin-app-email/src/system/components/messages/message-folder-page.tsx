@@ -35,6 +35,7 @@ import { dispatchMessageCountsDelta, toggleMessageStar } from "./message-list-ro
 import { useMessageNavigation } from "./message-navigation";
 import { rememberOpenedUnreadMessage } from "./message-detail-navigation-utils";
 import { useConversationView } from "@mailflare/plugin-sdk/host/components/messages/use-conversation-view";
+import { useTwoColumnReading } from "@mailflare/plugin-sdk/host/components/messages/use-two-column-reading";
 import { PluginListIndicators } from "../../plugins/list-indicators";
 import { MessageNotesPopover, NoteBadge } from "./message-notes-popover";
 import { LabelChips } from "../labels/label-chips";
@@ -449,6 +450,8 @@ export function MessageFolderPage({
 		Array<{ id: string; read: boolean }>
 	>([]);
 	const [internalUnreadOnly, setInternalUnreadOnly] = useState(false);
+	const [twoColumnReading, setTwoColumnReading] = useTwoColumnReading();
+	const [inboxCategory, setInboxCategory] = useState<"primary" | "social" | "updates">("primary");
 	const [pendingBulkAction, setPendingBulkAction] = useState(false);
 	const [emptyingFolder, setEmptyingFolder] = useState(false);
 	const [actionError, setActionError] = useState<string | null>(null);
@@ -821,6 +824,14 @@ export function MessageFolderPage({
 				</div>
 				{(selectedIds.length === 0 || compact) && (
 					<div className="flex shrink-0 items-center gap-1 pl-2 text-neutral-500">
+						<button
+							type="button"
+							onClick={() => setTwoColumnReading(!twoColumnReading)}
+							title={twoColumnReading ? "Switch to full-width list" : "Enable split reading pane"}
+							className="hidden whitespace-nowrap rounded-full border border-neutral-200 px-2.5 py-0.5 text-[11px] font-medium text-neutral-600 transition-colors hover:bg-neutral-100 md:inline-flex"
+						>
+							{twoColumnReading ? "Full width" : "Split view"}
+						</button>
 						{!(isLoading && messageTotal === 0) && (
 							<span className="text-xs text-neutral-500 whitespace-nowrap">
 								{messageTotal === 1 ? t("list.totalOne") : t("list.total", { total: messageTotal })}
@@ -889,6 +900,25 @@ export function MessageFolderPage({
 					</div>
 				)}
 			</div>
+
+			{config.folder === "inbox" && !config.folderId && !config.labelId && !compact && (
+				<div className="flex shrink-0 items-center gap-1 border-b border-neutral-200 px-4 text-xs font-medium">
+					{(["primary", "social", "updates"] as const).map((cat) => (
+						<button
+							key={cat}
+							type="button"
+							onClick={() => setInboxCategory(cat)}
+							className={`relative px-4 py-2.5 capitalize transition-colors ${
+								inboxCategory === cat
+									? "text-blue-600 after:absolute after:inset-x-2 after:bottom-0 after:h-0.5 after:rounded-full after:bg-blue-600"
+									: "text-neutral-500 hover:bg-neutral-100/70 hover:text-neutral-800"
+							}`}
+						>
+							{cat}
+						</button>
+					))}
+				</div>
+			)}
 
 			{actionError && (
 				<p role="alert" className="shrink-0 border-b border-red-100 bg-red-50 px-6 py-2 text-sm font-medium text-red-700">

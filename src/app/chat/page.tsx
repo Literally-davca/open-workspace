@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import { Plus, Trash2 } from "@/components/icons";
-import { AppsMenu } from "@/components/apps-menu";
+import { WorkspaceAppControls } from "@/components/workspace/workspace-app-controls";
 import { WORKSPACE_APP_ICONS } from "@/lib/apps/workspace-icons";
 import { authFetch } from "@/lib/auth/client";
 
@@ -112,7 +112,7 @@ export default function WorkspaceChatPage() {
 
 	return (
 		<div className="flex h-dvh flex-col bg-[#f8f9fa] text-neutral-900">
-			<header className="flex h-14 shrink-0 items-center justify-between border-b border-neutral-200 bg-white px-4">
+			<header className="flex h-14 shrink-0 items-center justify-between border-b border-line bg-surface px-4 lg:pr-14">
 				<div className="flex items-center gap-2.5">
 					<button
 						type="button"
@@ -128,7 +128,7 @@ export default function WorkspaceChatPage() {
 						<span className="text-lg font-medium tracking-tight">Chat</span>
 					</Link>
 				</div>
-				<AppsMenu user={null} />
+				<WorkspaceAppControls />
 			</header>
 
 			<div className="relative flex min-h-0 flex-1 lg:pr-11">

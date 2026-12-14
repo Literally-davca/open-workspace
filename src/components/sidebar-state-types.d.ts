@@ -20,6 +20,7 @@ export type SidebarProviderProps = {
 export type SidebarHeaderProps = {
 	href: string;
 	label?: string;
+	icon?: string;
 };
 
 export type SidebarScaffoldProps = {

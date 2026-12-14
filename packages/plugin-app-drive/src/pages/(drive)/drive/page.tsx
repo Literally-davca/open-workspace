@@ -68,6 +68,9 @@ export default function DrivePage() {
 	const [preview, setPreview] = useState<DriveItemDto | null>(null);
 	const [sharing, setSharing] = useState<DriveItemDto | null>(null);
 	const [naming, setNaming] = useState<{ mode: "create" | "rename"; item?: DriveItemDto; value: string } | null>(null);
+	const [viewMode, setViewMode] = useState<"list" | "grid">("list");
+	const [modifiedFilter, setModifiedFilter] = useState<"any" | "today" | "week" | "month">("any");
+	const [ownerFilter, setOwnerFilter] = useState<"any" | "me" | "others">("any");
 	const [starredIds, setStarredIds] = useState<Set<string>>(new Set());
 	const [inspecting, setInspecting] = useState<DriveItemDto | null>(null);
 	const [versions, setVersions] = useState<{ id: string; versionNumber: number; size: number; createdAt: number }[]>([]);
@@ -347,7 +350,21 @@ export default function DrivePage() {
 		router.push(`/drive${search.size ? `?${search}` : ""}`);
 	}
 
-	const sorted = useMemo(() => sortDriveItems(items, sortKey, ascending), [items, sortKey, ascending]);
+	const filteredItems = useMemo(() => {
+		const now = Date.now();
+		return items.filter((item) => {
+			if (ownerFilter === "me" && item.role !== "owner") return false;
+			if (ownerFilter === "others" && item.role === "owner") return false;
+			if (modifiedFilter !== "any") {
+				const ageMs = now - new Date(item.updatedAt).getTime();
+				if (modifiedFilter === "today" && ageMs > 24 * 60 * 60 * 1000) return false;
+				if (modifiedFilter === "week" && ageMs > 7 * 24 * 60 * 60 * 1000) return false;
+				if (modifiedFilter === "month" && ageMs > 30 * 24 * 60 * 60 * 1000) return false;
+			}
+			return true;
+		});
+	}, [items, modifiedFilter, ownerFilter]);
+	const sorted = useMemo(() => sortDriveItems(filteredItems, sortKey, ascending), [filteredItems, sortKey, ascending]);
 	// Attachments can only be selected when the user may delete them.
 	const selectable = useMemo(() => sorted.filter((item) => (item.source ? item.source.canDelete : canEditDrive(item.role))), [sorted]);
 	const selectableIds = useMemo(() => new Set(selectable.map((item) => item.id)), [selectable]);
@@ -402,13 +419,66 @@ export default function DrivePage() {
 							</span>
 						)}
 					</div>
-					<div className="flex items-center gap-2">
+					<div className="flex flex-wrap items-center gap-2">
 						{selectedItems.length > 0 && <DriveBulkActions selected={selectedItems} trashView={view === "trash"} onDone={() => { setSelectedIds(new Set()); void refresh(); }} />}
 						<DriveTypeFilter value={types} onChange={setTypes} />
+						<select
+							aria-label="Filter by modified date"
+							value={modifiedFilter}
+							onChange={(e) => setModifiedFilter(e.target.value as "any" | "today" | "week" | "month")}
+							className="h-8 rounded-full border border-neutral-200 bg-white px-3 text-xs font-medium text-neutral-700 outline-none hover:bg-neutral-50"
+						>
+							<option value="any">Modified</option>
+							<option value="today">Today</option>
+							<option value="week">Last 7 days</option>
+							<option value="month">Last 30 days</option>
+						</select>
+						<select
+							aria-label="Filter by owner"
+							value={ownerFilter}
+							onChange={(e) => setOwnerFilter(e.target.value as "any" | "me" | "others")}
+							className="h-8 rounded-full border border-neutral-200 bg-white px-3 text-xs font-medium text-neutral-700 outline-none hover:bg-neutral-50"
+						>
+							<option value="any">People</option>
+							<option value="me">Owned by me</option>
+							<option value="others">Shared by others</option>
+						</select>
+						<div className="inline-flex items-center overflow-hidden rounded-full border border-neutral-200 bg-white text-xs font-medium">
+							<button
+								type="button"
+								onClick={() => setViewMode("list")}
+								aria-pressed={viewMode === "list"}
+								className={`px-3 py-1 transition-colors ${viewMode === "list" ? "bg-blue-100 text-blue-900" : "text-neutral-600 hover:bg-neutral-100"}`}
+							>
+								List
+							</button>
+							<button
+								type="button"
+								onClick={() => setViewMode("grid")}
+								aria-pressed={viewMode === "grid"}
+								className={`px-3 py-1 transition-colors ${viewMode === "grid" ? "bg-blue-100 text-blue-900" : "text-neutral-600 hover:bg-neutral-100"}`}
+							>
+								Grid
+							</button>
+						</div>
+						<button
+							type="button"
+							title="View details, versions & activity"
+							aria-label="View details"
+							onClick={() => {
+								const target = selectedItems[0] ?? sorted[0];
+								if (target) void openDetails(target);
+								else toast("Select a file to view details");
+							}}
+							className="flex h-8 w-8 items-center justify-center rounded-full border border-neutral-200 bg-white text-xs font-semibold text-neutral-700 hover:bg-neutral-100"
+						>
+							i
+						</button>
 					</div>
 				</div>
 				{view === "my" && !folder && !query && <DrivePendingUploads onChanged={() => void refresh()} />}
 				{view === "trash" && !folder && <p className="shrink-0 border-b border-neutral-200 bg-neutral-50 px-5 py-2 text-xs text-neutral-600">{t("drive.trashNotice", { days: 30 })}</p>}
+				{viewMode === "list" && (
 				<div style={gridStyle} className="grid shrink-0 grid-cols-[2rem_minmax(0,1fr)_2.5rem] items-center gap-x-4 border-b border-neutral-200 px-5 py-2 text-sm md:grid-cols-[var(--drive-columns)]">
 					<Checkbox ref={selectAllRef} checked={allSelected} onChange={() => setSelectedIds(allSelected ? new Set() : new Set(selectable.map((item) => item.id)))} disabled={selectable.length === 0} aria-label={t("drive.selectAll")} className="ml-1" />
 					<span className="min-w-0 pl-7">{headerButton("name", t("drive.name"))}</span>
@@ -417,7 +487,8 @@ export default function DrivePage() {
 					<span className="relative hidden min-w-0 md:block">{headerButton("size", t("drive.fileSize"))}<ColumnResizeHandle column="size" width={columns.widths.size} onResize={columns.resize} label={t("drive.fileSize")} /></span>
 					<span />
 				</div>
-				<div role={!failed && !loading && sorted.length > 0 ? "list" : undefined} aria-label={!failed && !loading && sorted.length > 0 ? t("drive.title") : undefined} className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-2 space-y-px pt-px">
+				)}
+				<div role={!failed && !loading && sorted.length > 0 ? "list" : undefined} aria-label={!failed && !loading && sorted.length > 0 ? t("drive.title") : undefined} className={viewMode === "grid" ? "min-h-0 flex-1 overflow-y-auto overscroll-contain p-4" : "min-h-0 flex-1 overflow-y-auto overscroll-contain px-2 space-y-px pt-px"}>
 					{failed ? <p className="p-8 text-center text-sm text-neutral-500">{t("drive.loadFailed")}</p>
 						: loading ? Array.from({ length: 8 }, (_, index) => (
 							<div key={index} aria-hidden="true" style={gridStyle} className="grid grid-cols-[2rem_minmax(0,1fr)_2.5rem] items-center gap-x-4 px-3 py-3.5 md:grid-cols-[var(--drive-columns)]">
@@ -430,6 +501,38 @@ export default function DrivePage() {
 							</div>
 						))
 							: sorted.length === 0 ? <p className="p-12 text-center text-sm text-neutral-500">{emptyText}</p>
+								: viewMode === "grid" ? (
+									<div className="grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-4 xl:grid-cols-5">
+										{sorted.map((item) => {
+											const { Icon, className } = driveIconFor(item);
+											return (
+												<div
+													key={item.id}
+													role="listitem"
+													onClick={() => open(item)}
+													className={clsx(
+														"group flex cursor-pointer flex-col justify-between rounded-2xl border p-3.5 transition-[transform,box-shadow,border-color] duration-150 ease-[var(--ep-ease-out)] [@media(hover:hover)]:hover:-translate-y-0.5 [@media(hover:hover)]:hover:shadow-md",
+														selectedIds.has(item.id) ? "border-blue-500 bg-blue-50" : "border-neutral-200 bg-white hover:border-neutral-300",
+													)}
+												>
+													<div className="flex items-center justify-between gap-2">
+														<Icon size={20} className={clsx("shrink-0", className)} fill="currentColor" stroke="transparent" />
+														<div className="flex items-center gap-1" onClick={(e) => e.stopPropagation()}>
+															{starredIds.has(item.id) && <Star size={12} className="fill-amber-400 text-amber-500" />}
+															<Checkbox checked={selectedIds.has(item.id)} onChange={() => toggleItem(item.id)} disabled={!selectableIds.has(item.id)} aria-label={t("drive.selectItem", { name: item.name })} />
+														</div>
+													</div>
+													<div className="mt-4">
+														<p className="truncate text-sm font-medium text-neutral-900">{item.name}</p>
+														<p className="mt-0.5 text-[11px] text-neutral-500">
+															{dateFormat.format(new Date(item.updatedAt))} {item.kind === "file" ? `· ${formatDriveSize(item.size)}` : ""}
+														</p>
+													</div>
+												</div>
+											);
+										})}
+									</div>
+								)
 								: sorted.map((item) => {
 									const { Icon, className } = driveIconFor(item);
 									// Only the owner's own folders take drops, matching what the move endpoint allows.
