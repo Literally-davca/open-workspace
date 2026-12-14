@@ -9,6 +9,7 @@ import { getPublicOrigin } from "@/lib/auth/oidc";
 import { getDriveItem, getDriveRole } from "@/lib/drive/access";
 import { createWopiToken, getCollaboraUrl } from "@/lib/drive/collabora";
 import { canEditDrive, driveObjectKey } from "@/lib/drive/utils";
+import { recordDriveVersion } from "@/lib/drive/versions";
 import { readJsonBody } from "@/lib/http/request";
 import { classifyDriveFile } from "@/lib/workspace/files";
 
@@ -115,6 +116,13 @@ export async function PUT(request: Request, { params }: Params) {
 		const bytes = new TextEncoder().encode(parsed.data.content);
 		await env.BUCKET.put(key, bytes, { httpMetadata: { contentType: item.contentType } });
 		nextSize = bytes.byteLength;
+		await recordDriveVersion(env.DB, env.BUCKET, {
+			itemId: item.id,
+			bytes,
+			contentType: item.contentType,
+			createdBy: user.id,
+			message: parsed.data.name && parsed.data.name !== item.name ? `Renamed & saved (${parsed.data.name})` : "Saved version",
+		}).catch(() => {});
 	}
 
 	await db

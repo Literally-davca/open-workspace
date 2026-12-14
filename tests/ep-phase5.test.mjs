@@ -8,6 +8,7 @@ import { isFeatureEnabled } from "../src/lib/features/ep-features.ts";
 import { resolveWorkspaceAppIcon, WORKSPACE_APP_ICONS } from "../src/lib/apps/workspace-icons.ts";
 import { BUILTIN_TEMPLATES, classifyDriveFile, workspaceFileUrl } from "../src/lib/workspace/files.ts";
 import { parseWorkspaceSearchQuery } from "../src/lib/workspace/search-query.ts";
+import { blobStorageKey, computeBlobHash } from "../src/lib/drive/versions.ts";
 
 test("Collabora WOPI tokens sign, verify, reject tampering, and sanitize file IDs", () => {
 	const env = { WOPI_SECRET: "test-wopi-secret-xyz" };
@@ -104,4 +105,14 @@ test("all 12 vendored AGPL-3.0 plugins exist in packages/ with LICENSE files", (
 		assert.ok(fs.existsSync(path.join(dir, "package.json")), `Missing package.json in plugin-${id}`);
 		assert.ok(fs.existsSync(path.join(dir, "LICENSE")), `Missing LICENSE in plugin-${id}`);
 	}
+});
+
+test("git-style Drive version hashing is deterministic and content-addressed", () => {
+	const h1 = computeBlobHash("hello workspace");
+	const h2 = computeBlobHash("hello workspace");
+	const h3 = computeBlobHash("hello workspace v2");
+	assert.equal(h1, h2);
+	assert.notEqual(h1, h3);
+	assert.equal(h1.length, 64);
+	assert.equal(blobStorageKey(h1), `drive-blobs/${h1.slice(0, 2)}/${h1}`);
 });

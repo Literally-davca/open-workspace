@@ -1,4 +1,4 @@
-import { and, desc, eq, isNotNull, isNull, or } from "drizzle-orm";
+import { and, desc, eq, inArray, isNotNull, isNull, or } from "drizzle-orm";
 import { NextResponse } from "next/server";
 import { driveItems, driveShares } from "@mailflare/plugin-sdk/host/db/schema";
 import { newId } from "@mailflare/plugin-sdk/host/lib/ids";
@@ -50,6 +50,36 @@ async function getHandler(request: Request) {
 		const roles = new Map(rows.map((row) => [row.item.id, row.role as DriveRole]));
 		const visible = await withoutTrashedAncestors(db, rows.map((row) => row.item));
 		return respond(await toDriveItemDtos(db, visible, user.id, (row) => roles.get(row.id) ?? "view"), { role: "view" });
+	}
+
+	if (view === "recent") {
+		const rows = await db
+			.select()
+			.from(driveItems)
+			.where(and(eq(driveItems.ownerId, user.id), eq(driveItems.kind, "file"), isNull(driveItems.trashedAt), isNull(driveItems.uploadId), typeFilter))
+			.orderBy(desc(driveItems.updatedAt))
+			.limit(100);
+		return respond(await toDriveItemDtos(db, await withoutTrashedAncestors(db, rows), user.id), { role: "owner" });
+	}
+
+	if (view === "starred") {
+		let starredIds: string[] = [];
+		try {
+			const { results } = await env.DB
+				.prepare(`SELECT item_id FROM ep_drive_stars WHERE user_id = ? ORDER BY created_at DESC LIMIT 200`)
+				.bind(user.id)
+				.all<{ item_id: string }>();
+			starredIds = (results ?? []).map((r) => r.item_id);
+		} catch {
+			starredIds = [];
+		}
+		if (!starredIds.length) return respond([], { role: "owner" });
+		const rows = await db
+			.select()
+			.from(driveItems)
+			.where(and(inArray(driveItems.id, starredIds), isNull(driveItems.trashedAt), isNull(driveItems.uploadId), typeFilter))
+			.orderBy(desc(driveItems.updatedAt));
+		return respond(await toDriveItemDtos(db, await withoutTrashedAncestors(db, rows), user.id), { role: "owner" });
 	}
 
 	if (view === "trash") {

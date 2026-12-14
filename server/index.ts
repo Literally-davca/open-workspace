@@ -11,6 +11,7 @@ import { processOutboundQueue, type OutboundQueueMessage } from "@/lib/email/sen
 import { processWebhookRetry, type WebhookRetryMessage } from "@/lib/email/webhooks";
 import { processImportJob } from "@/lib/import/jobs";
 import { handleDavRequest, isDavPath } from "@/lib/dav/handler";
+import { handleDriveWebDavRequest, isDriveWebDavPath } from "@/lib/drive/webdav";
 import { guardMtaStsHost, hostnameOf, isMtaStsHost } from "@/lib/deliverability/mta-sts";
 import { applyPendingMigrations } from "@/lib/migrations/service";
 import { processPluginJob } from "@/lib/plugins/host";
@@ -102,8 +103,9 @@ async function main() {
 		delete request.headers["x-mailflare-client-ip"];
 		if (clientIp) request.headers["x-mailflare-client-ip"] = clientIp;
 		const parsedUrl = parse(request.url ?? "/", true);
-		// CalDAV/CardDAV: PROPFIND and REPORT cannot be Next route handlers, so they are served before Next.
+		// CalDAV/CardDAV & Drive WebDAV: PROPFIND/MKCOL cannot be Next route handlers, so they are served before Next.
 		if (isDavPath(parsedUrl.pathname ?? "")) return void serveFetch(handleDavRequest, request, response, env);
+		if (isDriveWebDavPath(parsedUrl.pathname ?? "")) return void serveFetch(handleDriveWebDavRequest, request, response, env);
 		void handle(request, response, parsedUrl);
 	});
 

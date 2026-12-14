@@ -6,7 +6,7 @@ import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import clsx from "clsx";
 import * as DropdownMenu from "@radix-ui/react-dropdown-menu";
 import toast from "react-hot-toast";
-import { ChevronRight, Folder, FolderPlus, Server, Paperclip, Plus, Trash2, UploadCloud, UsersRound } from "@mailflare/plugin-sdk/host/components/icons";
+import { ChevronRight, Clock, Folder, FolderPlus, Server, Paperclip, Plus, Star, Trash2, UploadCloud, UsersRound } from "@mailflare/plugin-sdk/host/components/icons";
 import { useLanguage } from "@mailflare/plugin-sdk/host/components/language-provider";
 import { Button } from "@mailflare/plugin-sdk/host/components/ui/button";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@mailflare/plugin-sdk/host/components/ui/dialog";
@@ -236,8 +236,10 @@ export function DriveNav({ onNavigate }: { onNavigate?: () => void }) {
 	const dropHighlight = "bg-blue-100 text-blue-900 ring-2 ring-inset ring-blue-500";
 	const links = [
 		{ key: "my", href: "/drive", label: t("drive.myDrive"), icon: Server },
-		{ key: "attachments", href: "/drive?view=attachments", label: t("drive.attachments"), icon: Paperclip },
+		{ key: "recent", href: "/drive?view=recent", label: "Recent", icon: Clock },
+		{ key: "starred", href: "/drive?view=starred", label: "Starred", icon: Star },
 		{ key: "shared", href: "/drive?view=shared", label: t("drive.sharedWithMe"), icon: UsersRound },
+		{ key: "attachments", href: "/drive?view=attachments", label: t("drive.attachments"), icon: Paperclip },
 		{ key: "trash", href: "/drive?view=trash", label: t("drive.trash"), icon: Trash2 },
 	];
 	const percent = storage?.limit ? Math.min(100, Math.round((storage.used / storage.limit) * 100)) : 0;
