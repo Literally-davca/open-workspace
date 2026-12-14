@@ -3,7 +3,7 @@ import { getEnv } from "@/lib/cloudflare";
 import {
 	createOidcTransaction,
 	discoverOidc,
-	getOidcConfig,
+	getEffectiveOidcConfig,
 	getOidcRedirectUri,
 	OIDC_TX_COOKIE,
 	sealOidcTransaction,
@@ -11,7 +11,7 @@ import {
 
 export async function GET(request: Request) {
 	const env = getEnv();
-	const config = getOidcConfig(env);
+	const config = await getEffectiveOidcConfig(env);
 	if (!config.enabled) {
 		return NextResponse.json({ error: "OIDC sign-in is not enabled" }, { status: 404 });
 	}
@@ -21,7 +21,7 @@ export async function GET(request: Request) {
 		const url = new URL(request.url);
 		const returnTo = url.searchParams.get("returnTo") ?? "/";
 		const { tx, codeChallenge } = createOidcTransaction(returnTo);
-		const redirectUri = getOidcRedirectUri(env, request.url);
+		const redirectUri = getOidcRedirectUri(env, request);
 
 		const authUrl = new URL(discovery.authorization_endpoint);
 		authUrl.searchParams.set("response_type", "code");

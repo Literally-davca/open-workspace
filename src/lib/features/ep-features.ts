@@ -9,7 +9,9 @@ export type EpFeatureKey =
 	| "docs"
 	| "sheets"
 	| "converter"
-	| "caldav";
+	| "collabora"
+	| "caldav"
+	| "registrationLocked";
 
 export type FeatureFlagState = {
 	key: EpFeatureKey;
@@ -28,7 +30,9 @@ const FEATURE_SPECS: Record<EpFeatureKey, { envVar: string; defaultEnabled: bool
 	docs: { envVar: "FEATURE_DOCS", defaultEnabled: true },
 	sheets: { envVar: "FEATURE_SHEETS", defaultEnabled: true },
 	converter: { envVar: "FEATURE_CONVERTER", defaultEnabled: true },
+	collabora: { envVar: "FEATURE_COLLABORA", defaultEnabled: false },
 	caldav: { envVar: "FEATURE_CALDAV", defaultEnabled: true },
+	registrationLocked: { envVar: "FEATURE_REGISTRATION_LOCKED", defaultEnabled: false },
 };
 
 export const EP_FEATURE_KEYS = Object.keys(FEATURE_SPECS) as EpFeatureKey[];

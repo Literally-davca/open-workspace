@@ -4,6 +4,7 @@ import { AuthGuard } from "@/components/auth/auth-guard";
 import { SESSION_COOKIE, getUserFromSession } from "@/lib/auth/session";
 import { hasAdminAccount } from "@/lib/auth/setup";
 import { getEnv } from "@/lib/cloudflare";
+import { isFeatureEnabled } from "@/lib/features/ep-features";
 import { getLandingPath } from "@/lib/apps/landing";
 import { getPrimaryDomain } from "@/lib/user";
 import { OnboardingClient } from "@/app/(auth)/onboarding/onboarding-client";
@@ -13,6 +14,9 @@ export const dynamic = "force-dynamic";
 
 export default async function SetupPage() {
 	const env = getEnv();
+	if (await isFeatureEnabled("registrationLocked", env)) {
+		redirect("/login");
+	}
 	if (!(await hasAdminAccount(env))) {
 		const cookieStore = await cookies();
 		// An empty database has no sessions table yet (prepare migrates it from the

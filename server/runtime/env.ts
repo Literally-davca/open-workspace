@@ -99,7 +99,14 @@ export function createNodeRuntime(): NodeRuntime {
 		FEATURE_DOCS: optional("FEATURE_DOCS"),
 		FEATURE_SHEETS: optional("FEATURE_SHEETS"),
 		FEATURE_CONVERTER: optional("FEATURE_CONVERTER"),
+		FEATURE_COLLABORA: optional("FEATURE_COLLABORA"),
 		FEATURE_CALDAV: optional("FEATURE_CALDAV"),
+		FEATURE_REGISTRATION_LOCKED: optional("FEATURE_REGISTRATION_LOCKED"),
+		COLLABORA_URL: optional("COLLABORA_URL"),
+		WOPI_SECRET: optional("WOPI_SECRET"),
+		IMAP_PORT: optional("IMAP_PORT"),
+		IMAP_TLS_CERT: optional("IMAP_TLS_CERT"),
+		IMAP_TLS_KEY: optional("IMAP_TLS_KEY"),
 		// Resend provider settings (src/lib/email/outbound-provider.ts, resend-api.ts): the key fallback and a
 		// Resend-compatible API, read from env on Workers and passed through here for the Node runtime.
 		RESEND_BASE_URL: optional("RESEND_BASE_URL"),

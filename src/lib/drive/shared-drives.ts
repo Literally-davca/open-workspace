@@ -118,3 +118,43 @@ export async function listSharedDrivesForUser(db: DriveDb, userId: string, isAdm
 		members: byDrive.get(d.id) ?? [],
 	}));
 }
+
+export async function addSharedDriveMember(
+	db: DriveDb,
+	driveId: string,
+	userId: string,
+	role: SharedDriveRole = "editor",
+): Promise<SharedDriveMember> {
+	await ensureSharedDrivesTables(db);
+	const now = Date.now();
+	const existing = await db
+		.prepare(`SELECT user_id FROM ep_shared_drive_members WHERE drive_id = ? AND user_id = ? LIMIT 1`)
+		.bind(driveId, userId)
+		.first<{ user_id: string }>();
+	if (existing) {
+		await db
+			.prepare(`UPDATE ep_shared_drive_members SET role = ?, added_at = ? WHERE drive_id = ? AND user_id = ?`)
+			.bind(role, now, driveId, userId)
+			.run();
+	} else {
+		await db
+			.prepare(`INSERT INTO ep_shared_drive_members (drive_id, user_id, role, added_at) VALUES (?, ?, ?, ?)`)
+			.bind(driveId, userId, role, now)
+			.run();
+	}
+	return { userId, role, addedAt: now };
+}
+
+export async function removeSharedDriveMember(db: DriveDb, driveId: string, userId: string): Promise<void> {
+	await ensureSharedDrivesTables(db);
+	await db
+		.prepare(`DELETE FROM ep_shared_drive_members WHERE drive_id = ? AND user_id = ?`)
+		.bind(driveId, userId)
+		.run();
+}
+
+export async function deleteSharedDrive(db: DriveDb, driveId: string): Promise<void> {
+	await ensureSharedDrivesTables(db);
+	await db.prepare(`DELETE FROM ep_shared_drive_members WHERE drive_id = ?`).bind(driveId).run();
+	await db.prepare(`DELETE FROM ep_shared_drives WHERE id = ?`).bind(driveId).run();
+}

@@ -24,6 +24,7 @@ import { installPublicFetch } from "./runtime/public-fetch";
 import { applyMigrations } from "./runtime/migrate";
 import { startScheduler } from "./runtime/scheduler";
 import { startSmtpListener } from "./runtime/smtp";
+import { startImapServer } from "./runtime/imap";
 
 /**
  * The self-hosted entrypoint: one Node process serving the Next app, the
@@ -155,10 +156,27 @@ async function main() {
 			tls: process.env.SMTP_TLS_KEY && process.env.SMTP_TLS_CERT ? { keyPath: process.env.SMTP_TLS_KEY, certPath: process.env.SMTP_TLS_CERT } : null,
 		});
 	}
+	const imapPort = Number(process.env.IMAP_PORT ?? 0);
+	const imapServer = imapPort > 0
+		? startImapServer(env, {
+			port: imapPort,
+			host: process.env.IMAP_HOST,
+			hostname: process.env.MAIL_HOSTNAME,
+			tls:
+				(process.env.IMAP_TLS_KEY || process.env.SMTP_TLS_KEY) &&
+				(process.env.IMAP_TLS_CERT || process.env.SMTP_TLS_CERT)
+					? {
+						keyPath: (process.env.IMAP_TLS_KEY || process.env.SMTP_TLS_KEY)!,
+						certPath: (process.env.IMAP_TLS_CERT || process.env.SMTP_TLS_CERT)!,
+					}
+					: null,
+		})
+		: null;
 	const stopScheduler = startScheduler(env);
 
 	const shutdown = () => {
 		stopScheduler();
+		imapServer?.close();
 		runtime.inboundQueue.stop();
 		runtime.outboundQueue.stop();
 		runtime.agentQueue.stop();

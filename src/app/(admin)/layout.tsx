@@ -17,7 +17,6 @@ import { FloatingComposer } from "@/components/compose/floating-composer";
 import { MailSearchProvider } from "@/components/mail-search/mail-search-context";
 import { MailboxProvider } from "@/components/mailbox-provider";
 import { MailboxSelector } from "@/components/mailbox-selector";
-import { LicenseIndicator } from "@/components/license-indicator";
 import { AdminNav } from "@/components/admin-nav";
 import { SidebarProvider } from "@/components/sidebar-state";
 import clsx from "clsx";
@@ -37,7 +36,7 @@ const primaryOnlyPrefixes = [
   "/spam-filter",
   "/backups",
   "/branding",
-  "/licenses",
+  "/oidc",
   "/activity",
   "/audit-logs",
   "/general",
@@ -96,7 +95,6 @@ export default function DashboardLayout({
                     </Button>
                   ) : null}
                 />
-                <LicenseIndicator />
                 <div className="flex shrink-0 items-center gap-1">
                   <Suspense fallback={null}><SettingsModal /></Suspense>
                   {assistant.button}

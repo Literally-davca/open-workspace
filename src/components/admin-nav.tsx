@@ -35,7 +35,8 @@ type AdminLinkPermission = "primary" | "domains" | "users";
 
 type AdminNavLink = {
   href: string;
-  labelKey: TranslationKey;
+  labelKey?: TranslationKey;
+  label?: string;
   icon: typeof Settings;
   permission?: AdminLinkPermission;
 };
@@ -64,6 +65,7 @@ const sections: { id?: string; labelKey?: TranslationKey; links: AdminNavLink[] 
     links: [
       { href: "/general", labelKey: "admin.nav.general", icon: Settings, permission: "primary" },
       { href: "/accounts", labelKey: "admin.nav.accounts", icon: Users },
+      { href: "/oidc", label: "SSO / OIDC", icon: ShieldCheck, permission: "primary" },
       { href: "/agent", labelKey: "admin.nav.agent", icon: Bot, permission: "primary" },
       { href: "/api-keys", labelKey: "admin.nav.apiKeys", icon: KeyRound, permission: "primary" },
       { href: "/plugins", labelKey: "admin.nav.plugins", icon: Puzzle, permission: "primary" },
@@ -77,7 +79,6 @@ const sections: { id?: string; labelKey?: TranslationKey; links: AdminNavLink[] 
     labelKey: "admin.nav.product",
     links: [
       { href: "/branding", labelKey: "admin.nav.branding", icon: Palette, permission: "primary" },
-      { href: "/licenses", labelKey: "admin.nav.licenses", icon: BadgeDollarSign, permission: "primary" },
     ],
   },
 ];
@@ -121,8 +122,11 @@ export function AdminNav({ className, query }: { className?: string; query: stri
         {sections.map((section, sectionIndex) => {
           const sectionLabel = section.labelKey ? t(section.labelKey) : undefined;
           const links = section.links
-            .filter((link) => canSee(link) && matchesAdminSearch(query, link.href, [t(link.labelKey), sectionLabel ?? ""], t))
-            .map(({ labelKey, ...link }): NavLink => ({ ...link, label: t(labelKey) }));
+            .filter((link) => {
+              const label = link.label ?? (link.labelKey ? t(link.labelKey) : link.href);
+              return canSee(link) && matchesAdminSearch(query, link.href, [label, sectionLabel ?? ""], t);
+            })
+            .map(({ labelKey, label, ...link }): NavLink => ({ ...link, label: label ?? (labelKey ? t(labelKey) : link.href) }));
           if (links.length === 0) return null;
 
           return (

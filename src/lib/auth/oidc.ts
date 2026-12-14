@@ -66,10 +66,160 @@ export function getOidcConfig(env?: CloudflareEnv): OidcConfig {
 	};
 }
 
-export function getOidcRedirectUri(env: CloudflareEnv | undefined, requestUrl: string): string {
+export function getPublicOrigin(env: CloudflareEnv | undefined, request: Request): string {
 	const appUrl = readEnv(env, "APP_URL").replace(/\/+$/, "");
-	const origin = appUrl || new URL(requestUrl).origin;
-	return `${origin}/api/auth/oidc/callback`;
+	if (appUrl) return appUrl;
+	const proto = request.headers.get("x-forwarded-proto")?.split(",")[0]?.trim() || "https";
+	const host =
+		request.headers.get("x-forwarded-host")?.split(",")[0]?.trim() ||
+		request.headers.get("host")?.trim();
+	if (host && !host.startsWith("0.0.0.0")) {
+		return `${proto}://${host}`;
+	}
+	return new URL(request.url).origin;
+}
+
+export function getOidcRedirectUri(env: CloudflareEnv | undefined, request: Request): string {
+	return `${getPublicOrigin(env, request)}/api/auth/oidc/callback`;
+}
+
+async function ensureOidcSettingsTable(db: D1Database): Promise<void> {
+	await db
+		.prepare(
+			`CREATE TABLE IF NOT EXISTS ep_oidc_settings (
+				id TEXT PRIMARY KEY,
+				enabled INTEGER NOT NULL DEFAULT 0,
+				provider_name TEXT NOT NULL DEFAULT 'Authentik',
+				issuer TEXT NOT NULL DEFAULT '',
+				client_id TEXT NOT NULL DEFAULT '',
+				client_secret TEXT NOT NULL DEFAULT '',
+				scopes TEXT NOT NULL DEFAULT 'openid email profile groups',
+				admin_group TEXT NOT NULL DEFAULT 'ep-admins',
+				manager_group TEXT NOT NULL DEFAULT 'ep-managers',
+				guest_group TEXT NOT NULL DEFAULT 'ep-guests',
+				auto_provision INTEGER NOT NULL DEFAULT 1,
+				disable_local_login INTEGER NOT NULL DEFAULT 0,
+				updated_at BIGINT NOT NULL
+			)`,
+		)
+		.run();
+}
+
+export async function getEffectiveOidcConfig(env?: CloudflareEnv): Promise<OidcConfig> {
+	const envCfg = getOidcConfig(env);
+	if (!env?.DB) return envCfg;
+	try {
+		await ensureOidcSettingsTable(env.DB);
+		const row = await env.DB
+			.prepare(`SELECT * FROM ep_oidc_settings WHERE id = 'default' LIMIT 1`)
+			.first<{
+				enabled: number;
+				provider_name: string;
+				issuer: string;
+				client_id: string;
+				client_secret: string;
+				scopes: string;
+				admin_group: string;
+				manager_group: string;
+				guest_group: string;
+				auto_provision: number;
+				disable_local_login: number;
+			}>();
+		if (!row) return envCfg;
+		const issuer = (row.issuer || envCfg.issuer).replace(/\/+$/, "");
+		const clientId = row.client_id || envCfg.clientId;
+		const clientSecret = row.client_secret || envCfg.clientSecret;
+		return {
+			enabled: Boolean(row.enabled) && Boolean(issuer && clientId && clientSecret),
+			providerName: row.provider_name || envCfg.providerName,
+			issuer,
+			clientId,
+			clientSecret,
+			scopes: row.scopes || envCfg.scopes,
+			adminGroup: row.admin_group || envCfg.adminGroup,
+			managerGroup: row.manager_group || envCfg.managerGroup,
+			guestGroup: row.guest_group || envCfg.guestGroup,
+			autoProvision: Boolean(row.auto_provision),
+			disableLocalLogin: Boolean(row.disable_local_login),
+		};
+	} catch {
+		return envCfg;
+	}
+}
+
+export async function saveOidcSettings(
+	env: CloudflareEnv,
+	input: Partial<OidcConfig>,
+): Promise<OidcConfig> {
+	await ensureOidcSettingsTable(env.DB);
+	const current = await getEffectiveOidcConfig(env);
+	const merged: OidcConfig = {
+		enabled: input.enabled ?? current.enabled,
+		providerName: (input.providerName ?? current.providerName).trim() || "Authentik",
+		issuer: (input.issuer ?? current.issuer).trim().replace(/\/+$/, ""),
+		clientId: (input.clientId ?? current.clientId).trim(),
+		clientSecret: input.clientSecret && input.clientSecret.trim() ? input.clientSecret.trim() : current.clientSecret,
+		scopes: (input.scopes ?? current.scopes).trim() || "openid email profile groups",
+		adminGroup: (input.adminGroup ?? current.adminGroup).trim() || "ep-admins",
+		managerGroup: (input.managerGroup ?? current.managerGroup).trim() || "ep-managers",
+		guestGroup: (input.guestGroup ?? current.guestGroup).trim() || "ep-guests",
+		autoProvision: input.autoProvision ?? current.autoProvision,
+		disableLocalLogin: input.disableLocalLogin ?? current.disableLocalLogin,
+	};
+	const now = Date.now();
+	const existing = await env.DB
+		.prepare(`SELECT id FROM ep_oidc_settings WHERE id = 'default' LIMIT 1`)
+		.first<{ id: string }>();
+
+	if (existing) {
+		await env.DB
+			.prepare(
+				`UPDATE ep_oidc_settings
+				 SET enabled = ?, provider_name = ?, issuer = ?, client_id = ?, client_secret = ?,
+				     scopes = ?, admin_group = ?, manager_group = ?, guest_group = ?,
+				     auto_provision = ?, disable_local_login = ?, updated_at = ?
+				 WHERE id = 'default'`,
+			)
+			.bind(
+				merged.enabled ? 1 : 0,
+				merged.providerName,
+				merged.issuer,
+				merged.clientId,
+				merged.clientSecret,
+				merged.scopes,
+				merged.adminGroup,
+				merged.managerGroup,
+				merged.guestGroup,
+				merged.autoProvision ? 1 : 0,
+				merged.disableLocalLogin ? 1 : 0,
+				now,
+			)
+			.run();
+	} else {
+		await env.DB
+			.prepare(
+				`INSERT INTO ep_oidc_settings
+				 (id, enabled, provider_name, issuer, client_id, client_secret, scopes, admin_group, manager_group, guest_group, auto_provision, disable_local_login, updated_at)
+				 VALUES ('default', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+			)
+			.bind(
+				merged.enabled ? 1 : 0,
+				merged.providerName,
+				merged.issuer,
+				merged.clientId,
+				merged.clientSecret,
+				merged.scopes,
+				merged.adminGroup,
+				merged.managerGroup,
+				merged.guestGroup,
+				merged.autoProvision ? 1 : 0,
+				merged.disableLocalLogin ? 1 : 0,
+				now,
+			)
+			.run();
+	}
+
+	return getEffectiveOidcConfig(env);
 }
 
 export async function discoverOidc(issuer: string): Promise<OidcDiscovery> {
@@ -254,8 +404,8 @@ export async function resolveOrProvisionOidcUser(
 
 	const [matchedByEmail] = await db.select().from(users).where(eq(users.email, normalizedEmail)).limit(1);
 	if (matchedByEmail) {
-		if (!claims.emailVerified) {
-			throw new Error("Cannot link existing account because OIDC email is not verified");
+		if (claims.emailVerified === false) {
+			throw new Error("Cannot link existing account because OIDC email is explicitly unverified");
 		}
 		if (matchedByEmail.disabled || matchedByEmail.deletedAt) {
 			throw new Error("Account is disabled or deleted");

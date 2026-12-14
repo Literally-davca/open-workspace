@@ -22,10 +22,14 @@ import { runAccountSetup } from "@/lib/registers/account-setup";
 import { isAppAvailable } from "@/lib/apps/availability";
 import { ensureBookingUsername } from "@/lib/booking/username";
 import { clearGeneratedSetupToken, verifySetupToken } from "@/lib/setup/bootstrap-token";
+import { isFeatureEnabled } from "@/lib/features/ep-features";
 
 export async function POST(request: Request) {
 	const env = getEnv();
 	const db = getDb(env);
+	if (await isFeatureEnabled("registrationLocked", env)) {
+		return NextResponse.json({ error: "Registration is locked by administrator" }, { status: 403 });
+	}
 	if (await hasAdminAccount(env)) {
 		return NextResponse.json({ error: "Registration is closed after the first account is created" }, { status: 403 });
 	}
