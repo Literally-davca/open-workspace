@@ -6,12 +6,13 @@ import { createWopiToken, sanitizeWopiFileId, verifyWopiToken } from "../src/lib
 import { parseImapCommand } from "../server/runtime/imap-parser.ts";
 import { isFeatureEnabled } from "../src/lib/features/ep-features.ts";
 import { resolveWorkspaceAppIcon, WORKSPACE_APP_ICONS } from "../src/lib/apps/workspace-icons.ts";
-import { BUILTIN_TEMPLATES, classifyDriveFile, workspaceFileUrl } from "../src/lib/workspace/files.ts";
+import { BUILTIN_TEMPLATES, classifyDriveFile, createMinimalPptxBytes, workspaceFileUrl } from "../src/lib/workspace/files.ts";
+import { flattenMessages } from "../src/lib/i18n/flatten.ts";
 import { parseWorkspaceSearchQuery } from "../src/lib/workspace/search-query.ts";
 import { blobStorageKey, computeBlobHash } from "../src/lib/drive/versions.ts";
 import { createLiveKitToken, sanitizeRoomCode } from "../src/lib/workspace/livekit.ts";
 import { defaultEnabledModulesMap } from "../src/lib/workspace/modules.ts";
-import { decryptDriveBytes, encryptDriveBytes, isEncryptedDrivePayload, shouldEncryptDriveForUser } from "../src/lib/drive/encryption.ts";
+import { decryptDriveBytes, encryptDriveBytes, hasEncryptedDriveMagic, isEncryptedDrivePayload, shouldEncryptDriveForUser } from "../src/lib/drive/encryption.ts";
 
 test("Collabora WOPI tokens sign, verify, reject tampering, and sanitize file IDs", () => {
 	const env = { WOPI_SECRET: "test-wopi-secret-xyz" };
@@ -157,4 +158,87 @@ test("Drive AES-256-GCM encryption round-trips, passes through plaintext, and en
 	assert.equal(shouldEncryptDriveForUser({ mode: "all", userIds: [], updatedAt: null }, "u2"), true);
 	assert.equal(shouldEncryptDriveForUser({ mode: "selected", userIds: ["u1"], updatedAt: null }, "u1"), true);
 	assert.equal(shouldEncryptDriveForUser({ mode: "selected", userIds: ["u1"], updatedAt: null }, "u2"), false);
+	assert.equal(hasEncryptedDriveMagic(enc.subarray(0, 6)), true);
+	assert.equal(hasEncryptedDriveMagic(plain.subarray(0, 6)), false);
+});
+
+test("P0 regressions: Drive dialog pointer-events cleanup, upload encryption + Range decryption, and Sheets/Docs autosave", () => {
+	const dialogSrc = fs.readFileSync(path.join(process.cwd(), "src/design-system/primitives/dialog.tsx"), "utf8");
+	assert.ok(dialogSrc.includes("releaseStaleBodyPointerLock"), "Dialog must release stale body pointer-events: none");
+
+	const drivePageSrc = fs.readFileSync(path.join(process.cwd(), "packages/plugin-app-drive/src/pages/(drive)/drive/page.tsx"), "utf8");
+	const driveNavSrc = fs.readFileSync(path.join(process.cwd(), "packages/plugin-app-drive/src/pages/(drive)/drive-nav.tsx"), "utf8");
+	assert.ok(drivePageSrc.includes("<DropdownMenu.Root modal={false}>"), "Drive row menu should be non-modal to avoid dialog lock");
+	assert.ok(driveNavSrc.includes("<DropdownMenu.Root modal={false}>"), "Drive +New menu should be non-modal to avoid dialog lock");
+
+	const uploadCompleteSrc = fs.readFileSync(path.join(process.cwd(), "packages/plugin-app-drive/src/routes/drive/upload/[id]/route.ts"), "utf8");
+	const uploadStartSrc = fs.readFileSync(path.join(process.cwd(), "packages/plugin-app-drive/src/routes/drive/upload/route.ts"), "utf8");
+	const contentSrc = fs.readFileSync(path.join(process.cwd(), "packages/plugin-app-drive/src/system/lib/drive/content.ts"), "utf8");
+	assert.ok(uploadCompleteSrc.includes("encryptDriveBytes") && uploadCompleteSrc.includes("shouldEncryptDriveForUser"), "Multipart upload completion must encrypt bytes when enabled");
+	assert.ok(uploadStartSrc.includes("encryptDriveBytes"), "Zero-byte upload must respect Drive encryption policy");
+	assert.ok(contentSrc.includes("hasEncryptedDriveMagic"), "Range download must probe magic header and decrypt encrypted blobs before slicing");
+
+	const sheetsSrc = fs.readFileSync(path.join(process.cwd(), "src/components/workspace/sheets-editor.tsx"), "utf8");
+	const docsSrc = fs.readFileSync(path.join(process.cwd(), "src/components/workspace/docs-editor.tsx"), "utf8");
+	assert.ok(sheetsSrc.includes("Unsaved changes") && sheetsSrc.includes("beforeunload") && sheetsSrc.includes("keepalive: true"), "Sheets editor must track dirty state, autosave, and guard unload");
+	assert.ok(docsSrc.includes("Unsaved changes") && docsSrc.includes("beforeunload") && docsSrc.includes("keepalive: true"), "Docs editor must flush pending autosave on exit");
+});
+
+test("P1 regressions: valid PPTX zip generator, Czech catalog flattening, PDF JSON convert, module gates, and Chat DM recipient", () => {
+	// F-09: Valid non-empty OpenXML .pptx PKZIP
+	const pptx = createMinimalPptxBytes("Q4 Review");
+	assert.ok(pptx.byteLength > 1000, "Minimal .pptx must be non-empty");
+	assert.equal(pptx[0], 0x50); // 'P'
+	assert.equal(pptx[1], 0x4b); // 'K'
+	const pptxText = Buffer.from(pptx).toString("utf8");
+	assert.ok(pptxText.includes("[Content_Types].xml"));
+	assert.ok(pptxText.includes("Q4 Review"));
+
+	// F-05: Nested + flat Czech catalog flattening
+	const flattened = flattenMessages({ common: { continue: "Pokračovat" }, "drive.new": "Nový" });
+	assert.equal(flattened["common.continue"], "Pokračovat");
+	assert.equal(flattened["drive.new"], "Nový");
+	const csCatalog = JSON.parse(fs.readFileSync(path.join(process.cwd(), "public/locales/cs.json"), "utf8"));
+	const csFlat = flattenMessages(csCatalog);
+	assert.equal(csFlat["drive.myDrive"], "Můj disk");
+	assert.equal(csFlat["common.continue"], "Pokračovat");
+
+	// F-04: Convert route supports JSON HTML export
+	const convertSrc = fs.readFileSync(path.join(process.cwd(), "src/app/api/drive/convert/route.ts"), "utf8");
+	assert.ok(convertSrc.includes('contentTypeHeader.includes("application/json")'));
+
+	// F-06: Module gates exist for workspace app layouts
+	for (const mod of ["keep", "tasks", "chat", "meet", "forms", "docs", "sheets", "slides"]) {
+		assert.ok(fs.existsSync(path.join(process.cwd(), "src/app", mod, "layout.tsx")), `Missing module gate layout for /${mod}`);
+	}
+
+	// F-10: Chat DM requires recipient + enforces membership on messages
+	const chatRoomsSrc = fs.readFileSync(path.join(process.cwd(), "src/app/api/workspace/chat/rooms/route.ts"), "utf8");
+	const chatMsgsSrc = fs.readFileSync(path.join(process.cwd(), "src/app/api/workspace/chat/messages/route.ts"), "utf8");
+	assert.ok(chatRoomsSrc.includes("recipientUserId"));
+	assert.ok(chatMsgsSrc.includes("canAccessChatRoom"));
+
+	// F-11: Forms renders in-app page instead of immediate redirect
+	const formsSrc = fs.readFileSync(path.join(process.cwd(), "src/app/forms/page.tsx"), "utf8");
+	assert.ok(!formsSrc.includes("redirect(") && formsSrc.includes("Open Form Forge"));
+});
+
+test("P2 & Branding regressions: Open Workspace rebrand, 404 routes, Chat mobile drawer, and Drive star/versions UI", () => {
+	const manifestSrc = fs.readFileSync(path.join(process.cwd(), "src/app/manifest.ts"), "utf8");
+	const footerSrc = fs.readFileSync(path.join(process.cwd(), "src/components/sidebar-footer.tsx"), "utf8");
+	const offlineSrc = fs.readFileSync(path.join(process.cwd(), "public/offline.html"), "utf8");
+	const enCatalog = fs.readFileSync(path.join(process.cwd(), "src/lib/i18n/en.json"), "utf8");
+	assert.ok(manifestSrc.includes("Open Workspace") && !manifestSrc.includes("Mailflare"));
+	assert.ok(footerSrc.includes("Open Workspace") && !footerSrc.includes("cowork.inc"));
+	assert.ok(offlineSrc.includes("Open Workspace") && !offlineSrc.includes("Mailflare"));
+	assert.ok(!enCatalog.includes("Mailflare"), "en.json should not contain leftover Mailflare brand strings");
+
+	assert.ok(fs.existsSync(path.join(process.cwd(), "src/app/api/calls/status/route.ts")));
+	assert.ok(fs.existsSync(path.join(process.cwd(), "src/app/api/email-client/refresh/route.ts")));
+
+	const chatPageSrc = fs.readFileSync(path.join(process.cwd(), "src/app/chat/page.tsx"), "utf8");
+	assert.ok(chatPageSrc.includes("mobileMenuOpen") && chatPageSrc.includes("lg:pr-11"));
+
+	const drivePageSrc = fs.readFileSync(path.join(process.cwd(), "packages/plugin-app-drive/src/pages/(drive)/drive/page.tsx"), "utf8");
+	assert.ok(drivePageSrc.includes("/api/drive/starred") && drivePageSrc.includes("Versions &amp; activity"));
 });

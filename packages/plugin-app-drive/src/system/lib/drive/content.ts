@@ -1,6 +1,6 @@
 import { getInlineContentType } from "@mailflare/plugin-sdk/host/lib/http/content-type";
 import { driveContentDisposition, driveObjectKey } from "@mailflare/plugin-sdk/host/lib/drive/utils";
-import { decryptDriveBytes } from "@mailflare/plugin-sdk/host/lib/drive/encryption";
+import { decryptDriveBytes, hasEncryptedDriveMagic } from "@mailflare/plugin-sdk/host/lib/drive/encryption";
 import type { DriveRow } from "@mailflare/plugin-sdk/host/lib/drive/types";
 
 /** Parses a single `bytes=` range. Returns null when absent or unusable (multi-range is served whole), "invalid" when unsatisfiable. */
@@ -48,9 +48,9 @@ export async function streamDriveFile(env: CloudflareEnv, request: Request, item
 	}
 
 	const key = item.r2Key ?? driveObjectKey(item.ownerId, item.id);
-	const object = range ? await env.BUCKET.get(key, { range: { offset: range.start, length: range.end - range.start + 1 } }) : await env.BUCKET.get(key);
-	if (!object) return new Response("File not found", { status: 404 });
 	if (!range) {
+		const object = await env.BUCKET.get(key);
+		if (!object) return new Response("File not found", { status: 404 });
 		if (request.method === "HEAD") {
 			headers.set("Content-Length", String(item.size));
 			return new Response(null, { headers });
@@ -60,6 +60,29 @@ export async function streamDriveFile(env: CloudflareEnv, request: Request, item
 		headers.set("Content-Length", String(plain.byteLength));
 		return new Response(Buffer.from(plain), { headers });
 	}
+
+	// Probe the 6-byte magic header so encrypted files are decrypted before slicing the requested byte range.
+	const headProbe = await env.BUCKET.get(key, { range: { offset: 0, length: 6 } });
+	if (!headProbe) return new Response("File not found", { status: 404 });
+	const headBytes = new Uint8Array(await headProbe.arrayBuffer());
+	if (hasEncryptedDriveMagic(headBytes)) {
+		const fullObject = await env.BUCKET.get(key);
+		if (!fullObject) return new Response("File not found", { status: 404 });
+		const plain = decryptDriveBytes(new Uint8Array(await fullObject.arrayBuffer()), env);
+		const plainSize = plain.byteLength;
+		const resolvedRange = parseByteRange(request.headers.get("Range"), plainSize);
+		if (resolvedRange === "invalid" || !resolvedRange) {
+			headers.set("Content-Range", `bytes */${plainSize}`);
+			return new Response(null, { status: 416, headers });
+		}
+		const slice = plain.subarray(resolvedRange.start, resolvedRange.end + 1);
+		headers.set("Content-Range", `bytes ${resolvedRange.start}-${resolvedRange.end}/${plainSize}`);
+		headers.set("Content-Length", String(slice.byteLength));
+		return new Response(request.method === "HEAD" ? null : Buffer.from(slice), { status: 206, headers });
+	}
+
+	const object = await env.BUCKET.get(key, { range: { offset: range.start, length: range.end - range.start + 1 } });
+	if (!object) return new Response("File not found", { status: 404 });
 	headers.set("Content-Range", `bytes ${range.start}-${range.end}/${item.size}`);
 	headers.set("Content-Length", String(range.end - range.start + 1));
 	return new Response(request.method === "HEAD" ? null : object.body, { status: 206, headers });

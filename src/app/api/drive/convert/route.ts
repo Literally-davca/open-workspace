@@ -31,20 +31,44 @@ export async function POST(request: Request) {
 		return NextResponse.json({ error: "Document conversion is disabled" }, { status: 403 });
 	}
 
-	const formData = await request.formData().catch(() => null);
-	const file = formData?.get("file");
-	if (!(file instanceof File)) {
-		return NextResponse.json({ error: "Missing multipart 'file' field" }, { status: 400 });
-	}
-	if (file.size > MAX_CONVERT_FILE_BYTES) {
-		return NextResponse.json({ error: "File exceeds 25 MB limit" }, { status: 413 });
+	const contentTypeHeader = request.headers.get("content-type")?.toLowerCase() ?? "";
+	let filename: string;
+	let content: ArrayBuffer;
+	let mimeType: string;
+
+	if (contentTypeHeader.includes("application/json")) {
+		const body = (await request.json().catch(() => null)) as { html?: unknown; filename?: unknown } | null;
+		if (!body || typeof body.html !== "string" || !body.html.trim()) {
+			return NextResponse.json({ error: "Missing 'html' content" }, { status: 400 });
+		}
+		const bytes = new TextEncoder().encode(body.html);
+		if (bytes.byteLength > MAX_CONVERT_FILE_BYTES) {
+			return NextResponse.json({ error: "File exceeds 25 MB limit" }, { status: 413 });
+		}
+		const requested = typeof body.filename === "string" && body.filename.trim() ? body.filename.trim() : "document";
+		const base = requested.replace(/\.(pdf|html|htm|epdoc)$/i, "") || "document";
+		filename = `${base}.html`;
+		content = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength);
+		mimeType = "text/html; charset=utf-8";
+	} else {
+		const formData = await request.formData().catch(() => null);
+		const file = formData?.get("file");
+		if (!(file instanceof File)) {
+			return NextResponse.json({ error: "Missing multipart 'file' field" }, { status: 400 });
+		}
+		if (file.size > MAX_CONVERT_FILE_BYTES) {
+			return NextResponse.json({ error: "File exceeds 25 MB limit" }, { status: 413 });
+		}
+		filename = file.name;
+		content = await file.arrayBuffer();
+		mimeType = file.type;
 	}
 
 	try {
 		const converted = await convertDocumentWithGotenberg(env, {
-			filename: file.name,
-			content: await file.arrayBuffer(),
-			mimeType: file.type,
+			filename,
+			content,
+			mimeType,
 		});
 		return new NextResponse(converted.bytes, {
 			status: 200,

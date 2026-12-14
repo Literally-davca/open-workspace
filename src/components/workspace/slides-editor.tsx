@@ -90,7 +90,7 @@ export function SlidesEditor({ fileId }: { fileId: string }) {
 						<img src={WORKSPACE_APP_ICONS.slides} alt="" className="mx-auto mb-4 h-12 w-12" />
 						<h2 className="text-lg font-semibold text-neutral-900">Collabora Online is not enabled</h2>
 						<p className="mt-2 text-sm text-neutral-600">
-							Slides (.pptx) editing and real-time multi-user collaboration use Collabora Online (WOPI). Enable the <code>collabora</code> profile in Coolify and set <code>FEATURE_COLLABORA=1</code> and <code>COLLABORA_PUBLIC_URL</code> to edit presentations right here.
+							Slides (.pptx) editing and real-time multi-user collaboration use Collabora Online (WOPI). Enable the <code>collabora</code> Docker Compose profile and set <code>FEATURE_COLLABORA=1</code> and <code>COLLABORA_PUBLIC_URL</code> to edit presentations right here.
 						</p>
 						<div className="mt-6 flex justify-center gap-3">
 							<Link href="/slides" className="rounded-full border border-neutral-300 px-4 py-2 text-xs font-medium text-neutral-700 hover:bg-neutral-100">

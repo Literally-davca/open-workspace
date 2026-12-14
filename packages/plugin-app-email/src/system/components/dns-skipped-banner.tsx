@@ -58,7 +58,7 @@ export function DnsSkippedBanner() {
 	if (domains.length === 0) return null;
 
 	return (
-		<div role="status" className="mx-2 mb-2 flex flex-wrap items-center gap-x-3 gap-y-2 rounded-2xl border border-amber-200 bg-amber-50 px-4 py-2.5 text-sm text-amber-900">
+		<div role="status" className="mx-2 mb-2 flex flex-wrap items-center gap-x-3 gap-y-2 rounded-2xl border border-amber-200 bg-amber-50 px-4 py-2.5 text-sm text-amber-900 lg:mr-14">
 			<AlertTriangle className="h-4 w-4 shrink-0" />
 			<p className="min-w-0 flex-1">{t("dnsSkipped.warning", { domains: domains.map((domain) => domain.hostname).join(", ") })}</p>
 			{canManage && (

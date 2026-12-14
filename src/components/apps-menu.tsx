@@ -36,9 +36,8 @@ export function AppsMenu({ user }: AppsMenuProps) {
 	useDismissible(open, () => setOpen(false), ref);
 
 	const visible = useVisibleApps(user?.id);
-	// Every app registers its own entry (link, name, icon, order in its package.json), and the installation sends the
-	// ones that are on for this account. Until that answer arrives the menu shows the five apps it always had.
-	const items: MenuApp[] = visible ?? FIRST_APPS.filter((app) => (app.id === "app-calendar" || app.id === "app-booking" ? user?.calendarEnabled !== false : app.id === "app-drive" || app.id === "app-docs" || app.id === "app-sheets" || app.id === "app-slides" ? user?.driveEnabled !== false : true));
+	// Until the server responds with enabled modules, default to Drive only (matching defaultEnabledModulesMap).
+	const items: MenuApp[] = visible ?? FIRST_APPS.filter((app) => app.id === "app-drive" && user?.driveEnabled !== false);
 
 	return (
 		<div ref={ref} className="relative">

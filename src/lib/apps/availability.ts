@@ -11,9 +11,16 @@ export function isAppBuilt(appId: string): boolean {
 	return builtIds().has(appId);
 }
 
-/** Whether an app is in this build, switched on, and has everything it requires. The one check behind routes, tools and jobs. */
+/** Whether an app is in this build, switched on, and enabled in Admin -> Modules. The one check behind routes, tools and jobs. */
 export async function isAppAvailable(env: CloudflareEnv, appId: string): Promise<boolean> {
-	return isAppOn(catalog.available, builtIds(), await getPluginStates(env), appId);
+	const [states, enabledModules] = await Promise.all([
+		getPluginStates(env),
+		getEnabledModulesMap(env.DB),
+	]);
+	if (!isAppOn(catalog.available, builtIds(), states, appId)) return false;
+	const modId = APP_ID_TO_MODULE_ID[appId];
+	if (modId && enabledModules[modId] !== true) return false;
+	return true;
 }
 
 /** The apps one account can open, from the account's own switches, plugin states, and admin module toggles (default: Drive only). */

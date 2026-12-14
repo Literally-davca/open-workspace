@@ -3,6 +3,7 @@ import { NextResponse } from "next/server";
 import { driveItems, driveUploadParts } from "@mailflare/plugin-sdk/host/db/schema";
 import { authorizeDrive } from "../../../../system/lib/drive/auth";
 import { getDriveItem, getDriveRole, toDriveItemDtos } from "@mailflare/plugin-sdk/host/lib/drive/access";
+import { encryptDriveBytes, getDriveEncryptionPolicy, shouldEncryptDriveForUser } from "@mailflare/plugin-sdk/host/lib/drive/encryption";
 import { canEditDrive, DRIVE_MAX_PARTS, DRIVE_PART_BYTES, driveObjectKey } from "@mailflare/plugin-sdk/host/lib/drive/utils";
 import { resolveUploadedRequest } from "@mailflare/plugin-sdk/host/lib/uploads/direct";
 import type { DriveItemParams } from "../../items/[id]/types";
@@ -48,7 +49,20 @@ async function postHandler(request: Request, { params }: DriveItemParams) {
 	let object;
 	try { object = await ctx.upload.complete(parts); }
 	catch { return NextResponse.json({ error: "Could not complete the upload" }, { status: 400 }); }
-	const row = { ...ctx.item, size: object.size, uploadId: null, uploadPartSize: null, uploadFingerprint: null, updatedAt: new Date() };
+	const plaintextSize = object.size;
+	const encPolicy = await getDriveEncryptionPolicy(ctx.env.DB);
+	if (shouldEncryptDriveForUser(encPolicy, ctx.item.ownerId)) {
+		const key = ctx.item.r2Key ?? driveObjectKey(ctx.item.ownerId, ctx.item.id);
+		const stored = await ctx.env.BUCKET.get(key);
+		if (stored) {
+			const plain = new Uint8Array(await stored.arrayBuffer());
+			const encrypted = encryptDriveBytes(plain, ctx.env);
+			await ctx.env.BUCKET.put(key, encrypted, {
+				httpMetadata: { contentType: ctx.item.contentType || "application/octet-stream" },
+			});
+		}
+	}
+	const row = { ...ctx.item, size: plaintextSize, uploadId: null, uploadPartSize: null, uploadFingerprint: null, updatedAt: new Date() };
 	await ctx.db.update(driveItems).set({ size: row.size, uploadId: null, uploadPartSize: null, uploadFingerprint: null, updatedAt: row.updatedAt }).where(eq(driveItems.id, ctx.item.id));
 	await ctx.db.delete(driveUploadParts).where(eq(driveUploadParts.itemId, ctx.item.id));
 	const [item] = await toDriveItemDtos(ctx.db, [row], ctx.user.id, () => ctx.role);

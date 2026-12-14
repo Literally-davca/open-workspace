@@ -13,6 +13,7 @@ import { newId } from "@/lib/ids";
 import {
 	BUILTIN_TEMPLATES,
 	classifyDriveFile,
+	createMinimalPptxBytes,
 	defaultBlankContent,
 	defaultFileName,
 	WORKSPACE_MIME,
@@ -154,7 +155,10 @@ export async function POST(request: Request) {
 	const id = newId("drv");
 	const key = driveObjectKey(user.id, id);
 	const contentType = WORKSPACE_MIME[kind];
-	const rawBytes = new TextEncoder().encode(content);
+	const rawBytes =
+		kind === "slide" && !content
+			? createMinimalPptxBytes(resolvedName)
+			: new TextEncoder().encode(content);
 	const encPolicy = await getDriveEncryptionPolicy(env.DB);
 	const storedBytes = shouldEncryptDriveForUser(encPolicy, user.id) ? encryptDriveBytes(rawBytes, env) : rawBytes;
 	await env.BUCKET.put(key, storedBytes, { httpMetadata: { contentType } });

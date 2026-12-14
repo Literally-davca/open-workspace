@@ -4,6 +4,21 @@ import { requireUser } from "@/lib/auth/cookies";
 import { getEnv } from "@/lib/cloudflare";
 import { readJsonBody } from "@/lib/http/request";
 import { newId } from "@/lib/ids";
+import { isWorkspaceModuleEnabled } from "@/lib/workspace/modules";
+
+async function canAccessChatRoom(db: D1Database, roomId: string, userId: string): Promise<boolean> {
+	const room = await db
+		.prepare(`SELECT id, kind FROM ep_chat_rooms WHERE id = ? LIMIT 1`)
+		.bind(roomId)
+		.first<{ id: string; kind: string }>();
+	if (!room) return false;
+	if (room.kind === "space") return true;
+	const member = await db
+		.prepare(`SELECT user_id FROM ep_chat_members WHERE room_id = ? AND user_id = ? LIMIT 1`)
+		.bind(roomId, userId)
+		.first<{ user_id: string }>();
+	return Boolean(member);
+}
 
 async function ensureChatMessagesTable(db: D1Database) {
 	await db
@@ -31,6 +46,9 @@ const postMessageSchema = z.object({
 
 export async function GET(request: Request) {
 	const env = getEnv();
+	if (!(await isWorkspaceModuleEnabled(env.DB, "chat"))) {
+		return NextResponse.json({ error: "Chat module is disabled" }, { status: 403 });
+	}
 	let user;
 	try {
 		user = await requireUser(env, request);
@@ -43,6 +61,9 @@ export async function GET(request: Request) {
 	const roomId = url.searchParams.get("roomId")?.trim();
 	const threadId = url.searchParams.get("threadId")?.trim();
 	if (!roomId) return NextResponse.json({ error: "roomId is required" }, { status: 400 });
+	if (!(await canAccessChatRoom(env.DB, roomId, user.id))) {
+		return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+	}
 
 	const { results } = threadId
 		? await env.DB
@@ -86,6 +107,9 @@ export async function GET(request: Request) {
 
 export async function POST(request: Request) {
 	const env = getEnv();
+	if (!(await isWorkspaceModuleEnabled(env.DB, "chat"))) {
+		return NextResponse.json({ error: "Chat module is disabled" }, { status: 403 });
+	}
 	let user;
 	try {
 		user = await requireUser(env, request);
@@ -102,6 +126,9 @@ export async function POST(request: Request) {
 	}
 	const parsed = postMessageSchema.safeParse(raw);
 	if (!parsed.success) return NextResponse.json({ error: "Invalid message" }, { status: 400 });
+	if (!(await canAccessChatRoom(env.DB, parsed.data.roomId, user.id))) {
+		return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+	}
 
 	const id = newId("cmsg");
 	const now = Date.now();

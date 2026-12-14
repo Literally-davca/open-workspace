@@ -4,6 +4,7 @@ import { requireUser } from "@/lib/auth/cookies";
 import { getEnv } from "@/lib/cloudflare";
 import { readJsonBody } from "@/lib/http/request";
 import { newId } from "@/lib/ids";
+import { isWorkspaceModuleEnabled } from "@/lib/workspace/modules";
 
 async function ensureChatTables(db: D1Database) {
 	await db
@@ -32,12 +33,16 @@ async function ensureChatTables(db: D1Database) {
 
 const createRoomSchema = z.object({
 	kind: z.enum(["space", "dm"]).default("space"),
-	name: z.string().trim().min(1).max(100),
+	name: z.string().trim().max(100).optional(),
+	recipientUserId: z.string().trim().min(1).optional(),
 	description: z.string().max(300).optional(),
 });
 
 export async function GET(request: Request) {
 	const env = getEnv();
+	if (!(await isWorkspaceModuleEnabled(env.DB, "chat"))) {
+		return NextResponse.json({ error: "Chat module is disabled" }, { status: 403 });
+	}
 	let user;
 	try {
 		user = await requireUser(env, request);
@@ -68,6 +73,12 @@ export async function GET(request: Request) {
 		.bind(user.id)
 		.all<{ id: string; kind: string; name: string; description: string; created_at: number }>();
 
+	const { results: userRows } = await env.DB
+		.prepare(`SELECT id, name, email FROM users WHERE id != ? ORDER BY name ASC LIMIT 100`)
+		.bind(user.id)
+		.all<{ id: string; name: string | null; email: string }>()
+		.catch(() => ({ results: [] as { id: string; name: string | null; email: string }[] }));
+
 	return NextResponse.json(
 		{
 			rooms: (results ?? []).map((r) => ({
@@ -77,6 +88,11 @@ export async function GET(request: Request) {
 				description: r.description,
 				createdAt: Number(r.created_at),
 			})),
+			users: (userRows ?? []).map((u) => ({
+				id: u.id,
+				name: u.name || u.email,
+				email: u.email,
+			})),
 		},
 		{ headers: { "Cache-Control": "no-store" } },
 	);
@@ -84,6 +100,9 @@ export async function GET(request: Request) {
 
 export async function POST(request: Request) {
 	const env = getEnv();
+	if (!(await isWorkspaceModuleEnabled(env.DB, "chat"))) {
+		return NextResponse.json({ error: "Chat module is disabled" }, { status: 403 });
+	}
 	let user;
 	try {
 		user = await requireUser(env, request);
@@ -101,19 +120,47 @@ export async function POST(request: Request) {
 	const parsed = createRoomSchema.safeParse(raw);
 	if (!parsed.success) return NextResponse.json({ error: "Invalid room payload" }, { status: 400 });
 
+	let roomName = parsed.data.name?.trim() ?? "";
+	let recipientId: string | null = null;
+
+	if (parsed.data.kind === "dm") {
+		if (!parsed.data.recipientUserId || parsed.data.recipientUserId === user.id) {
+			return NextResponse.json({ error: "Select a recipient user for a Direct Message" }, { status: 400 });
+		}
+		const target = await env.DB
+			.prepare(`SELECT id, name, email FROM users WHERE id = ? LIMIT 1`)
+			.bind(parsed.data.recipientUserId)
+			.first<{ id: string; name: string | null; email: string }>();
+		if (!target) {
+			return NextResponse.json({ error: "Recipient user not found" }, { status: 404 });
+		}
+		recipientId = target.id;
+		if (!roomName) {
+			roomName = target.name || target.email;
+		}
+	} else if (!roomName) {
+		return NextResponse.json({ error: "Space name is required" }, { status: 400 });
+	}
+
 	const id = newId("crm");
 	const now = Date.now();
 	await env.DB
 		.prepare(`INSERT INTO ep_chat_rooms (id, kind, name, description, created_by, created_at) VALUES (?, ?, ?, ?, ?, ?)`)
-		.bind(id, parsed.data.kind, parsed.data.name, parsed.data.description ?? "", user.id, now)
+		.bind(id, parsed.data.kind, roomName, parsed.data.description ?? "", user.id, now)
 		.run();
 	await env.DB
 		.prepare(`INSERT INTO ep_chat_members (room_id, user_id, joined_at) VALUES (?, ?, ?)`)
 		.bind(id, user.id, now)
 		.run();
+	if (recipientId) {
+		await env.DB
+			.prepare(`INSERT INTO ep_chat_members (room_id, user_id, joined_at) VALUES (?, ?, ?)`)
+			.bind(id, recipientId, now)
+			.run();
+	}
 
 	return NextResponse.json(
-		{ room: { id, kind: parsed.data.kind, name: parsed.data.name, description: parsed.data.description ?? "", createdAt: now } },
+		{ room: { id, kind: parsed.data.kind, name: roomName, description: parsed.data.description ?? "", createdAt: now } },
 		{ status: 201 },
 	);
 }

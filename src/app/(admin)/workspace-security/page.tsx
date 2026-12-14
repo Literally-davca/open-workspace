@@ -20,6 +20,7 @@ export default function AdminWorkspaceSecurityPage() {
 	const [sharedDrives, setSharedDrives] = useState<SharedDriveQuota[]>([]);
 	const [sessions, setSessions] = useState<SessionItem[]>([]);
 	const [loading, setLoading] = useState(true);
+	const [error, setError] = useState<string | null>(null);
 
 	const reload = useCallback(async () => {
 		setLoading(true);
@@ -46,8 +47,15 @@ export default function AdminWorkspaceSecurityPage() {
 		void reload();
 	}, [reload]);
 
-	async function revokeSession(sessionId: string) {
-		await authFetch(`/api/admin/security/sessions?sessionId=${encodeURIComponent(sessionId)}`, { method: "DELETE" });
+	async function revokeSession(session: SessionItem) {
+		if (!window.confirm(`Revoke active session for ${session.name} (${session.email})?`)) return;
+		setError(null);
+		const res = await authFetch(`/api/admin/security/sessions?sessionId=${encodeURIComponent(session.id)}`, { method: "DELETE" });
+		if (!res.ok) {
+			const data = (await res.json().catch(() => ({}))) as { error?: string };
+			setError(data.error || `Failed to revoke session (HTTP ${res.status})`);
+			return;
+		}
 		await reload();
 	}
 
@@ -62,6 +70,12 @@ export default function AdminWorkspaceSecurityPage() {
 					Storage usage per user and shared drive, plus live session revocation.
 				</p>
 			</div>
+
+			{error && (
+				<div role="alert" className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
+					{error}
+				</div>
+			)}
 
 			{loading ? (
 				<p className="text-sm text-fg-muted">Loading security &amp; quota telemetry…</p>
@@ -113,8 +127,8 @@ export default function AdminWorkspaceSecurityPage() {
 									</div>
 									<button
 										type="button"
-										onClick={() => void revokeSession(s.id)}
-										className="shrink-0 rounded-full border border-red-200 px-3 py-1 text-xs font-medium text-red-600 hover:bg-red-50"
+										onClick={() => void revokeSession(s)}
+										className="shrink-0 whitespace-nowrap rounded-full border border-red-200 px-3 py-1 text-xs font-medium text-red-600 hover:bg-red-50"
 									>
 										Revoke
 									</button>

@@ -1,14 +1,11 @@
-import { requireSessionUser } from "@/lib/api/auth";
-import { appGate } from "@/lib/apps/gate";
+import { NextResponse } from "next/server";
 import { getEnv } from "@/lib/cloudflare";
-import { videoCallsReady } from "@/lib/meetings/service";
+import { getLiveKitConfig } from "@/lib/workspace/livekit";
+import { isWorkspaceModuleEnabled } from "@/lib/workspace/modules";
 
-/** Whether the event editor may offer "Add video call": the app is on and an admin chose a provider. */
-async function getHandler(request: Request) {
+export async function GET() {
 	const env = getEnv();
-	const auth = await requireSessionUser(env, request);
-	if (auth.error) return auth.error;
-	return Response.json({ ready: await videoCallsReady(env) }, { headers: { "Cache-Control": "no-store" } });
+	const meetEnabled = await isWorkspaceModuleEnabled(env.DB, "meet");
+	const ready = meetEnabled && getLiveKitConfig(env).enabled;
+	return NextResponse.json({ ready }, { headers: { "Cache-Control": "no-store" } });
 }
-
-export const GET = appGate("app-calls", getHandler);

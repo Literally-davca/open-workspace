@@ -2,10 +2,11 @@
 
 import { useEffect, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Plus, Search, UsersRound } from "@mailflare/plugin-sdk/host/components/icons";
+import { Download, Plus, Search, UsersRound } from "@mailflare/plugin-sdk/host/components/icons";
 import { useLanguage } from "@mailflare/plugin-sdk/host/components/language-provider";
 import { useCompose } from "@mailflare/plugin-sdk/host/components/compose/compose-context";
 import { useSelectedMailbox } from "@mailflare/plugin-sdk/host/components/mailbox-provider";
+import { authFetch } from "@mailflare/plugin-sdk/host/lib/auth/client";
 import { Button } from "@mailflare/plugin-sdk/host/components/ui/button";
 import { Input } from "@mailflare/plugin-sdk/host/components/ui/input";
 import { List } from "@mailflare/plugin-sdk/host/components/ui/list";
@@ -29,6 +30,7 @@ export function ContactsPage() {
 	const mailboxId = selectedMailbox?.id ?? "";
 	const [input, setInput] = useState("");
 	const [query, setQuery] = useState("");
+	const [tab, setTab] = useState<"contacts" | "directory">("contacts");
 	const [editOpen, setEditOpen] = useState(false);
 	const [editing, setEditing] = useState<ContactListItem | null>(null);
 	const [deleting, setDeleting] = useState<ContactListItem | null>(null);
@@ -40,9 +42,35 @@ export function ContactsPage() {
 
 	const contacts = useQuery({
 		queryKey: ["contacts", mailboxId, query],
-		enabled: !!mailboxId,
+		enabled: !!mailboxId && tab === "contacts",
 		queryFn: () => fetchContacts(mailboxId, query),
 	});
+
+	const directory = useQuery({
+		queryKey: ["contacts-directory", query],
+		enabled: tab === "directory",
+		queryFn: async () => {
+			const res = await authFetch(`/api/contacts/directory?q=${encodeURIComponent(query)}`, { redirectOnUnauthorized: false });
+			if (!res.ok) throw new Error(`HTTP ${res.status}`);
+			const data = (await res.json()) as { entries?: { id: string; kind: string; name: string; email: string; label?: string }[] };
+			return data.entries ?? [];
+		},
+	});
+
+	function exportCsv() {
+		const rows = tab === "directory"
+			? (directory.data ?? []).map((e) => [e.name, e.email, e.label ?? e.kind])
+			: (contacts.data ?? []).map((c) => [c.displayName ?? "", c.email, ""]);
+		const escapeCsv = (v: string) => `"${v.replaceAll('"', '""')}"`;
+		const csv = ["Name,Email,Label", ...rows.map((r) => r.map(escapeCsv).join(","))].join("\r\n");
+		const blob = new Blob([csv], { type: "text/csv;charset=utf-8" });
+		const url = URL.createObjectURL(blob);
+		const a = document.createElement("a");
+		a.href = url;
+		a.download = tab === "directory" ? "org-directory.csv" : "contacts.csv";
+		a.click();
+		URL.revokeObjectURL(url);
+	}
 
 	function refresh() {
 		void queryClient.invalidateQueries({ queryKey: ["contacts", mailboxId] });
@@ -58,12 +86,35 @@ export function ContactsPage() {
 	return (
 		<div className="px-6 py-10 lg:px-12">
 		<div className="w-full max-w-3xl space-y-6">
-			<div className="flex items-center justify-between gap-4">
+			<div className="flex flex-wrap items-center justify-between gap-3">
 				<h1 className="text-2xl font-medium md:text-3xl">{t("contacts.title")}</h1>
-				<Button type="button" className={mobilePrimaryActionClass} onClick={openCreate} disabled={!mailboxId}>
-					<Plus className="h-4 w-4" />
-					{t("contacts.add")}
-				</Button>
+				<div className="flex items-center gap-2">
+					<Button type="button" variant="outline" size="sm" onClick={exportCsv}>
+						<Download className="h-4 w-4" />
+						Export CSV
+					</Button>
+					<Button type="button" className={mobilePrimaryActionClass} onClick={openCreate} disabled={!mailboxId}>
+						<Plus className="h-4 w-4" />
+						{t("contacts.add")}
+					</Button>
+				</div>
+			</div>
+
+			<div className="flex items-center gap-2">
+				<button
+					type="button"
+					onClick={() => setTab("contacts")}
+					className={`whitespace-nowrap rounded-full px-3.5 py-1.5 text-xs font-semibold transition-colors ${tab === "contacts" ? "bg-blue-600 text-white" : "bg-white text-neutral-600 hover:bg-neutral-100"}`}
+				>
+					My Contacts
+				</button>
+				<button
+					type="button"
+					onClick={() => setTab("directory")}
+					className={`whitespace-nowrap rounded-full px-3.5 py-1.5 text-xs font-semibold transition-colors ${tab === "directory" ? "bg-blue-600 text-white" : "bg-white text-neutral-600 hover:bg-neutral-100"}`}
+				>
+					Org Directory
+				</button>
 			</div>
 
 			<div className="relative">
@@ -78,6 +129,49 @@ export function ContactsPage() {
 				/>
 			</div>
 
+			{tab === "directory" ? (
+				<section className="space-y-3">
+					{directory.isLoading && <SectionRowSkeleton />}
+					{directory.isError && (
+						<p role="alert" className="rounded-2xl bg-white px-5 py-4 text-sm text-red-600">
+							Failed to load organization directory.
+						</p>
+					)}
+					{!directory.isLoading && !directory.isError && (directory.data ?? []).length === 0 && (
+						<div className="flex flex-col items-center gap-2 rounded-2xl bg-white px-5 py-12 text-center">
+							<UsersRound className="h-8 w-8 text-neutral-300" />
+							<p className="text-sm font-medium text-neutral-700">No directory entries found.</p>
+						</div>
+					)}
+					{(directory.data ?? []).length > 0 && (
+						<List>
+							{(directory.data ?? []).map((entry) => (
+								<div key={`${entry.kind}-${entry.id}`} className="flex items-center justify-between gap-3 px-4 py-3 text-sm">
+									<div className="min-w-0">
+										<p className="truncate font-medium text-neutral-900">{entry.name}</p>
+										<p className="truncate text-xs text-neutral-500">{entry.email}</p>
+									</div>
+									<div className="flex shrink-0 items-center gap-2">
+										{entry.label && (
+											<span className="rounded-full bg-neutral-100 px-2.5 py-0.5 text-[11px] font-medium text-neutral-600">
+												{entry.label}
+											</span>
+										)}
+										<Button
+											type="button"
+											variant="outline"
+											size="sm"
+											onClick={() => openComposer({ to: [formatEmailAddress(entry.email, entry.name)] })}
+										>
+											Email
+										</Button>
+									</div>
+								</div>
+							))}
+						</List>
+					)}
+				</section>
+			) : (
 			<section className="space-y-3">
 				{contacts.isLoading && <SectionRowSkeleton />}
 				{contacts.isError && (
@@ -118,6 +212,7 @@ export function ContactsPage() {
 					</List>
 				)}
 			</section>
+			)}
 		</div>
 
 			<ContactEditDialog

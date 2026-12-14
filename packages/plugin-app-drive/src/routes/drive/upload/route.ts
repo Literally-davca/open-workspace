@@ -4,6 +4,7 @@ import { driveItems, driveUploadParts } from "@mailflare/plugin-sdk/host/db/sche
 import { newId } from "@mailflare/plugin-sdk/host/lib/ids";
 import { authorizeDrive } from "../../../system/lib/drive/auth";
 import { getDriveItem, getDriveRole, toDriveItemDtos } from "@mailflare/plugin-sdk/host/lib/drive/access";
+import { encryptDriveBytes, getDriveEncryptionPolicy, shouldEncryptDriveForUser } from "@mailflare/plugin-sdk/host/lib/drive/encryption";
 import { getDriveStorageLimit, getDriveStorageUsed } from "@mailflare/plugin-sdk/host/lib/drive/storage";
 import { isVercelRuntime } from "@mailflare/plugin-sdk/host/lib/runtime";
 import { canEditDrive, DRIVE_MAX_FILE_BYTES, DRIVE_MAX_PARTS, DRIVE_PART_BYTES, DRIVE_UPLOAD_RESUME_MS, DRIVE_VERCEL_PART_BYTES, driveObjectKey, normalizeDriveName } from "@mailflare/plugin-sdk/host/lib/drive/utils";
@@ -82,7 +83,11 @@ async function postHandler(request: Request) {
 
 	// Multipart uploads need at least one part, so an empty file is simply stored.
 	if (size === 0) {
-		await env.BUCKET.put(key, new Uint8Array(0), { httpMetadata: { contentType } });
+		const encPolicy = await getDriveEncryptionPolicy(env.DB);
+		const emptyPayload = shouldEncryptDriveForUser(encPolicy, ownerId)
+			? encryptDriveBytes(new Uint8Array(0), env)
+			: new Uint8Array(0);
+		await env.BUCKET.put(key, emptyPayload, { httpMetadata: { contentType } });
 		try { await db.insert(driveItems).values(row); }
 		catch (error) { await env.BUCKET.delete(key); throw error; }
 		const [item] = await toDriveItemDtos(db, [row], user.id, () => role);

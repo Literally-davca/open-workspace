@@ -95,6 +95,7 @@ export default function PluginsPage() {
 	async function saveEncryption(nextMode?: EncMode, nextUserIds?: string[]) {
 		setSavingEnc(true);
 		setEncSaved(false);
+		setError(null);
 		try {
 			const res = await authFetch("/api/admin/drive-encryption", {
 				method: "PUT",
@@ -104,10 +105,15 @@ export default function PluginsPage() {
 					userIds: nextUserIds ?? encUserIds,
 				}),
 			});
-			if (res.ok) {
-				setEncSaved(true);
-				setTimeout(() => setEncSaved(false), 2000);
+			const data = (await res.json().catch(() => ({}))) as { error?: string };
+			if (!res.ok) {
+				throw new Error(data.error || `Failed to save encryption policy (HTTP ${res.status})`);
 			}
+			setEncSaved(true);
+			setTimeout(() => setEncSaved(false), 2000);
+		} catch (err) {
+			setError(err instanceof Error ? err.message : "Failed to save encryption policy");
+			await reload();
 		} finally {
 			setSavingEnc(false);
 		}
@@ -154,7 +160,7 @@ export default function PluginsPage() {
 								<h2 className="text-base font-semibold text-fg">Drive Encryption at Rest (AES-256-GCM)</h2>
 								<p className="mt-0.5 text-xs text-fg-muted">
 									Encrypt newly saved Drive &amp; Docs/Sheets/WebDAV files at rest. Existing unencrypted files remain readable.
-									{!hasCustomKey && " Tip: set DRIVE_ENCRYPTION_KEY in Coolify for a dedicated encryption key."}
+									{!hasCustomKey && " Tip: set DRIVE_ENCRYPTION_KEY in your deployment environment for a dedicated encryption key."}
 								</p>
 							</div>
 							{encSaved && <Badge className="ep-success-pulse">Saved</Badge>}

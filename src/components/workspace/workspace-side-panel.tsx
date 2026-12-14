@@ -6,6 +6,7 @@ import { useCallback, useEffect, useState } from "react";
 import { Plus, Search, Trash2, X } from "@/components/icons";
 import { WORKSPACE_APP_ICONS } from "@/lib/apps/workspace-icons";
 import { authFetch } from "@/lib/auth/client";
+import { useVisibleApps } from "@/plugins/use-visible-apps";
 
 type RailTab = "calendar" | "keep" | "tasks" | null;
 
@@ -38,6 +39,11 @@ const HIDDEN_PREFIXES = ["/login", "/register", "/setup", "/welcome", "/book", "
 
 export function WorkspaceSidePanel() {
 	const pathname = usePathname() ?? "/";
+	const visibleApps = useVisibleApps();
+	const enabledIds = visibleApps ? new Set(visibleApps.map((a) => a.id)) : null;
+	const showCalendar = enabledIds ? enabledIds.has("app-calendar") : false;
+	const showKeep = enabledIds ? enabledIds.has("app-keep") : false;
+	const showTasks = enabledIds ? enabledIds.has("app-tasks") : false;
 	const [tab, setTab] = useState<RailTab>(null);
 	const [notes, setNotes] = useState<KeepNote[]>([]);
 	const [tasks, setTasks] = useState<WorkspaceTask[]>([]);
@@ -146,41 +152,88 @@ export function WorkspaceSidePanel() {
 				>
 					<Search size={16} />
 				</button>
-				<div className="my-1 h-px w-5 bg-neutral-200" />
-				<button
-					type="button"
-					onClick={() => setTab((cur) => (cur === "calendar" ? null : "calendar"))}
-					title="Calendar"
-					aria-label="Toggle Calendar side panel"
-					aria-pressed={tab === "calendar"}
-					className={`flex h-8 w-8 items-center justify-center rounded-full transition-[transform,background-color,box-shadow] duration-150 ease-[var(--ep-ease-out)] active:scale-[0.95] ${tab === "calendar" ? "bg-blue-100 ring-2 ring-blue-500/40" : "hover:bg-neutral-100"}`}
-				>
-					<img src={WORKSPACE_APP_ICONS.calendar} alt="Calendar" className="h-5 w-5" />
-				</button>
-				<button
-					type="button"
-					onClick={() => setTab((cur) => (cur === "keep" ? null : "keep"))}
-					title="Keep"
-					aria-label="Toggle Keep side panel"
-					aria-pressed={tab === "keep"}
-					className={`flex h-8 w-8 items-center justify-center rounded-full transition-[transform,background-color,box-shadow] duration-150 ease-[var(--ep-ease-out)] active:scale-[0.95] ${tab === "keep" ? "bg-amber-100 ring-2 ring-amber-500/40" : "hover:bg-neutral-100"}`}
-				>
-					<img src={WORKSPACE_APP_ICONS.keep} alt="Keep" className="h-5 w-5" />
-				</button>
-				<button
-					type="button"
-					onClick={() => setTab((cur) => (cur === "tasks" ? null : "tasks"))}
-					title="Tasks"
-					aria-label="Toggle Tasks side panel"
-					aria-pressed={tab === "tasks"}
-					className={`flex h-8 w-8 items-center justify-center rounded-full transition-[transform,background-color,box-shadow] duration-150 ease-[var(--ep-ease-out)] active:scale-[0.95] ${tab === "tasks" ? "bg-blue-100 ring-2 ring-blue-500/40" : "hover:bg-neutral-100"}`}
-				>
-					<img src={WORKSPACE_APP_ICONS.tasks} alt="Tasks" className="h-5 w-5" />
-				</button>
+				{(showCalendar || showKeep || showTasks) && <div className="my-1 h-px w-5 bg-neutral-200" />}
+				{showCalendar && (
+					<button
+						type="button"
+						onClick={() => setTab((cur) => (cur === "calendar" ? null : "calendar"))}
+						title="Calendar"
+						aria-label="Toggle Calendar side panel"
+						aria-pressed={tab === "calendar"}
+						className={`flex h-8 w-8 items-center justify-center rounded-full transition-[transform,background-color,box-shadow] duration-150 ease-[var(--ep-ease-out)] active:scale-[0.95] ${tab === "calendar" ? "bg-blue-100 ring-2 ring-blue-500/40" : "hover:bg-neutral-100"}`}
+					>
+						<img src={WORKSPACE_APP_ICONS.calendar} alt="Calendar" className="h-5 w-5" />
+					</button>
+				)}
+				{showKeep && (
+					<button
+						type="button"
+						onClick={() => setTab((cur) => (cur === "keep" ? null : "keep"))}
+						title="Keep"
+						aria-label="Toggle Keep side panel"
+						aria-pressed={tab === "keep"}
+						className={`flex h-8 w-8 items-center justify-center rounded-full transition-[transform,background-color,box-shadow] duration-150 ease-[var(--ep-ease-out)] active:scale-[0.95] ${tab === "keep" ? "bg-amber-100 ring-2 ring-amber-500/40" : "hover:bg-neutral-100"}`}
+					>
+						<img src={WORKSPACE_APP_ICONS.keep} alt="Keep" className="h-5 w-5" />
+					</button>
+				)}
+				{showTasks && (
+					<button
+						type="button"
+						onClick={() => setTab((cur) => (cur === "tasks" ? null : "tasks"))}
+						title="Tasks"
+						aria-label="Toggle Tasks side panel"
+						aria-pressed={tab === "tasks"}
+						className={`flex h-8 w-8 items-center justify-center rounded-full transition-[transform,background-color,box-shadow] duration-150 ease-[var(--ep-ease-out)] active:scale-[0.95] ${tab === "tasks" ? "bg-blue-100 ring-2 ring-blue-500/40" : "hover:bg-neutral-100"}`}
+					>
+						<img src={WORKSPACE_APP_ICONS.tasks} alt="Tasks" className="h-5 w-5" />
+					</button>
+				)}
 			</aside>
 
+			{(showCalendar || showKeep || showTasks) && (
+				<div
+					aria-label="Workspace companion panel mobile"
+					className="fixed right-3 bottom-4 z-[150] flex items-center gap-1 rounded-full border border-[var(--ep-border-subtle)] bg-white/95 px-2 py-1.5 shadow-lg backdrop-blur-xs lg:hidden"
+				>
+					{showCalendar && (
+						<button
+							type="button"
+							onClick={() => setTab((cur) => (cur === "calendar" ? null : "calendar"))}
+							aria-label="Toggle Calendar side panel"
+							aria-pressed={tab === "calendar"}
+							className={`flex h-9 w-9 items-center justify-center rounded-full transition-colors ${tab === "calendar" ? "bg-blue-100 ring-2 ring-blue-500/40" : "hover:bg-neutral-100"}`}
+						>
+							<img src={WORKSPACE_APP_ICONS.calendar} alt="Calendar" className="h-5 w-5" />
+						</button>
+					)}
+					{showKeep && (
+						<button
+							type="button"
+							onClick={() => setTab((cur) => (cur === "keep" ? null : "keep"))}
+							aria-label="Toggle Keep side panel"
+							aria-pressed={tab === "keep"}
+							className={`flex h-9 w-9 items-center justify-center rounded-full transition-colors ${tab === "keep" ? "bg-amber-100 ring-2 ring-amber-500/40" : "hover:bg-neutral-100"}`}
+						>
+							<img src={WORKSPACE_APP_ICONS.keep} alt="Keep" className="h-5 w-5" />
+						</button>
+					)}
+					{showTasks && (
+						<button
+							type="button"
+							onClick={() => setTab((cur) => (cur === "tasks" ? null : "tasks"))}
+							aria-label="Toggle Tasks side panel"
+							aria-pressed={tab === "tasks"}
+							className={`flex h-9 w-9 items-center justify-center rounded-full transition-colors ${tab === "tasks" ? "bg-blue-100 ring-2 ring-blue-500/40" : "hover:bg-neutral-100"}`}
+						>
+							<img src={WORKSPACE_APP_ICONS.tasks} alt="Tasks" className="h-5 w-5" />
+						</button>
+					)}
+				</div>
+			)}
+
 			{tab && (
-				<section className="ep-drawer-in fixed right-11 top-16 bottom-0 z-[155] flex w-80 flex-col border-l border-[var(--ep-border-subtle)] bg-white shadow-xl">
+				<section className="ep-drawer-in fixed inset-x-3 top-16 bottom-18 z-[155] flex flex-col rounded-2xl border border-[var(--ep-border-subtle)] bg-white shadow-xl lg:inset-x-auto lg:right-11 lg:bottom-0 lg:w-80 lg:rounded-none lg:border-y-0 lg:border-r-0 lg:border-l">
 					<header className="flex items-center justify-between border-b border-neutral-200 px-4 py-3">
 						<div className="flex items-center gap-2">
 							<img
@@ -220,6 +273,12 @@ export function WorkspaceSidePanel() {
 										rows={2}
 										value={noteContent}
 										onChange={(e) => setNoteContent(e.target.value)}
+										onKeyDown={(e) => {
+											if (e.key === "Enter" && !e.shiftKey) {
+												e.preventDefault();
+												void addNote(e as unknown as React.FormEvent);
+											}
+										}}
 										placeholder="Take a note…"
 										className="w-full resize-none bg-transparent text-xs text-neutral-700 outline-none placeholder:text-neutral-400"
 									/>

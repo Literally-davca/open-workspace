@@ -4,6 +4,7 @@ import { requireUser } from "@/lib/auth/cookies";
 import { getEnv } from "@/lib/cloudflare";
 import { readJsonBody } from "@/lib/http/request";
 import { createLiveKitToken, getLiveKitConfig, sanitizeRoomCode } from "@/lib/workspace/livekit";
+import { isWorkspaceModuleEnabled } from "@/lib/workspace/modules";
 
 const tokenSchema = z.object({
 	room: z.string().min(3).max(64),
@@ -11,6 +12,9 @@ const tokenSchema = z.object({
 
 export async function POST(request: Request) {
 	const env = getEnv();
+	if (!(await isWorkspaceModuleEnabled(env.DB, "meet"))) {
+		return NextResponse.json({ error: "Meet module is disabled" }, { status: 403 });
+	}
 	let user;
 	try {
 		user = await requireUser(env, request);
@@ -22,7 +26,7 @@ export async function POST(request: Request) {
 	if (!cfg.enabled) {
 		return NextResponse.json(
 			{ enabled: false, error: "LiveKit is not configured (set LIVEKIT_URL, LIVEKIT_API_KEY, LIVEKIT_API_SECRET)" },
-			{ status: 503 },
+			{ status: 200, headers: { "Cache-Control": "no-store" } },
 		);
 	}
 

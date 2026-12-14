@@ -157,8 +157,8 @@ export function WorkspaceHub({ kind }: { kind: WorkspaceFileKind }) {
 	}
 
 	return (
-		<div className="min-h-dvh bg-[#f8f9fa] text-neutral-900">
-			<header className="sticky top-0 z-20 flex h-16 items-center justify-between gap-4 border-b border-neutral-200 bg-white px-4 sm:px-6">
+		<div className="min-h-dvh bg-canvas text-fg">
+			<header className="sticky top-0 z-20 flex h-16 items-center justify-between gap-4 border-b border-line bg-surface px-4 sm:px-6">
 				<div className="flex items-center gap-3">
 					<Link href="/launch" className="flex items-center gap-2.5">
 						<img src={cfg.icon} alt="" className="h-9 w-9" />
@@ -169,7 +169,7 @@ export function WorkspaceHub({ kind }: { kind: WorkspaceFileKind }) {
 				<button
 					type="button"
 					onClick={() => window.dispatchEvent(new KeyboardEvent("keydown", { key: "k", ctrlKey: true, bubbles: true }))}
-					className="hidden h-11 w-full max-w-xl items-center gap-3 rounded-full bg-[#f1f3f4] px-4 text-sm text-neutral-500 transition-colors hover:bg-[#e8eaed] md:flex"
+					className="hidden h-11 w-full max-w-xl items-center gap-3 rounded-full bg-surface-muted px-4 text-sm text-fg-muted transition-colors hover:bg-surface-strong md:flex"
 				>
 					<Search size={18} />
 					<span>Search Workspace…</span>
@@ -187,7 +187,7 @@ export function WorkspaceHub({ kind }: { kind: WorkspaceFileKind }) {
 				</div>
 			</header>
 
-			<section className="border-b border-neutral-200 bg-[#f1f3f4]/80 py-6">
+			<section className="border-b border-line bg-surface-subtle py-6">
 				<div className="mx-auto max-w-5xl px-4 sm:px-6">
 					<div className="mb-4 flex items-center justify-between">
 						<h2 className="text-sm font-medium text-neutral-700">Start a new {kind === "doc" ? "document" : kind === "sheet" ? "spreadsheet" : "presentation"}</h2>
@@ -222,9 +222,33 @@ export function WorkspaceHub({ kind }: { kind: WorkspaceFileKind }) {
 									onClick={() => void createFrom(tpl.id)}
 									className="flex flex-col text-left active:scale-[0.98] transition-transform duration-150 ease-[var(--ep-ease-out)]"
 								>
-									<div className="flex h-36 w-full flex-col justify-between rounded-xl border border-neutral-200 bg-white p-3 transition-[transform,border-color,box-shadow] duration-150 ease-[var(--ep-ease-out)] [@media(hover:hover)]:group-hover:-translate-y-0.5 [@media(hover:hover)]:group-hover:border-blue-500 [@media(hover:hover)]:group-hover:shadow-md">
-										<img src={cfg.icon} alt="" className="h-7 w-7 opacity-90" />
-										<p className="line-clamp-3 text-xs text-neutral-500">{tpl.description || "Custom template"}</p>
+									<div className="flex h-36 w-full flex-col justify-between overflow-hidden rounded-xl border border-neutral-200 bg-white p-3 transition-[transform,border-color,box-shadow] duration-150 ease-[var(--ep-ease-out)] [@media(hover:hover)]:group-hover:-translate-y-0.5 [@media(hover:hover)]:group-hover:border-blue-500 [@media(hover:hover)]:group-hover:shadow-md">
+										<div className="flex items-center justify-between gap-2">
+											<img src={cfg.icon} alt="" className="h-6 w-6 opacity-90" />
+											<span className="h-1.5 w-10 rounded-full bg-neutral-200" />
+										</div>
+										{kind === "sheet" ? (
+											<div className="my-1 grid grid-cols-3 gap-1 opacity-70" aria-hidden="true">
+												<span className="h-2.5 rounded-xs bg-emerald-100" />
+												<span className="h-2.5 rounded-xs bg-emerald-100" />
+												<span className="h-2.5 rounded-xs bg-emerald-100" />
+												<span className="h-2 rounded-xs bg-neutral-100" />
+												<span className="h-2 rounded-xs bg-neutral-100" />
+												<span className="h-2 rounded-xs bg-neutral-100" />
+											</div>
+										) : kind === "slide" ? (
+											<div className="my-1 rounded-md border border-amber-200/70 bg-amber-50/50 p-1.5" aria-hidden="true">
+												<span className="block h-2 w-2/3 rounded-xs bg-amber-300/70" />
+												<span className="mt-1 block h-1.5 w-1/2 rounded-xs bg-neutral-200" />
+											</div>
+										) : (
+											<div className="my-1 space-y-1 opacity-75" aria-hidden="true">
+												<span className="block h-2 w-3/4 rounded-xs bg-blue-100" />
+												<span className="block h-1.5 w-full rounded-xs bg-neutral-100" />
+												<span className="block h-1.5 w-5/6 rounded-xs bg-neutral-100" />
+											</div>
+										)}
+										<p className="line-clamp-2 text-[11px] text-neutral-500">{tpl.description || "Custom template"}</p>
 									</div>
 									<span className="mt-2 truncate text-sm font-medium text-neutral-800">
 										{creating === tpl.id ? "Creating…" : tpl.name}
@@ -236,7 +260,8 @@ export function WorkspaceHub({ kind }: { kind: WorkspaceFileKind }) {
 										type="button"
 										onClick={() => void deleteTemplate(tpl.id)}
 										title="Delete template"
-										className="absolute right-2 top-2 rounded-full bg-white/90 p-1.5 text-neutral-400 opacity-0 shadow-xs transition-opacity hover:text-red-600 group-hover:opacity-100"
+										aria-label={`Delete template ${tpl.name}`}
+										className="absolute right-2 top-2 rounded-full bg-white/90 p-1.5 text-neutral-400 opacity-100 shadow-xs transition-opacity hover:text-red-600 focus-visible:opacity-100 [@media(hover:hover)]:opacity-0 [@media(hover:hover)]:group-hover:opacity-100"
 									>
 										<Trash2 size={13} />
 									</button>

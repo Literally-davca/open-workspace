@@ -5,6 +5,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Search, X } from "@/components/icons";
 import { authFetch } from "@/lib/auth/client";
 import type { DriveTypeFilter, SearchScope } from "@/lib/workspace/search-query";
+import { useVisibleApps } from "@/plugins/use-visible-apps";
 
 type SearchResultItem = {
 	id: string;
@@ -19,6 +20,7 @@ type SearchResultItem = {
 
 type QuickAction = {
 	id: string;
+	appId: string;
 	title: string;
 	subtitle: string;
 	icon: string;
@@ -35,6 +37,8 @@ const SCOPES: { id: SearchScope; label: string }[] = [
 
 export function GlobalCommandPalette() {
 	const router = useRouter();
+	const visibleApps = useVisibleApps();
+	const enabledAppIds = useMemo(() => (visibleApps ? new Set(visibleApps.map((a) => a.id)) : null), [visibleApps]);
 	const [open, setOpen] = useState(false);
 	const [query, setQuery] = useState("");
 	const [scope, setScope] = useState<SearchScope>("all");
@@ -105,18 +109,19 @@ export function GlobalCommandPalette() {
 		[router],
 	);
 
-	const quickActions: QuickAction[] = useMemo(
-		() => [
-			{ id: "act-doc", title: "New Document", subtitle: "Create blank document in Docs", icon: "/icons/apps/docs.svg", run: () => createAndOpen("doc") },
-			{ id: "act-sheet", title: "New Spreadsheet", subtitle: "Create blank spreadsheet in Sheets", icon: "/icons/apps/sheets.svg", run: () => createAndOpen("sheet") },
-			{ id: "act-slide", title: "New Presentation", subtitle: "Create blank presentation in Slides", icon: "/icons/apps/slides.svg", run: () => createAndOpen("slide") },
-			{ id: "act-mail", title: "Compose Email", subtitle: "Open Mail composer", icon: "/icons/apps/mail.svg", run: () => { setOpen(false); router.push("/compose"); } },
-			{ id: "act-drive", title: "Open Drive", subtitle: "My Drive & Shared drives", icon: "/icons/apps/drive.svg", run: () => { setOpen(false); router.push("/drive"); } },
-			{ id: "act-cal", title: "Open Calendar", subtitle: "Events & schedule", icon: "/icons/apps/calendar.svg", run: () => { setOpen(false); router.push("/calendar"); } },
-			{ id: "act-contacts", title: "Open Contacts", subtitle: "Address book", icon: "/icons/apps/contacts.svg", run: () => { setOpen(false); router.push("/contacts"); } },
-		],
-		[createAndOpen, router],
-	);
+	const quickActions: QuickAction[] = useMemo(() => {
+		const all: QuickAction[] = [
+			{ id: "act-doc", appId: "app-docs", title: "New Document", subtitle: "Create blank document in Docs", icon: "/icons/apps/docs.svg", run: () => createAndOpen("doc") },
+			{ id: "act-sheet", appId: "app-sheets", title: "New Spreadsheet", subtitle: "Create blank spreadsheet in Sheets", icon: "/icons/apps/sheets.svg", run: () => createAndOpen("sheet") },
+			{ id: "act-slide", appId: "app-slides", title: "New Presentation", subtitle: "Create blank presentation in Slides", icon: "/icons/apps/slides.svg", run: () => createAndOpen("slide") },
+			{ id: "act-mail", appId: "app-email", title: "Compose Email", subtitle: "Open Mail composer", icon: "/icons/apps/mail.svg", run: () => { setOpen(false); router.push("/compose"); } },
+			{ id: "act-drive", appId: "app-drive", title: "Open Drive", subtitle: "My Drive & Shared drives", icon: "/icons/apps/drive.svg", run: () => { setOpen(false); router.push("/drive"); } },
+			{ id: "act-cal", appId: "app-calendar", title: "Open Calendar", subtitle: "Events & schedule", icon: "/icons/apps/calendar.svg", run: () => { setOpen(false); router.push("/calendar"); } },
+			{ id: "act-contacts", appId: "app-contacts", title: "Open Contacts", subtitle: "Address book", icon: "/icons/apps/contacts.svg", run: () => { setOpen(false); router.push("/contacts"); } },
+		];
+		if (!enabledAppIds) return all.filter((a) => a.appId === "app-drive");
+		return all.filter((a) => enabledAppIds.has(a.appId));
+	}, [createAndOpen, enabledAppIds, router]);
 
 	const filteredActions = useMemo(() => {
 		const q = query.trim().toLowerCase();

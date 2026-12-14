@@ -83,6 +83,14 @@ export async function getEnabledModulesMap(db: ModuleDb | undefined): Promise<Re
 	return map;
 }
 
+export async function isWorkspaceModuleEnabled(
+	db: ModuleDb | undefined,
+	moduleId: WorkspaceModuleId,
+): Promise<boolean> {
+	const map = await getEnabledModulesMap(db);
+	return map[moduleId] === true;
+}
+
 export async function setWorkspaceModuleEnabled(
 	db: ModuleDb,
 	moduleId: WorkspaceModuleId,

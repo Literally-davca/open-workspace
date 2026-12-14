@@ -2,9 +2,9 @@ import type { MetadataRoute } from "next";
 
 export default function manifest(): MetadataRoute.Manifest {
 	return {
-		name: "Mailflare",
-		short_name: "Mailflare",
-		description: "Email, anywhere.",
+		name: "Open Workspace",
+		short_name: "Open Workspace",
+		description: "Lightweight self-hosted collaborative workspace.",
 		id: "/",
 		scope: "/",
 		start_url: "/",

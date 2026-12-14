@@ -247,7 +247,7 @@ export function DriveNav({ onNavigate }: { onNavigate?: () => void }) {
 	return (
 		<div className="flex min-h-0 flex-1 flex-col">
 			<div className="min-h-0 flex-1 overflow-y-auto px-3 pt-1">
-				<DropdownMenu.Root>
+				<DropdownMenu.Root modal={false}>
 					<DropdownMenu.Trigger asChild>
 						<button type="button" aria-label={t("drive.new")} className={clsx("mb-4 flex h-14 items-center gap-3 rounded-2xl bg-white text-sm font-medium text-neutral-800 shadow-md transition-shadow hover:shadow-lg", compact ? "w-14 justify-center" : "w-fit px-5")}>
 							<Plus size={22} />{!compact && t("drive.new")}
@@ -255,7 +255,7 @@ export function DriveNav({ onNavigate }: { onNavigate?: () => void }) {
 					</DropdownMenu.Trigger>
 					<DropdownMenu.Portal>
 						<DropdownMenu.Content align="start" sideOffset={6} className="z-[200] min-w-56 rounded-xl border border-neutral-200 bg-white p-1.5 shadow-xl">
-							<DropdownMenu.Item className={itemClass} onSelect={() => { window.dispatchEvent(new Event(DRIVE_NEW_FOLDER_EVENT)); onNavigate?.(); }}><FolderPlus size={18} />{t("drive.newFolder")}</DropdownMenu.Item>
+							<DropdownMenu.Item className={itemClass} onSelect={() => { window.setTimeout(() => { window.dispatchEvent(new Event(DRIVE_NEW_FOLDER_EVENT)); onNavigate?.(); }, 0); }}><FolderPlus size={18} />{t("drive.newFolder")}</DropdownMenu.Item>
 							<DropdownMenu.Item className={itemClass} onSelect={() => { window.dispatchEvent(new Event(DRIVE_UPLOAD_EVENT)); onNavigate?.(); }}><UploadCloud size={18} />{t("drive.fileUpload")}</DropdownMenu.Item>
 							<DropdownMenu.Separator className="my-1 h-px bg-neutral-100" />
 							<DropdownMenu.Item className={itemClass} disabled={!!creatingDocKind} onSelect={() => { void createWorkspaceFile("doc"); }}>
@@ -270,7 +270,7 @@ export function DriveNav({ onNavigate }: { onNavigate?: () => void }) {
 							{canCreateSharedDrive && (
 								<>
 									<DropdownMenu.Separator className="my-1 h-px bg-neutral-100" />
-									<DropdownMenu.Item className={itemClass} onSelect={() => { setSharedDriveName(""); setSharedDriveDesc(""); setCreatingShared(true); }}>
+									<DropdownMenu.Item className={itemClass} onSelect={() => { window.setTimeout(() => { setSharedDriveName(""); setSharedDriveDesc(""); setCreatingShared(true); }, 0); }}>
 										<img src="/icons/apps/shared-drives.svg" alt="" className="h-4 w-4" />{t("drive.newSharedDrive")}
 									</DropdownMenu.Item>
 								</>

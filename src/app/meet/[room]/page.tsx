@@ -99,7 +99,7 @@ export default function MeetRoomPage() {
 						<img src={WORKSPACE_APP_ICONS.meet} alt="" className="mx-auto mb-4 h-12 w-12" />
 						<h2 className="text-base font-semibold">LiveKit is not configured yet</h2>
 						<p className="mt-2 text-xs text-neutral-300">
-							{data.error ?? "Set LIVEKIT_URL, LIVEKIT_API_KEY, and LIVEKIT_API_SECRET in Coolify to enable video calls (~80 MB RAM Go server)."}
+							{data.error ?? "Set LIVEKIT_URL, LIVEKIT_API_KEY, and LIVEKIT_API_SECRET in your deployment environment to enable video calls (~80 MB RAM Go server)."}
 						</p>
 					</div>
 				)}

@@ -113,6 +113,10 @@ export default function AdminOidcPage() {
 
 	async function onSave(e: React.FormEvent<HTMLFormElement>) {
 		e.preventDefault();
+		if (enabled && (!issuer.trim() || !clientId.trim() || (!clientSecret.trim() && !hasClientSecret))) {
+			setMessage({ kind: "err", text: "Fill in Issuer URL, Client ID, and Client Secret before enabling OIDC." });
+			return;
+		}
 		setSaving(true);
 		setMessage(null);
 		try {
@@ -166,13 +170,13 @@ export default function AdminOidcPage() {
 					SSO / OIDC (Authentik)
 				</h1>
 				<p className="mt-1 text-sm text-fg-muted">
-					Nastavení jednotného přihlášení (OIDC PKCE) přímo z webového rozhraní. Přepisuje výchozí hodnoty z env.
+					Configure Single Sign-On (OIDC PKCE) directly from Admin. Overrides default environment variables.
 				</p>
 			</div>
 
 			{redirectUri && (
 				<div className="rounded-2xl border border-[var(--ep-border-subtle)] bg-[var(--ep-surface-1)] p-4">
-					<Label className="text-xs uppercase tracking-wide text-fg-muted">Redirect URI pro Authentik</Label>
+					<Label className="text-xs uppercase tracking-wide text-fg-muted">Redirect URI for Authentik</Label>
 					<div className="mt-1.5 flex items-center gap-2">
 						<code className="flex-1 overflow-x-auto rounded-lg bg-[var(--ep-bg-canvas)] px-3 py-2 font-mono text-xs">
 							{redirectUri}
@@ -187,7 +191,7 @@ export default function AdminOidcPage() {
 							}}
 						>
 							<IconSwap swapped={copied} icon={<Copy size={14} />} swappedIcon={<Check size={14} className="text-emerald-600" />} />
-							<TextStateSwap activeKey={copied ? "copied" : "idle"} states={{ idle: "Kopírovat", copied: "Zkopírováno" }} />
+							<TextStateSwap activeKey={copied ? "copied" : "idle"} states={{ idle: "Copy", copied: "Copied" }} />
 						</Button>
 					</div>
 				</div>
@@ -195,15 +199,15 @@ export default function AdminOidcPage() {
 
 			<div className="flex items-center justify-between rounded-2xl border border-[var(--ep-border-subtle)] bg-[var(--ep-bg-canvas)] px-4 py-3.5">
 				<div>
-					<Label htmlFor="oidc-enabled">Povolit přihlášení přes OIDC / SSO</Label>
-					<p className="text-xs text-fg-muted">Zobrazí tlačítko SSO na přihlašovací stránce.</p>
+					<Label htmlFor="oidc-enabled">Enable OIDC / SSO sign-in</Label>
+					<p className="text-xs text-fg-muted">Shows the SSO sign-in button on the login screen.</p>
 				</div>
 				<Switch id="oidc-enabled" checked={enabled} onCheckedChange={setEnabled} />
 			</div>
 
 			<div className="grid gap-4 sm:grid-cols-2">
 				<div className="space-y-1.5">
-					<Label htmlFor="oidc-provider-name">Název poskytovatele</Label>
+					<Label htmlFor="oidc-provider-name">Provider name</Label>
 					<Input id="oidc-provider-name" value={providerName} onChange={(e) => setProviderName(e.target.value)} placeholder="Authentik" />
 				</div>
 				<div className="space-y-1.5">
@@ -219,10 +223,10 @@ export default function AdminOidcPage() {
 						id="oidc-issuer"
 						value={issuer}
 						onChange={(e) => setIssuer(e.target.value)}
-						placeholder="https://auth.emptypockets.eu/application/o/mailflare/"
+						placeholder="https://auth.example.com/application/o/workspace/"
 					/>
 					<Button type="button" variant="outline" disabled={testing} onClick={() => void onTestDiscovery()}>
-						{testing ? "Testuji…" : "Otestovat"}
+						{testing ? "Testing…" : "Test"}
 					</Button>
 				</div>
 				{testResult && (

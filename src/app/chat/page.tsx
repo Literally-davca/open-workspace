@@ -8,23 +8,29 @@ import { WORKSPACE_APP_ICONS } from "@/lib/apps/workspace-icons";
 import { authFetch } from "@/lib/auth/client";
 
 type ChatRoom = { id: string; kind: "space" | "dm"; name: string; description: string };
+type ChatUser = { id: string; name: string; email: string };
 type ChatMsg = { id: string; roomId: string; authorName: string; body: string; attachmentUrl: string | null; canDelete: boolean; createdAt: number };
 
 export default function WorkspaceChatPage() {
 	const [rooms, setRooms] = useState<ChatRoom[]>([]);
+	const [users, setUsers] = useState<ChatUser[]>([]);
 	const [activeRoom, setActiveRoom] = useState<ChatRoom | null>(null);
 	const [messages, setMessages] = useState<ChatMsg[]>([]);
 	const [draft, setDraft] = useState("");
 	const [newRoomName, setNewRoomName] = useState("");
 	const [newRoomKind, setNewRoomKind] = useState<"space" | "dm">("space");
+	const [recipientUserId, setRecipientUserId] = useState("");
+	const [roomError, setRoomError] = useState<string | null>(null);
 	const [showNewRoom, setShowNewRoom] = useState(false);
+	const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
 	const loadRooms = useCallback(async () => {
 		const res = await authFetch("/api/workspace/chat/rooms");
 		if (!res.ok) return;
-		const data = (await res.json()) as { rooms?: ChatRoom[] };
+		const data = (await res.json()) as { rooms?: ChatRoom[]; users?: ChatUser[] };
 		const list = data.rooms ?? [];
 		setRooms(list);
+		setUsers(data.users ?? []);
 		setActiveRoom((cur) => cur ?? list[0] ?? null);
 	}, []);
 
@@ -67,18 +73,31 @@ export default function WorkspaceChatPage() {
 
 	async function createRoom(e: React.FormEvent) {
 		e.preventDefault();
-		if (!newRoomName.trim()) return;
+		setRoomError(null);
+		if (newRoomKind === "space" && !newRoomName.trim()) return;
+		if (newRoomKind === "dm" && !recipientUserId) {
+			setRoomError("Select a recipient to start a Direct Message.");
+			return;
+		}
 		const res = await authFetch("/api/workspace/chat/rooms", {
 			method: "POST",
 			headers: { "Content-Type": "application/json" },
-			body: JSON.stringify({ kind: newRoomKind, name: newRoomName.trim() }),
+			body: JSON.stringify({
+				kind: newRoomKind,
+				name: newRoomName.trim() || undefined,
+				recipientUserId: newRoomKind === "dm" ? recipientUserId : undefined,
+			}),
 		});
 		if (res.ok) {
 			const data = (await res.json()) as { room: ChatRoom };
 			setNewRoomName("");
+			setRecipientUserId("");
 			setShowNewRoom(false);
 			await loadRooms();
 			setActiveRoom(data.room);
+		} else {
+			const err = (await res.json().catch(() => ({}))) as { error?: string };
+			setRoomError(err.error || "Could not create room.");
 		}
 	}
 
@@ -94,19 +113,30 @@ export default function WorkspaceChatPage() {
 	return (
 		<div className="flex h-dvh flex-col bg-[#f8f9fa] text-neutral-900">
 			<header className="flex h-14 shrink-0 items-center justify-between border-b border-neutral-200 bg-white px-4">
-				<Link href="/launch" className="flex items-center gap-2.5">
-					<img src={WORKSPACE_APP_ICONS.chat} alt="" className="h-8 w-8" />
-					<span className="text-lg font-medium tracking-tight">Chat</span>
-				</Link>
+				<div className="flex items-center gap-2.5">
+					<button
+						type="button"
+						onClick={() => setMobileMenuOpen((v) => !v)}
+						aria-label="Toggle channels list"
+						aria-expanded={mobileMenuOpen}
+						className="whitespace-nowrap rounded-full border border-neutral-200 px-3 py-1 text-xs font-medium text-neutral-700 hover:bg-neutral-100 md:hidden"
+					>
+						{mobileMenuOpen ? "Close" : "Spaces"}
+					</button>
+					<Link href="/launch" className="flex items-center gap-2.5">
+						<img src={WORKSPACE_APP_ICONS.chat} alt="" className="h-8 w-8" />
+						<span className="text-lg font-medium tracking-tight">Chat</span>
+					</Link>
+				</div>
 				<AppsMenu user={null} />
 			</header>
 
-			<div className="flex min-h-0 flex-1">
-				<aside className="flex w-64 shrink-0 flex-col border-r border-neutral-200 bg-white p-3">
+			<div className="relative flex min-h-0 flex-1 lg:pr-11">
+				<aside className={`${mobileMenuOpen ? "fixed inset-x-0 top-14 bottom-0 z-30 flex" : "hidden"} flex-col border-r border-neutral-200 bg-white p-3 md:static md:flex md:w-64 md:shrink-0`}>
 					<button
 						type="button"
 						onClick={() => setShowNewRoom((v) => !v)}
-						className="mb-4 flex items-center justify-center gap-2 rounded-full bg-emerald-600 px-4 py-2 text-xs font-semibold text-white hover:bg-emerald-700"
+						className="mb-4 flex items-center justify-center gap-2 whitespace-nowrap rounded-full bg-emerald-600 px-4 py-2 text-xs font-semibold text-white hover:bg-emerald-700"
 					>
 						<Plus size={14} /> New Space / DM
 					</button>
@@ -115,20 +145,48 @@ export default function WorkspaceChatPage() {
 						<form onSubmit={(e) => void createRoom(e)} className="mb-4 space-y-2 rounded-xl border border-neutral-200 bg-neutral-50 p-2.5">
 							<select
 								value={newRoomKind}
-								onChange={(e) => setNewRoomKind(e.target.value as "space" | "dm")}
+								onChange={(e) => {
+									setNewRoomKind(e.target.value as "space" | "dm");
+									setRoomError(null);
+								}}
 								className="w-full rounded border border-neutral-200 bg-white px-2 py-1 text-xs"
 							>
 								<option value="space">Space (Channel)</option>
 								<option value="dm">Direct Message</option>
 							</select>
-							<input
-								required
-								value={newRoomName}
-								onChange={(e) => setNewRoomName(e.target.value)}
-								placeholder="Name…"
-								className="w-full rounded border border-neutral-200 bg-white px-2 py-1 text-xs outline-none"
-							/>
-							<button type="submit" className="w-full rounded bg-emerald-600 py-1 text-xs font-semibold text-white">
+							{newRoomKind === "dm" ? (
+								users.length === 0 ? (
+									<p className="text-[11px] text-neutral-500">No other workspace users yet. Add a user in Admin first.</p>
+								) : (
+									<select
+										required
+										value={recipientUserId}
+										onChange={(e) => setRecipientUserId(e.target.value)}
+										className="w-full rounded border border-neutral-200 bg-white px-2 py-1 text-xs"
+									>
+										<option value="">Select recipient…</option>
+										{users.map((u) => (
+											<option key={u.id} value={u.id}>
+												{u.name} ({u.email})
+											</option>
+										))}
+									</select>
+								)
+							) : (
+								<input
+									required
+									value={newRoomName}
+									onChange={(e) => setNewRoomName(e.target.value)}
+									placeholder="Space name…"
+									className="w-full rounded border border-neutral-200 bg-white px-2 py-1 text-xs outline-none"
+								/>
+							)}
+							{roomError && <p className="text-[11px] text-red-600">{roomError}</p>}
+							<button
+								type="submit"
+								disabled={newRoomKind === "dm" && users.length === 0}
+								className="w-full whitespace-nowrap rounded bg-emerald-600 py-1 text-xs font-semibold text-white disabled:opacity-50"
+							>
 								Create
 							</button>
 						</form>
@@ -140,7 +198,10 @@ export default function WorkspaceChatPage() {
 							<button
 								key={r.id}
 								type="button"
-								onClick={() => setActiveRoom(r)}
+								onClick={() => {
+									setActiveRoom(r);
+									setMobileMenuOpen(false);
+								}}
 								className={`flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-sm ${
 									activeRoom?.id === r.id ? "bg-emerald-50 font-semibold text-emerald-900" : "text-neutral-700 hover:bg-neutral-100"
 								}`}
@@ -160,7 +221,10 @@ export default function WorkspaceChatPage() {
 								<button
 									key={r.id}
 									type="button"
-									onClick={() => setActiveRoom(r)}
+									onClick={() => {
+									setActiveRoom(r);
+									setMobileMenuOpen(false);
+								}}
 									className={`flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-sm ${
 										activeRoom?.id === r.id ? "bg-emerald-50 font-semibold text-emerald-900" : "text-neutral-700 hover:bg-neutral-100"
 									}`}

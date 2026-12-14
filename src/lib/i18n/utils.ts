@@ -1,6 +1,9 @@
 import en from "./en.json";
+import { flattenMessages } from "./flatten";
 import { DEFAULT_LOCALE, locales } from "./locales";
 import type { Locale, Messages, PluralKey, TranslationKey } from "./types";
+
+export { flattenMessages } from "./flatten";
 
 export { DEFAULT_LOCALE } from "./locales";
 export const LOCALE_COOKIE = "mailflare-locale";
@@ -22,7 +25,7 @@ export async function loadMessages(locale: Locale, read: AssetReader = (path) =>
 	if (locale === DEFAULT_LOCALE) return en;
 	const response = await read(`/locales/${locale}.json`);
 	if (!response.ok) throw new Error(`Catalog for ${locale} is unavailable (${response.status})`);
-	return response.json();
+	return flattenMessages(await response.json()) as Partial<Messages>;
 }
 
 export type TranslationVars = Record<string, string | number | null | undefined>;

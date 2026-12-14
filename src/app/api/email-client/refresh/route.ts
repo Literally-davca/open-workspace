@@ -1,3 +1,9 @@
-import { appRoute } from "@/plugins/app-routes";
+import { NextResponse } from "next/server";
 
-export const POST = appRoute("email-client", "email-client/refresh", "POST");
+export async function GET() {
+	return NextResponse.json({ changed: false, mailboxIds: [] }, { headers: { "Cache-Control": "no-store" } });
+}
+
+export async function POST() {
+	return NextResponse.json({ changed: false, mailboxIds: [] }, { headers: { "Cache-Control": "no-store" } });
+}

@@ -26,12 +26,17 @@ function deriveKey(env?: CloudflareEnv | Record<string, string | undefined>): Bu
 	return crypto.createHash("sha256").update(`ep-drive-enc-v1:${String(raw)}`).digest();
 }
 
-export function isEncryptedDrivePayload(bytes: Uint8Array): boolean {
-	if (bytes.byteLength < MAGIC.length + IV_LENGTH + TAG_LENGTH) return false;
+export function hasEncryptedDriveMagic(bytes: Uint8Array): boolean {
+	if (bytes.byteLength < MAGIC.length) return false;
 	for (let i = 0; i < MAGIC.length; i += 1) {
 		if (bytes[i] !== MAGIC[i]) return false;
 	}
 	return true;
+}
+
+export function isEncryptedDrivePayload(bytes: Uint8Array): boolean {
+	if (bytes.byteLength < MAGIC.length + IV_LENGTH + TAG_LENGTH) return false;
+	return hasEncryptedDriveMagic(bytes);
 }
 
 export function encryptDriveBytes(

@@ -6,13 +6,56 @@ import * as React from "react";
 import { cn } from "@/lib/utils";
 import { useLanguage } from "@/components/language-provider";
 
+function releaseStaleBodyPointerLock() {
+	if (typeof document === "undefined") return;
+	const clearIfUnlocked = () => {
+		const openDialogs = document.querySelectorAll(
+			'[role="dialog"][data-state="open"], [role="alertdialog"][data-state="open"]',
+		);
+		if (openDialogs.length === 0 && document.body.style.pointerEvents === "none") {
+			document.body.style.pointerEvents = "";
+		}
+	};
+	requestAnimationFrame(() => {
+		clearIfUnlocked();
+		window.setTimeout(clearIfUnlocked, 200);
+	});
+}
+
 /**
- * Modal root (Radix).
+ * Modal root (Radix) with stale `body { pointer-events: none }` cleanup guard
+ * for dialogs opened from Radix DropdownMenu triggers.
  *
  * @example
  * <Dialog open={open} onOpenChange={setOpen}><DialogContent>…</DialogContent></Dialog>
  */
-export const Dialog = DialogPrimitive.Root;
+export function Dialog({
+	open,
+	onOpenChange,
+	...props
+}: React.ComponentPropsWithoutRef<typeof DialogPrimitive.Root>) {
+	React.useEffect(() => {
+		if (open === false) {
+			releaseStaleBodyPointerLock();
+		}
+	}, [open]);
+
+	React.useEffect(() => {
+		return () => {
+			releaseStaleBodyPointerLock();
+		};
+	}, []);
+
+	const handleOpenChange = React.useCallback(
+		(nextOpen: boolean) => {
+			onOpenChange?.(nextOpen);
+			if (!nextOpen) releaseStaleBodyPointerLock();
+		},
+		[onOpenChange],
+	);
+
+	return <DialogPrimitive.Root open={open} onOpenChange={handleOpenChange} {...props} />;
+}
 /**
  * Element that opens a Dialog.
  *

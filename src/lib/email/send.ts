@@ -111,6 +111,11 @@ export async function sendEmail(
 	}
 	// Before anything is stored: a refused send leaves no draft, contact or job behind.
 	await assertNoSuppressedRecipients(env, sender.fromAddr, [...to, ...cc, ...bcc]);
+	// Verify an outbound provider exists before queueing so missing SMTP/relay fails visibly in Compose.
+	const accountSender = await findAccountSender(env, sender.mailboxId);
+	if (!accountSender) {
+		await getOutboundProviderConfig(env, sender.fromAddr);
+	}
 	if (!input.automatic) await upsertContactsFromAddresses(env, input.userId, [...to, ...cc, ...bcc], "outbound");
 
 	const inReplyTo = normalizeMessageId(input.inReplyTo);

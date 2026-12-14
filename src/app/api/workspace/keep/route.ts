@@ -4,6 +4,7 @@ import { requireUser } from "@/lib/auth/cookies";
 import { getEnv } from "@/lib/cloudflare";
 import { readJsonBody } from "@/lib/http/request";
 import { newId } from "@/lib/ids";
+import { isWorkspaceModuleEnabled } from "@/lib/workspace/modules";
 
 async function ensureKeepTable(db: D1Database) {
 	await db
@@ -41,6 +42,9 @@ const updateNoteSchema = z.object({
 
 export async function GET(request: Request) {
 	const env = getEnv();
+	if (!(await isWorkspaceModuleEnabled(env.DB, "keep"))) {
+		return NextResponse.json({ error: "Keep module is disabled" }, { status: 403 });
+	}
 	let user;
 	try {
 		user = await requireUser(env, request);
@@ -84,6 +88,9 @@ export async function GET(request: Request) {
 
 export async function POST(request: Request) {
 	const env = getEnv();
+	if (!(await isWorkspaceModuleEnabled(env.DB, "keep"))) {
+		return NextResponse.json({ error: "Keep module is disabled" }, { status: 403 });
+	}
 	let user;
 	try {
 		user = await requireUser(env, request);
@@ -138,6 +145,9 @@ export async function POST(request: Request) {
 
 export async function PUT(request: Request) {
 	const env = getEnv();
+	if (!(await isWorkspaceModuleEnabled(env.DB, "keep"))) {
+		return NextResponse.json({ error: "Keep module is disabled" }, { status: 403 });
+	}
 	let user;
 	try {
 		user = await requireUser(env, request);
@@ -189,6 +199,9 @@ export async function PUT(request: Request) {
 
 export async function DELETE(request: Request) {
 	const env = getEnv();
+	if (!(await isWorkspaceModuleEnabled(env.DB, "keep"))) {
+		return NextResponse.json({ error: "Keep module is disabled" }, { status: 403 });
+	}
 	let user;
 	try {
 		user = await requireUser(env, request);
