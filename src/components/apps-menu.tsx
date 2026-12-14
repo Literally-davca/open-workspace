@@ -44,27 +44,27 @@ export function AppsMenu({ user }: AppsMenuProps) {
 		<div ref={ref} className="relative">
 			<ToolbarButton label={t("account.openApps")} icon={<More01 strokeWidth={5} size={20} />} className={headerButtonClass} onClick={() => setOpen((value) => !value)} aria-expanded={open} />
 			{open && (
-				<div className="absolute right-0 top-12 z-90 w-80 max-w-[calc(100vw-2rem)] rounded-2xl border border-line bg-surface p-2 shadow-2xl">
+				<div className="ep-popover-in origin-top-right absolute right-0 top-12 z-90 w-80 max-w-[calc(100vw-2rem)] rounded-2xl border border-line bg-surface p-2 shadow-2xl">
 					<div className="grid grid-cols-3 gap-2">
 						{items.filter((app) => app.menu).map(({ href, labelKey, icon }) => (
 							<Link
 								key={href}
 								href={href}
 								onClick={() => setOpen(false)}
-								className="flex flex-col items-center rounded-xl px-1 pt-3 pb-5 text-center text-xs font-medium text-fg-body hover:bg-surface-muted"
+								className="flex flex-col items-center rounded-lg px-1 pt-3 pb-4 text-center text-xs font-medium text-fg-body transition-[transform,background-color] duration-150 ease-[var(--ep-ease-out)] hover:bg-surface-muted active:scale-[0.97]"
 							>
 								<AppIcon src={icon} className="size-12" />
-								{t(labelKey as TranslationKey)}
+								<span className="mt-1 truncate max-w-full">{t(labelKey as TranslationKey)}</span>
 							</Link>
 						))}
 					</div>
 					<hr className="my-2 border-line" />
 					<a
-						href="https://github.com/coworkinc/mailflare/discussions"
+						href="https://github.com/Literally-davca/open-workspace/issues"
 						target="_blank"
 						rel="noopener noreferrer"
 						onClick={() => setOpen(false)}
-						className="flex items-center gap-3 rounded-xl px-3 py-2 text-sm font-medium text-fg-body hover:bg-surface-muted"
+						className="flex items-center gap-3 whitespace-nowrap rounded-lg px-3 py-2 text-sm font-medium text-fg-body transition-colors hover:bg-surface-muted"
 					>
 						<HelpCircle size={18} className="text-fg-secondary" />
 						{t("account.support")}

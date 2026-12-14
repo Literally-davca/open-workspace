@@ -3,6 +3,8 @@
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useEffect, useState } from "react";
+import { Check, Copy } from "@/components/icons";
+import { IconSwap, TextStateSwap } from "@/components/ui/micro-interactions";
 import { WORKSPACE_APP_ICONS } from "@/lib/apps/workspace-icons";
 import { authFetch } from "@/lib/auth/client";
 
@@ -63,9 +65,10 @@ export default function MeetRoomPage() {
 							setCopied(true);
 							setTimeout(() => setCopied(false), 1800);
 						}}
-						className="rounded-full bg-white/10 px-3.5 py-1.5 text-xs font-medium hover:bg-white/20"
+						className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-full bg-white/10 px-3.5 py-1.5 text-xs font-medium transition-[transform,background-color] duration-150 ease-[var(--ep-ease-out)] hover:bg-white/20 active:scale-[0.97]"
 					>
-						{copied ? "Link copied" : "Copy invite link"}
+						<IconSwap swapped={copied} icon={<Copy size={13} />} swappedIcon={<Check size={13} className="text-emerald-400" />} />
+						<TextStateSwap activeKey={copied ? "copied" : "idle"} states={{ idle: "Copy invite link", copied: "Link copied" }} />
 					</button>
 					<Link href="/meet" className="rounded-full bg-red-600 px-3.5 py-1.5 text-xs font-semibold hover:bg-red-700">
 						Leave

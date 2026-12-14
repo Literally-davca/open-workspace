@@ -1,10 +1,11 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { CheckCircle2, LoaderCircle, ShieldCheck, XCircle } from "@/components/icons";
+import { Check, CheckCircle2, Copy, LoaderCircle, ShieldCheck, XCircle } from "@/components/icons";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { IconSwap, TextStateSwap } from "@/components/ui/micro-interactions";
 import { Switch } from "@/components/ui/switch";
 import { authFetch } from "@/lib/auth/client";
 
@@ -185,7 +186,8 @@ export default function AdminOidcPage() {
 								setTimeout(() => setCopied(false), 1800);
 							}}
 						>
-							{copied ? "Zkopírováno" : "Kopírovat"}
+							<IconSwap swapped={copied} icon={<Copy size={14} />} swappedIcon={<Check size={14} className="text-emerald-600" />} />
+							<TextStateSwap activeKey={copied ? "copied" : "idle"} states={{ idle: "Kopírovat", copied: "Zkopírováno" }} />
 						</Button>
 					</div>
 				</div>

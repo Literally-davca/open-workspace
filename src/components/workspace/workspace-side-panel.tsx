@@ -135,13 +135,14 @@ export function WorkspaceSidePanel() {
 		<>
 			<aside
 				aria-label="Workspace companion panel"
-				className="fixed right-0 top-16 bottom-0 z-[150] hidden w-11 flex-col items-center gap-2 border-l border-neutral-200/80 bg-white/95 py-3 backdrop-blur-xs lg:flex"
+				className="fixed right-0 top-16 bottom-0 z-[150] hidden w-11 flex-col items-center gap-2 border-l border-[var(--ep-border-subtle)] bg-white/95 py-3 backdrop-blur-xs lg:flex"
 			>
 				<button
 					type="button"
 					onClick={() => window.dispatchEvent(new KeyboardEvent("keydown", { key: "k", ctrlKey: true, bubbles: true }))}
 					title="Search Workspace (Ctrl+K)"
-					className="flex h-8 w-8 items-center justify-center rounded-full text-neutral-500 transition-colors hover:bg-neutral-100 hover:text-neutral-900"
+					aria-label="Search Workspace"
+					className="flex h-8 w-8 items-center justify-center rounded-full text-neutral-500 transition-[transform,background-color,color] duration-150 ease-[var(--ep-ease-out)] hover:bg-neutral-100 hover:text-neutral-900 active:scale-[0.95]"
 				>
 					<Search size={16} />
 				</button>
@@ -150,7 +151,9 @@ export function WorkspaceSidePanel() {
 					type="button"
 					onClick={() => setTab((cur) => (cur === "calendar" ? null : "calendar"))}
 					title="Calendar"
-					className={`flex h-8 w-8 items-center justify-center rounded-full transition-colors ${tab === "calendar" ? "bg-blue-100 ring-2 ring-blue-500/40" : "hover:bg-neutral-100"}`}
+					aria-label="Toggle Calendar side panel"
+					aria-pressed={tab === "calendar"}
+					className={`flex h-8 w-8 items-center justify-center rounded-full transition-[transform,background-color,box-shadow] duration-150 ease-[var(--ep-ease-out)] active:scale-[0.95] ${tab === "calendar" ? "bg-blue-100 ring-2 ring-blue-500/40" : "hover:bg-neutral-100"}`}
 				>
 					<img src={WORKSPACE_APP_ICONS.calendar} alt="Calendar" className="h-5 w-5" />
 				</button>
@@ -158,7 +161,9 @@ export function WorkspaceSidePanel() {
 					type="button"
 					onClick={() => setTab((cur) => (cur === "keep" ? null : "keep"))}
 					title="Keep"
-					className={`flex h-8 w-8 items-center justify-center rounded-full transition-colors ${tab === "keep" ? "bg-amber-100 ring-2 ring-amber-500/40" : "hover:bg-neutral-100"}`}
+					aria-label="Toggle Keep side panel"
+					aria-pressed={tab === "keep"}
+					className={`flex h-8 w-8 items-center justify-center rounded-full transition-[transform,background-color,box-shadow] duration-150 ease-[var(--ep-ease-out)] active:scale-[0.95] ${tab === "keep" ? "bg-amber-100 ring-2 ring-amber-500/40" : "hover:bg-neutral-100"}`}
 				>
 					<img src={WORKSPACE_APP_ICONS.keep} alt="Keep" className="h-5 w-5" />
 				</button>
@@ -166,14 +171,16 @@ export function WorkspaceSidePanel() {
 					type="button"
 					onClick={() => setTab((cur) => (cur === "tasks" ? null : "tasks"))}
 					title="Tasks"
-					className={`flex h-8 w-8 items-center justify-center rounded-full transition-colors ${tab === "tasks" ? "bg-blue-100 ring-2 ring-blue-500/40" : "hover:bg-neutral-100"}`}
+					aria-label="Toggle Tasks side panel"
+					aria-pressed={tab === "tasks"}
+					className={`flex h-8 w-8 items-center justify-center rounded-full transition-[transform,background-color,box-shadow] duration-150 ease-[var(--ep-ease-out)] active:scale-[0.95] ${tab === "tasks" ? "bg-blue-100 ring-2 ring-blue-500/40" : "hover:bg-neutral-100"}`}
 				>
 					<img src={WORKSPACE_APP_ICONS.tasks} alt="Tasks" className="h-5 w-5" />
 				</button>
 			</aside>
 
 			{tab && (
-				<section className="fixed right-11 top-16 bottom-0 z-[155] flex w-80 flex-col border-l border-neutral-200 bg-white shadow-xl">
+				<section className="ep-drawer-in fixed right-11 top-16 bottom-0 z-[155] flex w-80 flex-col border-l border-[var(--ep-border-subtle)] bg-white shadow-xl">
 					<header className="flex items-center justify-between border-b border-neutral-200 px-4 py-3">
 						<div className="flex items-center gap-2">
 							<img
@@ -193,7 +200,7 @@ export function WorkspaceSidePanel() {
 							>
 								Open
 							</Link>
-							<button type="button" onClick={() => setTab(null)} className="rounded-full p-1 text-neutral-400 hover:bg-neutral-100 hover:text-neutral-700">
+							<button type="button" onClick={() => setTab(null)} aria-label="Close side panel" className="rounded-full p-1 text-neutral-400 hover:bg-neutral-100 hover:text-neutral-700">
 								<X size={15} />
 							</button>
 						</div>
@@ -217,7 +224,7 @@ export function WorkspaceSidePanel() {
 										className="w-full resize-none bg-transparent text-xs text-neutral-700 outline-none placeholder:text-neutral-400"
 									/>
 									<div className="flex justify-end">
-										<button type="submit" className="inline-flex items-center gap-1 rounded-full bg-amber-500 px-3 py-1 text-[11px] font-semibold text-white hover:bg-amber-600">
+										<button type="submit" className="inline-flex items-center gap-1 whitespace-nowrap rounded-full bg-amber-500 px-3 py-1 text-[11px] font-semibold text-white transition-[transform,background-color] duration-150 ease-[var(--ep-ease-out)] hover:bg-amber-600 active:scale-[0.97]">
 											<Plus size={12} /> Add note
 										</button>
 									</div>
@@ -262,7 +269,7 @@ export function WorkspaceSidePanel() {
 											<input type="checkbox" checked={linkCurrentPage} onChange={(e) => setLinkCurrentPage(e.target.checked)} />
 											Link page
 										</label>
-										<button type="submit" className="rounded-full bg-blue-600 px-3 py-1 text-[11px] font-semibold text-white hover:bg-blue-700">
+										<button type="submit" className="whitespace-nowrap rounded-full bg-blue-600 px-3 py-1 text-[11px] font-semibold text-white transition-[transform,background-color] duration-150 ease-[var(--ep-ease-out)] hover:bg-blue-700 active:scale-[0.97]">
 											Add
 										</button>
 									</div>

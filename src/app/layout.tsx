@@ -33,10 +33,22 @@ export const viewport: Viewport = {
 
 export async function generateMetadata(): Promise<Metadata> {
 	const { appName } = await getHomeBranding();
+	const description =
+		"Lightweight self-hosted collaborative workspace for Drive, Docs, Sheets, Slides, Mail, Calendar, Chat & Meet.";
 	return {
 		title: appName,
-		description: "Multi-tenant email on Cloudflare",
+		description,
 		icons: { icon: "/api/branding/icon", apple: "/apple-touch-icon.png" },
+		openGraph: {
+			type: "website",
+			title: appName,
+			description,
+		},
+		twitter: {
+			card: "summary",
+			title: appName,
+			description,
+		},
 		appleWebApp: {
 			capable: true,
 			title: appName,

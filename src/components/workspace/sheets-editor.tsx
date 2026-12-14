@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
 import "@univerjs/preset-sheets-core/lib/index.css";
+import { TextStateSwap } from "@/components/ui/micro-interactions";
 import { WORKSPACE_APP_ICONS } from "@/lib/apps/workspace-icons";
 import { authFetch } from "@/lib/auth/client";
 import { createUniverWorkbook } from "@/lib/workspace/files";
@@ -155,7 +156,10 @@ export function SheetsEditor({ fileId }: { fileId: string }) {
 						className="min-w-0 rounded px-2 py-1 text-base font-medium text-neutral-800 outline-none hover:bg-neutral-100 focus:bg-white focus:ring-2 focus:ring-emerald-500"
 					/>
 					<span className="shrink-0 text-xs text-neutral-500">
-						{status === "loading" ? "Loading…" : status === "saving" ? "Saving…" : status === "saved" ? "Saved" : "Error"}
+						<TextStateSwap
+							activeKey={status}
+							states={{ loading: "Loading…", saving: "Saving…", saved: "Saved", error: "Error" }}
+						/>
 					</span>
 				</div>
 
@@ -164,17 +168,20 @@ export function SheetsEditor({ fileId }: { fileId: string }) {
 						<button
 							type="button"
 							onClick={() => void saveWorkbook()}
-							className="rounded-full bg-emerald-600 px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-emerald-700"
+							className="whitespace-nowrap rounded-full bg-emerald-600 px-3.5 py-1.5 text-xs font-semibold text-white transition-[transform,background-color] duration-150 ease-[var(--ep-ease-out)] hover:bg-emerald-700 active:scale-[0.97]"
 						>
-							Save
+							<TextStateSwap
+								activeKey={status === "saving" ? "saving" : "idle"}
+								states={{ idle: "Save", saving: "Saving…" }}
+							/>
 						</button>
 					)}
 					<button
 						type="button"
 						onClick={() => void saveAsTemplate()}
-						className="rounded-full border border-neutral-200 px-3 py-1.5 text-xs font-medium text-neutral-700 hover:bg-neutral-100"
+						className="whitespace-nowrap rounded-full border border-neutral-200 px-3 py-1.5 text-xs font-medium text-neutral-700 transition-[transform,background-color] duration-150 ease-[var(--ep-ease-out)] hover:bg-neutral-100 active:scale-[0.97]"
 					>
-						{templateSaved ? "Saved as template" : "Save as template"}
+						<TextStateSwap activeKey={templateSaved ? "saved" : "idle"} states={{ idle: "Save as template", saved: "Saved as template" }} />
 					</button>
 					{meta?.collaboraUrl && (
 						<a

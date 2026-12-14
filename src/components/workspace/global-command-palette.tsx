@@ -46,7 +46,26 @@ export function GlobalCommandPalette() {
 	const [results, setResults] = useState<SearchResultItem[]>([]);
 	const [loading, setLoading] = useState(false);
 	const [activeIndex, setActiveIndex] = useState(0);
+	const [dissolving, setDissolving] = useState(false);
 	const inputRef = useRef<HTMLInputElement | null>(null);
+	const dissolveTimerRef = useRef<number | null>(null);
+
+	const clearQueryWithDissolve = useCallback(() => {
+		if (!query) return;
+		if (dissolveTimerRef.current) window.clearTimeout(dissolveTimerRef.current);
+		setDissolving(true);
+		dissolveTimerRef.current = window.setTimeout(() => {
+			setQuery("");
+			setDissolving(false);
+			inputRef.current?.focus();
+		}, 140);
+	}, [query]);
+
+	useEffect(() => {
+		return () => {
+			if (dissolveTimerRef.current) window.clearTimeout(dissolveTimerRef.current);
+		};
+	}, []);
 
 	// Ctrl+K / Cmd+K ALWAYS wins globally across Workspace, including inside editors.
 	useEffect(() => {
@@ -169,12 +188,12 @@ export function GlobalCommandPalette() {
 
 	return (
 		<div
-			className="fixed inset-0 z-[400] flex items-start justify-center bg-black/45 px-4 pt-[10vh] backdrop-blur-[1px]"
+			className="fixed inset-0 z-[400] flex items-start justify-center bg-black/45 px-4 pt-[10svh] backdrop-blur-[1px]"
 			onMouseDown={(e) => {
 				if (e.target === e.currentTarget) setOpen(false);
 			}}
 		>
-			<div className="w-full max-w-2xl overflow-hidden rounded-2xl border border-neutral-200 bg-white shadow-2xl">
+			<div className="ep-palette-in w-full max-w-2xl overflow-hidden rounded-2xl border border-[var(--ep-border-strong)] bg-white shadow-2xl">
 				<div className="flex items-center gap-3 border-b border-neutral-200 px-4 py-3">
 					<Search size={18} className="shrink-0 text-neutral-400" />
 					<input
@@ -182,9 +201,22 @@ export function GlobalCommandPalette() {
 						value={query}
 						onChange={(e) => setQuery(e.target.value)}
 						onKeyDown={onInputKeyDown}
+						data-dissolving={dissolving ? "true" : "false"}
 						placeholder="Search Workspace… (try from:name, is:unread, type:doc, after:2026-01-01)"
-						className="min-w-0 flex-1 bg-transparent text-sm text-neutral-900 outline-none placeholder:text-neutral-400"
+						className="ep-input-dissolvable min-w-0 flex-1 bg-transparent text-sm text-neutral-900 outline-none placeholder:text-neutral-400"
 					/>
+					<button
+						type="button"
+						onClick={clearQueryWithDissolve}
+						tabIndex={query && !dissolving ? 0 : -1}
+						aria-hidden={!query || dissolving}
+						aria-label="Clear search query"
+						className={`whitespace-nowrap rounded-full px-2 py-0.5 text-xs font-medium text-neutral-500 transition-[opacity,transform,background-color] duration-120 ease-[var(--ep-ease-exit)] hover:bg-neutral-100 hover:text-neutral-800 active:scale-[0.95] ${
+							query && !dissolving ? "scale-100 opacity-100" : "pointer-events-none scale-85 opacity-0"
+						}`}
+					>
+						Clear
+					</button>
 					<button type="button" onClick={() => setOpen(false)} className="rounded-full p-1 text-neutral-400 hover:bg-neutral-100 hover:text-neutral-700" aria-label="Close search">
 						<X size={16} />
 					</button>
@@ -196,7 +228,7 @@ export function GlobalCommandPalette() {
 							key={s.id}
 							type="button"
 							onClick={() => setScope(s.id)}
-							className={`rounded-full px-3 py-1 text-xs font-medium transition-colors ${
+							className={`whitespace-nowrap rounded-full px-3 py-1 text-xs font-medium transition-[transform,background-color,color] duration-150 ease-[var(--ep-ease-out)] active:scale-[0.97] ${
 								scope === s.id ? "bg-blue-600 text-white" : "bg-white text-neutral-600 hover:bg-neutral-200/70"
 							}`}
 						>
@@ -262,7 +294,7 @@ export function GlobalCommandPalette() {
 					)}
 				</div>
 
-				<div className="max-h-[55vh] overflow-y-auto p-2">
+				<div className="max-h-[55dvh] overflow-y-auto p-2">
 					{loading && <p className="px-3 py-4 text-xs text-neutral-500">Searching Workspace…</p>}
 
 					{!loading && results.length > 0 && (
@@ -276,7 +308,7 @@ export function GlobalCommandPalette() {
 										setOpen(false);
 										router.push(item.href);
 									}}
-									className={`flex w-full items-center gap-3 rounded-xl px-3 py-2 text-left text-sm transition-colors ${
+									className={`flex w-full items-center gap-3 rounded-lg px-3 py-2 text-left text-sm transition-colors ${
 										activeIndex === idx ? "bg-blue-50 text-blue-950" : "hover:bg-neutral-100"
 									}`}
 								>
@@ -310,7 +342,7 @@ export function GlobalCommandPalette() {
 										key={act.id}
 										type="button"
 										onClick={() => void act.run()}
-										className={`flex w-full items-center gap-3 rounded-xl px-3 py-2 text-left text-sm transition-colors ${
+										className={`flex w-full items-center gap-3 rounded-lg px-3 py-2 text-left text-sm transition-colors ${
 											activeIndex === globalIdx ? "bg-blue-50 text-blue-950" : "hover:bg-neutral-100"
 										}`}
 									>

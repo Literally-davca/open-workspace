@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { TextStateSwap } from "@/components/ui/micro-interactions";
 import { EditorContent, useEditor } from "@tiptap/react";
 import StarterKit from "@tiptap/starter-kit";
 import Underline from "@tiptap/extension-underline";
@@ -164,13 +165,20 @@ export function DocsEditor({ fileId }: { fileId: string }) {
 						className="min-w-0 rounded px-2 py-1 text-base font-medium text-neutral-800 outline-none hover:bg-neutral-100 focus:bg-white focus:ring-2 focus:ring-blue-500"
 					/>
 					<span className="shrink-0 text-xs text-neutral-500">
-						{status === "loading" ? "Loading…" : status === "saving" ? "Saving…" : status === "saved" ? "Saved to Drive" : "Error"}
+						<TextStateSwap
+							activeKey={status}
+							states={{ loading: "Loading…", saving: "Saving…", saved: "Saved to Drive", error: "Error" }}
+						/>
 					</span>
 				</div>
 
 				<div className="flex shrink-0 items-center gap-2">
-					<button type="button" onClick={() => void saveAsTemplate()} className="rounded-full border border-neutral-200 px-3 py-1.5 text-xs font-medium text-neutral-700 hover:bg-neutral-100">
-						{templateSaved ? "Saved as template" : "Save as template"}
+					<button
+						type="button"
+						onClick={() => void saveAsTemplate()}
+						className="whitespace-nowrap rounded-full border border-neutral-200 px-3 py-1.5 text-xs font-medium text-neutral-700 transition-[transform,background-color] duration-150 ease-[var(--ep-ease-out)] hover:bg-neutral-100 active:scale-[0.97]"
+					>
+						<TextStateSwap activeKey={templateSaved ? "saved" : "idle"} states={{ idle: "Save as template", saved: "Saved as template" }} />
 					</button>
 					<button type="button" onClick={() => void exportPdf()} className="rounded-full border border-neutral-200 px-3 py-1.5 text-xs font-medium text-neutral-700 hover:bg-neutral-100">
 						Export PDF

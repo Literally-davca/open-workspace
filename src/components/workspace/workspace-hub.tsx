@@ -194,7 +194,7 @@ export function WorkspaceHub({ kind }: { kind: WorkspaceFileKind }) {
 						<button
 							type="button"
 							onClick={() => setShowTemplateModal(true)}
-							className="inline-flex items-center gap-1.5 rounded-full border border-neutral-300 bg-white px-3 py-1.5 text-xs font-medium text-neutral-700 hover:bg-neutral-50"
+							className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border border-neutral-300 bg-white px-3 py-1.5 text-xs font-medium text-neutral-700 transition-[transform,background-color] duration-150 ease-[var(--ep-ease-out)] hover:bg-neutral-50 active:scale-[0.97]"
 						>
 							<Plus size={14} />
 							Create template
@@ -206,9 +206,9 @@ export function WorkspaceHub({ kind }: { kind: WorkspaceFileKind }) {
 							type="button"
 							disabled={!!creating}
 							onClick={() => void createFrom(undefined)}
-							className="group flex flex-col text-left"
+							className="group flex flex-col text-left active:scale-[0.98] transition-transform duration-150 ease-[var(--ep-ease-out)]"
 						>
-							<div className="flex h-36 w-full items-center justify-center rounded-lg border border-neutral-200 bg-white transition-all group-hover:border-blue-500 group-hover:shadow-md">
+							<div className="flex h-36 w-full items-center justify-center rounded-xl border border-neutral-200 bg-white transition-[transform,border-color,box-shadow] duration-150 ease-[var(--ep-ease-out)] [@media(hover:hover)]:group-hover:-translate-y-0.5 [@media(hover:hover)]:group-hover:border-blue-500 [@media(hover:hover)]:group-hover:shadow-md">
 								<Plus size={36} className={cfg.accent} />
 							</div>
 							<span className="mt-2 text-sm font-medium text-neutral-800">{creating === "blank" ? "Creating…" : cfg.blankLabel}</span>
@@ -220,9 +220,9 @@ export function WorkspaceHub({ kind }: { kind: WorkspaceFileKind }) {
 									type="button"
 									disabled={!!creating}
 									onClick={() => void createFrom(tpl.id)}
-									className="flex flex-col text-left"
+									className="flex flex-col text-left active:scale-[0.98] transition-transform duration-150 ease-[var(--ep-ease-out)]"
 								>
-									<div className="flex h-36 w-full flex-col justify-between rounded-lg border border-neutral-200 bg-white p-3 transition-all group-hover:border-blue-500 group-hover:shadow-md">
+									<div className="flex h-36 w-full flex-col justify-between rounded-xl border border-neutral-200 bg-white p-3 transition-[transform,border-color,box-shadow] duration-150 ease-[var(--ep-ease-out)] [@media(hover:hover)]:group-hover:-translate-y-0.5 [@media(hover:hover)]:group-hover:border-blue-500 [@media(hover:hover)]:group-hover:shadow-md">
 										<img src={cfg.icon} alt="" className="h-7 w-7 opacity-90" />
 										<p className="line-clamp-3 text-xs text-neutral-500">{tpl.description || "Custom template"}</p>
 									</div>
@@ -277,8 +277,8 @@ export function WorkspaceHub({ kind }: { kind: WorkspaceFileKind }) {
 			</main>
 
 			{showTemplateModal && (
-				<div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
-					<form onSubmit={(e) => void createCustomTemplate(e)} className="w-full max-w-md space-y-4 rounded-2xl bg-white p-6 shadow-2xl">
+				<div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4 backdrop-blur-[1px]">
+					<form onSubmit={(e) => void createCustomTemplate(e)} className="ep-palette-in w-full max-w-md space-y-4 rounded-2xl border border-[var(--ep-border-strong)] bg-white p-6 shadow-2xl">
 						<h3 className="text-base font-semibold text-neutral-900">Create custom {cfg.title} template</h3>
 						<input
 							required
@@ -303,10 +303,10 @@ export function WorkspaceHub({ kind }: { kind: WorkspaceFileKind }) {
 							/>
 						)}
 						<div className="flex justify-end gap-2 pt-2">
-							<button type="button" onClick={() => setShowTemplateModal(false)} className="rounded-lg px-4 py-2 text-sm text-neutral-600 hover:bg-neutral-100">
+							<button type="button" onClick={() => setShowTemplateModal(false)} className="whitespace-nowrap rounded-lg px-4 py-2 text-sm text-neutral-600 transition-[transform,background-color] duration-150 ease-[var(--ep-ease-out)] hover:bg-neutral-100 active:scale-[0.97]">
 								Cancel
 							</button>
-							<button type="submit" disabled={savingTpl || !tplName.trim()} className="rounded-lg bg-blue-600 px-4 py-2 text-sm font-medium text-white hover:bg-blue-700 disabled:opacity-50">
+							<button type="submit" disabled={savingTpl || !tplName.trim()} className="whitespace-nowrap rounded-lg bg-blue-600 px-4 py-2 text-sm font-medium text-white transition-[transform,background-color] duration-150 ease-[var(--ep-ease-out)] hover:bg-blue-700 active:scale-[0.97] disabled:opacity-50">
 								{savingTpl ? "Saving…" : "Save template"}
 							</button>
 						</div>

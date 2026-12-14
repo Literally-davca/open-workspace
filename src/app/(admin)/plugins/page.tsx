@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { useLanguage } from "@/components/language-provider";
+import { TextStateSwap } from "@/components/ui/micro-interactions";
 import { Alert, Badge, List, ListRow, PageHeader, SkeletonRows, Switch } from "@/design-system";
 import { authFetch } from "@/lib/auth/client";
 
@@ -156,7 +157,7 @@ export default function PluginsPage() {
 									{!hasCustomKey && " Tip: set DRIVE_ENCRYPTION_KEY in Coolify for a dedicated encryption key."}
 								</p>
 							</div>
-							{encSaved && <Badge>Saved</Badge>}
+							{encSaved && <Badge className="ep-success-pulse">Saved</Badge>}
 						</div>
 
 						<div className="flex flex-wrap gap-2">
@@ -168,7 +169,7 @@ export default function PluginsPage() {
 										setEncMode(mode);
 										if (mode !== "selected") void saveEncryption(mode, encUserIds);
 									}}
-									className={`rounded-full border px-4 py-1.5 text-xs font-semibold transition-colors ${
+									className={`whitespace-nowrap rounded-full border px-4 py-1.5 text-xs font-semibold transition-[transform,background-color,border-color,color] duration-150 ease-[var(--ep-ease-out)] active:scale-[0.97] ${
 										encMode === mode
 											? "border-blue-600 bg-blue-600 text-white"
 											: "border-line bg-surface text-fg hover:bg-surface-muted"
@@ -200,9 +201,12 @@ export default function PluginsPage() {
 									type="button"
 									disabled={savingEnc}
 									onClick={() => void saveEncryption("selected", encUserIds)}
-									className="rounded-full bg-blue-600 px-4 py-1.5 text-xs font-semibold text-white hover:bg-blue-700 disabled:opacity-50"
+									className="whitespace-nowrap rounded-full bg-blue-600 px-4 py-1.5 text-xs font-semibold text-white transition-[transform,background-color] duration-150 ease-[var(--ep-ease-out)] hover:bg-blue-700 active:scale-[0.97] disabled:opacity-50"
 								>
-									{savingEnc ? "Saving…" : "Save encryption policy"}
+									<TextStateSwap
+										activeKey={savingEnc ? "saving" : encSaved ? "saved" : "idle"}
+										states={{ idle: "Save encryption policy", saving: "Saving…", saved: "Saved" }}
+									/>
 								</button>
 							</div>
 						)}
