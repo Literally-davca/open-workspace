@@ -3,9 +3,10 @@ name: Docker image
 # Publishes the prebuilt self-hosting image to GHCR. Each architecture builds on
 # a native runner (no QEMU), then the merge job joins them into one multi-arch tag.
 
-# Runs when a release is published, building the code of that release's tag. It can
-# also be started by hand on a branch or a tag (run it on a tag to rebuild an older
-# release); only a published, non-prerelease release moves the `latest` tag.
+# Runs on pushes to `main` and when a release is published, building the code of
+# that ref. It can also be started by hand on a branch or a tag (run it on a tag
+# to rebuild an older release); pushes to `main` and published, non-prerelease
+# releases move the `latest` tag.
 on:
   push:
     branches: [main]
@@ -127,7 +128,7 @@ jobs:
           images: ${{ env.IMAGE }}
           tags: |
             type=raw,value=main,enable=${{ github.ref == 'refs/heads/main' }}
-            type=raw,value=latest,enable=${{ github.event_name == 'release' && !github.event.release.prerelease }}
+            type=raw,value=latest,enable=${{ github.ref == 'refs/heads/main' || (github.event_name == 'release' && !github.event.release.prerelease) }}
             type=raw,value=${{ env.APP_VERSION }}
             type=sha,format=short,prefix=sha-
 
