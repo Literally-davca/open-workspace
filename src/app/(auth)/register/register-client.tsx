@@ -20,6 +20,7 @@ import {
   submitPrimaryDomain,
   submitRegistration,
 } from "./utils";
+import { MailServerStep } from "./mail-server-step";
 import type { DomainPreflight, DomainSetupResult, SetupRequirementCheck } from "./types";
 
 export function RegisterClient() {
@@ -43,7 +44,9 @@ export function RegisterClient() {
   // Only Cloudflare sending is something to switch on here; a server mailer is already set up.
   const offersSending = managesDns && sendsThroughCloudflare(platform);
   const [setupSkipDns, setSetupSkipDns] = useState(false);
-  const [step, setStep] = useState<1 | 2 | 3>(1);
+  const [requiresSetupToken, setRequiresSetupToken] = useState(false);
+  const [setupToken, setSetupToken] = useState("");
+  const [step, setStep] = useState<1 | 2 | 3 | 4>(1);
   const [checks, setChecks] = useState<SetupRequirementCheck[]>([]);
   const [databaseMigrated, setDatabaseMigrated] = useState(false);
   const [preparationComplete, setPreparationComplete] = useState(false);
@@ -72,7 +75,7 @@ export function RegisterClient() {
     mxCheckFor.t !== t
   ) {
     setMxCheckFor({ step, accountDomain, mxCheckRevision, setupSkipDns, t });
-    if (step === 3 && accountDomain) {
+    if (step === 4 && accountDomain) {
       // DNS is skipped or managed by hand, so there is nothing on the zone to check.
       const noZoneCheck = setupSkipDns || !managesDns;
       setMxChecking(!noZoneCheck);
@@ -83,7 +86,7 @@ export function RegisterClient() {
   }
 
   useEffect(() => {
-    if (step !== 3 || !accountDomain || setupSkipDns || !managesDns) return;
+    if (step !== 4 || !accountDomain || setupSkipDns || !managesDns) return;
 
     let active = true;
     void checkExistingMx(accountDomain)
@@ -107,13 +110,27 @@ export function RegisterClient() {
     };
   }, [step, accountDomain, mxCheckRevision, setupSkipDns, managesDns, t]);
 
-  async function runPreparation() {
+  async function runPreparation(tokenOverride?: string) {
     setLoading(true);
     setError(null);
     setPreparationComplete(false);
 
     try {
-      const preparation = await prepareSetup();
+      const status = await getSetupStatus();
+      setHasAdminAccount(status.hasAdminAccount);
+      setHasPrimaryDomain(status.hasPrimaryDomain);
+      setPrimaryDomain(status.primaryDomain?.hostname ?? null);
+      setPrimaryDomainSendingRequested(status.primaryDomain?.sendingRequested ?? null);
+      if (status.platform) setPlatform(status.platform);
+      const tokenNeeded = !!status.requiresSetupToken;
+      setRequiresSetupToken(tokenNeeded);
+
+      const effectiveToken = tokenOverride ?? setupToken;
+      if (tokenNeeded && !effectiveToken.trim()) {
+        return;
+      }
+
+      const preparation = await prepareSetup(effectiveToken);
       setChecks(preparation.data.checks ?? []);
       setDatabaseMigrated(!!preparation.data.migrated);
       if (!preparation.ok) {
@@ -121,12 +138,6 @@ export function RegisterClient() {
         return;
       }
 
-      const data = await getSetupStatus();
-      setHasAdminAccount(data.hasAdminAccount);
-      setHasPrimaryDomain(data.hasPrimaryDomain);
-      setPrimaryDomain(data.primaryDomain?.hostname ?? null);
-      setPrimaryDomainSendingRequested(data.primaryDomain?.sendingRequested ?? null);
-      if (data.platform) setPlatform(data.platform);
       setPreparationComplete(true);
     } catch (error) {
       setError(error instanceof Error ? error.message : t("setup.prepFailed"));
@@ -143,7 +154,7 @@ export function RegisterClient() {
     try {
       const hostname = String(new FormData(e.currentTarget).get("domain") ?? "").toLowerCase().trim();
       if (skipDns) {
-        const { ok, data } = await submitPrimaryDomain(hostname, true);
+        const { ok, data } = await submitPrimaryDomain(hostname, true, setupToken);
         if (!ok || !data.domain) {
           setError(typeof data.error === "string" ? data.error : t("setup.domainFailed"));
           return;
@@ -151,14 +162,14 @@ export function RegisterClient() {
         setSetupDomain(data.domain.hostname);
         setSetupEnableSending(true);
         setSetupSkipDns(true);
-        setStep(3);
+        setStep(4);
         return;
       }
       setSetupSkipDns(false);
       const usedCachedCheck = domainCheck?.hostname === hostname;
       const result: { ok: boolean; data: DomainSetupResult } = usedCachedCheck
         ? { ok: true, data: { domain: domainCheck } }
-        : await submitPrimaryDomain(hostname);
+        : await submitPrimaryDomain(hostname, false, setupToken);
       const { ok, data } = result;
       if (!ok || !data.domain) {
         setError(
@@ -168,7 +179,7 @@ export function RegisterClient() {
       }
       setSetupDomain(data.domain.hostname);
       setSetupEnableSending(offersSending ? usedCachedCheck && enableSending : true);
-      setStep(3);
+      setStep(4);
     } catch {
       setError(t("auth.serverUnreachable"));
     } finally {
@@ -183,7 +194,7 @@ export function RegisterClient() {
     setDomainChecking(true);
     setError(null);
     try {
-      const { ok, data } = await submitPrimaryDomain(hostname);
+      const { ok, data } = await submitPrimaryDomain(hostname, false, setupToken);
       if (!ok || !data.domain) {
         setDomainCheck(null);
         setEnableSending(false);
@@ -223,6 +234,7 @@ export function RegisterClient() {
           : primaryDomainSendingRequested ?? undefined,
         replaceMxRecords,
         skipDns: setupDomain ? setupSkipDns : undefined,
+        setupToken,
       });
       if (!ok) {
         if (data.code === "MX_RECORDS_CONFLICT") {
@@ -249,7 +261,8 @@ export function RegisterClient() {
     }
   }
 
-  const showDomainStep = hasPrimaryDomain === false && step === 2;
+  const showMailStep = step === 2;
+  const showDomainStep = hasPrimaryDomain === false && step === 3;
 
   if (hasAdminAccount === true) {
     return (
@@ -285,17 +298,13 @@ export function RegisterClient() {
   return (
     <AuthShell
       icon={MailPlus}
-      title={step === 1 ? t("setup.prepareTitle") : showDomainStep ? t("setup.addDomainTitle") : t("setup.createMailboxTitle")}
-      // description={
-      // 	showDomainStep
-      // 		? "Connect the primary Cloudflare zone first so routing records can be created before the first mailbox."
-      // 		: `Choose a mailbox username on ${accountDomain ?? "the primary domain"} and add a recovery email.`
-      // }
+      title={step === 1 ? t("setup.prepareTitle") : showMailStep ? "Verify mail server" : showDomainStep ? t("setup.addDomainTitle") : t("setup.createMailboxTitle")}
       steps={
         [
           { label: t("setup.stepSystem"), active: step === 1 },
-          { label: t("setup.stepDomain"), active: step === 2 },
-          { label: t("setup.stepAccount"), active: step === 3 },
+          { label: "Mail server", active: step === 2 },
+          { label: t("setup.stepDomain"), active: step === 3 },
+          { label: t("setup.stepAccount"), active: step === 4 },
         ]
       }
     >
@@ -304,6 +313,21 @@ export function RegisterClient() {
           <p className="text-sm leading-6 text-neutral-600">
             {t("setup.prepareIntro")}
           </p>
+          {requiresSetupToken && (
+            <div className="space-y-2 rounded-2xl border border-blue-100 bg-blue-50/60 p-4">
+              <Label htmlFor="ep-setup-token">Setup token (EP_SETUP_TOKEN / container logs)</Label>
+              <Input
+                id="ep-setup-token"
+                type="password"
+                placeholder="Paste one-time setup token"
+                value={setupToken}
+                onChange={(event) => {
+                  setSetupToken(event.target.value);
+                  setPreparationComplete(false);
+                }}
+              />
+            </div>
+          )}
           <div className="space-y-2">
             {loading && checks.length === 0 && (
               <div className="flex items-center gap-3 rounded-2xl bg-neutral-50 px-4 py-3 text-sm text-neutral-600">
@@ -340,7 +364,7 @@ export function RegisterClient() {
             <Button
               type="button"
               className="h-11 w-full rounded-full px-6 active:scale-[0.98]"
-              onClick={() => setStep(hasPrimaryDomain ? 3 : 2)}
+              onClick={() => setStep(2)}
             >
               {t("common.continue")}
             </Button>
@@ -349,13 +373,18 @@ export function RegisterClient() {
               type="button"
               variant="outline"
               className="h-11 w-full rounded-full px-6 active:scale-[0.98]"
-              disabled={loading}
+              disabled={loading || (requiresSetupToken && !setupToken.trim())}
               onClick={() => void runPreparation()}
             >
               {loading ? t("setup.checkingShort") : t("setup.checkAgain")}
             </Button>
           )}
         </div>
+      ) : showMailStep ? (
+        <MailServerStep
+          setupToken={setupToken}
+          onVerified={() => setStep(hasPrimaryDomain ? 4 : 3)}
+        />
       ) : showDomainStep ? (
         <form method="post" onSubmit={onDomainSubmit} className="space-y-5">
           <div className="space-y-2">

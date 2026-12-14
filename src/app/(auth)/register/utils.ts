@@ -2,16 +2,29 @@ import { readResponseJson } from "@/lib/http/response";
 import { clearClientSessionToken } from "@/lib/auth/client";
 import type {
 	DomainSetupResult,
+	MailSetupMode,
+	MailVerifyResult,
 	MxCheckResult,
 	RegisterResult,
 	SetupPreparationResult,
 	SetupStatus,
 } from "./types";
 
-export async function prepareSetup(): Promise<{ ok: boolean; data: SetupPreparationResult }> {
-	const res = await fetch("/api/setup/prepare", { method: "POST" });
+function setupHeaders(setupToken?: string, json = false): Record<string, string> {
+	const headers: Record<string, string> = {};
+	if (json) headers["Content-Type"] = "application/json";
+	if (setupToken?.trim()) headers["x-ep-setup-token"] = setupToken.trim();
+	return headers;
+}
+
+export async function prepareSetup(setupToken?: string): Promise<{ ok: boolean; status: number; data: SetupPreparationResult }> {
+	const res = await fetch("/api/setup/prepare", {
+		method: "POST",
+		headers: setupHeaders(setupToken),
+	});
 	return {
 		ok: res.ok,
+		status: res.status,
 		data: (await readResponseJson(res)) as SetupPreparationResult,
 	};
 }
@@ -23,10 +36,52 @@ export async function getSetupStatus(): Promise<SetupStatus> {
 	return data;
 }
 
-export async function submitPrimaryDomain(hostname: string, skipDns = false): Promise<{ ok: boolean; data: DomainSetupResult }> {
+export async function verifySetupMail(
+	payload:
+		| {
+				mode: "external_smtp";
+				host: string;
+				port: number;
+				secure?: boolean;
+				username?: string;
+				password?: string;
+				rejectUnauthorized?: boolean;
+				fromDomain?: string;
+				testRecipient?: string;
+				checkInbound?: boolean;
+		  }
+		| {
+				mode: "integrated";
+				mailHostname?: string;
+				inboundPort?: number;
+				requireTls?: boolean;
+		  }
+		| {
+				mode: "api_provider";
+				provider: "resend" | "ses" | "cloudflare";
+				apiKey?: string;
+				awsRegion?: string;
+				awsSecretKey?: string;
+		  },
+	setupToken?: string,
+): Promise<{ ok: boolean; data: MailVerifyResult }> {
+	const res = await fetch("/api/setup/mail/verify", {
+		method: "POST",
+		headers: setupHeaders(setupToken, true),
+		body: JSON.stringify(payload),
+	});
+	const data = (await readResponseJson(res)) as MailVerifyResult;
+	return { ok: res.ok && !!data.ok, data };
+}
+
+export async function submitPrimaryDomain(
+	hostname: string,
+	skipDns = false,
+	setupToken?: string,
+): Promise<{ ok: boolean; data: DomainSetupResult }> {
 	const res = await fetch("/api/setup/domain", {
 		method: "POST",
-		headers: { "Content-Type": "application/json" },
+		headers: setupHeaders(setupToken, true),
 		body: JSON.stringify(skipDns ? { hostname, skipDns: true } : { hostname }),
 	});
 
@@ -51,11 +106,18 @@ export async function checkExistingMx(hostname: string): Promise<{ ok: boolean; 
 
 export async function submitRegistration(
 	form: FormData,
-	payload: { firstRun: boolean; domain: string; enableSending?: boolean; replaceMxRecords?: boolean; skipDns?: boolean },
+	payload: {
+		firstRun: boolean;
+		domain: string;
+		enableSending?: boolean;
+		replaceMxRecords?: boolean;
+		skipDns?: boolean;
+		setupToken?: string;
+	},
 ): Promise<{ ok: boolean; data: RegisterResult }> {
 	const res = await fetch("/api/auth/register", {
 		method: "POST",
-		headers: { "Content-Type": "application/json" },
+		headers: setupHeaders(payload.setupToken, true),
 		body: JSON.stringify(
 			payload.firstRun
 				? {
@@ -84,3 +146,5 @@ export async function submitRegistration(
 	if (res.ok) clearClientSessionToken();
 	return { ok: res.ok, data };
 }
+
+export type { MailSetupMode };

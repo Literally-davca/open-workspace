@@ -9,6 +9,17 @@ import { hashLicenseKey, normalizeLicensePlan, parseFeatures } from "./utils";
 
 const LICENSE_SETTINGS_ID = "default";
 
+/**
+ * Empty Pockets self-hosted AGPL-3.0 fork: enable Team-tier self-hosted features
+ * (multi-account management, shared mailboxes, forwarding, branding) by default
+ * on Node/Docker runtime unless EP_ENFORCE_COMMERCIAL_LICENSE=true is set.
+ */
+function isSelfHostedTeamUnlocked(env?: CloudflareEnv): boolean {
+	const runtime = (env as unknown as Record<string, unknown> | undefined)?.MAILFLARE_RUNTIME ?? process.env.MAILFLARE_RUNTIME;
+	if (runtime !== "node") return false;
+	return process.env.EP_ENFORCE_COMMERCIAL_LICENSE !== "true";
+}
+
 async function getOrCreateLicenseSettings(env: CloudflareEnv) {
 	const db = getDb(env);
 	// Read first: the common path is a licensed or already-initialized install,
@@ -49,10 +60,30 @@ function toLicenseStatus(settings: typeof licenseSettings.$inferSelect): License
 }
 
 export async function getLicenseStatus(env: CloudflareEnv): Promise<LicenseStatus> {
-	return toLicenseStatus(await getOrCreateLicenseSettings(env));
+	const status = toLicenseStatus(await getOrCreateLicenseSettings(env));
+	if (!status.active && isSelfHostedTeamUnlocked(env)) {
+		return {
+			...status,
+			plan: "team",
+			state: "active",
+			seatLimit: null,
+			active: true,
+		};
+	}
+	return status;
 }
 
 export async function getLicenseEntitlements(env: CloudflareEnv): Promise<LicenseEntitlements> {
+	if (isSelfHostedTeamUnlocked(env)) {
+		return {
+			plan: "team",
+			canCustomizeBranding: true,
+			canManageAccounts: true,
+			canShareMailboxes: true,
+			accountSeatLimit: null,
+			canForwardEmail: true,
+		};
+	}
 	try {
 		const status = await getLicenseStatus(env);
 		// Pro adds accounts up to its seat limit; Team is unlimited and also unlocks shared mailboxes.

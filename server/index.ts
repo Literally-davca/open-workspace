@@ -60,6 +60,13 @@ async function main() {
 		if (typeof body === "object" && body !== null && (body as { kind?: unknown }).kind === "agent.draft" && typeof (body as { jobId?: unknown }).jobId === "string") await processAgentDraftJob(env, (body as { jobId: string }).jobId);
 	});
 
+	// Persist jobs in the configured database (PostgreSQL/SQLite/MySQL) so restarts never drop mail.
+	await Promise.all([
+		runtime.inboundQueue.start(env.DB),
+		runtime.outboundQueue.start(env.DB),
+		runtime.agentQueue.start(env.DB),
+	]);
+
 	const app = next({ dev, dir: process.cwd(), hostname: host, port });
 	const handle = app.getRequestHandler();
 	await app.prepare();

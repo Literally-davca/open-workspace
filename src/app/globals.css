@@ -10,14 +10,71 @@
 @custom-variant dark (&:where(.dark, .dark *));
 
 :root {
-	--color-neutral-500: #6b6b6b;
-	--background: #f6f8fc;
-	--foreground: #202124;
-	--card: #ffffff;
-	--muted: #eef3fb;
-	--border: #dadce0;
-	--primary: #0b57d0;
-	--primary-foreground: #ffffff;
+	--ep-hue: 252;
+	--color-neutral-500: oklch(0.47 0.015 var(--ep-hue));
+	--background: oklch(0.968 0.008 var(--ep-hue));
+	--foreground: oklch(0.20 0.016 var(--ep-hue));
+	--card: oklch(0.996 0.002 var(--ep-hue));
+	--muted: oklch(0.945 0.011 var(--ep-hue));
+	--border: oklch(0.20 0.016 var(--ep-hue) / 0.12);
+	--primary: oklch(0.54 0.19 var(--ep-hue));
+	--primary-foreground: oklch(0.99 0.004 var(--ep-hue));
+
+	/* EP Workspace (/web-craft) single-hue OKLCH + concentric geometry tokens */
+	--ep-bg-shell: var(--background);
+	--ep-bg-canvas: var(--card);
+	--ep-surface-1: oklch(0.975 0.006 var(--ep-hue));
+	--ep-surface-2: oklch(0.945 0.011 var(--ep-hue));
+	--ep-ink: var(--foreground);
+	--ep-ink-muted: oklch(0.47 0.015 var(--ep-hue));
+	--ep-border-subtle: oklch(0.20 0.016 var(--ep-hue) / 0.08);
+	--ep-border-strong: oklch(0.20 0.016 var(--ep-hue) / 0.16);
+	--ep-accent: var(--primary);
+	--ep-accent-soft: oklch(0.93 0.04 var(--ep-hue));
+	--ep-app-drive: oklch(0.56 0.15 155);
+	--ep-app-docs: oklch(0.56 0.17 248);
+	--ep-app-sheets: oklch(0.56 0.15 148);
+	--ep-app-calendar: oklch(0.62 0.16 55);
+	--ep-radius-canvas: 16px;
+	--ep-radius-card: 10px;
+	--ep-radius-ctl: 6px;
+	--ep-ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+	--ep-ease-in-out: cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+.dark {
+	--background: oklch(0.14 0.012 var(--ep-hue));
+	--foreground: oklch(0.95 0.008 var(--ep-hue));
+	--card: oklch(0.175 0.013 var(--ep-hue));
+	--muted: oklch(0.21 0.014 var(--ep-hue));
+	--border: oklch(0.98 0.005 var(--ep-hue) / 0.12);
+	--ep-bg-shell: var(--background);
+	--ep-bg-canvas: var(--card);
+	--ep-surface-1: oklch(0.21 0.014 var(--ep-hue));
+	--ep-surface-2: oklch(0.25 0.016 var(--ep-hue));
+	--ep-ink: var(--foreground);
+	--ep-ink-muted: oklch(0.68 0.014 var(--ep-hue));
+	--ep-border-subtle: oklch(0.98 0.005 var(--ep-hue) / 0.09);
+	--ep-border-strong: oklch(0.98 0.005 var(--ep-hue) / 0.18);
+	--ep-accent-soft: oklch(0.26 0.05 var(--ep-hue));
+}
+
+code, pre, kbd, .font-mono {
+	font-variant-numeric: slashed-zero tabular-nums;
+}
+
+.ep-fab {
+	background: var(--ep-accent);
+	color: var(--primary-foreground);
+	white-space: nowrap;
+	border-radius: var(--ep-radius-card);
+	box-shadow:
+		0 1px 2px oklch(0.25 0.08 var(--ep-hue) / 0.22),
+		0 8px 20px -6px oklch(0.35 0.14 var(--ep-hue) / 0.38);
+	transition: transform 120ms var(--ep-ease-out), background-color 150ms var(--ep-ease-out);
+}
+.ep-fab:active {
+	transform: scale(0.97);
 }
 
 @theme inline {

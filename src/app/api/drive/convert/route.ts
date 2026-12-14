@@ -1,0 +1,63 @@
+import { NextResponse } from "next/server";
+import { requireUser } from "@/lib/auth/cookies";
+import { getEnv } from "@/lib/cloudflare";
+import { checkGotenbergHealth, convertDocumentWithGotenberg, MAX_CONVERT_FILE_BYTES } from "@/lib/drive/converter";
+import { isFeatureEnabled } from "@/lib/features/ep-features";
+
+export async function GET(request: Request) {
+	const env = getEnv();
+	try {
+		await requireUser(env, request);
+	} catch {
+		return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+	}
+	const enabled = await isFeatureEnabled("converter", env);
+	if (!enabled) {
+		return NextResponse.json({ ok: false, enabled: false, detail: "Converter feature is disabled." });
+	}
+	const health = await checkGotenbergHealth(env);
+	return NextResponse.json({ enabled: true, ...health }, { headers: { "Cache-Control": "no-store" } });
+}
+
+export async function POST(request: Request) {
+	const env = getEnv();
+	try {
+		await requireUser(env, request);
+	} catch {
+		return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+	}
+
+	if (!(await isFeatureEnabled("converter", env))) {
+		return NextResponse.json({ error: "Document conversion is disabled" }, { status: 403 });
+	}
+
+	const formData = await request.formData().catch(() => null);
+	const file = formData?.get("file");
+	if (!(file instanceof File)) {
+		return NextResponse.json({ error: "Missing multipart 'file' field" }, { status: 400 });
+	}
+	if (file.size > MAX_CONVERT_FILE_BYTES) {
+		return NextResponse.json({ error: "File exceeds 25 MB limit" }, { status: 413 });
+	}
+
+	try {
+		const converted = await convertDocumentWithGotenberg(env, {
+			filename: file.name,
+			content: await file.arrayBuffer(),
+			mimeType: file.type,
+		});
+		return new NextResponse(converted.bytes, {
+			status: 200,
+			headers: {
+				"Content-Type": converted.contentType,
+				"Content-Disposition": `attachment; filename="${converted.filename}"`,
+				"Cache-Control": "no-store",
+			},
+		});
+	} catch (error) {
+		return NextResponse.json(
+			{ error: error instanceof Error ? error.message : "Conversion failed" },
+			{ status: 422 },
+		);
+	}
+}

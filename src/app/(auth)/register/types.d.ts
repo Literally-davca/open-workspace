@@ -1,9 +1,27 @@
 export type SetupStatus = {
 	hasAdminAccount: boolean;
+	requiresSetupToken?: boolean;
 	hasPrimaryDomain: boolean;
 	managesDns?: boolean;
 	platform?: import("@/lib/domains/platform-types").DomainPlatform;
 	primaryDomain?: { hostname: string; sendingRequested: boolean } | null;
+	error?: string;
+};
+
+export type MailSetupMode = "external_smtp" | "integrated" | "api_provider";
+
+export type MailVerifyCheck = {
+	id: string;
+	label: string;
+	ok: boolean;
+	severity: "required" | "warning";
+	detail: string;
+};
+
+export type MailVerifyResult = {
+	ok: boolean;
+	mode: MailSetupMode;
+	checks: MailVerifyCheck[];
 	error?: string;
 };
 

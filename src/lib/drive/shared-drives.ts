@@ -1,0 +1,120 @@
+import crypto from "node:crypto";
+
+type DriveDb = Pick<D1Database, "prepare">;
+
+export type SharedDriveRole = "manager" | "editor" | "viewer";
+
+export type SharedDriveMember = {
+	userId: string;
+	role: SharedDriveRole;
+	addedAt: number;
+};
+
+export type SharedDrive = {
+	id: string;
+	name: string;
+	description: string | null;
+	quotaBytes: number | null;
+	createdBy: string;
+	createdAt: number;
+	members: SharedDriveMember[];
+};
+
+export async function ensureSharedDrivesTables(db: DriveDb): Promise<void> {
+	await db
+		.prepare(
+			`CREATE TABLE IF NOT EXISTS ep_shared_drives (
+				id TEXT PRIMARY KEY,
+				name TEXT NOT NULL,
+				description TEXT,
+				quota_bytes BIGINT,
+				created_by TEXT NOT NULL,
+				created_at BIGINT NOT NULL
+			)`,
+		)
+		.run();
+	await db
+		.prepare(
+			`CREATE TABLE IF NOT EXISTS ep_shared_drive_members (
+				drive_id TEXT NOT NULL,
+				user_id TEXT NOT NULL,
+				role TEXT NOT NULL DEFAULT 'editor',
+				added_at BIGINT NOT NULL,
+				PRIMARY KEY (drive_id, user_id)
+			)`,
+		)
+		.run();
+}
+
+export async function createSharedDrive(
+	db: DriveDb,
+	input: { name: string; description?: string | null; quotaBytes?: number | null; createdBy: string },
+): Promise<SharedDrive> {
+	await ensureSharedDrivesTables(db);
+	const id = `shd_${crypto.randomUUID().replace(/-/g, "").slice(0, 16)}`;
+	const now = Date.now();
+	await db
+		.prepare(
+			`INSERT INTO ep_shared_drives (id, name, description, quota_bytes, created_by, created_at)
+			 VALUES (?, ?, ?, ?, ?, ?)`,
+		)
+		.bind(id, input.name.trim(), input.description?.trim() || null, input.quotaBytes ?? null, input.createdBy, now)
+		.run();
+
+	await db
+		.prepare(
+			`INSERT INTO ep_shared_drive_members (drive_id, user_id, role, added_at)
+			 VALUES (?, ?, 'manager', ?)`,
+		)
+		.bind(id, input.createdBy, now)
+		.run();
+
+	return {
+		id,
+		name: input.name.trim(),
+		description: input.description?.trim() || null,
+		quotaBytes: input.quotaBytes ?? null,
+		createdBy: input.createdBy,
+		createdAt: now,
+		members: [{ userId: input.createdBy, role: "manager", addedAt: now }],
+	};
+}
+
+export async function listSharedDrivesForUser(db: DriveDb, userId: string, isAdmin: boolean): Promise<SharedDrive[]> {
+	await ensureSharedDrivesTables(db);
+	const { results: driveRows } = isAdmin
+		? await db
+				.prepare(`SELECT id, name, description, quota_bytes, created_by, created_at FROM ep_shared_drives ORDER BY name ASC`)
+				.all<{ id: string; name: string; description: string | null; quota_bytes: number | null; created_by: string; created_at: number }>()
+		: await db
+				.prepare(
+					`SELECT d.id, d.name, d.description, d.quota_bytes, d.created_by, d.created_at
+					 FROM ep_shared_drives d
+					 INNER JOIN ep_shared_drive_members m ON m.drive_id = d.id
+					 WHERE m.user_id = ?
+					 ORDER BY d.name ASC`,
+				)
+				.bind(userId)
+				.all<{ id: string; name: string; description: string | null; quota_bytes: number | null; created_by: string; created_at: number }>();
+
+	const { results: memberRows } = await db
+		.prepare(`SELECT drive_id, user_id, role, added_at FROM ep_shared_drive_members`)
+		.all<{ drive_id: string; user_id: string; role: SharedDriveRole; added_at: number }>();
+
+	const byDrive = new Map<string, SharedDriveMember[]>();
+	for (const m of memberRows ?? []) {
+		const list = byDrive.get(m.drive_id) ?? [];
+		list.push({ userId: m.user_id, role: m.role, addedAt: Number(m.added_at) });
+		byDrive.set(m.drive_id, list);
+	}
+
+	return (driveRows ?? []).map((d) => ({
+		id: d.id,
+		name: d.name,
+		description: d.description,
+		quotaBytes: d.quota_bytes === null ? null : Number(d.quota_bytes),
+		createdBy: d.created_by,
+		createdAt: Number(d.created_at),
+		members: byDrive.get(d.id) ?? [],
+	}));
+}

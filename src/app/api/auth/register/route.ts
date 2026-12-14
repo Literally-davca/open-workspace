@@ -21,12 +21,17 @@ import { getDomainProvisioningError } from "@/lib/domains/errors";
 import { runAccountSetup } from "@/lib/registers/account-setup";
 import { isAppAvailable } from "@/lib/apps/availability";
 import { ensureBookingUsername } from "@/lib/booking/username";
+import { clearGeneratedSetupToken, verifySetupToken } from "@/lib/setup/bootstrap-token";
 
 export async function POST(request: Request) {
 	const env = getEnv();
 	const db = getDb(env);
 	if (await hasAdminAccount(env)) {
 		return NextResponse.json({ error: "Registration is closed after the first account is created" }, { status: 403 });
+	}
+	const tokenCheck = verifySetupToken(env, request);
+	if (!tokenCheck.ok) {
+		return NextResponse.json({ error: tokenCheck.error }, { status: 401 });
 	}
 
 	let body: unknown;
@@ -154,6 +159,8 @@ export async function POST(request: Request) {
 			{ status: failure.status },
 		);
 	}
+
+	clearGeneratedSetupToken();
 
 	// A passkey-only first account has no password, so it gets a one-time link
 	// that can only enrol a passkey. A session is issued after that succeeds.

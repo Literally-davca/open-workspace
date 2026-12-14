@@ -6,11 +6,16 @@ import { getPrimaryDomain } from "@/lib/user";
 import { setupDomainSchema } from "@/lib/validators";
 import { readJsonBody } from "@/lib/http/request";
 import { RequestBodyTooLargeError } from "@/lib/http/errors";
+import { verifySetupToken } from "@/lib/setup/bootstrap-token";
 
 export async function POST(request: Request) {
 	const env = getEnv();
 	if (await hasAdminAccount(env)) {
 		return NextResponse.json({ error: "Initial setup is already complete" }, { status: 403 });
+	}
+	const tokenCheck = verifySetupToken(env, request);
+	if (!tokenCheck.ok) {
+		return NextResponse.json({ error: tokenCheck.error }, { status: 401 });
 	}
 
 	const existing = await getPrimaryDomain(env);

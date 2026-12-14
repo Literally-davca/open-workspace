@@ -41,6 +41,26 @@ export function LoginClient({ adding = false }: { adding?: boolean }) {
   const runningRef = useRef(false);
   // Set while another kind of account is being added: its app shows its own sign-in instead of this form.
   const [externalAccount, setExternalAccount] = useState(false);
+  const [oidcConfig, setOidcConfig] = useState<{ enabled: boolean; providerName: string; disableLocalLogin: boolean } | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    void fetch("/api/auth/oidc/config")
+      .then((res) => (res.ok ? res.json() : null))
+      .then((raw) => {
+        const data = raw as { enabled?: boolean; providerName?: string; disableLocalLogin?: boolean } | null;
+        if (!active || !data) return;
+        setOidcConfig({
+          enabled: !!data.enabled,
+          providerName: data.providerName || "Authentik",
+          disableLocalLogin: !!data.disableLocalLogin,
+        });
+      })
+      .catch(() => undefined);
+    return () => {
+      active = false;
+    };
+  }, []);
 
   const finish = useCallback((redirect?: string) => {
     router.replace(redirect ?? "/");
@@ -274,7 +294,25 @@ export function LoginClient({ adding = false }: { adding?: boolean }) {
       }
     >
       {adding && <AppSlot app="email-client" name="provider-picker" onExternal={setExternalAccount} />}
-      <form method="post" onSubmit={onSubmit} className="space-y-5" hidden={externalAccount}>
+      {oidcConfig?.enabled && !externalAccount && (
+        <div className="mb-5 space-y-3">
+          <Button
+            type="button"
+            className="h-11 w-full rounded-full px-6 active:scale-[0.98]"
+            disabled={loading}
+            onClick={() => {
+              window.location.assign("/api/auth/oidc/login");
+            }}
+          >
+            <ShieldCheck className="h-4 w-4" />
+            Sign in with {oidcConfig.providerName} (SSO)
+          </Button>
+          {!oidcConfig.disableLocalLogin && (
+            <p className="text-center text-xs uppercase tracking-wide text-neutral-400">{t("passkey.or")}</p>
+          )}
+        </div>
+      )}
+      <form method="post" onSubmit={onSubmit} className="space-y-5" hidden={externalAccount || (oidcConfig?.enabled && oidcConfig.disableLocalLogin)}>
         <div className="space-y-2">
           <Label htmlFor="email">{t("auth.email")}</Label>
           <Input
