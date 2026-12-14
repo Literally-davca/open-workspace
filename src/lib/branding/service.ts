@@ -20,8 +20,12 @@ export async function getBranding(env: CloudflareEnv): Promise<Branding> {
 			.from(appSettings)
 			.where(eq(appSettings.id, APP_SETTINGS_ID))
 			.limit(1);
+		const resolvedName =
+			settings?.appName && settings.appName.trim().toLowerCase() !== "mailflare"
+				? settings.appName
+				: DEFAULT_APP_NAME;
 		return {
-			appName: settings?.appName || DEFAULT_APP_NAME,
+			appName: resolvedName,
 			hasCustomIcon: !!settings?.iconKey,
 			canCustomizeBranding: true,
 		};

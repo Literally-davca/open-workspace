@@ -1,4 +1,4 @@
-# Open Workspace — Docker Compose (supports both `docker compose build` via Dockerfile and prebuilt GHCR image)
+# Open Workspace — Production Docker Compose (Coolify & self-hosted ready)
 services:
   open-workspace:
     image: ghcr.io/literally-davca/open-workspace:latest
@@ -17,6 +17,16 @@ services:
       SMTP_INBOUND_PORT: "${SMTP_INBOUND_PORT:-2525}"
       GOTENBERG_URL: "http://open-workspace-gotenberg:3000"
       NODE_OPTIONS: "${NODE_OPTIONS:---max-old-space-size=384}"
+      DRIVE_ENCRYPTION_KEY: "${DRIVE_ENCRYPTION_KEY:-}"
+      FEATURE_REGISTRATION_LOCKED: "${FEATURE_REGISTRATION_LOCKED:-1}"
+      FEATURE_COLLABORA: "${FEATURE_COLLABORA:-1}"
+      COLLABORA_URL: "${COLLABORA_URL:-http://open-workspace-collabora:9980}"
+      COLLABORA_PUBLIC_URL: "${COLLABORA_PUBLIC_URL:-}"
+      WOPI_SECRET: "${WOPI_SECRET:-}"
+      LIVEKIT_URL: "${LIVEKIT_URL:-}"
+      LIVEKIT_API_KEY: "${LIVEKIT_API_KEY:-devkey}"
+      LIVEKIT_API_SECRET: "${LIVEKIT_API_SECRET:-openworkspace_livekit_secret_change_me}"
+      FORM_FORGE_URL: "${FORM_FORGE_URL:-https://formforge.emptypockets.eu}"
     volumes:
       - workspace_data:/data
     depends_on:
@@ -46,29 +56,37 @@ services:
     command:
       - "gotenberg"
       - "--chromium-disable-javascript=true"
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://localhost:3000/health || exit 1"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
     mem_limit: 256m
 
-  # Optional: Real-time collaborative Office (.docx/.xlsx/.pptx) via WOPI
-  # Enable with: docker compose --profile collabora up -d
+  # Real-time collaborative Office (.docx/.xlsx/.pptx) via Collabora Online WOPI
   open-workspace-collabora:
-    profiles: ["collabora"]
     image: collabora/code:latest
     restart: unless-stopped
+    expose:
+      - "9980"
     environment:
-      extra_params: "--o:ssl.enable=false --o:ssl.termination=true"
+      DONT_GEN_SSL_CERT: "true"
+      extra_params: "--o:ssl.enable=false --o:ssl.termination=true --o:user_interface.mode=notebookbar"
       aliasgroup1: "${APP_URL:-http://localhost:3000}"
+      username: "${COLLABORA_ADMIN_USER:-admin}"
+      password: "${COLLABORA_ADMIN_PASSWORD:-changeme}"
     mem_limit: 1024m
 
-  # Optional: Lightweight WebRTC SFU for Meet (~80 MB RAM)
-  # Enable with: docker compose --profile meet up -d
+  # Lightweight WebRTC SFU for Meet (~80 MB RAM)
   open-workspace-livekit:
-    profiles: ["meet"]
     image: livekit/livekit-server:latest
     restart: unless-stopped
-    command: --dev --bind 0.0.0.0
-    ports:
-      - "7880:7880"
-      - "7881:7881"
+    command: ["--bind", "0.0.0.0"]
+    expose:
+      - "7880"
+      - "7881"
+    environment:
+      LIVEKIT_KEYS: "${LIVEKIT_API_KEY:-devkey}: ${LIVEKIT_API_SECRET:-openworkspace_livekit_secret_change_me}"
     mem_limit: 256m
 
 volumes:

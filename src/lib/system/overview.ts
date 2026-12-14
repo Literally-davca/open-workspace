@@ -63,7 +63,7 @@ export async function getSystemOverview(env: CloudflareEnv, options: { refresh?:
 	const systemChecks = rows.filter((row) => row.owner === "system");
 	const system: SystemItem = {
 		id: "system",
-		name: "Mailflare",
+		name: "Open Workspace",
 		kind: "feature",
 		version: catalog.coreVersion,
 		inBuild: true,
