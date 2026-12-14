@@ -40,5 +40,5 @@
 		]
 	},
 	"include": ["next-env.d.ts", "**/*.ts", "**/*.tsx", "src/app/.well-known/**/*.ts", ".next/types/**/*.ts", ".next/dev/types/**/*.ts", ".next-node/types/**/*.ts", ".next-node/dev/types/**/*.ts"],
-	"exclude": ["node_modules", "tests/fixtures/call-providers.ts"]
+	"exclude": ["node_modules"]
 }
