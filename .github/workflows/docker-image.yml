@@ -7,6 +7,8 @@ name: Docker image
 # also be started by hand on a branch or a tag (run it on a tag to rebuild an older
 # release); only a published, non-prerelease release moves the `latest` tag.
 on:
+  push:
+    branches: [main]
   release:
     types: [published]
   workflow_dispatch:
@@ -19,7 +21,7 @@ jobs:
     # Update Mailflare copies .github/workflows into every installation
     # repository; this keeps the image from being built (and using Actions
     # minutes) there.
-    if: github.repository == 'coworkinc/mailflare'
+    if: github.repository == 'emptypockets-development/mailflare'
     strategy:
       fail-fast: false
       matrix:
@@ -83,7 +85,7 @@ jobs:
           retention-days: 1
 
   merge:
-    if: github.repository == 'coworkinc/mailflare'
+    if: github.repository == 'emptypockets-development/mailflare'
     runs-on: ubuntu-24.04
     needs: build
     permissions:
@@ -124,6 +126,7 @@ jobs:
         with:
           images: ${{ env.IMAGE }}
           tags: |
+            type=raw,value=main,enable=${{ github.ref == 'refs/heads/main' }}
             type=raw,value=latest,enable=${{ github.event_name == 'release' && !github.event.release.prerelease }}
             type=raw,value=${{ env.APP_VERSION }}
             type=sha,format=short,prefix=sha-
