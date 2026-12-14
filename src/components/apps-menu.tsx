@@ -7,17 +7,20 @@ import { useLanguage } from "@/components/language-provider";
 import { useDismissible } from "@/components/use-dismissible";
 import { headerButtonClass } from "@/components/page-header-utils";
 import { AppIcon, ToolbarButton } from "@/design-system";
+import { WORKSPACE_APP_ICONS } from "@/lib/apps/workspace-icons";
 import type { MenuApp } from "@/lib/apps/availability-utils";
 import type { TranslationKey } from "@/lib/i18n/types";
 import { useVisibleApps } from "@/plugins/use-visible-apps";
 import type { AppsMenuProps } from "./mailbox-selector-types";
 
 const FIRST_APPS: MenuApp[] = [
-	{ id: "app-email", href: "/inbox", labelKey: "apps.email", icon: "/app-icons/app-email.png", menu: true, order: 10 },
-	{ id: "app-calendar", href: "/calendar", labelKey: "account.calendar", icon: "/app-icons/app-calendar.png", menu: true, order: 20 },
-	{ id: "app-booking", href: "/booking", labelKey: "calendar.bookings", icon: "/app-icons/app-booking.png", menu: true, order: 30 },
-	{ id: "app-drive", href: "/drive", labelKey: "account.drive", icon: "/app-icons/app-drive.png", menu: true, order: 40 },
-	{ id: "app-contacts", href: "/contacts", labelKey: "navigation.contacts", icon: "/app-icons/app-contacts.png", menu: true, order: 50 },
+	{ id: "app-email", href: "/inbox", labelKey: "apps.email", icon: WORKSPACE_APP_ICONS.mail, menu: true, order: 10 },
+	{ id: "app-calendar", href: "/calendar", labelKey: "account.calendar", icon: WORKSPACE_APP_ICONS.calendar, menu: true, order: 20 },
+	{ id: "app-booking", href: "/booking", labelKey: "calendar.bookings", icon: WORKSPACE_APP_ICONS.booking, menu: true, order: 30 },
+	{ id: "app-drive", href: "/drive", labelKey: "account.drive", icon: WORKSPACE_APP_ICONS.drive, menu: true, order: 40 },
+	{ id: "app-shared-drives", href: "/shared-drives", labelKey: "apps.sharedDrives", icon: WORKSPACE_APP_ICONS.sharedDrives, menu: true, order: 45 },
+	{ id: "app-editor", href: "/editor", labelKey: "apps.editor", icon: WORKSPACE_APP_ICONS.docs, menu: true, order: 46 },
+	{ id: "app-contacts", href: "/contacts", labelKey: "navigation.contacts", icon: WORKSPACE_APP_ICONS.contacts, menu: true, order: 50 },
 ];
 
 export function AppsMenu({ user }: AppsMenuProps) {
@@ -29,7 +32,7 @@ export function AppsMenu({ user }: AppsMenuProps) {
 	const visible = useVisibleApps(user?.id);
 	// Every app registers its own entry (link, name, icon, order in its package.json), and the installation sends the
 	// ones that are on for this account. Until that answer arrives the menu shows the five apps it always had.
-	const items: MenuApp[] = visible ?? FIRST_APPS.filter((app) => (app.id === "app-calendar" || app.id === "app-booking" ? user?.calendarEnabled !== false : app.id === "app-drive" ? user?.driveEnabled !== false : true));
+	const items: MenuApp[] = visible ?? FIRST_APPS.filter((app) => (app.id === "app-calendar" || app.id === "app-booking" ? user?.calendarEnabled !== false : app.id === "app-drive" || app.id === "app-shared-drives" || app.id === "app-editor" ? user?.driveEnabled !== false : true));
 
 	return (
 		<div ref={ref} className="relative">

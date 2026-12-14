@@ -1,5 +1,6 @@
 import type { CatalogPlugin } from "@/lib/plugins/list-types";
 import type { PluginState } from "@/lib/plugins/types";
+import { resolveWorkspaceAppIcon, WORKSPACE_APP_ICONS } from "./workspace-icons";
 
 type Catalog = Pick<CatalogPlugin, "id" | "kind" | "requires" | "app">[];
 
@@ -17,7 +18,13 @@ export type MenuApp = { id: string; href: string; labelKey: string; icon: string
 
 /** The apps this account sees: available ones its account switches allow, in menu order. */
 export function visibleApps(catalog: Catalog, built: ReadonlySet<string>, states: ReadonlyMap<string, Pick<PluginState, "enabled">>, account: Partial<Record<"calendarEnabled" | "driveEnabled", boolean | null | undefined>>): MenuApp[] {
-	return catalog
-		.flatMap((entry) => (entry.app && isAppOn(catalog, built, states, entry.id) && (!entry.app.account || account[entry.app.account] !== false) ? [{ id: entry.id, href: entry.app.href, labelKey: entry.app.labelKey, icon: entry.app.icon ?? "/icon-96.png", menu: !!entry.app.menu, order: entry.app.order }] : []))
-		.sort((a, b) => a.order - b.order);
+	const apps: MenuApp[] = catalog
+		.flatMap((entry) => (entry.app && isAppOn(catalog, built, states, entry.id) && (!entry.app.account || account[entry.app.account] !== false) ? [{ id: entry.id, href: entry.app.href, labelKey: entry.app.labelKey, icon: resolveWorkspaceAppIcon(entry.app.icon ?? entry.id), menu: !!entry.app.menu, order: entry.app.order }] : []));
+	if (isAppOn(catalog, built, states, "app-drive") && account.driveEnabled !== false) {
+		apps.push(
+			{ id: "app-shared-drives", href: "/shared-drives", labelKey: "apps.sharedDrives", icon: WORKSPACE_APP_ICONS.sharedDrives, menu: true, order: 45 },
+			{ id: "app-editor", href: "/editor", labelKey: "apps.editor", icon: WORKSPACE_APP_ICONS.docs, menu: true, order: 46 },
+		);
+	}
+	return apps.sort((a, b) => a.order - b.order);
 }

@@ -25,8 +25,8 @@ FROM deps AS build
 COPY . .
 ARG NEXT_PUBLIC_TURNSTILE_SITE_KEY
 ENV NEXT_PUBLIC_TURNSTILE_SITE_KEY=$NEXT_PUBLIC_TURNSTILE_SITE_KEY
-# The published image carries every first-party plugin, so `docker pull` never removes a feature.
-ARG MAILFLARE_PLUGINS_PRESET=full
+# Respect mailflare.config.json by default; override with --build-arg MAILFLARE_PLUGINS_PRESET=full if needed.
+ARG MAILFLARE_PLUGINS_PRESET=
 ENV MAILFLARE_PLUGINS_PRESET=$MAILFLARE_PLUGINS_PRESET
 RUN npm run build:node && rm -rf .next-node/cache
 

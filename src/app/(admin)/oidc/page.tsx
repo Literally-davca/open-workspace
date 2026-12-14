@@ -20,6 +20,7 @@ type OidcSettingsDto = {
 	guestGroup: string;
 	autoProvision: boolean;
 	disableLocalLogin: boolean;
+	allowUnverifiedEmailLink: boolean;
 	redirectUri: string;
 };
 
@@ -43,6 +44,7 @@ export default function AdminOidcPage() {
 	const [guestGroup, setGuestGroup] = useState("ep-guests");
 	const [autoProvision, setAutoProvision] = useState(true);
 	const [disableLocalLogin, setDisableLocalLogin] = useState(false);
+	const [allowUnverifiedEmailLink, setAllowUnverifiedEmailLink] = useState(true);
 	const [redirectUri, setRedirectUri] = useState("");
 
 	useEffect(() => {
@@ -65,6 +67,7 @@ export default function AdminOidcPage() {
 					setGuestGroup(s.guestGroup);
 					setAutoProvision(s.autoProvision);
 					setDisableLocalLogin(s.disableLocalLogin);
+					setAllowUnverifiedEmailLink(s.allowUnverifiedEmailLink ?? true);
 					setRedirectUri(s.redirectUri);
 				} else if (data.error) {
 					setMessage({ kind: "err", text: data.error });
@@ -127,6 +130,7 @@ export default function AdminOidcPage() {
 					guestGroup,
 					autoProvision,
 					disableLocalLogin,
+					allowUnverifiedEmailLink,
 				}),
 			});
 			const data = (await res.json()) as { settings?: OidcSettingsDto; error?: string };
@@ -275,6 +279,13 @@ export default function AdminOidcPage() {
 						<p className="text-xs text-fg-muted">Doporučeno nechat vypnuté kvůli záchrannému přihlášení při výpadku Authentiku.</p>
 					</div>
 					<Switch id="oidc-disable-local" checked={disableLocalLogin} onCheckedChange={setDisableLocalLogin} />
+				</div>
+				<div className="flex items-center justify-between rounded-2xl border border-[var(--ep-border-subtle)] bg-[var(--ep-bg-canvas)] px-4 py-3">
+					<div>
+						<Label htmlFor="oidc-allow-unverified-link">Povolit propojení existujícího účtu bez ověřeného e-mailu (Authentik)</Label>
+						<p className="text-xs text-fg-muted">Propojí existující Workspace účet podle e-mailu i když Authentik vrací email_verified: false.</p>
+					</div>
+					<Switch id="oidc-allow-unverified-link" checked={allowUnverifiedEmailLink} onCheckedChange={setAllowUnverifiedEmailLink} />
 				</div>
 			</div>
 

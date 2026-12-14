@@ -21,13 +21,22 @@ export async function getPluginOverview(env: CloudflareEnv): Promise<PluginOverv
 	const built = new Map(buildPlugins().map((plugin) => [plugin.id, plugin]));
 	const cleanup = new Map(await Promise.all(catalog.available.filter((plugin) => plugin.tables?.length).map(async (plugin): Promise<[string, string | null]> => [plugin.id, await dataCleanupBlocker(env, plugin)])));
 	const missing = await getMissingSettings(env);
+	const sync = await getSyncStatus(env);
 	return {
 		buildId: catalog.buildId,
-		sync: await getSyncStatus(env),
+		sync,
 		plugins: catalog.available.map((plugin) => {
 			const state = states.get(plugin.id);
 			const choice = state?.choice ?? null;
 			const inBuild = built.has(plugin.id);
+			const needsRedeploy =
+				sync.state === "manual"
+					? inBuild
+						? choice === "remove"
+						: choice === "install"
+					: inBuild
+						? choice === "remove" && !wanted.includes(plugin.id)
+						: wanted.includes(plugin.id);
 			return {
 				...plugin,
 				inBuild,
@@ -37,7 +46,7 @@ export async function getPluginOverview(env: CloudflareEnv): Promise<PluginOverv
 				usedBecause: usage.get(plugin.id)?.reason ?? null,
 				choice,
 				// An unused plugin that is merely still in the build is not a problem to report.
-				needsRedeploy: inBuild ? choice === "remove" && !wanted.includes(plugin.id) : wanted.includes(plugin.id),
+				needsRedeploy,
 				removalBlockedBy: removalBlocker(plugin.id, catalog.available, usage, wanted),
 				// An app that owns tables can drop them ("Remove data") or leave them when it is removed.
 				ownsData: !!plugin.tables?.length,

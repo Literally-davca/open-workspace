@@ -68,8 +68,8 @@ export const usageDetectors: Record<string, UsageDetector> = {
 		["Drive has shared links", async (env) => (await getDb(env).select({ id: driveShares.id }).from(driveShares).limit(1)).length > 0],
 	]),
 	"app-contacts": appUsage([["The address book has contacts", async (env) => (await getDb(env).select({ id: contacts.id }).from(contacts).limit(1)).length > 0]]),
-	// Domains send and receive through the platform unless they chose another provider; the self-hosted server's SMTP counts too.
-	"email-cloudflare": providerUsage("cloudflare", [], []),
+	// Domains send and receive through the platform unless they chose another provider; self-hosted Docker installs don't use Cloudflare Email Routing.
+	"email-cloudflare": async (env) => (isOffWorkers(env) ? null : providerUsage("cloudflare", [], [])(env)),
 	// The R2 binding holds the objects of a Worker unless an S3-compatible bucket is configured.
 	"storage-r2": async (env) => (!isOffWorkers(env) && !getObjectStorageConfig(env) ? "Objects are stored in the R2 bucket" : null),
 	// Every database that is not an external one runs through the D1 connector.

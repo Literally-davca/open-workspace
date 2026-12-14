@@ -37,11 +37,24 @@ function readCatalog() {
  * The address of each app's icon: `mailflare.app.icon` of its package.json, an https address or an image in the
  * package (`icon.png` when not given). Package images are copied to public/app-icons so the browser can load them.
  */
+const WORKSPACE_ICON_OVERRIDES = {
+	"app-email": "mail.svg",
+	"app-drive": "drive.svg",
+	"app-calendar": "calendar.svg",
+	"app-contacts": "contacts.svg",
+	"app-booking": "booking.svg",
+};
+
 function publishAppIcons(catalog) {
 	const output = join(root, "public", "app-icons");
 	rmSync(output, { recursive: true, force: true });
 	mkdirSync(output, { recursive: true });
 	for (const plugin of catalog.filter((candidate) => candidate.app)) {
+		const override = WORKSPACE_ICON_OVERRIDES[plugin.id];
+		if (override && existsSync(join(root, "public", "icons", "apps", override))) {
+			plugin.app = { ...plugin.app, icon: `/icons/apps/${override}` };
+			continue;
+		}
 		const source = plugin.app.icon ?? "icon.png";
 		if (source.startsWith("https://")) continue;
 		const file = join(plugin.directory, source);

@@ -2,6 +2,8 @@
 	"navigation.compose": "Compose",
 	"navigation.inbox": "Inbox",
 	"apps.email": "Email",
+	"apps.sharedDrives": "Shared Drives",
+	"apps.editor": "Docs & Sheets",
 	"launcher.title": "Launcher",
 	"navigation.starred": "Starred",
 	"navigation.snoozed": "Snoozed",

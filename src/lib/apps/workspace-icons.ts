@@ -8,3 +8,24 @@ export const WORKSPACE_APP_ICONS = {
 	contacts: "/icons/apps/contacts.svg",
 	booking: "/icons/apps/booking.svg",
 } as const;
+
+export const APP_ID_TO_WORKSPACE_ICON: Record<string, string> = {
+	"app-email": WORKSPACE_APP_ICONS.mail,
+	"app-drive": WORKSPACE_APP_ICONS.drive,
+	"app-shared-drives": WORKSPACE_APP_ICONS.sharedDrives,
+	"app-editor": WORKSPACE_APP_ICONS.docs,
+	"app-calendar": WORKSPACE_APP_ICONS.calendar,
+	"app-contacts": WORKSPACE_APP_ICONS.contacts,
+	"app-booking": WORKSPACE_APP_ICONS.booking,
+};
+
+export function resolveWorkspaceAppIcon(srcOrId: string): string {
+	if (APP_ID_TO_WORKSPACE_ICON[srcOrId]) {
+		return APP_ID_TO_WORKSPACE_ICON[srcOrId];
+	}
+	const match = /\/app-icons\/(app-[a-z-]+)\.[a-z0-9]+$/i.exec(srcOrId);
+	if (match && APP_ID_TO_WORKSPACE_ICON[match[1]]) {
+		return APP_ID_TO_WORKSPACE_ICON[match[1]];
+	}
+	return srcOrId;
+}

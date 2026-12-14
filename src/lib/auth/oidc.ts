@@ -20,6 +20,7 @@ export type OidcConfig = {
 	guestGroup: string;
 	autoProvision: boolean;
 	disableLocalLogin: boolean;
+	allowUnverifiedEmailLink: boolean;
 };
 
 export type OidcDiscovery = {
@@ -63,6 +64,7 @@ export function getOidcConfig(env?: CloudflareEnv): OidcConfig {
 		guestGroup: readEnv(env, "OIDC_GUEST_GROUP") || "ep-guests",
 		autoProvision: readEnv(env, "OIDC_AUTO_PROVISION").toLowerCase() !== "false",
 		disableLocalLogin: ["1", "true", "yes"].includes(readEnv(env, "OIDC_DISABLE_LOCAL_LOGIN").toLowerCase()),
+		allowUnverifiedEmailLink: readEnv(env, "OIDC_ALLOW_UNVERIFIED_EMAIL_LINK").toLowerCase() !== "false",
 	};
 }
 
@@ -99,10 +101,16 @@ async function ensureOidcSettingsTable(db: D1Database): Promise<void> {
 				guest_group TEXT NOT NULL DEFAULT 'ep-guests',
 				auto_provision INTEGER NOT NULL DEFAULT 1,
 				disable_local_login INTEGER NOT NULL DEFAULT 0,
+				allow_unverified_email_link INTEGER NOT NULL DEFAULT 1,
 				updated_at BIGINT NOT NULL
 			)`,
 		)
 		.run();
+	try {
+		await db.prepare(`ALTER TABLE ep_oidc_settings ADD COLUMN allow_unverified_email_link INTEGER NOT NULL DEFAULT 1`).run();
+	} catch {
+		// Column already exists.
+	}
 }
 
 export async function getEffectiveOidcConfig(env?: CloudflareEnv): Promise<OidcConfig> {
@@ -124,6 +132,7 @@ export async function getEffectiveOidcConfig(env?: CloudflareEnv): Promise<OidcC
 				guest_group: string;
 				auto_provision: number;
 				disable_local_login: number;
+				allow_unverified_email_link: number | null;
 			}>();
 		if (!row) return envCfg;
 		const issuer = (row.issuer || envCfg.issuer).replace(/\/+$/, "");
@@ -141,6 +150,10 @@ export async function getEffectiveOidcConfig(env?: CloudflareEnv): Promise<OidcC
 			guestGroup: row.guest_group || envCfg.guestGroup,
 			autoProvision: Boolean(row.auto_provision),
 			disableLocalLogin: Boolean(row.disable_local_login),
+			allowUnverifiedEmailLink:
+				row.allow_unverified_email_link === null || row.allow_unverified_email_link === undefined
+					? envCfg.allowUnverifiedEmailLink
+					: Boolean(row.allow_unverified_email_link),
 		};
 	} catch {
 		return envCfg;
@@ -165,6 +178,7 @@ export async function saveOidcSettings(
 		guestGroup: (input.guestGroup ?? current.guestGroup).trim() || "ep-guests",
 		autoProvision: input.autoProvision ?? current.autoProvision,
 		disableLocalLogin: input.disableLocalLogin ?? current.disableLocalLogin,
+		allowUnverifiedEmailLink: input.allowUnverifiedEmailLink ?? current.allowUnverifiedEmailLink,
 	};
 	const now = Date.now();
 	const existing = await env.DB
@@ -177,7 +191,7 @@ export async function saveOidcSettings(
 				`UPDATE ep_oidc_settings
 				 SET enabled = ?, provider_name = ?, issuer = ?, client_id = ?, client_secret = ?,
 				     scopes = ?, admin_group = ?, manager_group = ?, guest_group = ?,
-				     auto_provision = ?, disable_local_login = ?, updated_at = ?
+				     auto_provision = ?, disable_local_login = ?, allow_unverified_email_link = ?, updated_at = ?
 				 WHERE id = 'default'`,
 			)
 			.bind(
@@ -192,6 +206,7 @@ export async function saveOidcSettings(
 				merged.guestGroup,
 				merged.autoProvision ? 1 : 0,
 				merged.disableLocalLogin ? 1 : 0,
+				merged.allowUnverifiedEmailLink ? 1 : 0,
 				now,
 			)
 			.run();
@@ -199,8 +214,8 @@ export async function saveOidcSettings(
 		await env.DB
 			.prepare(
 				`INSERT INTO ep_oidc_settings
-				 (id, enabled, provider_name, issuer, client_id, client_secret, scopes, admin_group, manager_group, guest_group, auto_provision, disable_local_login, updated_at)
-				 VALUES ('default', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+				 (id, enabled, provider_name, issuer, client_id, client_secret, scopes, admin_group, manager_group, guest_group, auto_provision, disable_local_login, allow_unverified_email_link, updated_at)
+				 VALUES ('default', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 			)
 			.bind(
 				merged.enabled ? 1 : 0,
@@ -214,6 +229,7 @@ export async function saveOidcSettings(
 				merged.guestGroup,
 				merged.autoProvision ? 1 : 0,
 				merged.disableLocalLogin ? 1 : 0,
+				merged.allowUnverifiedEmailLink ? 1 : 0,
 				now,
 			)
 			.run();
@@ -404,7 +420,7 @@ export async function resolveOrProvisionOidcUser(
 
 	const [matchedByEmail] = await db.select().from(users).where(eq(users.email, normalizedEmail)).limit(1);
 	if (matchedByEmail) {
-		if (claims.emailVerified === false) {
+		if (claims.emailVerified === false && !config.allowUnverifiedEmailLink) {
 			throw new Error("Cannot link existing account because OIDC email is explicitly unverified");
 		}
 		if (matchedByEmail.disabled || matchedByEmail.deletedAt) {

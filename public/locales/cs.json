@@ -64,5 +64,9 @@
     "closedTitle": "Úvodní nastavení je uzavřeno",
     "signInInstead": "Přejít na přihlášení",
     "goToLogin": "Přihlásit se"
+  },
+  "apps": {
+    "sharedDrives": "Sdílené disky",
+    "editor": "Dokumenty"
   }
 }

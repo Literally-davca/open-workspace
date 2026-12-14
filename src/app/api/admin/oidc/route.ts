@@ -18,6 +18,7 @@ const updateOidcSchema = z.object({
 	guestGroup: z.string().trim().max(120).optional(),
 	autoProvision: z.boolean().optional(),
 	disableLocalLogin: z.boolean().optional(),
+	allowUnverifiedEmailLink: z.boolean().optional(),
 });
 
 async function requirePrimary(env: CloudflareEnv, request: Request): Promise<NextResponse | null> {
@@ -49,6 +50,7 @@ export async function GET(request: Request) {
 				guestGroup: cfg.guestGroup,
 				autoProvision: cfg.autoProvision,
 				disableLocalLogin: cfg.disableLocalLogin,
+				allowUnverifiedEmailLink: cfg.allowUnverifiedEmailLink,
 				redirectUri: getOidcRedirectUri(env, request),
 			},
 		},
@@ -86,6 +88,7 @@ export async function PUT(request: Request) {
 			guestGroup: saved.guestGroup,
 			autoProvision: saved.autoProvision,
 			disableLocalLogin: saved.disableLocalLogin,
+			allowUnverifiedEmailLink: saved.allowUnverifiedEmailLink,
 			redirectUri: getOidcRedirectUri(env, request),
 		},
 	});
