@@ -2,9 +2,6 @@
 services:
   open-workspace:
     image: ghcr.io/literally-davca/open-workspace:latest
-    build:
-      context: .
-      dockerfile: Dockerfile
     restart: unless-stopped
     ports:
       - "${PORT:-3000}:3000"
