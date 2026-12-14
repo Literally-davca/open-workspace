@@ -6,7 +6,8 @@ import { createWopiToken, sanitizeWopiFileId, verifyWopiToken } from "../src/lib
 import { parseImapCommand } from "../server/runtime/imap-parser.ts";
 import { isFeatureEnabled } from "../src/lib/features/ep-features.ts";
 import { resolveWorkspaceAppIcon, WORKSPACE_APP_ICONS } from "../src/lib/apps/workspace-icons.ts";
-import { BUILTIN_TEMPLATES, classifyDriveFile, createMinimalPptxBytes, workspaceFileUrl } from "../src/lib/workspace/files.ts";
+import { BUILTIN_TEMPLATES, classifyDriveFile, createMinimalPptxBytes, createPptxFromSlides, extractSlidesFromPptx, workspaceFileUrl } from "../src/lib/workspace/files.ts";
+import { resolveServiceProxyTarget } from "../server/runtime/service-proxy.ts";
 import { flattenMessages } from "../src/lib/i18n/flatten.ts";
 import { parseWorkspaceSearchQuery } from "../src/lib/workspace/search-query.ts";
 import { blobStorageKey, computeBlobHash } from "../src/lib/drive/versions.ts";
@@ -241,4 +242,39 @@ test("P2 & Branding regressions: Open Workspace rebrand, 404 routes, Chat mobile
 
 	const drivePageSrc = fs.readFileSync(path.join(process.cwd(), "packages/plugin-app-drive/src/pages/(drive)/drive/page.tsx"), "utf8");
 	assert.ok(drivePageSrc.includes("/api/drive/starred") && drivePageSrc.includes("Versions &amp; activity"));
+});
+
+test("Office Suite Parity: Collabora/LiveKit same-origin proxy, multi-slide PPTX round-trip, and Docs/Sheets/Slides editors", () => {
+	const coolTarget = resolveServiceProxyTarget("/browser/dist/cool.html", "?WOPISrc=test");
+	assert.ok(coolTarget && coolTarget.host === "open-workspace-collabora" && coolTarget.port === 9980 && coolTarget.targetPath === "/browser/dist/cool.html?WOPISrc=test");
+	const coolWs = resolveServiceProxyTarget("/cool/https%3A%2F%2Fexample/ws", "");
+	assert.ok(coolWs && coolWs.port === 9980);
+	const lkTarget = resolveServiceProxyTarget("/livekit/rtc", "?access_token=abc");
+	assert.ok(lkTarget && lkTarget.host === "open-workspace-livekit" && lkTarget.port === 7880 && lkTarget.targetPath === "/rtc?access_token=abc");
+	assert.equal(resolveServiceProxyTarget("/api/drive/items", ""), null);
+
+	// Multi-slide PPTX generation & lossless round-trip
+	const slides = [
+		{ id: "s1", title: "Kickoff", body: "Goal 1\nGoal 2", notes: "Welcome everyone", bg: "blue" },
+		{ id: "s2", title: "Roadmap", body: "Q1\nQ2", notes: "Highlight Q2", bg: "emerald", imageUrl: "https://example.com/chart.png" },
+	];
+	const bytes = createPptxFromSlides(slides, "Deck.pptx");
+	const text = Buffer.from(bytes).toString("utf8");
+	assert.ok(text.includes("ppt/slides/slide1.xml") && text.includes("ppt/slides/slide2.xml"));
+	assert.ok(text.includes("docProps/ep-slides.json"));
+	const restored = extractSlidesFromPptx(bytes, "Deck.pptx");
+	assert.equal(restored.length, 2);
+	assert.equal(restored[0].title, "Kickoff");
+	assert.equal(restored[1].bg, "emerald");
+	assert.equal(restored[1].imageUrl, "https://example.com/chart.png");
+
+	// Editor & CSS parity checks
+	const globalsCss = fs.readFileSync(path.join(process.cwd(), "src/app/globals.css"), "utf8");
+	assert.ok(globalsCss.includes(".ep-doc-prose h1"), "globals.css must style Docs prose headings");
+	const docsSrc = fs.readFileSync(path.join(process.cwd(), "src/components/workspace/docs-editor.tsx"), "utf8");
+	assert.ok(docsSrc.includes("WorkspaceEditorHeader") && docsSrc.includes("Document outline") && docsSrc.includes("appliedKeyRef"));
+	const sheetsSrc = fs.readFileSync(path.join(process.cwd(), "src/components/workspace/sheets-editor.tsx"), "utf8");
+	assert.ok(sheetsSrc.includes("WorkspaceEditorHeader") && sheetsSrc.includes("toggleDarkMode") && sheetsSrc.includes("Export as CSV"));
+	const slidesSrc = fs.readFileSync(path.join(process.cwd(), "src/components/workspace/slides-editor.tsx"), "utf8");
+	assert.ok(slidesSrc.includes("WorkspaceEditorHeader") && slidesSrc.includes("Present") && slidesSrc.includes("Collabora"));
 });

@@ -153,21 +153,73 @@ function buildStoredZip(entries: { name: string; data: Uint8Array }[]): Uint8Arr
 	return out;
 }
 
+export type SlideBg = "dark" | "light" | "blue" | "emerald" | "amber" | "violet";
+
+export type SlideItem = {
+	id: string;
+	title: string;
+	body: string;
+	notes: string;
+	bg: SlideBg;
+	imageUrl?: string;
+};
+
 function escapeXml(value: string): string {
 	return value.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 }
 
-/** Generates a valid, non-empty OpenXML .pptx archive that opens in Collabora, LibreOffice, and PowerPoint. */
-export function createMinimalPptxBytes(title = "Untitled presentation"): Uint8Array {
+function buildSlideXml(slide: SlideItem): string {
+	const safeTitle = escapeXml(slide.title || "");
+	const bodyLines = (slide.body || "").split(/\r?\n/);
+	const bodyParagraphs = bodyLines
+		.map((line) => {
+			const safeLine = escapeXml(line);
+			return `<a:p><a:r><a:rPr lang="en-US" sz="2000"/><a:t>${safeLine}</a:t></a:r></a:p>`;
+		})
+		.join("");
+
+	return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<p:sld xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main">
+  <p:cSld><p:spTree>
+    <p:nvGrpSpPr><p:cNvPr id="1" name=""/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr>
+    <p:grpSpPr/>
+    <p:sp>
+      <p:nvSpPr><p:cNvPr id="2" name="Title 1"/><p:cNvSpPr/><p:nvPr/></p:nvSpPr>
+      <p:spPr><a:xfrm><a:off x="685800" y="685800"/><a:ext cx="10820400" cy="1143000"/></a:xfrm></p:spPr>
+      <p:txBody><a:bodyPr/><a:lstStyle/><a:p><a:r><a:rPr lang="en-US" sz="3600" b="1"/><a:t>${safeTitle}</a:t></a:r></a:p></p:txBody>
+    </p:sp>
+    <p:sp>
+      <p:nvSpPr><p:cNvPr id="3" name="Content 2"/><p:cNvSpPr/><p:nvPr/></p:nvSpPr>
+      <p:spPr><a:xfrm><a:off x="685800" y="2057400"/><a:ext cx="10820400" cy="4114800"/></a:xfrm></p:spPr>
+      <p:txBody><a:bodyPr/><a:lstStyle/>${bodyParagraphs || "<a:p/>"}</p:txBody>
+    </p:sp>
+  </p:spTree></p:cSld>
+</p:sld>`;
+}
+
+/** Generates a valid multi-slide 16:9 OpenXML .pptx archive with embedded JSON metadata for lossless Native Slides round-trip. */
+export function createPptxFromSlides(slides: SlideItem[], deckTitle = "Untitled presentation"): Uint8Array {
 	const enc = new TextEncoder();
-	const safeTitle = escapeXml(title.replace(/\.pptx$/i, "").trim() || "Untitled presentation");
+	const cleanDeckTitle = deckTitle.replace(/\.pptx$/i, "").trim() || "Untitled presentation";
+	const list: SlideItem[] =
+		slides.length > 0
+			? slides
+			: [{ id: "slide-1", title: cleanDeckTitle, body: "", notes: "", bg: "dark" }];
+
+	const slideOverrides = list
+		.map(
+			(_, idx) =>
+				`  <Override PartName="/ppt/slides/slide${idx + 1}.xml" ContentType="application/vnd.openxmlformats-officedocument.presentationml.slide+xml"/>`,
+		)
+		.join("\n");
 
 	const contentTypes = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">
   <Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>
   <Default Extension="xml" ContentType="application/xml"/>
+  <Default Extension="json" ContentType="application/json"/>
   <Override PartName="/ppt/presentation.xml" ContentType="application/vnd.openxmlformats-officedocument.presentationml.presentation.main+xml"/>
-  <Override PartName="/ppt/slides/slide1.xml" ContentType="application/vnd.openxmlformats-officedocument.presentationml.slide+xml"/>
+${slideOverrides}
   <Override PartName="/ppt/slideLayouts/slideLayout1.xml" ContentType="application/vnd.openxmlformats-officedocument.presentationml.slideLayout+xml"/>
   <Override PartName="/ppt/slideMasters/slideMaster1.xml" ContentType="application/vnd.openxmlformats-officedocument.presentationml.slideMaster+xml"/>
 </Types>`;
@@ -177,18 +229,29 @@ export function createMinimalPptxBytes(title = "Untitled presentation"): Uint8Ar
   <Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="ppt/presentation.xml"/>
 </Relationships>`;
 
+	const sldIdLst = list
+		.map((_, idx) => `<p:sldId id="${256 + idx}" r:id="rId${idx + 2}"/>`)
+		.join("");
+
 	const presentationXml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <p:presentation xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main">
   <p:sldMasterIdLst><p:sldMasterId id="2147483648" r:id="rId1"/></p:sldMasterIdLst>
-  <p:sldIdLst><p:sldId id="256" r:id="rId2"/></p:sldIdLst>
-  <p:sldSz cx="9144000" cy="6858000" type="screen4x3"/>
+  <p:sldIdLst>${sldIdLst}</p:sldIdLst>
+  <p:sldSz cx="12192000" cy="6858000"/>
   <p:notesSz cx="6858000" cy="9144000"/>
 </p:presentation>`;
+
+	const slideRelsEntries = list
+		.map(
+			(_, idx) =>
+				`  <Relationship Id="rId${idx + 2}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/slide" Target="slides/slide${idx + 1}.xml"/>`,
+		)
+		.join("\n");
 
 	const presentationRels = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
   <Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/slideMaster" Target="slideMasters/slideMaster1.xml"/>
-  <Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/slide" Target="slides/slide1.xml"/>
+${slideRelsEntries}
 </Relationships>`;
 
 	const slideMasterXml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
@@ -213,25 +276,12 @@ export function createMinimalPptxBytes(title = "Untitled presentation"): Uint8Ar
   <Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/slideMaster" Target="../slideMasters/slideMaster1.xml"/>
 </Relationships>`;
 
-	const slide1Xml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<p:sld xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main">
-  <p:cSld><p:spTree>
-    <p:nvGrpSpPr><p:cNvPr id="1" name=""/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr>
-    <p:grpSpPr/>
-    <p:sp>
-      <p:nvSpPr><p:cNvPr id="2" name="Title 1"/><p:cNvSpPr/><p:nvPr/></p:nvSpPr>
-      <p:spPr><a:xfrm><a:off x="914400" y="2286000"/><a:ext cx="7315200" cy="1371600"/></a:xfrm></p:spPr>
-      <p:txBody><a:bodyPr/><a:lstStyle/><a:p><a:r><a:rPr lang="en-US" sz="4000" b="1"/><a:t>${safeTitle}</a:t></a:r></a:p></p:txBody>
-    </p:sp>
-  </p:spTree></p:cSld>
-</p:sld>`;
-
-	const slide1Rels = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+	const slideRelsXml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
   <Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/slideLayout" Target="../slideLayouts/slideLayout1.xml"/>
 </Relationships>`;
 
-	return buildStoredZip([
+	const entries: { name: string; data: Uint8Array }[] = [
 		{ name: "[Content_Types].xml", data: enc.encode(contentTypes) },
 		{ name: "_rels/.rels", data: enc.encode(rootRels) },
 		{ name: "ppt/presentation.xml", data: enc.encode(presentationXml) },
@@ -240,9 +290,69 @@ export function createMinimalPptxBytes(title = "Untitled presentation"): Uint8Ar
 		{ name: "ppt/slideMasters/_rels/slideMaster1.xml.rels", data: enc.encode(slideMasterRels) },
 		{ name: "ppt/slideLayouts/slideLayout1.xml", data: enc.encode(slideLayoutXml) },
 		{ name: "ppt/slideLayouts/_rels/slideLayout1.xml.rels", data: enc.encode(slideLayoutRels) },
-		{ name: "ppt/slides/slide1.xml", data: enc.encode(slide1Xml) },
-		{ name: "ppt/slides/_rels/slide1.xml.rels", data: enc.encode(slide1Rels) },
-	]);
+		{ name: "docProps/ep-slides.json", data: enc.encode(JSON.stringify({ version: 1, slides: list })) },
+	];
+
+	list.forEach((slide, idx) => {
+		const n = idx + 1;
+		entries.push({ name: `ppt/slides/slide${n}.xml`, data: enc.encode(buildSlideXml(slide)) });
+		entries.push({ name: `ppt/slides/_rels/slide${n}.xml.rels`, data: enc.encode(slideRelsXml) });
+	});
+
+	return buildStoredZip(entries);
+}
+
+/** Extracts Native Slides JSON from a stored .pptx archive created by Open Workspace, or returns a clean default slide. */
+export function extractSlidesFromPptx(bytes: Uint8Array, fallbackTitle = "Untitled presentation"): SlideItem[] {
+	const cleanTitle = fallbackTitle.replace(/\.pptx$/i, "").trim() || "Untitled presentation";
+	const fallback: SlideItem[] = [{ id: "slide-1", title: cleanTitle, body: "", notes: "", bg: "dark" }];
+	if (!bytes || bytes.length < 30) return fallback;
+
+	try {
+		const dec = new TextDecoder();
+		const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+		let offset = 0;
+		while (offset + 30 <= bytes.length) {
+			const sig = view.getUint32(offset, true);
+			if (sig !== 0x04034b50) break;
+			const compression = view.getUint16(offset + 8, true);
+			const compSize = view.getUint32(offset + 18, true);
+			const nameLen = view.getUint16(offset + 26, true);
+			const extraLen = view.getUint16(offset + 28, true);
+			const nameStart = offset + 30;
+			const dataStart = nameStart + nameLen + extraLen;
+			const dataEnd = dataStart + compSize;
+			if (dataEnd > bytes.length) break;
+
+			const name = dec.decode(bytes.subarray(nameStart, nameStart + nameLen));
+			if (name === "docProps/ep-slides.json" && compression === 0) {
+				const parsed = JSON.parse(dec.decode(bytes.subarray(dataStart, dataEnd))) as { slides?: SlideItem[] };
+				if (Array.isArray(parsed.slides) && parsed.slides.length > 0) {
+					return parsed.slides.map((s, idx) => ({
+						id: typeof s.id === "string" && s.id ? s.id : `slide-${idx + 1}`,
+						title: typeof s.title === "string" ? s.title : "",
+						body: typeof s.body === "string" ? s.body : "",
+						notes: typeof s.notes === "string" ? s.notes : "",
+						bg: (["dark", "light", "blue", "emerald", "amber", "violet"].includes(s.bg) ? s.bg : "dark") as SlideBg,
+						imageUrl: typeof s.imageUrl === "string" ? s.imageUrl : undefined,
+					}));
+				}
+			}
+			offset = dataEnd;
+		}
+	} catch {
+		// fall back gracefully for third-party compressed .pptx files
+	}
+	return fallback;
+}
+
+/** Generates a valid, non-empty OpenXML .pptx archive that opens in Collabora, LibreOffice, and PowerPoint. */
+export function createMinimalPptxBytes(title = "Untitled presentation"): Uint8Array {
+	const cleanTitle = title.replace(/\.pptx$/i, "").trim() || "Untitled presentation";
+	return createPptxFromSlides(
+		[{ id: "slide-1", title: cleanTitle, body: "Click to add subtitle or bullet points", notes: "", bg: "dark" }],
+		cleanTitle,
+	);
 }
 
 export function createUniverWorkbook(

@@ -24,6 +24,7 @@ import { serveFetch } from "./runtime/fetch-adapter";
 import { installPublicFetch } from "./runtime/public-fetch";
 import { applyMigrations } from "./runtime/migrate";
 import { startScheduler } from "./runtime/scheduler";
+import { proxyHttpRequest, proxyWebSocketUpgrade, resolveServiceProxyTarget } from "./runtime/service-proxy";
 import { startSmtpListener } from "./runtime/smtp";
 import { startImapServer } from "./runtime/imap";
 
@@ -103,6 +104,11 @@ async function main() {
 		delete request.headers["x-mailflare-client-ip"];
 		if (clientIp) request.headers["x-mailflare-client-ip"] = clientIp;
 		const parsedUrl = parse(request.url ?? "/", true);
+		const proxyTarget = resolveServiceProxyTarget(parsedUrl.pathname ?? "", parsedUrl.search ?? "");
+		if (proxyTarget) {
+			proxyHttpRequest(request, response, proxyTarget);
+			return;
+		}
 		// CalDAV/CardDAV & Drive WebDAV: PROPFIND/MKCOL cannot be Next route handlers, so they are served before Next.
 		if (isDavPath(parsedUrl.pathname ?? "")) return void serveFetch(handleDavRequest, request, response, env);
 		if (isDriveWebDavPath(parsedUrl.pathname ?? "")) return void serveFetch(handleDriveWebDavRequest, request, response, env);
@@ -115,7 +121,13 @@ async function main() {
 			socket.destroy();
 			return;
 		}
-		const { pathname } = parse(request.url ?? "/");
+		const parsedUpgrade = parse(request.url ?? "/");
+		const pathname = parsedUpgrade.pathname ?? "";
+		const upgradeProxy = resolveServiceProxyTarget(pathname, parsedUpgrade.search ?? "");
+		if (upgradeProxy) {
+			proxyWebSocketUpgrade(request, socket, head, upgradeProxy);
+			return;
+		}
 		if (pathname !== "/api/realtime") {
 			// Next's own dev-mode HMR socket, or anything else, is not ours.
 			if (dev) app.getUpgradeHandler()(request, socket, head);

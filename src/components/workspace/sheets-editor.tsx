@@ -1,9 +1,10 @@
 "use client";
 
 import Link from "next/link";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import "@univerjs/preset-sheets-core/lib/index.css";
 import { TextStateSwap } from "@/components/ui/micro-interactions";
+import { WorkspaceEditorHeader, type EditorMenuGroup } from "@/components/workspace/editor-header";
 import { WORKSPACE_APP_ICONS } from "@/lib/apps/workspace-icons";
 import { authFetch } from "@/lib/auth/client";
 import { createUniverWorkbook } from "@/lib/workspace/files";
@@ -21,10 +22,51 @@ type UniverApiLike = {
 	createWorkbook: (data: Record<string, unknown>) => unknown;
 	getActiveWorkbook: () => { save: () => Record<string, unknown> } | null;
 	onCommandExecuted?: (callback: (command: { id?: string; type?: number }) => void) => { dispose: () => void };
+	toggleDarkMode?: (isDarkMode: boolean) => void;
 	dispose: () => void;
 };
 
 type SaveStatus = "loading" | "saved" | "unsaved" | "saving" | "error";
+
+function csvEscape(value: string): string {
+	if (/[",\r\n]/.test(value)) {
+		return `"${value.replace(/"/g, '""')}"`;
+	}
+	return value;
+}
+
+function workbookSnapshotToCsv(snapshot: Record<string, unknown>): string {
+	const sheets = snapshot.sheets as Record<string, { cellData?: Record<string, Record<string, { v?: unknown; f?: string }>> }> | undefined;
+	if (!sheets) return "";
+	const firstSheet = Object.values(sheets)[0];
+	const cellData = firstSheet?.cellData;
+	if (!cellData) return "";
+
+	let maxRow = 0;
+	let maxCol = 0;
+	for (const [rKey, cols] of Object.entries(cellData)) {
+		const r = Number(rKey);
+		if (Number.isFinite(r) && r > maxRow) maxRow = r;
+		if (!cols || typeof cols !== "object") continue;
+		for (const cKey of Object.keys(cols)) {
+			const c = Number(cKey);
+			if (Number.isFinite(c) && c > maxCol) maxCol = c;
+		}
+	}
+
+	const rows: string[] = [];
+	for (let r = 0; r <= maxRow; r++) {
+		const rowObj = cellData[String(r)] ?? {};
+		const line: string[] = [];
+		for (let c = 0; c <= maxCol; c++) {
+			const cell = rowObj[String(c)];
+			const raw = cell?.v !== undefined && cell?.v !== null ? String(cell.v) : cell?.f ?? "";
+			line.push(csvEscape(raw));
+		}
+		rows.push(line.join(","));
+	}
+	return rows.join("\r\n");
+}
 
 export function SheetsEditor({ fileId }: { fileId: string }) {
 	const containerRef = useRef<HTMLDivElement | null>(null);
@@ -37,6 +79,7 @@ export function SheetsEditor({ fileId }: { fileId: string }) {
 	const [templateModalOpen, setTemplateModalOpen] = useState(false);
 	const [templateName, setTemplateName] = useState("");
 	const [templateShared, setTemplateShared] = useState(false);
+	const [reloadNonce, setReloadNonce] = useState(0);
 
 	const titleRef = useRef(title);
 	titleRef.current = title;
@@ -47,18 +90,15 @@ export function SheetsEditor({ fileId }: { fileId: string }) {
 	const autosaveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 	const checkTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-	const buildPayload = useCallback(
-		(nextTitle?: string) => {
-			const wb = apiRef.current?.getActiveWorkbook();
-			if (!wb) return null;
-			const snapshot = wb.save();
-			const content = JSON.stringify(snapshot);
-			const rawName = (nextTitle ?? titleRef.current).trim() || "Untitled spreadsheet";
-			const finalName = rawName.endsWith(".epsheet") || rawName.includes(".") ? rawName : `${rawName}.epsheet`;
-			return { name: finalName, content };
-		},
-		[],
-	);
+	const buildPayload = useCallback((nextTitle?: string) => {
+		const wb = apiRef.current?.getActiveWorkbook();
+		if (!wb) return null;
+		const snapshot = wb.save();
+		const content = JSON.stringify(snapshot);
+		const rawName = (nextTitle ?? titleRef.current).trim() || "Untitled spreadsheet";
+		const finalName = rawName.endsWith(".epsheet") || rawName.includes(".") ? rawName : `${rawName}.epsheet`;
+		return { name: finalName, content };
+	}, []);
 
 	const saveWorkbook = useCallback(
 		async (nextTitle?: string) => {
@@ -135,6 +175,19 @@ export function SheetsEditor({ fileId }: { fileId: string }) {
 		}
 	}, [buildPayload, fileId]);
 
+	const exportCsv = useCallback(() => {
+		const wb = apiRef.current?.getActiveWorkbook();
+		if (!wb) return;
+		const csv = workbookSnapshotToCsv(wb.save());
+		const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
+		const url = URL.createObjectURL(blob);
+		const a = document.createElement("a");
+		a.href = url;
+		a.download = `${(titleRef.current || "spreadsheet").replace(/\.epsheet$/i, "")}.csv`;
+		a.click();
+		URL.revokeObjectURL(url);
+	}, []);
+
 	useEffect(() => {
 		const onBeforeUnload = (e: BeforeUnloadEvent) => {
 			if (dirtyRef.current || savingRef.current) {
@@ -163,6 +216,7 @@ export function SheetsEditor({ fileId }: { fileId: string }) {
 		let disposed = false;
 		let univerInstance: { dispose: () => void } | null = null;
 		let commandDisposable: { dispose: () => void } | null = null;
+		let themeObserver: MutationObserver | null = null;
 		const containerEl = containerRef.current;
 
 		const scheduleCheck = () => {
@@ -208,6 +262,19 @@ export function SheetsEditor({ fileId }: { fileId: string }) {
 				univerInstance = univer;
 				apiRef.current = univerAPI as unknown as UniverApiLike;
 
+				// Sync native Univer dark mode with Open Workspace theme
+				const syncDark = () => {
+					const isDark = document.documentElement.classList.contains("dark");
+					try {
+						apiRef.current?.toggleDarkMode?.(isDark);
+					} catch {
+						// ignore
+					}
+				};
+				syncDark();
+				themeObserver = new MutationObserver(syncDark);
+				themeObserver.observe(document.documentElement, { attributes: true, attributeFilter: ["class"] });
+
 				let workbookData: Record<string, unknown>;
 				try {
 					workbookData = data.content ? (JSON.parse(data.content) as Record<string, unknown>) : createUniverWorkbook(cleanTitle, {});
@@ -222,7 +289,6 @@ export function SheetsEditor({ fileId }: { fileId: string }) {
 
 				if (typeof apiRef.current.onCommandExecuted === "function") {
 					commandDisposable = apiRef.current.onCommandExecuted((cmd) => {
-						// Type 2 in Univer is MUTATION; also check snapshot for any non-selection command.
 						if (cmd?.type === 2 || (cmd?.id && !cmd.id.includes("selection") && !cmd.id.includes("scroll"))) {
 							scheduleCheck();
 						}
@@ -245,6 +311,7 @@ export function SheetsEditor({ fileId }: { fileId: string }) {
 		void mount();
 		return () => {
 			disposed = true;
+			themeObserver?.disconnect();
 			containerEl?.removeEventListener("input", scheduleCheck, true);
 			containerEl?.removeEventListener("keyup", scheduleCheck, true);
 			containerEl?.removeEventListener("pointerup", scheduleCheck, true);
@@ -263,7 +330,7 @@ export function SheetsEditor({ fileId }: { fileId: string }) {
 			}
 			apiRef.current = null;
 		};
-	}, [checkForSnapshotChanges, fileId, flushUnsavedOnExit]);
+	}, [checkForSnapshotChanges, fileId, flushUnsavedOnExit, reloadNonce]);
 
 	async function saveAsTemplate(e: React.FormEvent) {
 		e.preventDefault();
@@ -288,93 +355,130 @@ export function SheetsEditor({ fileId }: { fileId: string }) {
 		}
 	}
 
+	const menus = useMemo<EditorMenuGroup[]>(
+		() => [
+			{
+				label: "File",
+				items: [
+					{ label: "Save now", shortcut: "Ctrl+S", onClick: () => void saveWorkbook(), disabled: !meta?.canWrite },
+					{
+						label: "Save as template",
+						onClick: () => {
+							setTemplateName(title || "Spreadsheet template");
+							setTemplateShared(false);
+							setTemplateModalOpen(true);
+						},
+					},
+					{ label: "Export as CSV", dividerBefore: true, onClick: exportCsv },
+					{ label: "Print", shortcut: "Ctrl+P", onClick: () => window.print() },
+				],
+			},
+			{
+				label: "View",
+				items: [
+					{
+						label: "Sync dark/light theme",
+						onClick: () => {
+							const isDark = document.documentElement.classList.contains("dark");
+							apiRef.current?.toggleDarkMode?.(isDark);
+						},
+					},
+				],
+			},
+		],
+		[exportCsv, meta?.canWrite, saveWorkbook, title],
+	);
+
 	return (
-		<div className="flex h-dvh flex-col bg-white text-neutral-900">
-			<header className="flex h-14 shrink-0 items-center justify-between gap-3 border-b border-neutral-200 bg-white px-4">
-				<div className="flex min-w-0 items-center gap-2.5">
-					<Link href="/sheets" title="Back to Sheets">
-						<img src={WORKSPACE_APP_ICONS.sheets} alt="" className="h-8 w-8 shrink-0" />
-					</Link>
-					<input
-						value={title}
-						onChange={(e) => {
-							setTitle(e.target.value);
-							scheduleAutosave();
-						}}
-						onBlur={() => void saveWorkbook(title)}
-						disabled={!meta?.canWrite}
-						className="min-w-0 rounded px-2 py-1 text-base font-medium text-neutral-800 outline-none hover:bg-neutral-100 focus:bg-white focus:ring-2 focus:ring-emerald-500"
-					/>
-					<span className="shrink-0 text-xs text-neutral-500" aria-live="polite">
+		<div className="flex h-dvh flex-col bg-canvas text-fg">
+			<WorkspaceEditorHeader
+				fileId={fileId}
+				backHref="/sheets"
+				backTitle="Back to Sheets"
+				icon={WORKSPACE_APP_ICONS.sheets}
+				title={title}
+				onTitleChange={(next) => {
+					setTitle(next);
+					scheduleAutosave();
+				}}
+				onTitleBlur={() => void saveWorkbook(title)}
+				canWrite={Boolean(meta?.canWrite)}
+				focusRingClass="focus:ring-emerald-500"
+				menus={menus}
+				onVersionRestored={() => setReloadNonce((n) => n + 1)}
+				statusNode={
+					<span aria-live="polite">
 						<TextStateSwap
 							activeKey={status}
 							states={{ loading: "Loading…", unsaved: "Unsaved changes", saving: "Saving…", saved: "Saved", error: "Error" }}
 						/>
 					</span>
-				</div>
-
-				<div className="flex shrink-0 items-center gap-2">
-					{meta?.canWrite && (
-						<button
-							type="button"
-							onClick={() => void saveWorkbook()}
-							className="whitespace-nowrap rounded-full bg-emerald-600 px-3.5 py-1.5 text-xs font-semibold text-white transition-[transform,background-color] duration-150 ease-[var(--ep-ease-out)] hover:bg-emerald-700 active:scale-[0.97]"
+				}
+				actions={
+					<>
+						{templateSaved && <span className="hidden text-xs font-medium text-emerald-600 sm:inline">Template saved</span>}
+						{meta?.canWrite && (
+							<button
+								type="button"
+								onClick={() => void saveWorkbook()}
+								className="whitespace-nowrap rounded-full bg-emerald-600 px-3.5 py-1.5 text-xs font-semibold text-white transition-[transform,background-color] duration-150 ease-[var(--ep-ease-out)] hover:bg-emerald-700 active:scale-[0.97]"
+							>
+								<TextStateSwap
+									activeKey={status === "saving" ? "saving" : "idle"}
+									states={{ idle: "Save", saving: "Saving…" }}
+								/>
+							</button>
+						)}
+						{meta?.collaboraUrl && (
+							<a
+								href={meta.collaboraUrl}
+								target="_blank"
+								rel="noopener noreferrer"
+								className="hidden whitespace-nowrap rounded-full border border-line px-3 py-1.5 text-xs font-medium text-fg-body transition-colors hover:bg-surface-muted md:inline-flex"
+							>
+								Collabora
+							</a>
+						)}
+						<Link
+							href="/drive"
+							className="hidden whitespace-nowrap rounded-full border border-line px-3 py-1.5 text-xs font-medium text-fg-body transition-colors hover:bg-surface-muted sm:inline-flex"
 						>
-							<TextStateSwap
-								activeKey={status === "saving" ? "saving" : "idle"}
-								states={{ idle: "Save", saving: "Saving…" }}
-							/>
-						</button>
-					)}
-					<button
-						type="button"
-						onClick={() => {
-							setTemplateName(title || "Spreadsheet template");
-							setTemplateShared(false);
-							setTemplateModalOpen(true);
-						}}
-						className="whitespace-nowrap rounded-full border border-neutral-200 px-3 py-1.5 text-xs font-medium text-neutral-700 transition-[transform,background-color] duration-150 ease-[var(--ep-ease-out)] hover:bg-neutral-100 active:scale-[0.97]"
-					>
-						<TextStateSwap activeKey={templateSaved ? "saved" : "idle"} states={{ idle: "Save as template", saved: "Saved as template" }} />
-					</button>
-					{meta?.collaboraUrl && (
-						<a
-							href={meta.collaboraUrl}
-							target="_blank"
-							rel="noopener noreferrer"
-							className="rounded-full bg-blue-600 px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-blue-700"
-						>
-							Open in Collabora
-						</a>
-					)}
-					<Link href="/drive" className="rounded-full border border-neutral-200 px-3 py-1.5 text-xs font-medium text-neutral-700 hover:bg-neutral-100">
-						Drive
-					</Link>
-				</div>
-			</header>
+							Drive
+						</Link>
+					</>
+				}
+			/>
 
 			{error ? (
-				<div className="m-6 rounded-xl border border-red-200 bg-red-50 p-6 text-sm text-red-700">{error}</div>
+				<div className="m-6 rounded-xl border border-red-200 bg-red-50 p-6 text-sm text-red-700 dark:border-red-900/50 dark:bg-red-950/30 dark:text-red-300">
+					{error}
+				</div>
 			) : (
-				<div ref={containerRef} className="min-h-0 flex-1 w-full" />
+				<div className="min-h-0 flex-1 w-full lg:pr-12">
+					<div ref={containerRef} className="h-full w-full" />
+				</div>
 			)}
+
 			{templateModalOpen && (
-				<div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4 backdrop-blur-[1px]">
-					<form onSubmit={(e) => void saveAsTemplate(e)} className="ep-palette-in w-full max-w-sm space-y-4 rounded-2xl border border-[var(--ep-border-strong)] bg-white p-5 shadow-2xl">
-						<h3 className="text-base font-semibold text-neutral-900">Save as template</h3>
+				<div
+					className="fixed inset-0 z-[300] flex items-center justify-center bg-black/45 p-4 backdrop-blur-[1px]"
+					onMouseDown={(e) => { if (e.target === e.currentTarget) setTemplateModalOpen(false); }}
+				>
+					<form onSubmit={(e) => void saveAsTemplate(e)} className="ep-palette-in w-full max-w-sm space-y-4 rounded-2xl border border-line bg-surface p-5 shadow-2xl">
+						<h3 className="text-base font-semibold text-fg">Save as template</h3>
 						<input
 							required
 							value={templateName}
 							onChange={(e) => setTemplateName(e.target.value)}
 							placeholder="Template name"
-							className="w-full rounded-lg border border-neutral-300 px-3 py-2 text-sm outline-none focus:border-emerald-500"
+							className="w-full rounded-lg border border-line bg-surface-subtle px-3 py-2 text-sm text-fg outline-none focus:border-emerald-500"
 						/>
-						<label className="flex items-center gap-2 text-xs text-neutral-600">
+						<label className="flex items-center gap-2 text-xs text-fg-muted">
 							<input type="checkbox" checked={templateShared} onChange={(e) => setTemplateShared(e.target.checked)} />
 							Share with all workspace users
 						</label>
 						<div className="flex justify-end gap-2">
-							<button type="button" onClick={() => setTemplateModalOpen(false)} className="whitespace-nowrap rounded-lg px-3.5 py-1.5 text-xs font-medium text-neutral-600 hover:bg-neutral-100">
+							<button type="button" onClick={() => setTemplateModalOpen(false)} className="whitespace-nowrap rounded-lg px-3.5 py-1.5 text-xs font-medium text-fg-muted hover:bg-surface-muted">
 								Cancel
 							</button>
 							<button type="submit" className="whitespace-nowrap rounded-lg bg-emerald-600 px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-emerald-700">
