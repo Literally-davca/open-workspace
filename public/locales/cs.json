@@ -66,7 +66,19 @@
     "goToLogin": "Přihlásit se"
   },
   "apps": {
+    "docs": "Dokumenty",
+    "sheets": "Tabulky",
+    "slides": "Prezentace",
     "sharedDrives": "Sdílené disky",
     "editor": "Dokumenty"
+  },
+  "drive": {
+    "newDocument": "Nový dokument",
+    "newSpreadsheet": "Nová tabulka",
+    "newPresentation": "Nová prezentace",
+    "newSharedDrive": "Nový sdílený disk",
+    "sharedDrives": "Sdílené disky",
+    "noSharedDrives": "Zatím žádné sdílené disky",
+    "manageMembers": "Správa členů"
   }
 }

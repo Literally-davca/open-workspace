@@ -1,7 +1,5 @@
-import { WorkspaceEditorClient } from "./editor-client";
+import { redirect } from "next/navigation";
 
-export const dynamic = "force-dynamic";
-
-export default function WorkspaceEditorPage() {
-	return <WorkspaceEditorClient />;
+export default function LegacyEditorRedirect() {
+	redirect("/docs");
 }

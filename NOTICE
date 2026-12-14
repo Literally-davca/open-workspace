@@ -1,0 +1,25 @@
+EP Workspace (fork of Mailflare)
+Copyright (c) coworkinc / Mailflare contributors
+Modifications Copyright (c) 2026 Empty Pockets Development
+
+This project is licensed under the GNU Affero General Public License v3.0 (AGPL-3.0).
+See LICENSE in the repository root and in each vendored package under packages/.
+
+Vendored AGPL-3.0 plugins from https://github.com/coworkinc:
+- packages/plugin-app-booking (coworkinc/plugin-app-booking)
+- packages/plugin-app-calendar (coworkinc/plugin-app-calendar)
+- packages/plugin-app-contacts (coworkinc/plugin-app-contacts)
+- packages/plugin-app-drive (coworkinc/plugin-app-drive) — modified by Empty Pockets Development
+- packages/plugin-app-email (coworkinc/plugin-app-email)
+- packages/plugin-app-launcher (coworkinc/plugin-app-launcher) — modified by Empty Pockets Development
+- packages/plugin-db-postgres (coworkinc/plugin-db-postgres)
+- packages/plugin-db-postgres-js (coworkinc/plugin-db-postgres-js)
+- packages/plugin-email-client (coworkinc/plugin-email-client)
+- packages/plugin-email-notes (coworkinc/plugin-email-notes)
+- packages/plugin-email-smtp (coworkinc/plugin-email-smtp)
+- packages/plugin-email-unified-inbox (coworkinc/plugin-email-unified-inbox)
+
+Third-party editor libraries:
+- TipTap (MIT License)
+- Univer (Apache-2.0 License)
+- Collabora Online (MPL-2.0, connected externally via WOPI HTTP protocol)

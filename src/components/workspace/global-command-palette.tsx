@@ -1,0 +1,335 @@
+"use client";
+
+import { useRouter } from "next/navigation";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Search, X } from "@/components/icons";
+import { authFetch } from "@/lib/auth/client";
+import type { DriveTypeFilter, SearchScope } from "@/lib/workspace/search-query";
+
+type SearchResultItem = {
+	id: string;
+	category: "mail" | "drive" | "calendar" | "contacts";
+	title: string;
+	subtitle: string;
+	href: string;
+	icon: string;
+	timestamp?: string;
+	badge?: string;
+};
+
+type QuickAction = {
+	id: string;
+	title: string;
+	subtitle: string;
+	icon: string;
+	run: () => void | Promise<void>;
+};
+
+const SCOPES: { id: SearchScope; label: string }[] = [
+	{ id: "all", label: "All" },
+	{ id: "mail", label: "Mail" },
+	{ id: "drive", label: "Drive" },
+	{ id: "calendar", label: "Calendar" },
+	{ id: "contacts", label: "Contacts" },
+];
+
+export function GlobalCommandPalette() {
+	const router = useRouter();
+	const [open, setOpen] = useState(false);
+	const [query, setQuery] = useState("");
+	const [scope, setScope] = useState<SearchScope>("all");
+	const [fromFilter, setFromFilter] = useState("");
+	const [afterDate, setAfterDate] = useState("");
+	const [beforeDate, setBeforeDate] = useState("");
+	const [unreadOnly, setUnreadOnly] = useState(false);
+	const [driveType, setDriveType] = useState<DriveTypeFilter | "">("");
+	const [results, setResults] = useState<SearchResultItem[]>([]);
+	const [loading, setLoading] = useState(false);
+	const [activeIndex, setActiveIndex] = useState(0);
+	const inputRef = useRef<HTMLInputElement | null>(null);
+
+	// Ctrl+K / Cmd+K ALWAYS wins globally across Workspace, including inside editors.
+	useEffect(() => {
+		const onKeyDown = (e: KeyboardEvent) => {
+			if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
+				e.preventDefault();
+				e.stopPropagation();
+				setOpen((prev) => !prev);
+				return;
+			}
+			if (e.key === "Escape" && open) {
+				e.preventDefault();
+				setOpen(false);
+			}
+		};
+		window.addEventListener("keydown", onKeyDown, true);
+		return () => window.removeEventListener("keydown", onKeyDown, true);
+	}, [open]);
+
+	useEffect(() => {
+		if (open) {
+			setTimeout(() => inputRef.current?.focus(), 20);
+		}
+	}, [open]);
+
+	const createAndOpen = useCallback(
+		async (kind: "doc" | "sheet" | "slide") => {
+			setOpen(false);
+			const res = await authFetch("/api/workspace/files", {
+				method: "POST",
+				headers: { "Content-Type": "application/json" },
+				body: JSON.stringify({ kind }),
+			});
+			const data = (await res.json().catch(() => ({}))) as { file?: { url: string } };
+			if (res.ok && data.file?.url) router.push(data.file.url);
+		},
+		[router],
+	);
+
+	const quickActions: QuickAction[] = useMemo(
+		() => [
+			{ id: "act-doc", title: "New Document", subtitle: "Create blank document in Docs", icon: "/icons/apps/docs.svg", run: () => createAndOpen("doc") },
+			{ id: "act-sheet", title: "New Spreadsheet", subtitle: "Create blank spreadsheet in Sheets", icon: "/icons/apps/sheets.svg", run: () => createAndOpen("sheet") },
+			{ id: "act-slide", title: "New Presentation", subtitle: "Create blank presentation in Slides", icon: "/icons/apps/slides.svg", run: () => createAndOpen("slide") },
+			{ id: "act-mail", title: "Compose Email", subtitle: "Open Mail composer", icon: "/icons/apps/mail.svg", run: () => { setOpen(false); router.push("/compose"); } },
+			{ id: "act-drive", title: "Open Drive", subtitle: "My Drive & Shared drives", icon: "/icons/apps/drive.svg", run: () => { setOpen(false); router.push("/drive"); } },
+			{ id: "act-cal", title: "Open Calendar", subtitle: "Events & schedule", icon: "/icons/apps/calendar.svg", run: () => { setOpen(false); router.push("/calendar"); } },
+			{ id: "act-contacts", title: "Open Contacts", subtitle: "Address book", icon: "/icons/apps/contacts.svg", run: () => { setOpen(false); router.push("/contacts"); } },
+		],
+		[createAndOpen, router],
+	);
+
+	const filteredActions = useMemo(() => {
+		const q = query.trim().toLowerCase();
+		if (!q) return quickActions;
+		return quickActions.filter((a) => a.title.toLowerCase().includes(q) || a.subtitle.toLowerCase().includes(q));
+	}, [query, quickActions]);
+
+	useEffect(() => {
+		if (!open) return;
+		const hasFilter = Boolean(query.trim() || fromFilter.trim() || afterDate || beforeDate || unreadOnly || driveType);
+		if (!hasFilter) {
+			setResults([]);
+			setLoading(false);
+			return;
+		}
+		let cancelled = false;
+		setLoading(true);
+		const timer = setTimeout(async () => {
+			try {
+				const params = new URLSearchParams();
+				if (query.trim()) params.set("q", query.trim());
+				params.set("scope", scope);
+				if (fromFilter.trim()) params.set("from", fromFilter.trim());
+				if (afterDate) params.set("after", afterDate);
+				if (beforeDate) params.set("before", beforeDate);
+				if (unreadOnly) params.set("unread", "1");
+				if (driveType) params.set("type", driveType);
+				const res = await authFetch(`/api/workspace/search?${params.toString()}`, { redirectOnUnauthorized: false });
+				if (!cancelled && res.ok) {
+					const data = (await res.json()) as { results?: SearchResultItem[] };
+					setResults(data.results ?? []);
+					setActiveIndex(0);
+				}
+			} finally {
+				if (!cancelled) setLoading(false);
+			}
+		}, 180);
+		return () => {
+			cancelled = true;
+			clearTimeout(timer);
+		};
+	}, [open, query, scope, fromFilter, afterDate, beforeDate, unreadOnly, driveType]);
+
+	const totalItems = results.length + filteredActions.length;
+
+	function onInputKeyDown(e: React.KeyboardEvent<HTMLInputElement>) {
+		if (e.key === "ArrowDown") {
+			e.preventDefault();
+			setActiveIndex((prev) => (totalItems ? (prev + 1) % totalItems : 0));
+		} else if (e.key === "ArrowUp") {
+			e.preventDefault();
+			setActiveIndex((prev) => (totalItems ? (prev - 1 + totalItems) % totalItems : 0));
+		} else if (e.key === "Enter") {
+			e.preventDefault();
+			if (activeIndex < results.length) {
+				const item = results[activeIndex];
+				if (item) {
+					setOpen(false);
+					router.push(item.href);
+				}
+			} else {
+				const action = filteredActions[activeIndex - results.length];
+				if (action) void action.run();
+			}
+		}
+	}
+
+	if (!open) return null;
+
+	return (
+		<div
+			className="fixed inset-0 z-[400] flex items-start justify-center bg-black/45 px-4 pt-[10vh] backdrop-blur-[1px]"
+			onMouseDown={(e) => {
+				if (e.target === e.currentTarget) setOpen(false);
+			}}
+		>
+			<div className="w-full max-w-2xl overflow-hidden rounded-2xl border border-neutral-200 bg-white shadow-2xl">
+				<div className="flex items-center gap-3 border-b border-neutral-200 px-4 py-3">
+					<Search size={18} className="shrink-0 text-neutral-400" />
+					<input
+						ref={inputRef}
+						value={query}
+						onChange={(e) => setQuery(e.target.value)}
+						onKeyDown={onInputKeyDown}
+						placeholder="Search Workspace… (try from:name, is:unread, type:doc, after:2026-01-01)"
+						className="min-w-0 flex-1 bg-transparent text-sm text-neutral-900 outline-none placeholder:text-neutral-400"
+					/>
+					<button type="button" onClick={() => setOpen(false)} className="rounded-full p-1 text-neutral-400 hover:bg-neutral-100 hover:text-neutral-700" aria-label="Close search">
+						<X size={16} />
+					</button>
+				</div>
+
+				<div className="flex flex-wrap items-center gap-1.5 border-b border-neutral-100 bg-neutral-50/70 px-4 py-2">
+					{SCOPES.map((s) => (
+						<button
+							key={s.id}
+							type="button"
+							onClick={() => setScope(s.id)}
+							className={`rounded-full px-3 py-1 text-xs font-medium transition-colors ${
+								scope === s.id ? "bg-blue-600 text-white" : "bg-white text-neutral-600 hover:bg-neutral-200/70"
+							}`}
+						>
+							{s.label}
+						</button>
+					))}
+				</div>
+
+				<div className="flex flex-wrap items-center gap-2 border-b border-neutral-100 px-4 py-2 text-xs text-neutral-600">
+					{(scope === "all" || scope === "mail") && (
+						<>
+							<button
+								type="button"
+								onClick={() => setUnreadOnly((v) => !v)}
+								className={`rounded-full border px-2.5 py-1 font-medium ${unreadOnly ? "border-blue-500 bg-blue-50 text-blue-700" : "border-neutral-200 hover:bg-neutral-100"}`}
+							>
+								Unread
+							</button>
+							<input
+								value={fromFilter}
+								onChange={(e) => setFromFilter(e.target.value)}
+								placeholder="From…"
+								className="w-32 rounded-full border border-neutral-200 px-2.5 py-1 outline-none focus:border-blue-500"
+							/>
+						</>
+					)}
+					{(scope === "all" || scope === "drive") && (
+						<select
+							value={driveType}
+							onChange={(e) => setDriveType(e.target.value as DriveTypeFilter | "")}
+							className="rounded-full border border-neutral-200 bg-white px-2.5 py-1 outline-none focus:border-blue-500"
+						>
+							<option value="">Any file type</option>
+							<option value="doc">Docs</option>
+							<option value="sheet">Sheets</option>
+							<option value="slide">Slides</option>
+							<option value="folder">Folders</option>
+							<option value="pdf">PDF</option>
+							<option value="image">Images</option>
+						</select>
+					)}
+					{(scope === "all" || scope === "mail" || scope === "drive" || scope === "calendar") && (
+						<>
+							<label className="inline-flex items-center gap-1">
+								<span className="text-neutral-400">From date</span>
+								<input
+									type="date"
+									value={afterDate}
+									onChange={(e) => setAfterDate(e.target.value)}
+									className="rounded-full border border-neutral-200 px-2 py-0.5 outline-none focus:border-blue-500"
+								/>
+							</label>
+							<label className="inline-flex items-center gap-1">
+								<span className="text-neutral-400">To</span>
+								<input
+									type="date"
+									value={beforeDate}
+									onChange={(e) => setBeforeDate(e.target.value)}
+									className="rounded-full border border-neutral-200 px-2 py-0.5 outline-none focus:border-blue-500"
+								/>
+							</label>
+						</>
+					)}
+				</div>
+
+				<div className="max-h-[55vh] overflow-y-auto p-2">
+					{loading && <p className="px-3 py-4 text-xs text-neutral-500">Searching Workspace…</p>}
+
+					{!loading && results.length > 0 && (
+						<div className="mb-2">
+							<p className="px-3 py-1 text-[11px] font-semibold uppercase tracking-wide text-neutral-400">Results</p>
+							{results.map((item, idx) => (
+								<button
+									key={item.id}
+									type="button"
+									onClick={() => {
+										setOpen(false);
+										router.push(item.href);
+									}}
+									className={`flex w-full items-center gap-3 rounded-xl px-3 py-2 text-left text-sm transition-colors ${
+										activeIndex === idx ? "bg-blue-50 text-blue-950" : "hover:bg-neutral-100"
+									}`}
+								>
+									<img src={item.icon} alt="" className="h-5 w-5 shrink-0" />
+									<div className="min-w-0 flex-1">
+										<p className="truncate font-medium text-neutral-900">{item.title}</p>
+										<p className="truncate text-xs text-neutral-500">{item.subtitle}</p>
+									</div>
+									{item.badge && (
+										<span className="shrink-0 rounded-full bg-neutral-100 px-2 py-0.5 text-[10px] font-medium text-neutral-600">
+											{item.badge}
+										</span>
+									)}
+									{item.timestamp && (
+										<span className="shrink-0 text-[11px] text-neutral-400">
+											{new Date(item.timestamp).toLocaleDateString()}
+										</span>
+									)}
+								</button>
+							))}
+						</div>
+					)}
+
+					{filteredActions.length > 0 && (
+						<div>
+							<p className="px-3 py-1 text-[11px] font-semibold uppercase tracking-wide text-neutral-400">Quick actions</p>
+							{filteredActions.map((act, idx) => {
+								const globalIdx = results.length + idx;
+								return (
+									<button
+										key={act.id}
+										type="button"
+										onClick={() => void act.run()}
+										className={`flex w-full items-center gap-3 rounded-xl px-3 py-2 text-left text-sm transition-colors ${
+											activeIndex === globalIdx ? "bg-blue-50 text-blue-950" : "hover:bg-neutral-100"
+										}`}
+									>
+										<img src={act.icon} alt="" className="h-5 w-5 shrink-0" />
+										<div className="min-w-0 flex-1">
+											<p className="truncate font-medium text-neutral-900">{act.title}</p>
+											<p className="truncate text-xs text-neutral-500">{act.subtitle}</p>
+										</div>
+									</button>
+								);
+							})}
+						</div>
+					)}
+
+					{!loading && results.length === 0 && filteredActions.length === 0 && (
+						<p className="px-3 py-6 text-center text-sm text-neutral-500">No matching results found.</p>
+					)}
+				</div>
+			</div>
+		</div>
+	);
+}

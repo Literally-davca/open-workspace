@@ -22,8 +22,9 @@ export function visibleApps(catalog: Catalog, built: ReadonlySet<string>, states
 		.flatMap((entry) => (entry.app && isAppOn(catalog, built, states, entry.id) && (!entry.app.account || account[entry.app.account] !== false) ? [{ id: entry.id, href: entry.app.href, labelKey: entry.app.labelKey, icon: resolveWorkspaceAppIcon(entry.app.icon ?? entry.id), menu: !!entry.app.menu, order: entry.app.order }] : []));
 	if (isAppOn(catalog, built, states, "app-drive") && account.driveEnabled !== false) {
 		apps.push(
-			{ id: "app-shared-drives", href: "/shared-drives", labelKey: "apps.sharedDrives", icon: WORKSPACE_APP_ICONS.sharedDrives, menu: true, order: 45 },
-			{ id: "app-editor", href: "/editor", labelKey: "apps.editor", icon: WORKSPACE_APP_ICONS.docs, menu: true, order: 46 },
+			{ id: "app-docs", href: "/docs", labelKey: "apps.docs", icon: WORKSPACE_APP_ICONS.docs, menu: true, order: 42 },
+			{ id: "app-sheets", href: "/sheets", labelKey: "apps.sheets", icon: WORKSPACE_APP_ICONS.sheets, menu: true, order: 44 },
+			{ id: "app-slides", href: "/slides", labelKey: "apps.slides", icon: WORKSPACE_APP_ICONS.slides, menu: true, order: 46 },
 		);
 	}
 	return apps.sort((a, b) => a.order - b.order);

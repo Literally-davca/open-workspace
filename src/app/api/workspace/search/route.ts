@@ -1,0 +1,268 @@
+import { and, desc, eq, gte, inArray, isNull, lte, or } from "drizzle-orm";
+import { NextResponse } from "next/server";
+import { getDb } from "@/db";
+import { calendarEvents, contacts, driveItems, driveShares, messages } from "@/db/schema";
+import { requireUser } from "@/lib/auth/cookies";
+import { getEnv } from "@/lib/cloudflare";
+import { classifyDriveFile, workspaceFileUrl } from "@/lib/workspace/files";
+import { parseWorkspaceSearchQuery, type DriveTypeFilter, type SearchScope } from "@/lib/workspace/search-query";
+
+export type WorkspaceSearchResult = {
+	id: string;
+	category: "mail" | "drive" | "calendar" | "contacts";
+	title: string;
+	subtitle: string;
+	href: string;
+	icon: string;
+	timestamp?: string;
+	badge?: string;
+};
+
+function matchesText(haystack: (string | null | undefined)[], needle: string): boolean {
+	if (!needle) return true;
+	const lower = needle.toLowerCase();
+	return haystack.some((v) => typeof v === "string" && v.toLowerCase().includes(lower));
+}
+
+function matchesDriveType(item: { kind: string; name: string; contentType: string }, filter?: DriveTypeFilter): boolean {
+	if (!filter) return true;
+	if (filter === "folder") return item.kind === "folder";
+	if (item.kind !== "file") return false;
+	if (filter === "pdf") return item.contentType.includes("pdf") || item.name.toLowerCase().endsWith(".pdf");
+	if (filter === "image") return item.contentType.startsWith("image/");
+	return classifyDriveFile(item.name, item.contentType) === filter;
+}
+
+export async function GET(request: Request) {
+	const env = getEnv();
+	let user;
+	try {
+		user = await requireUser(env, request);
+	} catch {
+		return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+	}
+
+	const url = new URL(request.url);
+	const rawQ = url.searchParams.get("q") ?? "";
+	const scopeParam = (url.searchParams.get("scope") ?? "all") as SearchScope;
+	const parsed = parseWorkspaceSearchQuery(rawQ, scopeParam);
+
+	// Allow explicit query params from filter chips to supplement inline operators.
+	const fromFilter = (url.searchParams.get("from")?.trim() || parsed.from || "").toLowerCase();
+	const afterStr = url.searchParams.get("after")?.trim() || parsed.after;
+	const beforeStr = url.searchParams.get("before")?.trim() || parsed.before;
+	const unreadOnly = url.searchParams.get("unread") === "1" || Boolean(parsed.unread);
+	const starredOnly = url.searchParams.get("starred") === "1" || Boolean(parsed.starred);
+	const driveType = (url.searchParams.get("type")?.trim() || parsed.driveType || undefined) as DriveTypeFilter | undefined;
+	const scope = parsed.scope;
+	const text = parsed.text;
+
+	const afterDate = afterStr ? new Date(`${afterStr}T00:00:00Z`) : null;
+	const beforeDate = beforeStr ? new Date(`${beforeStr}T23:59:59Z`) : null;
+
+	const db = getDb(env);
+	const results: WorkspaceSearchResult[] = [];
+
+	const tasks: Promise<void>[] = [];
+
+	if (scope === "all" || scope === "mail") {
+		tasks.push(
+			(async () => {
+				try {
+					const conds = [eq(messages.userId, user.id)];
+					if (unreadOnly) conds.push(eq(messages.read, false));
+					if (starredOnly) conds.push(eq(messages.starred, true));
+					const rows = await db
+						.select({
+							id: messages.id,
+							subject: messages.subject,
+							fromAddr: messages.fromAddr,
+							toAddr: messages.toAddr,
+							snippet: messages.snippet,
+							read: messages.read,
+							createdAt: messages.createdAt,
+						})
+						.from(messages)
+						.where(and(...conds))
+						.orderBy(desc(messages.createdAt))
+						.limit(120);
+
+					let count = 0;
+					for (const m of rows) {
+						if (count >= 12) break;
+						if (fromFilter && !m.fromAddr.toLowerCase().includes(fromFilter)) continue;
+						if (afterDate && m.createdAt < afterDate) continue;
+						if (beforeDate && m.createdAt > beforeDate) continue;
+						if (!matchesText([m.subject, m.fromAddr, m.toAddr, m.snippet], text)) continue;
+						results.push({
+							id: `mail:${m.id}`,
+							category: "mail",
+							title: m.subject || "(No subject)",
+							subtitle: `${m.fromAddr}${m.snippet ? ` — ${m.snippet}` : ""}`,
+							href: `/inbox/${m.id}`,
+							icon: "/icons/apps/mail.svg",
+							timestamp: m.createdAt.toISOString(),
+							badge: m.read ? undefined : "Unread",
+						});
+						count += 1;
+					}
+				} catch {
+					// Ignore if messages table is unavailable.
+				}
+			})(),
+		);
+	}
+
+	if (scope === "all" || scope === "drive") {
+		tasks.push(
+			(async () => {
+				try {
+					const sharedRows = await db
+						.select({ itemId: driveShares.itemId })
+						.from(driveShares)
+						.where(eq(driveShares.userId, user.id));
+					const sharedIds = sharedRows.map((r) => r.itemId);
+
+					const rows = await db
+						.select()
+						.from(driveItems)
+						.where(
+							and(
+								isNull(driveItems.trashedAt),
+								isNull(driveItems.uploadId),
+								sharedIds.length > 0
+									? or(
+											eq(driveItems.ownerId, user.id),
+											inArray(driveItems.id, sharedIds),
+											inArray(driveItems.parentId, sharedIds),
+										)
+									: eq(driveItems.ownerId, user.id),
+							),
+						)
+						.orderBy(desc(driveItems.updatedAt))
+						.limit(160);
+
+					let count = 0;
+					for (const item of rows) {
+						if (count >= 12) break;
+						if (afterDate && item.updatedAt < afterDate) continue;
+						if (beforeDate && item.updatedAt > beforeDate) continue;
+						if (!matchesDriveType(item, driveType)) continue;
+						if (!matchesText([item.name], text)) continue;
+
+						const docKind = item.kind === "file" ? classifyDriveFile(item.name, item.contentType) : null;
+						const href =
+							item.kind === "folder"
+								? `/drive?folder=${encodeURIComponent(item.id)}`
+								: docKind
+									? workspaceFileUrl(docKind, item.id)
+									: `/drive${item.parentId ? `?folder=${encodeURIComponent(item.parentId)}` : ""}`;
+						const icon =
+							docKind === "doc"
+								? "/icons/apps/docs.svg"
+								: docKind === "sheet"
+									? "/icons/apps/sheets.svg"
+									: docKind === "slide"
+										? "/icons/apps/slides.svg"
+										: "/icons/apps/drive.svg";
+
+						results.push({
+							id: `drive:${item.id}`,
+							category: "drive",
+							title: item.name.replace(/\.(epdoc|epsheet)$/i, ""),
+							subtitle: item.kind === "folder" ? "Folder in Drive" : docKind ? docKind.toUpperCase() : item.contentType,
+							href,
+							icon,
+							timestamp: item.updatedAt.toISOString(),
+							badge: item.kind === "folder" ? "Folder" : docKind?.toUpperCase(),
+						});
+						count += 1;
+					}
+				} catch {
+					// Ignore if drive tables are unavailable.
+				}
+			})(),
+		);
+	}
+
+	if (scope === "all" || scope === "calendar") {
+		tasks.push(
+			(async () => {
+				try {
+					const conds = [eq(calendarEvents.userId, user.id)];
+					if (afterDate) conds.push(gte(calendarEvents.startsAt, afterDate));
+					if (beforeDate) conds.push(lte(calendarEvents.startsAt, beforeDate));
+					const rows = await db
+						.select({
+							id: calendarEvents.id,
+							title: calendarEvents.title,
+							description: calendarEvents.description,
+							location: calendarEvents.location,
+							startsAt: calendarEvents.startsAt,
+						})
+						.from(calendarEvents)
+						.where(and(...conds))
+						.orderBy(desc(calendarEvents.startsAt))
+						.limit(80);
+
+					let count = 0;
+					for (const ev of rows) {
+						if (count >= 10) break;
+						if (!matchesText([ev.title, ev.description, ev.location], text)) continue;
+						results.push({
+							id: `cal:${ev.id}`,
+							category: "calendar",
+							title: ev.title,
+							subtitle: ev.location || ev.description || "Calendar event",
+							href: "/calendar",
+							icon: "/icons/apps/calendar.svg",
+							timestamp: ev.startsAt.toISOString(),
+						});
+						count += 1;
+					}
+				} catch {
+					// Ignore if calendar table is unavailable.
+				}
+			})(),
+		);
+	}
+
+	if (scope === "all" || scope === "contacts") {
+		tasks.push(
+			(async () => {
+				try {
+					const rows = await db
+						.select({
+							id: contacts.id,
+							email: contacts.email,
+							displayName: contacts.displayName,
+						})
+						.from(contacts)
+						.where(eq(contacts.userId, user.id))
+						.limit(120);
+
+					let count = 0;
+					for (const c of rows) {
+						if (count >= 10) break;
+						if (!matchesText([c.displayName, c.email], text)) continue;
+						results.push({
+							id: `contact:${c.id}`,
+							category: "contacts",
+							title: c.displayName || c.email,
+							subtitle: c.email,
+							href: "/contacts",
+							icon: "/icons/apps/contacts.svg",
+						});
+						count += 1;
+					}
+				} catch {
+					// Ignore if contacts table is unavailable.
+				}
+			})(),
+		);
+	}
+
+	await Promise.all(tasks);
+
+	return NextResponse.json({ results, parsed }, { headers: { "Cache-Control": "no-store" } });
+}

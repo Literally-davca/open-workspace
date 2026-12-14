@@ -22,17 +22,18 @@ if (existsSync(listPath)) {
 	}
 }
 const packagesDir = join(root, "packages");
-// Your own checkouts (folders with `.git`): used as they are, never replaced, so the list must match them.
+// Local / vendored plugins in `packages/` are used as they are, never replaced.
 const local = new Map();
 for (const directory of existsSync(packagesDir) ? readdirSync(packagesDir) : []) {
 	const manifest = join(packagesDir, directory, "package.json");
-	if (!existsSync(manifest) || !existsSync(join(packagesDir, directory, ".git"))) continue;
+	if (!existsSync(manifest)) continue;
 	const pkg = JSON.parse(readFileSync(manifest, "utf8"));
 	if (pkg.mailflare?.id) local.set(pkg.mailflare.id, pkg.version);
 }
 let pins;
 try {
-	pins = pluginDownloads(entries, local);
+	// Only download plugins explicitly listed in mailflare.config.json that are not already vendored in packages/.
+	pins = pluginDownloads(entries, local, {});
 } catch (error) {
 	console.error(error.message);
 	process.exit(1);

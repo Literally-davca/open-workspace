@@ -6,6 +6,8 @@ import { createWopiToken, sanitizeWopiFileId, verifyWopiToken } from "../src/lib
 import { parseImapCommand } from "../server/runtime/imap-parser.ts";
 import { isFeatureEnabled } from "../src/lib/features/ep-features.ts";
 import { resolveWorkspaceAppIcon, WORKSPACE_APP_ICONS } from "../src/lib/apps/workspace-icons.ts";
+import { BUILTIN_TEMPLATES, classifyDriveFile, workspaceFileUrl } from "../src/lib/workspace/files.ts";
+import { parseWorkspaceSearchQuery } from "../src/lib/workspace/search-query.ts";
 
 test("Collabora WOPI tokens sign, verify, reject tampering, and sanitize file IDs", () => {
 	const env = { WOPI_SECRET: "test-wopi-secret-xyz" };
@@ -60,13 +62,46 @@ test("resolveWorkspaceAppIcon maps app IDs and legacy /app-icons paths to custom
 	assert.equal(resolveWorkspaceAppIcon("/icons/apps/custom.svg"), "/icons/apps/custom.svg");
 });
 
-test("oidc config defaults allowUnverifiedEmailLink to true and availability-utils exposes shared drives & editor", () => {
+test("oidc config defaults allowUnverifiedEmailLink to true and availability-utils exposes Docs, Sheets, Slides", () => {
 	const oidcSource = fs.readFileSync(path.join(process.cwd(), "src/lib/auth/oidc.ts"), "utf8");
 	assert.match(oidcSource, /allowUnverifiedEmailLink:\s*readEnv\(env,\s*"OIDC_ALLOW_UNVERIFIED_EMAIL_LINK"\)\.toLowerCase\(\)\s*!==\s*"false"/);
 	assert.match(oidcSource, /claims\.emailVerified === false && !config\.allowUnverifiedEmailLink/);
 
 	const availSource = fs.readFileSync(path.join(process.cwd(), "src/lib/apps/availability-utils.ts"), "utf8");
-	assert.match(availSource, /id:\s*"app-shared-drives"/);
-	assert.match(availSource, /id:\s*"app-editor"/);
+	assert.match(availSource, /id:\s*"app-docs"/);
+	assert.match(availSource, /id:\s*"app-sheets"/);
+	assert.match(availSource, /id:\s*"app-slides"/);
+	assert.doesNotMatch(availSource, /id:\s*"app-shared-drives"/);
 	assert.match(availSource, /resolveWorkspaceAppIcon/);
+});
+
+test("workspace files classifier, URLs, templates, and global Ctrl+K search query parser work", () => {
+	assert.equal(classifyDriveFile("Notes.epdoc", "application/octet-stream"), "doc");
+	assert.equal(classifyDriveFile("Budget.xlsx", "application/octet-stream"), "sheet");
+	assert.equal(classifyDriveFile("Deck.pptx", "application/octet-stream"), "slide");
+	assert.equal(workspaceFileUrl("doc", "drv_1"), "/docs/drv_1");
+	assert.equal(workspaceFileUrl("sheet", "drv_2"), "/sheets/drv_2");
+	assert.equal(workspaceFileUrl("slide", "drv_3"), "/slides/drv_3");
+	assert.ok(BUILTIN_TEMPLATES.some((t) => t.kind === "doc"));
+	assert.ok(BUILTIN_TEMPLATES.some((t) => t.kind === "sheet"));
+	assert.ok(BUILTIN_TEMPLATES.some((t) => t.kind === "slide"));
+
+	const parsed = parseWorkspaceSearchQuery("from:david@emptypockets.eu is:unread type:doc after:2026-01-01 quarterly report");
+	assert.equal(parsed.from, "david@emptypockets.eu");
+	assert.equal(parsed.unread, true);
+	assert.equal(parsed.driveType, "doc");
+	assert.equal(parsed.after, "2026-01-01");
+	assert.equal(parsed.text, "quarterly report");
+});
+
+test("all 12 vendored AGPL-3.0 plugins exist in packages/ with LICENSE files", () => {
+	const expected = [
+		"app-booking", "app-calendar", "app-contacts", "app-drive", "app-email", "app-launcher",
+		"db-postgres", "db-postgres-js", "email-client", "email-notes", "email-smtp", "email-unified-inbox",
+	];
+	for (const id of expected) {
+		const dir = path.join(process.cwd(), "packages", `plugin-${id}`);
+		assert.ok(fs.existsSync(path.join(dir, "package.json")), `Missing package.json in plugin-${id}`);
+		assert.ok(fs.existsSync(path.join(dir, "LICENSE")), `Missing LICENSE in plugin-${id}`);
+	}
 });

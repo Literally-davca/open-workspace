@@ -1,4 +1,7 @@
+import { eq } from "drizzle-orm";
 import { NextResponse } from "next/server";
+import { getDb } from "@/db";
+import { driveItems, driveShares } from "@/db/schema";
 import { requireUser } from "@/lib/auth/cookies";
 import { getRolePermissions, resolveWorkspaceRole } from "@/lib/auth/roles";
 import { getEnv } from "@/lib/cloudflare";
@@ -18,5 +21,12 @@ export async function DELETE(request: Request, { params }: Params) {
 	}
 	const { id } = await params;
 	await deleteSharedDrive(env.DB, id);
+	try {
+		const db = getDb(env);
+		await db.delete(driveShares).where(eq(driveShares.itemId, id));
+		await db.delete(driveItems).where(eq(driveItems.id, id));
+	} catch {
+		// Non-fatal.
+	}
 	return NextResponse.json({ ok: true });
 }

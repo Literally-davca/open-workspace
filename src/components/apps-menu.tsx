@@ -18,8 +18,9 @@ const FIRST_APPS: MenuApp[] = [
 	{ id: "app-calendar", href: "/calendar", labelKey: "account.calendar", icon: WORKSPACE_APP_ICONS.calendar, menu: true, order: 20 },
 	{ id: "app-booking", href: "/booking", labelKey: "calendar.bookings", icon: WORKSPACE_APP_ICONS.booking, menu: true, order: 30 },
 	{ id: "app-drive", href: "/drive", labelKey: "account.drive", icon: WORKSPACE_APP_ICONS.drive, menu: true, order: 40 },
-	{ id: "app-shared-drives", href: "/shared-drives", labelKey: "apps.sharedDrives", icon: WORKSPACE_APP_ICONS.sharedDrives, menu: true, order: 45 },
-	{ id: "app-editor", href: "/editor", labelKey: "apps.editor", icon: WORKSPACE_APP_ICONS.docs, menu: true, order: 46 },
+	{ id: "app-docs", href: "/docs", labelKey: "apps.docs", icon: WORKSPACE_APP_ICONS.docs, menu: true, order: 42 },
+	{ id: "app-sheets", href: "/sheets", labelKey: "apps.sheets", icon: WORKSPACE_APP_ICONS.sheets, menu: true, order: 44 },
+	{ id: "app-slides", href: "/slides", labelKey: "apps.slides", icon: WORKSPACE_APP_ICONS.slides, menu: true, order: 46 },
 	{ id: "app-contacts", href: "/contacts", labelKey: "navigation.contacts", icon: WORKSPACE_APP_ICONS.contacts, menu: true, order: 50 },
 ];
 
@@ -32,7 +33,7 @@ export function AppsMenu({ user }: AppsMenuProps) {
 	const visible = useVisibleApps(user?.id);
 	// Every app registers its own entry (link, name, icon, order in its package.json), and the installation sends the
 	// ones that are on for this account. Until that answer arrives the menu shows the five apps it always had.
-	const items: MenuApp[] = visible ?? FIRST_APPS.filter((app) => (app.id === "app-calendar" || app.id === "app-booking" ? user?.calendarEnabled !== false : app.id === "app-drive" || app.id === "app-shared-drives" || app.id === "app-editor" ? user?.driveEnabled !== false : true));
+	const items: MenuApp[] = visible ?? FIRST_APPS.filter((app) => (app.id === "app-calendar" || app.id === "app-booking" ? user?.calendarEnabled !== false : app.id === "app-drive" || app.id === "app-docs" || app.id === "app-sheets" || app.id === "app-slides" ? user?.driveEnabled !== false : true));
 
 	return (
 		<div ref={ref} className="relative">

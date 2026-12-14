@@ -14,7 +14,8 @@ COPY package.json package-lock.json mailflare.config.json* ./
 # npm workspaces: npm ci needs the plugin SDK's manifest.
 COPY src/plugins/sdk/package.json ./src/plugins/sdk/package.json
 RUN npm ci --ignore-scripts && npm rebuild better-sqlite3
-# The plugins are downloaded into packages/plugin-<id> and linked into node_modules.
+# Vendored plugins live in packages/plugin-* and are linked into node_modules.
+COPY packages ./packages
 COPY scripts/fetch-plugins.mjs scripts/fetch-plugins-utils.mjs scripts/resolve-plugins-utils.mjs ./scripts/
 # A mirror for plugin repositories (default: github.com), for builds that cannot reach GitHub.
 ARG MAILFLARE_PLUGIN_REPOSITORY_BASE
