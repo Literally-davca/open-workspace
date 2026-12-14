@@ -1,14 +1,79 @@
+# Open Workspace — Docker Compose (supports both `docker compose build` via Dockerfile and prebuilt GHCR image)
 services:
-  mailflare:
-    build: .
-    image: mailflare:local
+  open-workspace:
+    image: ${OPEN_WORKSPACE_IMAGE:-ghcr.io/literally-davca/open-workspace:latest}
+    build:
+      context: .
+      dockerfile: Dockerfile
     restart: unless-stopped
     ports:
-      - "3000:3000"   # web app and JMAP
-      - "25:25"       # inbound SMTP (point your domain's MX here)
-    env_file: .env.docker
+      - "${PORT:-3000}:3000"
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      PORT: "3000"
+      TRUST_PROXY: "${TRUST_PROXY:-1}"
+      APP_URL: "${APP_URL:-http://localhost:3000}"
+      DATABASE_DRIVER: "${DATABASE_DRIVER:-postgres-js}"
+      DATABASE_URL: "postgres://workspace:${WORKSPACE_DB_PASSWORD:-changeme}@open-workspace-db:5432/workspace"
+      SMTP_INBOUND_PORT: "${SMTP_INBOUND_PORT:-2525}"
+      GOTENBERG_URL: "http://open-workspace-gotenberg:3000"
+      NODE_OPTIONS: "${NODE_OPTIONS:---max-old-space-size=384}"
     volumes:
-      - mailflare-data:/data
+      - workspace_data:/data
+    depends_on:
+      open-workspace-db:
+        condition: service_healthy
+    mem_limit: 512m
+
+  open-workspace-db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: workspace
+      POSTGRES_PASSWORD: "${WORKSPACE_DB_PASSWORD:-changeme}"
+      POSTGRES_DB: workspace
+    volumes:
+      - workspace_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U workspace -d workspace"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    mem_limit: 256m
+
+  open-workspace-gotenberg:
+    image: gotenberg/gotenberg:8
+    restart: unless-stopped
+    command:
+      - "gotenberg"
+      - "--chromium-disable-javascript=true"
+    mem_limit: 256m
+
+  # Optional: Real-time collaborative Office (.docx/.xlsx/.pptx) via WOPI
+  # Enable with: docker compose --profile collabora up -d
+  open-workspace-collabora:
+    profiles: ["collabora"]
+    image: collabora/code:latest
+    restart: unless-stopped
+    environment:
+      extra_params: "--o:ssl.enable=false --o:ssl.termination=true"
+      aliasgroup1: "${APP_URL:-http://localhost:3000}"
+    mem_limit: 1024m
+
+  # Optional: Lightweight WebRTC SFU for Meet (~80 MB RAM)
+  # Enable with: docker compose --profile meet up -d
+  open-workspace-livekit:
+    profiles: ["meet"]
+    image: livekit/livekit-server:latest
+    restart: unless-stopped
+    command: --dev --bind 0.0.0.0
+    ports:
+      - "7880:7880"
+      - "7881:7881"
+    mem_limit: 256m
 
 volumes:
-  mailflare-data:
+  workspace_data:
+  workspace_pgdata:
