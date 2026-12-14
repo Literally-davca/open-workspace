@@ -1,6 +1,7 @@
 import { getPluginStates } from "@/lib/plugins/state";
 import { buildPlugins } from "@/lib/plugins/host";
 import { catalog } from "@/lib/plugins/sync";
+import { APP_ID_TO_MODULE_ID, getEnabledModulesMap } from "@/lib/workspace/modules";
 import { isAppOn, visibleApps, type MenuApp } from "./availability-utils";
 
 const builtIds = () => new Set(buildPlugins().map((plugin) => plugin.id));
@@ -15,7 +16,16 @@ export async function isAppAvailable(env: CloudflareEnv, appId: string): Promise
 	return isAppOn(catalog.available, builtIds(), await getPluginStates(env), appId);
 }
 
-/** The apps one account can open, from the account's own switches and what the installation has on. */
+/** The apps one account can open, from the account's own switches, plugin states, and admin module toggles (default: Drive only). */
 export async function getVisibleApps(env: CloudflareEnv, user: { calendarEnabled?: boolean | null; driveEnabled?: boolean | null }): Promise<MenuApp[]> {
-	return visibleApps(catalog.available, builtIds(), await getPluginStates(env), user);
+	const [states, enabledModules] = await Promise.all([
+		getPluginStates(env),
+		getEnabledModulesMap(env.DB),
+	]);
+	const all = visibleApps(catalog.available, builtIds(), states, user);
+	return all.filter((app) => {
+		const modId = APP_ID_TO_MODULE_ID[app.id];
+		if (!modId) return true;
+		return enabledModules[modId] === true;
+	});
 }

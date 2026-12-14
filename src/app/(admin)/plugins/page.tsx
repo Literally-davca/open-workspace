@@ -1,77 +1,214 @@
 "use client";
 
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useCallback, useEffect, useState } from "react";
 import { useLanguage } from "@/components/language-provider";
-import { Alert, Badge, EmptyState, List, ListRow, PageHeader, Panel, SkeletonRows, Switch } from "@/design-system";
-import { PluginSlot } from "@/plugins/plugin-slot";
-import { changePlugin, fetchPlugins } from "./utils";
+import { Alert, Badge, List, ListRow, PageHeader, SkeletonRows, Switch } from "@/design-system";
+import { authFetch } from "@/lib/auth/client";
+
+type ModuleItem = {
+	id: string;
+	name: string;
+	description: string;
+	defaultEnabled: boolean;
+	enabled: boolean;
+};
+
+type EncMode = "off" | "all" | "selected";
+type UserSummary = { id: string; email: string; name: string; role: string };
 
 export default function PluginsPage() {
 	const { t } = useLanguage();
-	const queryClient = useQueryClient();
-	const plugins = useQuery({ queryKey: ["admin-plugins"], queryFn: fetchPlugins });
-	const change = useMutation({
-		mutationFn: changePlugin,
-		onSuccess: (data) => {
-			queryClient.setQueryData(["admin-plugins"], data);
-			return queryClient.invalidateQueries({ queryKey: ["plugins"] });
-		},
-	});
+	const [modules, setModules] = useState<ModuleItem[]>([]);
+	const [loading, setLoading] = useState(true);
+	const [savingId, setSavingId] = useState<string | null>(null);
+	const [error, setError] = useState<string | null>(null);
 
-	const error = change.error?.message ?? (plugins.isError ? t("plugins.loadFailed") : null);
-	const builtPlugins = (plugins.data?.plugins ?? []).filter((plugin) => plugin.inBuild);
+	const [encMode, setEncMode] = useState<EncMode>("off");
+	const [encUserIds, setEncUserIds] = useState<string[]>([]);
+	const [users, setUsers] = useState<UserSummary[]>([]);
+	const [hasCustomKey, setHasCustomKey] = useState(false);
+	const [savingEnc, setSavingEnc] = useState(false);
+	const [encSaved, setEncSaved] = useState(false);
+
+	const reload = useCallback(async () => {
+		setLoading(true);
+		setError(null);
+		try {
+			const [modRes, encRes] = await Promise.all([
+				authFetch("/api/admin/modules"),
+				authFetch("/api/admin/drive-encryption"),
+			]);
+			if (modRes.ok) {
+				const data = (await modRes.json()) as { modules?: ModuleItem[] };
+				setModules(data.modules ?? []);
+			} else {
+				setError(t("plugins.loadFailed"));
+			}
+			if (encRes.ok) {
+				const data = (await encRes.json()) as {
+					policy?: { mode: EncMode; userIds: string[] };
+					hasCustomKey?: boolean;
+					users?: UserSummary[];
+				};
+				if (data.policy) {
+					setEncMode(data.policy.mode);
+					setEncUserIds(data.policy.userIds);
+				}
+				setHasCustomKey(Boolean(data.hasCustomKey));
+				setUsers(data.users ?? []);
+			}
+		} catch {
+			setError(t("plugins.loadFailed"));
+		} finally {
+			setLoading(false);
+		}
+	}, [t]);
+
+	useEffect(() => {
+		void reload();
+	}, [reload]);
+
+	async function toggleModule(moduleId: string, enabled: boolean) {
+		setSavingId(moduleId);
+		setError(null);
+		try {
+			const res = await authFetch("/api/admin/modules", {
+				method: "PUT",
+				headers: { "Content-Type": "application/json" },
+				body: JSON.stringify({ moduleId, enabled }),
+			});
+			const data = (await res.json().catch(() => ({}))) as { modules?: ModuleItem[]; error?: string };
+			if (!res.ok) throw new Error(data.error || "Failed to update module");
+			if (data.modules) setModules(data.modules);
+		} catch (err) {
+			setError(err instanceof Error ? err.message : "Failed to update module");
+		} finally {
+			setSavingId(null);
+		}
+	}
+
+	function toggleEncUser(userId: string) {
+		setEncUserIds((prev) => (prev.includes(userId) ? prev.filter((id) => id !== userId) : [...prev, userId]));
+	}
+
+	async function saveEncryption(nextMode?: EncMode, nextUserIds?: string[]) {
+		setSavingEnc(true);
+		setEncSaved(false);
+		try {
+			const res = await authFetch("/api/admin/drive-encryption", {
+				method: "PUT",
+				headers: { "Content-Type": "application/json" },
+				body: JSON.stringify({
+					mode: nextMode ?? encMode,
+					userIds: nextUserIds ?? encUserIds,
+				}),
+			});
+			if (res.ok) {
+				setEncSaved(true);
+				setTimeout(() => setEncSaved(false), 2000);
+			}
+		} finally {
+			setSavingEnc(false);
+		}
+	}
 
 	return (
-		<div className="space-y-6">
-			<PageHeader title={t("plugins.title")} description={t("plugins.description")} />
+		<div className="space-y-8">
+			<PageHeader
+				title="Workspace Modules & Drive Encryption"
+				description="Enable only the services you need (default: Drive only). Control AES-256-GCM encryption for Drive files."
+			/>
+
 			{error && <Alert tone="danger" role="alert">{error}</Alert>}
-			{plugins.isPending && <SkeletonRows />}
-			{!plugins.isPending && builtPlugins.length === 0 && (
-				<Panel>
-					<EmptyState>{t("plugins.empty")}</EmptyState>
-				</Panel>
-			)}
-			<List>
-				{builtPlugins.map((plugin) => {
-					const toggleable = plugin.kind === "feature" || plugin.kind === "app";
-					return (
-						<ListRow key={plugin.id} className="items-start justify-between gap-4">
-							<div className="min-w-0 space-y-1.5">
-								<div>
-									<div className="flex flex-wrap items-center gap-2">
-										<p className="font-medium text-fg">{plugin.name}</p>
-										<Badge>{plugin.kind}</Badge>
+			{loading && <SkeletonRows />}
+
+			{!loading && (
+				<>
+					<section className="space-y-3">
+						<h2 className="text-sm font-semibold uppercase tracking-wide text-fg-muted">Workspace Modules</h2>
+						<List>
+							{modules.map((mod) => (
+								<ListRow key={mod.id} className="items-center justify-between gap-4">
+									<div className="min-w-0">
+										<div className="flex items-center gap-2">
+											<p className="font-medium text-fg">{mod.name}</p>
+											{mod.defaultEnabled && <Badge>Default</Badge>}
+										</div>
+										<p className="text-sm text-fg-muted">{mod.description}</p>
 									</div>
-									{plugin.description && <p className="text-sm text-fg-muted">{plugin.description}</p>}
-									<p className="text-xs text-fg-muted">{t("plugins.version", { version: plugin.version })}</p>
-								</div>
-								{plugin.missing.length > 0 && (
-									<Alert tone="warning">
-										<p className="font-medium">{t("plugins.missing")}</p>
-										{plugin.missing.map((message) => <p key={message}>{message}</p>)}
-									</Alert>
-								)}
-								{plugin.requires.length > 0 && (
-									<p className="text-xs text-fg-muted">{t("plugins.requires")} {plugin.requires.join(", ")}</p>
-								)}
-							</div>
-							<div className="flex shrink-0 items-center gap-3">
-								{toggleable ? (
 									<Switch
-										checked={plugin.enabled}
-										disabled={change.isPending || !!plugin.required}
-										onCheckedChange={(enabled) => change.mutate({ id: plugin.id, action: enabled ? "enable" : "disable" })}
-										aria-label={t("plugins.toggle", { name: plugin.name })}
+										checked={mod.enabled}
+										disabled={savingId === mod.id}
+										onCheckedChange={(enabled) => void toggleModule(mod.id, enabled)}
+										aria-label={`Toggle ${mod.name}`}
 									/>
-								) : (
-									<Badge>{t("plugins.inBuild")}</Badge>
-								)}
+								</ListRow>
+							))}
+						</List>
+					</section>
+
+					<section className="space-y-4 rounded-2xl border border-line bg-surface p-5">
+						<div className="flex flex-wrap items-start justify-between gap-3">
+							<div>
+								<h2 className="text-base font-semibold text-fg">Drive Encryption at Rest (AES-256-GCM)</h2>
+								<p className="mt-0.5 text-xs text-fg-muted">
+									Encrypt newly saved Drive &amp; Docs/Sheets/WebDAV files at rest. Existing unencrypted files remain readable.
+									{!hasCustomKey && " Tip: set DRIVE_ENCRYPTION_KEY in Coolify for a dedicated encryption key."}
+								</p>
 							</div>
-						</ListRow>
-					);
-				})}
-			</List>
-			<PluginSlot name="admin.page" />
+							{encSaved && <Badge>Saved</Badge>}
+						</div>
+
+						<div className="flex flex-wrap gap-2">
+							{(["off", "all", "selected"] as EncMode[]).map((mode) => (
+								<button
+									key={mode}
+									type="button"
+									onClick={() => {
+										setEncMode(mode);
+										if (mode !== "selected") void saveEncryption(mode, encUserIds);
+									}}
+									className={`rounded-full border px-4 py-1.5 text-xs font-semibold transition-colors ${
+										encMode === mode
+											? "border-blue-600 bg-blue-600 text-white"
+											: "border-line bg-surface text-fg hover:bg-surface-muted"
+									}`}
+								>
+									{mode === "off" ? "Disabled" : mode === "all" ? "Enabled for all users" : "Selected users only"}
+								</button>
+							))}
+						</div>
+
+						{encMode === "selected" && (
+							<div className="space-y-3 border-t border-line pt-3">
+								<p className="text-xs font-medium text-fg-muted">Select users whose Drive files will be encrypted:</p>
+								<div className="max-h-56 divide-y divide-line overflow-y-auto rounded-xl border border-line">
+									{users.map((u) => (
+										<label key={u.id} className="flex cursor-pointer items-center justify-between px-3 py-2 text-xs hover:bg-surface-muted">
+											<span>
+												<strong className="text-fg">{u.name}</strong> <span className="text-fg-muted">({u.email})</span>
+											</span>
+											<input
+												type="checkbox"
+												checked={encUserIds.includes(u.id)}
+												onChange={() => toggleEncUser(u.id)}
+											/>
+										</label>
+									))}
+								</div>
+								<button
+									type="button"
+									disabled={savingEnc}
+									onClick={() => void saveEncryption("selected", encUserIds)}
+									className="rounded-full bg-blue-600 px-4 py-1.5 text-xs font-semibold text-white hover:bg-blue-700 disabled:opacity-50"
+								>
+									{savingEnc ? "Saving…" : "Save encryption policy"}
+								</button>
+							</div>
+						)}
+					</section>
+				</>
+			)}
 		</div>
 	);
 }

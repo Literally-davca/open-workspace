@@ -10,6 +10,8 @@ import { BUILTIN_TEMPLATES, classifyDriveFile, workspaceFileUrl } from "../src/l
 import { parseWorkspaceSearchQuery } from "../src/lib/workspace/search-query.ts";
 import { blobStorageKey, computeBlobHash } from "../src/lib/drive/versions.ts";
 import { createLiveKitToken, sanitizeRoomCode } from "../src/lib/workspace/livekit.ts";
+import { defaultEnabledModulesMap } from "../src/lib/workspace/modules.ts";
+import { decryptDriveBytes, encryptDriveBytes, isEncryptedDrivePayload, shouldEncryptDriveForUser } from "../src/lib/drive/encryption.ts";
 
 test("Collabora WOPI tokens sign, verify, reject tampering, and sanitize file IDs", () => {
 	const env = { WOPI_SECRET: "test-wopi-secret-xyz" };
@@ -132,4 +134,27 @@ test("LiveKit HS256 JWT token signing and room code sanitization work", () => {
 	assert.equal(payload.sub, "usr_1");
 	assert.equal(payload.video.room, "team-sync");
 	assert.equal(payload.video.roomJoin, true);
+});
+
+test("default workspace modules enable ONLY drive by default", () => {
+	const map = defaultEnabledModulesMap();
+	assert.equal(map.drive, true);
+	for (const [key, enabled] of Object.entries(map)) {
+		if (key !== "drive") assert.equal(enabled, false, `Module ${key} should default to false`);
+	}
+});
+
+test("Drive AES-256-GCM encryption round-trips, passes through plaintext, and enforces user policy", () => {
+	const env = { DRIVE_ENCRYPTION_KEY: "unit-test-drive-key" };
+	const plain = new TextEncoder().encode("Top secret workspace document");
+	const enc = encryptDriveBytes(plain, env);
+	assert.equal(isEncryptedDrivePayload(enc), true);
+	assert.equal(isEncryptedDrivePayload(plain), false);
+	assert.deepEqual(decryptDriveBytes(enc, env), plain);
+	assert.deepEqual(decryptDriveBytes(plain, env), plain);
+
+	assert.equal(shouldEncryptDriveForUser({ mode: "off", userIds: ["u1"], updatedAt: null }, "u1"), false);
+	assert.equal(shouldEncryptDriveForUser({ mode: "all", userIds: [], updatedAt: null }, "u2"), true);
+	assert.equal(shouldEncryptDriveForUser({ mode: "selected", userIds: ["u1"], updatedAt: null }, "u1"), true);
+	assert.equal(shouldEncryptDriveForUser({ mode: "selected", userIds: ["u1"], updatedAt: null }, "u2"), false);
 });

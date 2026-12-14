@@ -9,6 +9,7 @@ import { getPublicOrigin } from "@/lib/auth/oidc";
 import { getDriveItem, getDriveRole } from "@/lib/drive/access";
 import { createWopiToken, getCollaboraUrl } from "@/lib/drive/collabora";
 import { canEditDrive, driveObjectKey } from "@/lib/drive/utils";
+import { decryptDriveBytes, encryptDriveBytes, getDriveEncryptionPolicy, shouldEncryptDriveForUser } from "@/lib/drive/encryption";
 import { recordDriveVersion } from "@/lib/drive/versions";
 import { readJsonBody } from "@/lib/http/request";
 import { classifyDriveFile } from "@/lib/workspace/files";
@@ -43,7 +44,7 @@ export async function GET(request: Request, { params }: Params) {
 	const canWrite = canEditDrive(role);
 	const key = item.r2Key ?? driveObjectKey(item.ownerId, item.id);
 	const obj = await env.BUCKET.get(key);
-	const content = obj ? await obj.text() : "";
+	const content = obj ? new TextDecoder().decode(decryptDriveBytes(new Uint8Array(await obj.arrayBuffer()), env)) : "";
 
 	const collaboraBase = getCollaboraUrl(env);
 	let collaboraUrl: string | null = null;
@@ -113,12 +114,14 @@ export async function PUT(request: Request, { params }: Params) {
 	let nextSize = item.size;
 	if (typeof parsed.data.content === "string") {
 		const key = item.r2Key ?? driveObjectKey(item.ownerId, item.id);
-		const bytes = new TextEncoder().encode(parsed.data.content);
-		await env.BUCKET.put(key, bytes, { httpMetadata: { contentType: item.contentType } });
-		nextSize = bytes.byteLength;
+		const rawBytes = new TextEncoder().encode(parsed.data.content);
+		const encPolicy = await getDriveEncryptionPolicy(env.DB);
+		const storedBytes = shouldEncryptDriveForUser(encPolicy, item.ownerId) ? encryptDriveBytes(rawBytes, env) : rawBytes;
+		await env.BUCKET.put(key, storedBytes, { httpMetadata: { contentType: item.contentType } });
+		nextSize = rawBytes.byteLength;
 		await recordDriveVersion(env.DB, env.BUCKET, {
 			itemId: item.id,
-			bytes,
+			bytes: storedBytes,
 			contentType: item.contentType,
 			createdBy: user.id,
 			message: parsed.data.name && parsed.data.name !== item.name ? `Renamed & saved (${parsed.data.name})` : "Saved version",

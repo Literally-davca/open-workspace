@@ -7,6 +7,7 @@ import { requireUser } from "@/lib/auth/cookies";
 import { getEnv } from "@/lib/cloudflare";
 import { getDriveItem, getDriveRole } from "@/lib/drive/access";
 import { canEditDrive, driveObjectKey } from "@/lib/drive/utils";
+import { encryptDriveBytes, getDriveEncryptionPolicy, shouldEncryptDriveForUser } from "@/lib/drive/encryption";
 import { readJsonBody } from "@/lib/http/request";
 import { newId } from "@/lib/ids";
 import {
@@ -153,8 +154,10 @@ export async function POST(request: Request) {
 	const id = newId("drv");
 	const key = driveObjectKey(user.id, id);
 	const contentType = WORKSPACE_MIME[kind];
-	const bytes = new TextEncoder().encode(content);
-	await env.BUCKET.put(key, bytes, { httpMetadata: { contentType } });
+	const rawBytes = new TextEncoder().encode(content);
+	const encPolicy = await getDriveEncryptionPolicy(env.DB);
+	const storedBytes = shouldEncryptDriveForUser(encPolicy, user.id) ? encryptDriveBytes(rawBytes, env) : rawBytes;
+	await env.BUCKET.put(key, storedBytes, { httpMetadata: { contentType } });
 
 	const now = new Date();
 	await db.insert(driveItems).values({
@@ -164,7 +167,7 @@ export async function POST(request: Request) {
 		kind: "file",
 		name: resolvedName,
 		r2Key: key,
-		size: bytes.byteLength,
+		size: rawBytes.byteLength,
 		contentType,
 		createdAt: now,
 		updatedAt: now,

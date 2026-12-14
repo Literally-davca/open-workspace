@@ -1,5 +1,6 @@
 import { getInlineContentType } from "@mailflare/plugin-sdk/host/lib/http/content-type";
 import { driveContentDisposition, driveObjectKey } from "@mailflare/plugin-sdk/host/lib/drive/utils";
+import { decryptDriveBytes } from "@mailflare/plugin-sdk/host/lib/drive/encryption";
 import type { DriveRow } from "@mailflare/plugin-sdk/host/lib/drive/types";
 
 /** Parses a single `bytes=` range. Returns null when absent or unusable (multi-range is served whole), "invalid" when unsatisfiable. */
@@ -50,8 +51,14 @@ export async function streamDriveFile(env: CloudflareEnv, request: Request, item
 	const object = range ? await env.BUCKET.get(key, { range: { offset: range.start, length: range.end - range.start + 1 } }) : await env.BUCKET.get(key);
 	if (!object) return new Response("File not found", { status: 404 });
 	if (!range) {
-		headers.set("Content-Length", String(item.size));
-		return new Response(request.method === "HEAD" ? null : object.body, { headers });
+		if (request.method === "HEAD") {
+			headers.set("Content-Length", String(item.size));
+			return new Response(null, { headers });
+		}
+		const raw = new Uint8Array(await object.arrayBuffer());
+		const plain = decryptDriveBytes(raw, env);
+		headers.set("Content-Length", String(plain.byteLength));
+		return new Response(Buffer.from(plain), { headers });
 	}
 	headers.set("Content-Range", `bytes ${range.start}-${range.end}/${item.size}`);
 	headers.set("Content-Length", String(range.end - range.start + 1));

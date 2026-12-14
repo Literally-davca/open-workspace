@@ -3,6 +3,7 @@ import { getDb } from "@/db";
 import { driveItems, users } from "@/db/schema";
 import { verifyPassword } from "@/lib/auth/password";
 import { driveObjectKey } from "@/lib/drive/utils";
+import { decryptDriveBytes, encryptDriveBytes, getDriveEncryptionPolicy, shouldEncryptDriveForUser } from "@/lib/drive/encryption";
 import { recordDriveVersion } from "@/lib/drive/versions";
 import { newId } from "@/lib/ids";
 
@@ -175,11 +176,12 @@ export async function handleDriveWebDavRequest(request: Request, env: Cloudflare
 		const key = currentItem.r2Key ?? driveObjectKey(currentItem.ownerId, currentItem.id);
 		const obj = await env.BUCKET.get(key);
 		if (!obj) return new Response("Not Found", { status: 404 });
-		return new Response(request.method === "HEAD" ? null : obj.body, {
+		const plain = request.method === "HEAD" ? null : decryptDriveBytes(new Uint8Array(await obj.arrayBuffer()), env);
+		return new Response(plain ? Buffer.from(plain) : null, {
 			status: 200,
 			headers: {
 				"Content-Type": currentItem.contentType || "application/octet-stream",
-				"Content-Length": String(currentItem.size),
+				"Content-Length": String(plain ? plain.byteLength : currentItem.size),
 				"Last-Modified": currentItem.updatedAt.toUTCString(),
 			},
 		});
@@ -209,7 +211,9 @@ export async function handleDriveWebDavRequest(request: Request, env: Cloudflare
 		if (segments.length === 0 || missingParent) return new Response("Conflict", { status: 409 });
 		if (currentItem?.kind === "folder") return new Response("Method Not Allowed", { status: 405 });
 		const name = segments[segments.length - 1];
-		const bytes = new Uint8Array(await request.arrayBuffer());
+		const rawBytes = new Uint8Array(await request.arrayBuffer());
+		const encPolicy = await getDriveEncryptionPolicy(env.DB);
+		const bytes = shouldEncryptDriveForUser(encPolicy, user.id) ? encryptDriveBytes(rawBytes, env) : rawBytes;
 		const contentType = request.headers.get("content-type") || currentItem?.contentType || "application/octet-stream";
 		const now = new Date();
 
@@ -218,7 +222,7 @@ export async function handleDriveWebDavRequest(request: Request, env: Cloudflare
 			await env.BUCKET.put(key, bytes, { httpMetadata: { contentType } });
 			await db
 				.update(driveItems)
-				.set({ size: bytes.byteLength, contentType, updatedAt: now })
+				.set({ size: rawBytes.byteLength, contentType, updatedAt: now })
 				.where(eq(driveItems.id, currentItem.id));
 			await recordDriveVersion(env.DB, env.BUCKET, {
 				itemId: currentItem.id,
