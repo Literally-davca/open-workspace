@@ -16,16 +16,11 @@ export function getSetupRequirementChecks(env: CloudflareEnv): SetupRequirementC
 				message: database.driver === "d1" ? "DATA_DIR must be writable; the SQLite database is created there on start." : "DATABASE_URL must be reachable; migrations are applied on start.",
 			},
 			{
-				key: "Outbound mail",
-				configured: mailer?.configured === true,
-				message: "Set SMTP_URL, or CF_ACCOUNT_ID with CF_TOKEN to send through Cloudflare. Receiving works without it.",
-			},
-			{
-				key: "Cloudflare API credentials (optional)",
+				key: "Outbound mail (optional)",
 				configured: true,
-				message: hasCloudflareCredentials(env)
-					? "Domains are provisioned on Cloudflare automatically."
-					: "Not set: add MX and SPF records for each domain by hand, as shown on the domain page.",
+				message: mailer?.configured === true
+					? "SMTP transport is configured."
+					: "Optional — only needed if you enable the Mail module. You can configure SMTP_URL later.",
 			},
 		];
 	}

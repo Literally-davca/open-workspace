@@ -267,6 +267,15 @@ export function MailServerStep({ setupToken, onVerified }: MailServerStepProps) 
 				>
 					Continue
 				</Button>
+				<Button
+					type="button"
+					variant="ghost"
+					className="h-10 w-full rounded-full px-6 text-xs text-neutral-500 hover:text-neutral-800"
+					disabled={verifying}
+					onClick={onVerified}
+				>
+					Skip mail server (Drive-only / configure later)
+				</Button>
 			</div>
 		</form>
 	);
