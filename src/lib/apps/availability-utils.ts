@@ -27,5 +27,9 @@ export function visibleApps(catalog: Catalog, built: ReadonlySet<string>, states
 			{ id: "app-slides", href: "/slides", labelKey: "apps.slides", icon: WORKSPACE_APP_ICONS.slides, menu: true, order: 46 },
 		);
 	}
+	apps.push(
+		{ id: "app-keep", href: "/keep", labelKey: "apps.keep", icon: WORKSPACE_APP_ICONS.keep, menu: true, order: 60 },
+		{ id: "app-tasks", href: "/tasks", labelKey: "apps.tasks", icon: WORKSPACE_APP_ICONS.tasks, menu: true, order: 62 },
+	);
 	return apps.sort((a, b) => a.order - b.order);
 }

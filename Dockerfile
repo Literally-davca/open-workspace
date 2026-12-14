@@ -35,10 +35,10 @@ RUN npm run build:node && rm -rf .next-node/cache
 # dependencies of the Cloudflare adapter and is never loaded here, so it goes.
 FROM deps AS prod-deps
 RUN npm prune --omit=dev --ignore-scripts \
-	&& rm -rf node_modules/wrangler node_modules/miniflare node_modules/workerd node_modules/@cloudflare node_modules/cloudflare node_modules/@aws-sdk node_modules/esbuild node_modules/@esbuild node_modules/typescript
+	&& rm -rf node_modules/wrangler node_modules/miniflare node_modules/workerd node_modules/@cloudflare node_modules/cloudflare node_modules/@aws-sdk node_modules/esbuild node_modules/@esbuild node_modules/typescript node_modules/mysql2 node_modules/@libsql node_modules/@neondatabase node_modules/@planetscale node_modules/@electric-sql node_modules/drizzle-kit
 
 FROM base AS runtime
-ENV NODE_ENV=production DATA_DIR=/data PORT=3000 SMTP_INBOUND_PORT=25
+ENV NODE_ENV=production DATA_DIR=/data PORT=3000 SMTP_INBOUND_PORT=25 NODE_OPTIONS="--max-old-space-size=384"
 COPY --chown=node:node --from=prod-deps /app/node_modules ./node_modules
 # node_modules links to the plugin SDK and the downloaded plugins.
 COPY --chown=node:node --from=build /app/packages ./packages

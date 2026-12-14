@@ -5,6 +5,8 @@
 	"apps.docs": "Docs",
 	"apps.sheets": "Sheets",
 	"apps.slides": "Slides",
+	"apps.keep": "Keep",
+	"apps.tasks": "Tasks",
 	"apps.sharedDrives": "Shared drives",
 	"apps.editor": "Docs & Sheets",
 	"drive.newDocument": "New Document",
