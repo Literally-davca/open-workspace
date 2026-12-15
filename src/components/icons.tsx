@@ -90,6 +90,9 @@ import {
 	MagnifyingGlassIcon,
 	MapPinIcon,
 	MinusIcon,
+	MicrophoneIcon,
+	MicrophoneSlashIcon,
+	MonitorIcon,
 	MusicNoteIcon,
 	NoteIcon,
 	NotePencilIcon,
@@ -98,6 +101,8 @@ import {
 	PaperPlaneRightIcon,
 	PaperPlaneTiltIcon,
 	PathIcon,
+	PhoneDisconnectIcon,
+	VideoCameraSlashIcon,
 	PauseIcon,
 	PauseCircleIcon,
 	PencilIcon,
@@ -254,6 +259,11 @@ export const Italic = createIcon(TextItalicIcon, "Italic");
 export const KeyRound = createIcon(KeyIcon, "KeyRound");
 export const Puzzle = createIcon(PuzzlePieceIcon, "Puzzle");
 export const Video = createIcon(VideoCameraIcon, "Video");
+export const VideoOff = createIcon(VideoCameraSlashIcon, "VideoOff");
+export const Mic = createIcon(MicrophoneIcon, "Mic");
+export const MicOff = createIcon(MicrophoneSlashIcon, "MicOff");
+export const PhoneOff = createIcon(PhoneDisconnectIcon, "PhoneOff");
+export const Monitor = createIcon(MonitorIcon, "Monitor");
 export const Keyboard = createIcon(KeyboardIcon, "Keyboard");
 export const Link2 = createIcon(LinkSimpleIcon, "Link2");
 export const List = createIcon(ListBulletsIcon, "List");

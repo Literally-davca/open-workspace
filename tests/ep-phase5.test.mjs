@@ -11,7 +11,7 @@ import { resolveServiceProxyTarget } from "../server/runtime/service-proxy.ts";
 import { flattenMessages } from "../src/lib/i18n/flatten.ts";
 import { parseWorkspaceSearchQuery } from "../src/lib/workspace/search-query.ts";
 import { blobStorageKey, computeBlobHash } from "../src/lib/drive/versions.ts";
-import { createLiveKitToken, sanitizeRoomCode } from "../src/lib/workspace/livekit.ts";
+import { createLiveKitToken, deriveLiveKitBrowserUrl, getLiveKitConfig, sanitizeRoomCode } from "../src/lib/workspace/livekit.ts";
 import { defaultEnabledModulesMap } from "../src/lib/workspace/modules.ts";
 import { decryptDriveBytes, encryptDriveBytes, hasEncryptedDriveMagic, isEncryptedDrivePayload, shouldEncryptDriveForUser } from "../src/lib/drive/encryption.ts";
 
@@ -277,4 +277,47 @@ test("Office Suite Parity: Collabora/LiveKit same-origin proxy, multi-slide PPTX
 	assert.ok(sheetsSrc.includes("WorkspaceEditorHeader") && sheetsSrc.includes("toggleDarkMode") && sheetsSrc.includes("Export as CSV"));
 	const slidesSrc = fs.readFileSync(path.join(process.cwd(), "src/components/workspace/slides-editor.tsx"), "utf8");
 	assert.ok(slidesSrc.includes("WorkspaceEditorHeader") && slidesSrc.includes("Present") && slidesSrc.includes("Collabora"));
+});
+
+test("Re-audit P0/P1 regressions: N-01 fresh setup lock order, F-04 Chromium PDF route, N-02 LiveKit proxy & UI, N-03 Czech coverage", () => {
+	// N-01: registrationLocked must only apply after hasAdminAccount
+	for (const rel of [
+		"src/app/(auth)/setup/page.tsx",
+		"src/app/(auth)/register/page.tsx",
+		"src/app/api/auth/register/route.ts",
+	]) {
+		const src = fs.readFileSync(path.join(process.cwd(), rel), "utf8");
+		const adminIdx = src.indexOf("hasAdminAccount");
+		const lockIdx = src.indexOf('isFeatureEnabled("registrationLocked"');
+		assert.ok(adminIdx > 0 && lockIdx > adminIdx, `${rel} must check hasAdminAccount before registrationLocked`);
+	}
+
+	// F-04: HTML->PDF uses Gotenberg Chromium route with index.html
+	const converterSrc = fs.readFileSync(path.join(process.cwd(), "src/lib/drive/converter.ts"), "utf8");
+	assert.ok(converterSrc.includes("/forms/chromium/convert/html") && converterSrc.includes('"index.html"'));
+
+	// N-02: LIVEKIT_INTERNAL_URL derives same-origin /livekit WSS proxy + in-app livekit-client UI
+	assert.equal(
+		deriveLiveKitBrowserUrl("", "http://open-workspace-livekit:7880", "https://workspace.emptypockets.eu"),
+		"wss://workspace.emptypockets.eu/livekit",
+	);
+	assert.equal(
+		deriveLiveKitBrowserUrl("ws://open-workspace-livekit:7880", "", "http://localhost:3000"),
+		"ws://localhost:3000/livekit",
+	);
+	const lkCfg = getLiveKitConfig(
+		{ LIVEKIT_INTERNAL_URL: "http://open-workspace-livekit:7880", LIVEKIT_API_KEY: "k", LIVEKIT_API_SECRET: "s" },
+		"https://workspace.emptypockets.eu",
+	);
+	assert.equal(lkCfg.enabled, true);
+	assert.equal(lkCfg.url, "wss://workspace.emptypockets.eu/livekit");
+
+	const meetRoomSrc = fs.readFileSync(path.join(process.cwd(), "src/app/meet/[room]/page.tsx"), "utf8");
+	assert.ok(meetRoomSrc.includes('import("livekit-client")') && meetRoomSrc.includes("ParticipantTile"));
+
+	// N-03: Czech catalog covers core UI namespaces (> 800 keys)
+	const cs = JSON.parse(fs.readFileSync(path.join(process.cwd(), "public/locales/cs.json"), "utf8"));
+	assert.ok(Object.keys(cs).length >= 800, `Expected >= 800 Czech keys, got ${Object.keys(cs).length}`);
+	assert.equal(cs["calendar.today"], "Dnes");
+	assert.equal(cs["compose.send"], "Odeslat");
 });

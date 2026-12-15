@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { requireUser } from "@/lib/auth/cookies";
+import { getPublicOrigin } from "@/lib/auth/oidc";
 import { getEnv } from "@/lib/cloudflare";
 import { readJsonBody } from "@/lib/http/request";
 import { createLiveKitToken, getLiveKitConfig, sanitizeRoomCode } from "@/lib/workspace/livekit";
@@ -22,10 +23,11 @@ export async function POST(request: Request) {
 		return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 	}
 
-	const cfg = getLiveKitConfig(env);
+	const publicOrigin = getPublicOrigin(env, request);
+	const cfg = getLiveKitConfig(env, publicOrigin);
 	if (!cfg.enabled) {
 		return NextResponse.json(
-			{ enabled: false, error: "LiveKit is not configured (set LIVEKIT_URL, LIVEKIT_API_KEY, LIVEKIT_API_SECRET)" },
+			{ enabled: false, error: "LiveKit is not configured (set LIVEKIT_URL or LIVEKIT_INTERNAL_URL, LIVEKIT_API_KEY, LIVEKIT_API_SECRET)" },
 			{ status: 200, headers: { "Cache-Control": "no-store" } },
 		);
 	}

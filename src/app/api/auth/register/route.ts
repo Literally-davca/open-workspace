@@ -27,10 +27,11 @@ import { isFeatureEnabled } from "@/lib/features/ep-features";
 export async function POST(request: Request) {
 	const env = getEnv();
 	const db = getDb(env);
-	if (await isFeatureEnabled("registrationLocked", env)) {
-		return NextResponse.json({ error: "Registration is locked by administrator" }, { status: 403 });
-	}
-	if (await hasAdminAccount(env)) {
+	const hasAdmin = await hasAdminAccount(env);
+	if (hasAdmin) {
+		if (await isFeatureEnabled("registrationLocked", env)) {
+			return NextResponse.json({ error: "Registration is locked by administrator" }, { status: 403 });
+		}
 		return NextResponse.json({ error: "Registration is closed after the first account is created" }, { status: 403 });
 	}
 	const tokenCheck = verifySetupToken(env, request);

@@ -7,8 +7,12 @@ export const dynamic = "force-dynamic";
 
 export default async function RegisterPage() {
 	const env = getEnv();
-	if ((await isFeatureEnabled("registrationLocked", env)) || (await hasAdminAccount(env))) {
+	const hasAdmin = await hasAdminAccount(env);
+	if (!hasAdmin) {
+		redirect("/setup");
+	}
+	if (await isFeatureEnabled("registrationLocked", env)) {
 		redirect("/login");
 	}
-	redirect("/setup");
+	redirect("/login");
 }

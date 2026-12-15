@@ -70,10 +70,13 @@ export async function convertDocumentWithGotenberg(
 	}
 
 	const form = new FormData();
-	const blob = new Blob([input.content], { type: input.mimeType || "application/octet-stream" });
-	form.append("files", blob, safeName);
+	const isHtml = ext === "html" || ext === "htm";
+	const blob = new Blob([input.content], { type: input.mimeType || (isHtml ? "text/html; charset=utf-8" : "application/octet-stream") });
+	// Gotenberg's Chromium HTML route requires the entry file to be named index.html.
+	form.append("files", blob, isHtml ? "index.html" : safeName);
 
-	const res = await fetch(`${url}/forms/libreoffice/convert`, {
+	const endpoint = isHtml ? `${url}/forms/chromium/convert/html` : `${url}/forms/libreoffice/convert`;
+	const res = await fetch(endpoint, {
 		method: "POST",
 		body: form,
 		signal: AbortSignal.timeout(55_000),

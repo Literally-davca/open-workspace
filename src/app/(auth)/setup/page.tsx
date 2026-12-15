@@ -14,10 +14,8 @@ export const dynamic = "force-dynamic";
 
 export default async function SetupPage() {
 	const env = getEnv();
-	if (await isFeatureEnabled("registrationLocked", env)) {
-		redirect("/login");
-	}
-	if (!(await hasAdminAccount(env))) {
+	const hasAdmin = await hasAdminAccount(env);
+	if (!hasAdmin) {
 		const cookieStore = await cookies();
 		// An empty database has no sessions table yet (prepare migrates it from the
 		// client), so a stale cookie from an earlier install must not 500 the page.
@@ -28,6 +26,9 @@ export default async function SetupPage() {
 				<RegisterClient />
 			</AuthGuard>
 		);
+	}
+	if (await isFeatureEnabled("registrationLocked", env)) {
+		redirect("/login");
 	}
 
 	const cookieStore = await cookies();

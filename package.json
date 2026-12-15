@@ -97,6 +97,7 @@
     "css-tree": "^3.2.1",
     "dompurify": "^3.4.17",
     "drizzle-orm": "^0.45.2",
+    "livekit-client": "^2.26.3",
     "mailauth": "^8.2.0",
     "mysql2": "^3.24.6",
     "nanoid": "^5.1.16",

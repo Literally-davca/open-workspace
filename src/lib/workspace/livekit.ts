@@ -12,12 +12,30 @@ function readEnv(env: CloudflareEnv | undefined, key: string): string {
 	return typeof raw === "string" ? raw.trim() : "";
 }
 
-export function getLiveKitConfig(env?: CloudflareEnv): LiveKitConfig {
-	const url = readEnv(env, "LIVEKIT_URL").replace(/\/+$/, "");
+export function deriveLiveKitBrowserUrl(publicUrl: string, internalUrl: string, publicOrigin?: string): string {
+	const cleanedPublic = publicUrl.trim().replace(/\/+$/, "");
+	if (cleanedPublic && !cleanedPublic.includes("open-workspace-livekit")) {
+		return cleanedPublic.replace(/^https:/i, "wss:").replace(/^http:/i, "ws:");
+	}
+	if (publicOrigin) {
+		const normalizedOrigin = publicOrigin.trim().replace(/\/+$/, "");
+		if (normalizedOrigin) {
+			return `${normalizedOrigin.replace(/^https:/i, "wss:").replace(/^http:/i, "ws:")}/livekit`;
+		}
+	}
+	const cleanedInternal = internalUrl.trim().replace(/\/+$/, "");
+	return cleanedInternal.replace(/^https:/i, "wss:").replace(/^http:/i, "ws:");
+}
+
+export function getLiveKitConfig(env?: CloudflareEnv, publicOrigin?: string): LiveKitConfig {
+	const publicUrl = readEnv(env, "LIVEKIT_URL").replace(/\/+$/, "");
+	const internalUrl = readEnv(env, "LIVEKIT_INTERNAL_URL").replace(/\/+$/, "");
 	const apiKey = readEnv(env, "LIVEKIT_API_KEY");
 	const apiSecret = readEnv(env, "LIVEKIT_API_SECRET");
+	const hasEndpoint = Boolean(publicUrl || internalUrl);
+	const url = hasEndpoint ? deriveLiveKitBrowserUrl(publicUrl, internalUrl, publicOrigin) : "";
 	return {
-		enabled: Boolean(url && apiKey && apiSecret),
+		enabled: Boolean(hasEndpoint && url && apiKey && apiSecret),
 		url,
 		apiKey,
 		apiSecret,
