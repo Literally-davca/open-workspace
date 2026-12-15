@@ -29,6 +29,7 @@ ENV NEXT_PUBLIC_TURNSTILE_SITE_KEY=$NEXT_PUBLIC_TURNSTILE_SITE_KEY
 # Respect mailflare.config.json by default; override with --build-arg MAILFLARE_PLUGINS_PRESET=full if needed.
 ARG MAILFLARE_PLUGINS_PRESET=
 ENV MAILFLARE_PLUGINS_PRESET=$MAILFLARE_PLUGINS_PRESET
+RUN node scripts/fetch-craft-wasm.mjs
 RUN npm run build:node && rm -rf .next-node/cache
 
 # Production dependencies only. The Workers toolchain arrives as transitive

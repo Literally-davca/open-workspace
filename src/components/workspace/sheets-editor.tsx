@@ -429,6 +429,12 @@ export function SheetsEditor({ fileId }: { fileId: string }) {
 								/>
 							</button>
 						)}
+						<Link
+							href={`/craft/gridcraft/${fileId}`}
+							className="hidden whitespace-nowrap rounded-full border border-line px-3 py-1.5 text-xs font-medium text-fg-body transition-colors hover:bg-surface-muted md:inline-flex"
+						>
+							GridCraft (WASM)
+						</Link>
 						{meta?.collaboraUrl && (
 							<a
 								href={meta.collaboraUrl}

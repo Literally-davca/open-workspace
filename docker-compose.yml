@@ -19,7 +19,7 @@ services:
       NODE_OPTIONS: "${NODE_OPTIONS:---max-old-space-size=384}"
       DRIVE_ENCRYPTION_KEY: "${DRIVE_ENCRYPTION_KEY:-}"
       FEATURE_REGISTRATION_LOCKED: "${FEATURE_REGISTRATION_LOCKED:-1}"
-      FEATURE_COLLABORA: "${FEATURE_COLLABORA:-1}"
+      FEATURE_COLLABORA: "${FEATURE_COLLABORA:-0}"
       COLLABORA_URL: "${COLLABORA_URL:-http://open-workspace-collabora:9980}"
       COLLABORA_PUBLIC_URL: "${COLLABORA_PUBLIC_URL:-}"
       WOPI_SECRET: "${WOPI_SECRET:-openworkspace_wopi_secret_change_me}"
@@ -27,7 +27,6 @@ services:
       LIVEKIT_URL: "${LIVEKIT_URL:-}"
       LIVEKIT_API_KEY: "${LIVEKIT_API_KEY:-devkey}"
       LIVEKIT_API_SECRET: "${LIVEKIT_API_SECRET:-openworkspace_livekit_secret_change_me}"
-      FORM_FORGE_URL: "${FORM_FORGE_URL:-https://formforge.emptypockets.eu}"
     volumes:
       - workspace_data:/data
     depends_on:
@@ -64,8 +63,9 @@ services:
       retries: 3
     mem_limit: 256m
 
-  # Real-time collaborative Office (.docx/.xlsx/.pptx) via Collabora Online WOPI
+  # Optional legacy Collabora Online WOPI (~1 GB RAM). Disabled by default — use zero-RAM Craft WASM instead.
   open-workspace-collabora:
+    profiles: ["collabora"]
     image: collabora/code:latest
     restart: unless-stopped
     expose:

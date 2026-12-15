@@ -32,7 +32,7 @@ type WorkspaceTask = { id: string; title: string; dueDate: string | null; comple
 type MiniEvent = { id: string; title: string; location: string; startsAt: string; endsAt: string };
 type DirectoryEntry = { id: string; kind: string; name: string; email: string; label?: string };
 
-const HIDDEN_PREFIXES = ["/login", "/register", "/setup", "/welcome", "/book", "/d/"];
+const HIDDEN_PREFIXES = ["/login", "/register", "/setup", "/welcome", "/book", "/d/", "/f/"];
 
 function loadRailPrefs(): RailPrefs {
 	if (typeof window === "undefined") return { order: DEFAULT_ORDER, hiddenApps: [] };
@@ -120,6 +120,7 @@ export function WorkspaceSidePanel() {
 	);
 
 	const hidden = pathname === "/" || HIDDEN_PREFIXES.some((p) => pathname.startsWith(p));
+	const hasBottomActionBar = pathname.startsWith("/chat") || pathname.startsWith("/meet") || pathname.startsWith("/compose");
 
 	const loadTab = useCallback(async (active: RailTab, q = "") => {
 		if (!active) return;
@@ -221,14 +222,14 @@ export function WorkspaceSidePanel() {
 
 	return (
 		<>
-			{/* Desktop full-height right rail (z-20: strictly BELOW all popups, dropdowns, modals, and Ctrl+K) */}
+			{/* Desktop & mobile show-panel tab when hidden */}
 			{railHidden ? (
 				<button
 					type="button"
 					onClick={() => toggleRailHidden(false)}
 					title="Show side panel"
 					aria-label="Show side panel"
-					className="fixed right-0 bottom-4 z-20 hidden h-10 w-6 items-center justify-center rounded-l-full border border-r-0 border-[var(--ep-border-subtle)] bg-surface/95 text-fg-muted shadow-md transition-all hover:w-8 hover:text-fg lg:flex"
+					className={`fixed right-0 z-20 flex h-10 w-6 items-center justify-center rounded-l-full border border-r-0 border-[var(--ep-border-subtle)] bg-surface/95 text-fg-muted shadow-md transition-all hover:w-8 hover:text-fg ${hasBottomActionBar ? "bottom-20 lg:bottom-4" : "bottom-4"}`}
 				>
 					<ChevronLeft size={15} />
 				</button>
@@ -304,11 +305,11 @@ export function WorkspaceSidePanel() {
 				</aside>
 			)}
 
-			{/* Mobile / tablet floating companion pill (z-20, under all popups) */}
+			{/* Mobile / tablet floating companion pill (z-20, under all popups; lifts above bottom input bars on /chat, /meet, /compose) */}
 			{!railHidden && shownRailApps.length > 0 && (
 				<div
 					aria-label="Workspace companion panel mobile"
-					className="fixed right-3 bottom-4 z-20 flex items-center gap-1 rounded-full border border-[var(--ep-border-subtle)] bg-surface/95 px-2 py-1.5 shadow-lg backdrop-blur-xs lg:hidden"
+					className={`fixed right-3 z-20 flex items-center gap-1 rounded-full border border-[var(--ep-border-subtle)] bg-surface/95 px-2 py-1.5 shadow-lg backdrop-blur-xs lg:hidden ${hasBottomActionBar ? "bottom-20" : "bottom-4"}`}
 				>
 					{shownRailApps.map((id) => {
 						const meta = RAIL_META[id];

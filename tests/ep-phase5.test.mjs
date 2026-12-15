@@ -13,6 +13,9 @@ import { parseWorkspaceSearchQuery } from "../src/lib/workspace/search-query.ts"
 import { blobStorageKey, computeBlobHash } from "../src/lib/drive/versions.ts";
 import { createLiveKitToken, deriveLiveKitBrowserUrl, getLiveKitConfig, sanitizeRoomCode } from "../src/lib/workspace/livekit.ts";
 import { defaultEnabledModulesMap } from "../src/lib/workspace/modules.ts";
+import { responsesToCsv, validateFormSubmission } from "../src/lib/workspace/forms.ts";
+import { CRAFT_APP_LIST, isCraftAppId, resolveCraftAppForFilename } from "../src/lib/workspace/craft-apps.ts";
+import { parseCollabRoomPath } from "../server/runtime/collab-hub.ts";
 import { decryptDriveBytes, encryptDriveBytes, hasEncryptedDriveMagic, isEncryptedDrivePayload, shouldEncryptDriveForUser } from "../src/lib/drive/encryption.ts";
 
 test("Collabora WOPI tokens sign, verify, reject tampering, and sanitize file IDs", () => {
@@ -219,9 +222,9 @@ test("P1 regressions: valid PPTX zip generator, Czech catalog flattening, PDF JS
 	assert.ok(chatRoomsSrc.includes("recipientUserId"));
 	assert.ok(chatMsgsSrc.includes("canAccessChatRoom"));
 
-	// F-11: Forms renders in-app page instead of immediate redirect
+	// F-11: Forms renders native in-app form builder (no Form Forge redirect or external dependency)
 	const formsSrc = fs.readFileSync(path.join(process.cwd(), "src/app/forms/page.tsx"), "utf8");
-	assert.ok(!formsSrc.includes("redirect(") && formsSrc.includes("Open Form Forge"));
+	assert.ok(!formsSrc.includes("redirect(") && !formsSrc.includes("Form Forge") && formsSrc.includes("Start a new form"));
 });
 
 test("P2 & Branding regressions: Open Workspace rebrand, 404 routes, Chat mobile drawer, and Drive star/versions UI", () => {
@@ -320,4 +323,97 @@ test("Re-audit P0/P1 regressions: N-01 fresh setup lock order, F-04 Chromium PDF
 	assert.ok(Object.keys(cs).length >= 800, `Expected >= 800 Czech keys, got ${Object.keys(cs).length}`);
 	assert.equal(cs["calendar.today"], "Dnes");
 	assert.equal(cs["compose.send"], "Odeslat");
+});
+
+test("Re-audit P2 regressions: mailboxes 200 fallback, mobile dock lift, OIDC English, editable quotas, dedicated Contacts shell", () => {
+	// N-04: /api/mailboxes?view=selection returns 200 [] when email module is disabled
+	const mailboxesRouteSrc = fs.readFileSync(path.join(process.cwd(), "src/app/api/mailboxes/route.ts"), "utf8");
+	assert.ok(mailboxesRouteSrc.includes('view") === "selection"') && mailboxesRouteSrc.includes("mailboxes: []"));
+
+	// N-05: Mobile companion dock lifts above bottom input bars on /chat, /meet, /compose
+	const sidePanelSrc = fs.readFileSync(path.join(process.cwd(), "src/components/workspace/workspace-side-panel.tsx"), "utf8");
+	assert.ok(sidePanelSrc.includes("hasBottomActionBar") && sidePanelSrc.includes("bottom-20"));
+
+	// N-06: /oidc page uses unified English copy (no leftover Czech labels)
+	const oidcSrc = fs.readFileSync(path.join(process.cwd(), "src/app/(admin)/oidc/page.tsx"), "utf8");
+	assert.ok(!oidcSrc.includes("Skupina →") && !oidcSrc.includes("Uložit nastavení OIDC") && oidcSrc.includes("Save OIDC settings"));
+
+	// N-07: Editable quotas PUT route + UI & dedicated Contacts shell
+	const quotasApiSrc = fs.readFileSync(path.join(process.cwd(), "src/app/api/admin/quotas/route.ts"), "utf8");
+	const securityPageSrc = fs.readFileSync(path.join(process.cwd(), "src/app/(admin)/workspace-security/page.tsx"), "utf8");
+	assert.ok(quotasApiSrc.includes("export async function PUT") && quotasApiSrc.includes("ep_user_quotas"));
+	assert.ok(securityPageSrc.includes("saveQuota") && securityPageSrc.includes("Quota updated."));
+	assert.ok(fs.existsSync(path.join(process.cwd(), "src/app/contacts/layout.tsx")));
+	assert.ok(!fs.existsSync(path.join(process.cwd(), "src/app/(dashboard)/contacts/page.tsx")));
+});
+
+test("Native Forms replacement: validation, CSV export, and zero Form Forge references", () => {
+	const fields = [
+		{ id: "q1", type: "short_text", label: "Name", required: true },
+		{ id: "q2", type: "email", label: "Email", required: true },
+		{ id: "q3", type: "rating", label: "Score", required: true },
+		{ id: "q4", type: "checkboxes", label: "Tags", required: false, options: ["A", "B"] },
+	];
+	assert.equal(validateFormSubmission(fields, { q1: "", q2: "a@b.cz", q3: "5" }).ok, false);
+	assert.equal(validateFormSubmission(fields, { q1: "David", q2: "invalid", q3: "5" }).ok, false);
+	assert.equal(validateFormSubmission(fields, { q1: "David", q2: "a@b.cz", q3: "9" }).ok, false);
+	const ok = validateFormSubmission(fields, { q1: "David", q2: "a@b.cz", q3: "5", q4: ["A", "B"] });
+	assert.equal(ok.ok, true);
+
+	const csv = responsesToCsv(fields, [
+		{ id: "r1", formId: "f1", respondentEmail: "a@b.cz", answers: { q1: "David", q2: "a@b.cz", q3: "5", q4: ["A", "B"] }, submittedAt: 1700000000000 },
+	]);
+	assert.ok(csv.includes("Name,Email,Score,Tags") && csv.includes("David,a@b.cz,5,A; B"));
+
+	const composeSrc = fs.readFileSync(path.join(process.cwd(), "docker-compose.yml"), "utf8");
+	const envExampleSrc = fs.readFileSync(path.join(process.cwd(), ".env.docker.example"), "utf8");
+	assert.ok(!composeSrc.includes("FORM_FORGE") && !envExampleSrc.includes("FORM_FORGE"));
+	assert.ok(fs.existsSync(path.join(process.cwd(), "src/app/forms/[id]/page.tsx")));
+	assert.ok(fs.existsSync(path.join(process.cwd(), "src/app/f/[id]/page.tsx")));
+});
+
+test("Craft WASM suite & Live Collab Hub: 8 apps, extension routing, room parsing, and CI workflow", () => {
+	assert.equal(CRAFT_APP_LIST.length, 8);
+	assert.equal(isCraftAppId("wordcraft"), true);
+	assert.equal(isCraftAppId("pdfcraft"), true);
+	assert.equal(isCraftAppId("unknown"), false);
+	assert.equal(resolveCraftAppForFilename("contract.docx")?.id, "wordcraft");
+	assert.equal(resolveCraftAppForFilename("budget.xlsx")?.id, "gridcraft");
+	assert.equal(resolveCraftAppForFilename("pitch.pptx")?.id, "deckcraft");
+	assert.equal(resolveCraftAppForFilename("invoice.pdf")?.id, "pdfcraft");
+	assert.equal(resolveCraftAppForFilename("logo.svg")?.id, "vectorcraft");
+	assert.equal(resolveCraftAppForFilename("photo.webp")?.id, "photocraft");
+
+	assert.equal(parseCollabRoomPath("/api/collab/file:drv_123"), "file:drv_123");
+	assert.equal(parseCollabRoomPath("/api/collab/craft:wordcraft"), "craft:wordcraft");
+	assert.equal(parseCollabRoomPath("/api/collab/../bad"), null);
+	assert.equal(parseCollabRoomPath("/api/realtime"), null);
+
+	assert.ok(fs.existsSync(path.join(process.cwd(), ".github/workflows/build-craft-wasm.yml")));
+	assert.ok(fs.existsSync(path.join(process.cwd(), "scripts/fetch-craft-wasm.mjs")));
+	assert.ok(fs.existsSync(path.join(process.cwd(), "public/craft/bridge.js")));
+	const composeSrc = fs.readFileSync(path.join(process.cwd(), "docker-compose.yml"), "utf8");
+	assert.ok(composeSrc.includes('profiles: ["collabora"]'), "Collabora should be opt-in profile so default stack saves 1 GB RAM");
+});
+
+test("Open Workspace Desktop: browser-link auth, Bearer realtime socket, Rust project, and .dockerignore", () => {
+	assert.ok(fs.existsSync(path.join(process.cwd(), "src/app/auth/desktop-link/page.tsx")));
+	assert.ok(fs.existsSync(path.join(process.cwd(), "src/app/api/auth/desktop-token/route.ts")));
+	const serverSrc = fs.readFileSync(path.join(process.cwd(), "server/index.ts"), "utf8");
+	assert.ok(serverSrc.includes("bearerToken") && serverSrc.includes("parseCollabRoomPath"));
+
+	for (const rel of [
+		"desktop/Cargo.toml",
+		"desktop/src/main.rs",
+		"desktop/src/auth.rs",
+		"desktop/src/config.rs",
+		"desktop/src/sync.rs",
+		"desktop/src/notifications.rs",
+		"desktop/src/updater.rs",
+		".github/workflows/build-desktop.yml",
+	]) {
+		assert.ok(fs.existsSync(path.join(process.cwd(), rel)), `Missing desktop file: ${rel}`);
+	}
+	const dockerignore = fs.readFileSync(path.join(process.cwd(), ".dockerignore"), "utf8");
+	assert.ok(dockerignore.includes("desktop"), ".dockerignore must exclude desktop/ so Docker builds stay fast");
 });

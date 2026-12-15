@@ -25,6 +25,7 @@ import { installPublicFetch } from "./runtime/public-fetch";
 import { applyMigrations } from "./runtime/migrate";
 import { startScheduler } from "./runtime/scheduler";
 import { proxyHttpRequest, proxyWebSocketUpgrade, resolveServiceProxyTarget } from "./runtime/service-proxy";
+import { CollabHub, parseCollabRoomPath } from "./runtime/collab-hub";
 import { startSmtpListener } from "./runtime/smtp";
 import { startImapServer } from "./runtime/imap";
 
@@ -116,6 +117,7 @@ async function main() {
 	});
 
 	const wss = new WebSocketServer({ noServer: true });
+	const collabHub = new CollabHub();
 	server.on("upgrade", (request, socket, head) => {
 		if (isMtaStsHost(hostnameOf(request.headers.host ?? ""))) {
 			socket.destroy();
@@ -128,23 +130,37 @@ async function main() {
 			proxyWebSocketUpgrade(request, socket, head, upgradeProxy);
 			return;
 		}
-		if (pathname !== "/api/realtime") {
+		const collabRoomId = parseCollabRoomPath(pathname);
+		if (pathname !== "/api/realtime" && !collabRoomId) {
 			// Next's own dev-mode HMR socket, or anything else, is not ours.
 			if (dev) app.getUpgradeHandler()(request, socket, head);
 			else socket.destroy();
 			return;
 		}
-		if (!isRealtimeOriginAllowed(request.headers, { appUrl: env.APP_URL, trustProxy })) {
+		const authHeader = request.headers.authorization ?? "";
+		const bearerToken = authHeader.startsWith("Bearer ") ? authHeader.slice(7).trim() : "";
+		// Native desktop clients authenticate via Bearer token without a browser Origin header.
+		if (!bearerToken && !isRealtimeOriginAllowed(request.headers, { appUrl: env.APP_URL, trustProxy })) {
 			socket.write("HTTP/1.1 403 Forbidden\r\n\r\n");
 			socket.destroy();
 			return;
 		}
 		const cookie = request.headers.cookie ?? "";
-		const token = getSessionTokenFromRequest(new Request("http://localhost/", { headers: { cookie } }));
+		const token = bearerToken || getSessionTokenFromRequest(new Request("http://localhost/", { headers: { cookie } }));
 		void getUserAndSessionId(env, token).then((auth) => {
 			if (!auth || auth.user.disabled || auth.user.deletedAt) {
 				socket.write("HTTP/1.1 401 Unauthorized\r\n\r\n");
 				socket.destroy();
+				return;
+			}
+			if (collabRoomId) {
+				wss.handleUpgrade(request, socket, head, (ws) =>
+					collabHub.attach(collabRoomId, ws, {
+						id: auth.user.id,
+						name: auth.user.name || auth.user.email,
+						email: auth.user.email,
+					}),
+				);
 				return;
 			}
 			wss.handleUpgrade(request, socket, head, (ws) => runtime.realtime.attach(auth.user.id, ws, auth.sessionId));

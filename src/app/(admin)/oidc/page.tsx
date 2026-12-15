@@ -75,7 +75,7 @@ export default function AdminOidcPage() {
 				}
 			})
 			.catch(() => {
-				if (active) setMessage({ kind: "err", text: "Nepodařilo se načíst nastavení OIDC." });
+				if (active) setMessage({ kind: "err", text: "Could not load OIDC settings." });
 			})
 			.finally(() => {
 				if (active) setLoading(false);
@@ -87,7 +87,7 @@ export default function AdminOidcPage() {
 
 	async function onTestDiscovery() {
 		if (!issuer.trim()) {
-			setTestResult({ ok: false, detail: "Zadejte nejprve Issuer URL." });
+			setTestResult({ ok: false, detail: "Enter an Issuer URL first." });
 			return;
 		}
 		setTesting(true);
@@ -105,7 +105,7 @@ export default function AdminOidcPage() {
 				setTestResult({ ok: false, detail: data.error ?? `HTTP ${res.status}` });
 			}
 		} catch (err) {
-			setTestResult({ ok: false, detail: err instanceof Error ? err.message : "Test selhal" });
+			setTestResult({ ok: false, detail: err instanceof Error ? err.message : "Discovery test failed" });
 		} finally {
 			setTesting(false);
 		}
@@ -140,14 +140,14 @@ export default function AdminOidcPage() {
 			});
 			const data = (await res.json()) as { settings?: OidcSettingsDto; error?: string };
 			if (!res.ok || !data.settings) {
-				setMessage({ kind: "err", text: data.error ?? "Uložení selhalo." });
+				setMessage({ kind: "err", text: data.error ?? "Failed to save OIDC settings." });
 				return;
 			}
 			setHasClientSecret(data.settings.hasClientSecret);
 			setClientSecret("");
-			setMessage({ kind: "ok", text: "Nastavení OIDC / Authentik uloženo." });
+			setMessage({ kind: "ok", text: "OIDC / Authentik settings saved." });
 		} catch {
-			setMessage({ kind: "err", text: "Server neodpovídá." });
+			setMessage({ kind: "err", text: "Server is unreachable." });
 		} finally {
 			setSaving(false);
 		}
@@ -157,7 +157,7 @@ export default function AdminOidcPage() {
 		return (
 			<div className="flex items-center gap-2 py-8 text-sm text-fg-muted">
 				<LoaderCircle className="h-4 w-4 animate-spin" />
-				Načítám OIDC nastavení…
+				Loading OIDC settings…
 			</div>
 		);
 	}
@@ -244,29 +244,29 @@ export default function AdminOidcPage() {
 				</div>
 				<div className="space-y-1.5">
 					<Label htmlFor="oidc-client-secret">
-						Client Secret {hasClientSecret ? "(uloženo — nechte prázdné pro zachování)" : ""}
+						Client Secret {hasClientSecret ? "(saved — leave blank to keep existing)" : ""}
 					</Label>
 					<Input
 						id="oidc-client-secret"
 						type="password"
 						value={clientSecret}
 						onChange={(e) => setClientSecret(e.target.value)}
-						placeholder={hasClientSecret ? "••••••••••••" : "Zadejte Client Secret"}
+						placeholder={hasClientSecret ? "••••••••••••" : "Enter Client Secret"}
 					/>
 				</div>
 			</div>
 
 			<div className="grid gap-4 sm:grid-cols-3">
 				<div className="space-y-1.5">
-					<Label htmlFor="oidc-admin-group">Skupina → Admin</Label>
+					<Label htmlFor="oidc-admin-group">Group → Admin</Label>
 					<Input id="oidc-admin-group" value={adminGroup} onChange={(e) => setAdminGroup(e.target.value)} />
 				</div>
 				<div className="space-y-1.5">
-					<Label htmlFor="oidc-manager-group">Skupina → Správce týmu</Label>
+					<Label htmlFor="oidc-manager-group">Group → Team Manager</Label>
 					<Input id="oidc-manager-group" value={managerGroup} onChange={(e) => setManagerGroup(e.target.value)} />
 				</div>
 				<div className="space-y-1.5">
-					<Label htmlFor="oidc-guest-group">Skupina → Externista</Label>
+					<Label htmlFor="oidc-guest-group">Group → External Guest</Label>
 					<Input id="oidc-guest-group" value={guestGroup} onChange={(e) => setGuestGroup(e.target.value)} />
 				</div>
 			</div>
@@ -274,22 +274,22 @@ export default function AdminOidcPage() {
 			<div className="space-y-3">
 				<div className="flex items-center justify-between rounded-2xl border border-[var(--ep-border-subtle)] bg-[var(--ep-bg-canvas)] px-4 py-3">
 					<div>
-						<Label htmlFor="oidc-autoprovision">Automaticky zakládat účty (JIT provisioning)</Label>
-						<p className="text-xs text-fg-muted">Při prvním přihlášení přes Authentik automaticky založí uživatele.</p>
+						<Label htmlFor="oidc-autoprovision">Auto-provision accounts (JIT provisioning)</Label>
+						<p className="text-xs text-fg-muted">Automatically creates a workspace account on first OIDC sign-in.</p>
 					</div>
 					<Switch id="oidc-autoprovision" checked={autoProvision} onCheckedChange={setAutoProvision} />
 				</div>
 				<div className="flex items-center justify-between rounded-2xl border border-[var(--ep-border-subtle)] bg-[var(--ep-bg-canvas)] px-4 py-3">
 					<div>
-						<Label htmlFor="oidc-disable-local">Skrýt lokální přihlášení heslem</Label>
-						<p className="text-xs text-fg-muted">Doporučeno nechat vypnuté kvůli záchrannému přihlášení při výpadku Authentiku.</p>
+						<Label htmlFor="oidc-disable-local">Hide local password sign-in</Label>
+						<p className="text-xs text-fg-muted">Recommended to keep off for break-glass admin access if your IdP is unavailable.</p>
 					</div>
 					<Switch id="oidc-disable-local" checked={disableLocalLogin} onCheckedChange={setDisableLocalLogin} />
 				</div>
 				<div className="flex items-center justify-between rounded-2xl border border-[var(--ep-border-subtle)] bg-[var(--ep-bg-canvas)] px-4 py-3">
 					<div>
-						<Label htmlFor="oidc-allow-unverified-link">Povolit propojení existujícího účtu bez ověřeného e-mailu (Authentik)</Label>
-						<p className="text-xs text-fg-muted">Propojí existující Workspace účet podle e-mailu i když Authentik vrací email_verified: false.</p>
+						<Label htmlFor="oidc-allow-unverified-link">Allow linking existing accounts with unverified email</Label>
+						<p className="text-xs text-fg-muted">Links an existing workspace account by email even when the IdP returns email_verified: false.</p>
 					</div>
 					<Switch id="oidc-allow-unverified-link" checked={allowUnverifiedEmailLink} onCheckedChange={setAllowUnverifiedEmailLink} />
 				</div>
@@ -307,7 +307,7 @@ export default function AdminOidcPage() {
 			)}
 
 			<Button type="submit" className="h-11 rounded-full px-6" disabled={saving}>
-				{saving ? "Ukládám…" : "Uložit nastavení OIDC"}
+				{saving ? "Saving…" : "Save OIDC settings"}
 			</Button>
 		</form>
 	);

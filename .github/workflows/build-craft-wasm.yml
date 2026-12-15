@@ -1,0 +1,114 @@
+name: Build Craft WASM Bundles
+
+on:
+  workflow_dispatch:
+    inputs:
+      apps:
+        description: "Comma-separated apps to build (or 'all')"
+        required: false
+        default: "wordcraft,gridcraft,deckcraft,pdfcraft,figcraft,photocraft,vectorcraft,designcraft"
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    name: Build ${{ matrix.app.id }} (WASM)
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        app:
+          - { id: wordcraft, repo: storytold/wordcraft, webDir: apps/wordcraft-web }
+          - { id: gridcraft, repo: storytold/gridcraft, webDir: apps/gridcraft-web }
+          - { id: deckcraft, repo: storytold/deckcraft, webDir: apps/deckcraft-web }
+          - { id: pdfcraft, repo: storytold/pdfcraft, webDir: apps/pdfcraft-web }
+          - { id: figcraft, repo: storytold/figcraft, webDir: apps/figcraft-web }
+          - { id: photocraft, repo: storytold/photocraft, webDir: apps/photocraft-web }
+          - { id: vectorcraft, repo: storytold/vectorcraft, webDir: apps/vectorcraft-web }
+          - { id: designcraft, repo: storytold/designcraft, webDir: apps/designcraft-web }
+    steps:
+      - name: Check if selected
+        id: filter
+        shell: bash
+        run: |
+          INPUT="${{ github.event.inputs.apps || 'all' }}"
+          if [[ "$INPUT" == "all" || ",$INPUT," == *",${{ matrix.app.id }},"* ]]; then
+            echo "run=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "run=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Install Rust wasm32 target & Trunk
+        if: steps.filter.outputs.run == 'true'
+        shell: bash
+        run: |
+          rustup target add wasm32-unknown-unknown
+          curl -fsSL https://github.com/trunk-rs/trunk/releases/latest/download/trunk-x86_64-unknown-linux-gnu.tar.gz | tar -xz -C /usr/local/bin
+
+      - name: Clone ${{ matrix.app.repo }}
+        if: steps.filter.outputs.run == 'true'
+        shell: bash
+        run: |
+          git clone --depth 1 "https://github.com/${{ matrix.app.repo }}.git" craft-src
+
+      - name: Build WebAssembly bundle with Trunk
+        if: steps.filter.outputs.run == 'true'
+        shell: bash
+        run: |
+          cd "craft-src/${{ matrix.app.webDir }}"
+          trunk build --release --public-url "./"
+
+      - name: Inject Open Workspace bridge.js & archive
+        if: steps.filter.outputs.run == 'true'
+        shell: bash
+        run: |
+          DIST_DIR="craft-src/dist/web"
+          if [ ! -f "$DIST_DIR/index.html" ]; then
+            DIST_DIR="craft-src/${{ matrix.app.webDir }}/dist"
+          fi
+          sed -i 's|</body>|<script src="/craft/bridge.js"></script></body>|' "$DIST_DIR/index.html"
+          mkdir -p out
+          tar -czf "out/craft-${{ matrix.app.id }}.tar.gz" -C "$DIST_DIR" .
+          ls -lh "out/craft-${{ matrix.app.id }}.tar.gz"
+
+      - name: Upload bundle artifact
+        if: steps.filter.outputs.run == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: craft-${{ matrix.app.id }}
+          path: out/craft-${{ matrix.app.id }}.tar.gz
+          retention-days: 7
+
+  publish:
+    name: Publish craft-wasm-latest Release
+    needs: build
+    if: always()
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Download all built bundles
+        uses: actions/download-artifact@v4
+        with:
+          path: bundles
+          pattern: craft-*
+          merge-multiple: true
+
+      - name: Create or update craft-wasm-latest GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        shell: bash
+        run: |
+          shopt -s nullglob
+          FILES=(bundles/craft-*.tar.gz)
+          if [ ${#FILES[@]} -eq 0 ]; then
+            echo "No WASM bundles produced."
+            exit 1
+          fi
+          if gh release view craft-wasm-latest --repo "${{ github.repository }}" >/dev/null 2>&1; then
+            gh release upload craft-wasm-latest "${FILES[@]}" --clobber --repo "${{ github.repository }}"
+          else
+            gh release create craft-wasm-latest "${FILES[@]}" \
+              --repo "${{ github.repository }}" \
+              --title "Craft WebAssembly Bundles (latest)" \
+              --notes "Pre-compiled pure-Rust WebAssembly bundles for Open Workspace (0 MB server RAM)."
+          fi

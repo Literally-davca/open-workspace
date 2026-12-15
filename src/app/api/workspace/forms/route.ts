@@ -1,0 +1,134 @@
+import { NextResponse } from "next/server";
+import { z } from "zod";
+import { requireUser } from "@/lib/auth/cookies";
+import { getEnv } from "@/lib/cloudflare";
+import { readJsonBody } from "@/lib/http/request";
+import { newId } from "@/lib/ids";
+import { ensureFormsTables, FORM_TEMPLATES, type FormField } from "@/lib/workspace/forms";
+import { isWorkspaceModuleEnabled } from "@/lib/workspace/modules";
+
+const fieldSchema = z.object({
+	id: z.string().min(1).max(64),
+	type: z.enum(["short_text", "paragraph", "multiple_choice", "checkboxes", "dropdown", "email", "rating"]),
+	label: z.string().trim().min(1).max(300),
+	required: z.boolean().default(false),
+	options: z.array(z.string().trim().min(1).max(200)).max(50).optional(),
+});
+
+const createFormSchema = z.object({
+	title: z.string().trim().min(1).max(200).optional(),
+	description: z.string().max(2000).optional(),
+	templateId: z.string().optional(),
+	fields: z.array(fieldSchema).max(100).optional(),
+	themeColor: z.string().max(32).optional(),
+});
+
+export async function GET(request: Request) {
+	const env = getEnv();
+	if (!(await isWorkspaceModuleEnabled(env.DB, "forms"))) {
+		return NextResponse.json({ error: "Forms module is disabled" }, { status: 403 });
+	}
+	let user;
+	try {
+		user = await requireUser(env, request);
+	} catch {
+		return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+	}
+
+	await ensureFormsTables(env.DB);
+	const { results } = await env.DB
+		.prepare(
+			`SELECT f.id, f.owner_id, f.title, f.description, f.fields_json, f.accepting_responses, f.theme_color, f.created_at, f.updated_at,
+			        (SELECT COUNT(*) FROM ep_form_responses r WHERE r.form_id = f.id) AS response_count
+			 FROM ep_forms f
+			 WHERE f.owner_id = ?
+			 ORDER BY f.updated_at DESC`,
+		)
+		.bind(user.id)
+		.all<{
+			id: string;
+			owner_id: string;
+			title: string;
+			description: string;
+			fields_json: string;
+			accepting_responses: number;
+			theme_color: string;
+			created_at: number;
+			updated_at: number;
+			response_count: number;
+		}>();
+
+	const forms = (results ?? []).map((row) => ({
+		id: row.id,
+		ownerId: row.owner_id,
+		title: row.title,
+		description: row.description,
+		fields: JSON.parse(row.fields_json || "[]") as FormField[],
+		acceptingResponses: Boolean(row.accepting_responses),
+		themeColor: row.theme_color || "#7c3aed",
+		responseCount: Number(row.response_count ?? 0),
+		createdAt: Number(row.created_at),
+		updatedAt: Number(row.updated_at),
+	}));
+
+	return NextResponse.json({ forms }, { headers: { "Cache-Control": "no-store" } });
+}
+
+export async function POST(request: Request) {
+	const env = getEnv();
+	if (!(await isWorkspaceModuleEnabled(env.DB, "forms"))) {
+		return NextResponse.json({ error: "Forms module is disabled" }, { status: 403 });
+	}
+	let user;
+	try {
+		user = await requireUser(env, request);
+	} catch {
+		return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+	}
+
+	let raw: unknown;
+	try {
+		raw = await readJsonBody(request, 256 * 1024);
+	} catch {
+		return NextResponse.json({ error: "Invalid JSON body" }, { status: 400 });
+	}
+	const parsed = createFormSchema.safeParse(raw ?? {});
+	if (!parsed.success) {
+		return NextResponse.json({ error: "Invalid form payload" }, { status: 400 });
+	}
+
+	const tpl = FORM_TEMPLATES.find((t) => t.id === parsed.data.templateId) ?? FORM_TEMPLATES[0]!;
+	const title = parsed.data.title || (tpl.id === "blank" ? "Untitled form" : tpl.name);
+	const description = parsed.data.description ?? (tpl.id === "blank" ? "" : tpl.description);
+	const fields = parsed.data.fields && parsed.data.fields.length > 0 ? parsed.data.fields : tpl.fields;
+	const themeColor = parsed.data.themeColor || "#7c3aed";
+	const id = newId("frm");
+	const now = Date.now();
+
+	await ensureFormsTables(env.DB);
+	await env.DB
+		.prepare(
+			`INSERT INTO ep_forms (id, owner_id, title, description, fields_json, accepting_responses, theme_color, created_at, updated_at)
+			 VALUES (?, ?, ?, ?, ?, 1, ?, ?, ?)`,
+		)
+		.bind(id, user.id, title, description, JSON.stringify(fields), themeColor, now, now)
+		.run();
+
+	return NextResponse.json(
+		{
+			form: {
+				id,
+				ownerId: user.id,
+				title,
+				description,
+				fields,
+				acceptingResponses: true,
+				themeColor,
+				responseCount: 0,
+				createdAt: now,
+				updatedAt: now,
+			},
+		},
+		{ status: 201 },
+	);
+}

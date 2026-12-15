@@ -11,7 +11,12 @@ export type WorkspaceModuleId =
 	| "forms"
 	| "keep"
 	| "tasks"
-	| "booking";
+	| "booking"
+	| "pdfcraft"
+	| "figcraft"
+	| "photocraft"
+	| "vectorcraft"
+	| "designcraft";
 
 export type WorkspaceModuleDef = {
 	id: WorkspaceModuleId;
@@ -25,17 +30,22 @@ export type WorkspaceModuleDef = {
 export const WORKSPACE_MODULES: WorkspaceModuleDef[] = [
 	{ id: "drive", name: "Drive & Shared Drives", description: "Files, folders, Shared Drives, version history, and WebDAV mount", defaultEnabled: true, appId: "app-drive" },
 	{ id: "mail", name: "Mail", description: "Email client, threads, labels, templates, JMAP & IMAP", defaultEnabled: false, appId: "app-email" },
-	{ id: "docs", name: "Docs", description: "TipTap rich documents, templates, PDF export & Collabora WOPI", defaultEnabled: false, appId: "app-docs" },
-	{ id: "sheets", name: "Sheets", description: "Univer spreadsheets (400+ formulas), templates & Collabora WOPI", defaultEnabled: false, appId: "app-sheets" },
-	{ id: "slides", name: "Slides", description: "Presentations via Collabora Online WOPI & templates", defaultEnabled: false, appId: "app-slides" },
+	{ id: "docs", name: "Docs (TipTap + WordCraft WASM)", description: "Rich documents, templates, PDF export & pure-Rust WordCraft .docx engine", defaultEnabled: false, appId: "app-docs" },
+	{ id: "sheets", name: "Sheets (Univer + GridCraft WASM)", description: "Spreadsheets (400+ formulas), CSV export & pure-Rust GridCraft .xlsx engine", defaultEnabled: false, appId: "app-sheets" },
+	{ id: "slides", name: "Slides (Native + DeckCraft WASM)", description: "Native presentation builder & pure-Rust DeckCraft .pptx engine", defaultEnabled: false, appId: "app-slides" },
+	{ id: "pdfcraft", name: "PdfCraft (PDF Editor WASM)", description: "Pure-Rust WebAssembly PDF reader, annotator & editor (0 MB server RAM)", defaultEnabled: false, appId: "app-pdfcraft" },
 	{ id: "calendar", name: "Calendar", description: "Personal & team calendars, Find a Time, CalDAV sync", defaultEnabled: false, appId: "app-calendar" },
 	{ id: "contacts", name: "Contacts", description: "Personal contacts, Org Directory, shared contacts, CardDAV sync", defaultEnabled: false, appId: "app-contacts" },
 	{ id: "meet", name: "Meet", description: "Lightweight WebRTC video meetings via LiveKit", defaultEnabled: false, appId: "app-meet" },
 	{ id: "chat", name: "Chat", description: "Native Spaces/channels and Direct Messages", defaultEnabled: false, appId: "app-chat" },
-	{ id: "forms", name: "Forms", description: "Integration link to Form Forge", defaultEnabled: false, appId: "app-forms" },
-	{ id: "keep", name: "Keep", description: "Quick notes, colors, pinning & right companion panel", defaultEnabled: false, appId: "app-keep" },
+	{ id: "forms", name: "Forms", description: "Native form builder, public responder links & CSV response export", defaultEnabled: false, appId: "app-forms" },
+	{ id: "keep", name: "Keep", description: "Quick notes, checklists, labels, reminders & right companion panel", defaultEnabled: false, appId: "app-keep" },
 	{ id: "tasks", name: "Tasks", description: "Task lists, due dates, email linking & right companion panel", defaultEnabled: false, appId: "app-tasks" },
 	{ id: "booking", name: "Booking", description: "Public appointment scheduling pages", defaultEnabled: false, appId: "app-booking" },
+	{ id: "figcraft", name: "FigCraft (Design & Whiteboard WASM)", description: "Collaborative interface design & prototyping in WebAssembly", defaultEnabled: false, appId: "app-figcraft" },
+	{ id: "photocraft", name: "PhotoCraft (Photo Editor WASM)", description: "Non-destructive raster photo editor in WebAssembly", defaultEnabled: false, appId: "app-photocraft" },
+	{ id: "vectorcraft", name: "VectorCraft (Vector Studio WASM)", description: "Precision SVG & vector illustration studio in WebAssembly", defaultEnabled: false, appId: "app-vectorcraft" },
+	{ id: "designcraft", name: "DesignCraft (Layout Studio WASM)", description: "Page layout & print design studio in WebAssembly", defaultEnabled: false, appId: "app-designcraft" },
 ];
 
 export const APP_ID_TO_MODULE_ID: Record<string, WorkspaceModuleId> = Object.fromEntries(

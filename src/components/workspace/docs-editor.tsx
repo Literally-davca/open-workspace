@@ -383,6 +383,12 @@ export function DocsEditor({ fileId }: { fileId: string }) {
 					actions={
 						<>
 							{templateSaved && <span className="hidden text-xs font-medium text-emerald-600 sm:inline">Template saved</span>}
+							<Link
+								href={`/craft/wordcraft/${fileId}`}
+								className="hidden whitespace-nowrap rounded-full border border-line px-3 py-1.5 text-xs font-medium text-fg-body transition-colors hover:bg-surface-muted md:inline-flex"
+							>
+								WordCraft (WASM)
+							</Link>
 							{meta?.collaboraUrl && (
 								<a
 									href={meta.collaboraUrl}
