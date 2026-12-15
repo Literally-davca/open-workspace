@@ -175,6 +175,9 @@ impl OpenWorkspaceDesktopApp {
     fn apply_autostart(&self) {
         if let Ok(exe) = std::env::current_exe() {
             if let Some(exe_str) = exe.to_str() {
+                #[cfg(target_os = "macos")]
+                let auto = auto_launch::AutoLaunch::new("OpenWorkspaceDesktop", exe_str, false, &[] as &[&str]);
+                #[cfg(not(target_os = "macos"))]
                 let auto = auto_launch::AutoLaunch::new("OpenWorkspaceDesktop", exe_str, &[] as &[&str]);
                 if self.cfg.autostart {
                     let _ = auto.enable();
