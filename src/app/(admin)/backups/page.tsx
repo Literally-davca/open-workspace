@@ -2,6 +2,7 @@
 
 import { useRef, useState } from "react";
 import { RestoreDialog } from "@/components/backups/restore-dialog";
+import { FullBackupCard } from "@/components/backups/full-backup-card";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import * as DropdownMenu from "@radix-ui/react-dropdown-menu";
 import {
@@ -386,6 +387,8 @@ export default function BackupsPage() {
           )}
         </CardContent>
       </Card>
+
+      <FullBackupCard />
 
       <section className="overflow-hidden rounded-3xl bg-white">
         <div className="flex items-center gap-3 border-b border-neutral-100 px-4 py-4">

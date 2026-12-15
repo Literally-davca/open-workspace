@@ -1,6 +1,9 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
+import { getDb } from "@/db";
 import { requireUser } from "@/lib/auth/cookies";
+import { hasValidSessionMutationOrigin } from "@/lib/auth/origin";
+import { getDriveItem, getDriveRole } from "@/lib/drive/access";
 import { getEnv } from "@/lib/cloudflare";
 import { readJsonBody } from "@/lib/http/request";
 
@@ -48,6 +51,9 @@ export async function POST(request: Request) {
 	} catch {
 		return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 	}
+	if (!hasValidSessionMutationOrigin(request)) {
+		return NextResponse.json({ error: "Invalid origin" }, { status: 403 });
+	}
 	await ensureStarsTable(env.DB);
 
 	let rawBody: unknown;
@@ -58,6 +64,13 @@ export async function POST(request: Request) {
 	}
 	const parsed = starSchema.safeParse(rawBody);
 	if (!parsed.success) return NextResponse.json({ error: "itemId is required" }, { status: 400 });
+
+	// Only items the caller can actually open may be starred; anything else is a 404.
+	const db = getDb(env);
+	const item = await getDriveItem(db, parsed.data.itemId);
+	if (!item || !(await getDriveRole(db, user.id, item))) {
+		return NextResponse.json({ error: "Not found" }, { status: 404 });
+	}
 
 	const existing = await env.DB
 		.prepare(`SELECT item_id FROM ep_drive_stars WHERE user_id = ? AND item_id = ? LIMIT 1`)
@@ -79,6 +92,9 @@ export async function DELETE(request: Request) {
 		user = await requireUser(env, request);
 	} catch {
 		return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+	}
+	if (!hasValidSessionMutationOrigin(request)) {
+		return NextResponse.json({ error: "Invalid origin" }, { status: 403 });
 	}
 	await ensureStarsTable(env.DB);
 	const itemId = new URL(request.url).searchParams.get("itemId")?.trim();

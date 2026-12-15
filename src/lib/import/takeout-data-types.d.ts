@@ -1,6 +1,6 @@
 import type { ZipEntry } from "./zip-types";
 
-/** One file of a Takeout export that holds importable data: a calendar (.ics) or a contacts file (.vcf, or a Google CSV). */
+/** One file of a Takeout export that holds importable data: a calendar (.ics), a contacts file (.vcf, or a Google CSV), a Keep note (.json) or a Tasks export (Tasks.json). */
 export type TakeoutSource = {
 	/** Unique within one scan. */
 	id: string;
@@ -58,6 +58,10 @@ export type TakeoutScan = {
 	drive: DriveScan;
 	calendars: CalendarSource[];
 	contacts: ContactSource[];
+	/** One source per Keep note file. */
+	keep: TakeoutSource[];
+	/** One source per Tasks.json export. */
+	tasks: TakeoutSource[];
 	/** Names of files over the size cap. */
 	tooLarge: string[];
 	/** Picked files this importer does not read. */

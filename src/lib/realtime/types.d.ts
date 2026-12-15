@@ -7,7 +7,7 @@ export interface NewMessageNotification {
 	messageId: string;
 	subject: string | null;
 	/** Set for bulk mail; omitted otherwise. */
-	category?: "promotions";
+	category?: "social" | "promotions" | "updates";
 	type: "new_message";
 }
 

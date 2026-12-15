@@ -5,6 +5,7 @@ import {
 	decryptDriveBytes,
 	encryptDriveBytes,
 	getDriveEncryptionPolicy,
+	isDriveEncryptionError,
 	shouldEncryptDriveForUser,
 } from "@/lib/drive/encryption";
 import { newId } from "@/lib/ids";
@@ -39,8 +40,14 @@ export async function POST(request: Request) {
 
 	const key = `keep-images/${user.id}/${newId("kimg")}`;
 	const raw = new Uint8Array(await file.arrayBuffer());
-	const policy = await getDriveEncryptionPolicy(env.DB);
-	const stored = shouldEncryptDriveForUser(policy, user.id) ? encryptDriveBytes(raw, env) : raw;
+	let stored: Uint8Array;
+	try {
+		const policy = await getDriveEncryptionPolicy(env.DB, { forWrite: true });
+		stored = shouldEncryptDriveForUser(policy, user.id) ? encryptDriveBytes(raw, env) : raw;
+	} catch (error) {
+		if (isDriveEncryptionError(error)) return NextResponse.json({ error: error.message }, { status: 503 });
+		throw error;
+	}
 	await env.BUCKET.put(key, stored, { httpMetadata: { contentType: file.type } });
 
 	return NextResponse.json({ imageKey: key }, { status: 201 });
@@ -62,7 +69,13 @@ export async function GET(request: Request) {
 
 	const obj = await env.BUCKET.get(key);
 	if (!obj) return new Response("Not found", { status: 404 });
-	const plain = decryptDriveBytes(new Uint8Array(await obj.arrayBuffer()), env);
+	let plain: Uint8Array;
+	try {
+		plain = decryptDriveBytes(new Uint8Array(await obj.arrayBuffer()), env);
+	} catch (error) {
+		if (isDriveEncryptionError(error)) return NextResponse.json({ error: error.message }, { status: 503 });
+		throw error;
+	}
 	const contentType = obj.httpMetadata?.contentType || "image/png";
 	return new Response(Buffer.from(plain), {
 		status: 200,

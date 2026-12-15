@@ -141,17 +141,57 @@ export async function ensureFormsTables(db: CloudflareEnv["DB"]): Promise<void> 
 		.run();
 }
 
+/** Longest answer accepted per field type, so one public submission cannot store unbounded text. */
+export const FORM_ANSWER_MAX_LENGTH: Record<FormFieldType, number> = {
+	short_text: 1000,
+	paragraph: 10_000,
+	multiple_choice: 200,
+	checkboxes: 200,
+	dropdown: 200,
+	email: 254,
+	rating: 1,
+};
+
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+export function isValidRespondentEmail(value: string): boolean {
+	return value.length <= FORM_ANSWER_MAX_LENGTH.email && EMAIL_RE.test(value);
+}
+
+/** A #rgb or #rrggbb color; anything else would land verbatim in a style attribute. */
+export function isValidThemeColor(value: string): boolean {
+	return /^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/.test(value);
+}
+
+/** Duplicate field ids would make answers overwrite each other, so a definition carrying them is refused. */
+export function hasDuplicateFieldIds(fields: { id: string }[]): boolean {
+	return new Set(fields.map((f) => f.id)).size !== fields.length;
+}
+
 export function validateFormSubmission(
 	fields: FormField[],
 	answers: Record<string, unknown>,
 ): { ok: true; cleaned: Record<string, string | string[]> } | { ok: false; error: string } {
+	if (!answers || typeof answers !== "object" || Array.isArray(answers)) {
+		return { ok: false, error: "Answers must be an object." };
+	}
 	const cleaned: Record<string, string | string[]> = {};
 	for (const field of fields) {
 		const raw = answers[field.id];
+		const options = (field.options ?? []).map((o) => o.trim()).filter(Boolean);
 		if (field.type === "checkboxes") {
-			const list = Array.isArray(raw) ? raw.map((v) => String(v).trim()).filter(Boolean) : [];
+			if (Array.isArray(raw) && raw.length > (options.length > 0 ? options.length : 50)) {
+				return { ok: false, error: `Question "${field.label}" has an invalid choice.` };
+			}
+			const list = Array.isArray(raw) ? [...new Set(raw.map((v) => String(v).trim()).filter(Boolean))] : [];
 			if (field.required && list.length === 0) {
 				return { ok: false, error: `Question "${field.label}" is required.` };
+			}
+			if (options.length > 0 && (list.length > options.length || list.some((v) => !options.includes(v)))) {
+				return { ok: false, error: `Question "${field.label}" has an invalid choice.` };
+			}
+			if (list.some((v) => v.length > FORM_ANSWER_MAX_LENGTH.checkboxes)) {
+				return { ok: false, error: `Question "${field.label}" is too long.` };
 			}
 			cleaned[field.id] = list;
 		} else {
@@ -159,7 +199,13 @@ export function validateFormSubmission(
 			if (field.required && !val) {
 				return { ok: false, error: `Question "${field.label}" is required.` };
 			}
-			if (val && field.type === "email" && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(val)) {
+			if (val.length > FORM_ANSWER_MAX_LENGTH[field.type]) {
+				return { ok: false, error: `Question "${field.label}" is too long.` };
+			}
+			if (val && (field.type === "multiple_choice" || field.type === "dropdown") && options.length > 0 && !options.includes(val)) {
+				return { ok: false, error: `Question "${field.label}" has an invalid choice.` };
+			}
+			if (val && field.type === "email" && !isValidRespondentEmail(val)) {
 				return { ok: false, error: `Question "${field.label}" requires a valid email address.` };
 			}
 			if (val && field.type === "rating") {
@@ -174,9 +220,13 @@ export function validateFormSubmission(
 	return { ok: true, cleaned };
 }
 
-function csvCell(value: string): string {
-	if (/[",\r\n]/.test(value)) return `"${value.replaceAll('"', '""')}"`;
-	return value;
+export function csvCell(value: string): string {
+	// Spreadsheet formula injection: a cell starting with = + - @ (or a tab/CR
+	// smuggling one past a parser, or whitespace before the trigger) would run
+	// as a formula when the owner opens the export. The apostrophe forces text.
+	const safe = /^[=+\-@\t\r]/.test(value) || /^\s+[=+\-@]/.test(value) ? `'${value}` : value;
+	if (/[",\r\n]/.test(safe)) return `"${safe.replaceAll('"', '""')}"`;
+	return safe;
 }
 
 export function responsesToCsv(fields: FormField[], responses: FormResponseItem[]): string {

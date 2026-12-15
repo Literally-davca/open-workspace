@@ -19,7 +19,8 @@ export async function classifyInboundCategory(db: Db, input: {
 	headers: MailHeaders | undefined;
 	/** `contacts.source` of the sender, when known. */
 	contactSource?: string | null;
-}): Promise<{ category: "promotions" | null; senderAddress: string | null }> {
+	subject?: string | null;
+}): Promise<{ category: "social" | "promotions" | "updates" | null; senderAddress: string | null }> {
 	const senderAddress = toSenderAddress(input.from);
 	let override: "inbox" | "promotions" | null = null;
 	if (senderAddress) {
@@ -41,6 +42,9 @@ export async function classifyInboundCategory(db: Db, input: {
 		verdict: detectBulkMail(input.headers),
 		override,
 		correspondent: input.contactSource === "manual" || input.contactSource === "outbound",
+		from: input.from,
+		subject: input.subject,
+		headers: input.headers,
 	});
 	return { category, senderAddress };
 }

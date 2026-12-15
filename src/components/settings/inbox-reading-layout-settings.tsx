@@ -3,7 +3,7 @@
 import { ChoicePicker, Preview, SettingRow } from "@/design-system";
 import { useLanguage } from "@/components/language-provider";
 import { Switch } from "@/components/ui/switch";
-import { useTwoColumnReading } from "@/components/messages/use-two-column-reading";
+import { useReadingPaneMode, type ReadingPaneMode } from "@/components/messages/use-two-column-reading";
 import { useAutoAdvanceEnabled } from "@/components/messages/use-auto-advance";
 import { useMessageListDensity, type MessageListDensity } from "@/components/messages/use-message-list-density";
 
@@ -23,22 +23,36 @@ function DensityPreview({ density }: { density: MessageListDensity }) {
 	);
 }
 
+/** Tiny drawing of a list with the reading pane below it. */
+function BottomPanePreview() {
+	return (
+		<span aria-hidden="true" className="flex h-full w-full flex-col justify-center gap-1 bg-surface-muted px-3 py-2">
+			<span className="h-1 w-3/4 rounded-full bg-surface-strong" />
+			<span className="h-1 w-1/2 rounded-full bg-surface-strong" />
+			<span className="mt-1 h-px bg-surface-strong" />
+			<span className="h-1 w-2/3 rounded-full bg-surface-strong" />
+			<span className="h-1 w-full rounded-full bg-surface-strong" />
+		</span>
+	);
+}
+
 export function InboxReadingLayoutSettings() {
 	const { t } = useLanguage();
-	const [twoColumnReading, setTwoColumnReading] = useTwoColumnReading();
+	const [readingPaneMode, setReadingPaneMode] = useReadingPaneMode();
 	const [autoAdvance, setAutoAdvance] = useAutoAdvanceEnabled();
 	const [density, setDensity] = useMessageListDensity();
 
 	return (
 		<div>
 			<SettingRow label={t("settings.reading.title")} description={t("settings.reading.description")} wide>
-				<ChoicePicker
+				<ChoicePicker<ReadingPaneMode>
 					label={t("settings.reading.title")}
-					value={twoColumnReading ? "columns" : "rows"}
-					onChange={(next) => setTwoColumnReading(next === "columns")}
+					value={readingPaneMode}
+					onChange={setReadingPaneMode}
 					options={[
-						{ value: "columns", label: t("settings.reading.columns"), preview: <Preview layout="columns" /> },
-						{ value: "rows", label: t("settings.reading.rows"), preview: <Preview layout="rows" /> },
+						{ value: "right", label: t("settings.reading.columns"), preview: <Preview layout="columns" /> },
+						{ value: "bottom", label: t("settings.reading.bottom"), preview: <BottomPanePreview /> },
+						{ value: "off", label: t("settings.reading.off"), preview: <Preview layout="rows" /> },
 					]}
 				/>
 			</SettingRow>

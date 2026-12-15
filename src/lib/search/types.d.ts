@@ -7,8 +7,8 @@ export type ParsedSearchQuery = {
 	hasAttachment?: boolean;
 	read?: "read" | "unread";
 	starred?: boolean;
-	/** From `category:promotions` (or `promotion`) and `category:primary` (or `inbox`, everything else). */
-	category?: "promotions" | "primary";
+	/** From `category:promotions` (or `promotion`), `category:social`, `category:updates` and `category:primary` (or `inbox`, everything uncategorized). */
+	category?: "promotions" | "primary" | "social" | "updates";
 	/** From `label:name`. Matched without regard to case. */
 	label?: string;
 	/** Inclusive lower bound on the message date, from `after:YYYY-MM-DD`. */

@@ -105,3 +105,56 @@ export function getStatusClass(status: BackupItem["status"]): string {
 	if (status === "running") return "border-blue-200 bg-blue-50 text-blue-700";
 	return "border-amber-200 bg-amber-50 text-amber-700";
 }
+
+export type FullBackupPreviewResult = {
+	manifest: { createdAt: string; appVersion: string | null; database: { tables: number; rows: number }; blobs: { count: number; bytes: number; missing: string[] } };
+	preview: RestorePreview;
+	driveKeyMatches: boolean;
+};
+
+/** Downloads a full-workspace archive; returns how many referenced blobs were missing from storage. */
+export async function downloadFullBackup(password: string): Promise<{ missing: number }> {
+	const response = await authFetch("/api/backups/full", {
+		method: "POST",
+		headers: { "Content-Type": "application/json" },
+		body: JSON.stringify(password ? { password } : {}),
+	});
+	if (!response.ok) {
+		const data = (await response.json().catch(() => ({}))) as { error?: string };
+		throw new Error(data.error ?? "Failed to create full backup");
+	}
+	const blob = await response.blob();
+	const disposition = response.headers.get("content-disposition") ?? "";
+	const filename = disposition.match(/filename="([^"]+)"/)?.[1] ?? "open-workspace-full-backup.owbackup.tar.gz";
+	const url = URL.createObjectURL(blob);
+	const link = document.createElement("a");
+	link.href = url;
+	link.download = filename;
+	link.click();
+	URL.revokeObjectURL(url);
+	return { missing: Number(response.headers.get("x-backup-missing-blobs") ?? 0) };
+}
+
+export async function previewFullRestore(file: File, password: string): Promise<FullBackupPreviewResult> {
+	const form = new FormData();
+	form.set("backup", file);
+	if (password) form.set("password", password);
+	const upload = await prepareUpload(form);
+	const response = await authFetch("/api/backups/full/preview", { method: "POST", ...upload });
+	const data = (await response.json()) as FullBackupPreviewResult & { error?: string };
+	if (!response.ok) throw new Error(data.error ?? "Failed to read the backup");
+	return data;
+}
+
+export async function restoreFullBackup(file: File, password: string, choices: Record<string, unknown>): Promise<{ blobsRestored: number; driveKeyMatches: boolean }> {
+	const form = new FormData();
+	form.set("backup", file);
+	form.set("confirm", "restore");
+	form.set("choices", JSON.stringify(choices));
+	if (password) form.set("password", password);
+	const upload = await prepareUpload(form);
+	const response = await authFetch("/api/backups/full/restore", { method: "POST", ...upload });
+	const data = (await response.json()) as { error?: string; blobsRestored: number; driveKeyMatches: boolean };
+	if (!response.ok) throw new Error(data.error ?? "Failed to restore backup");
+	return data;
+}

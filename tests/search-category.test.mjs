@@ -47,10 +47,12 @@ test("category:promotions and category:primary parse, with the aliases promotion
 	assert.equal(m.parseSearchQuery("category:promotions").needsFullText, false);
 });
 
-test("an unknown category value is left as free text", () => {
-	const parsed = m.parseSearchQuery("category:social");
+test("social and updates categories parse; an unknown value is left as free text", () => {
+	assert.equal(m.parseSearchQuery("category:social").category, "social");
+	assert.equal(m.parseSearchQuery("category:Updates").category, "updates");
+	const parsed = m.parseSearchQuery("category:banana");
 	assert.equal(parsed.category, undefined);
-	assert.equal(parsed.text, "category:social");
+	assert.equal(parsed.text, "category:banana");
 });
 
 test("category conditions select promotions or everything else", async (t) => {
@@ -61,7 +63,9 @@ test("category conditions select promotions or everything else", async (t) => {
 		INSERT INTO users (id, email, password_hash, name, role, is_primary_admin, created_at) VALUES ('u', 'o@one.test', 'h', 'O', 'admin', 1, 1);
 		INSERT INTO messages (id, user_id, direction, from_addr, to_addr, status, category, created_at) VALUES
 			('promo', 'u', 'inbound', 'a@x.test', 'o@one.test', 'received', 'promotions', 1),
-			('plain', 'u', 'inbound', 'b@x.test', 'o@one.test', 'received', NULL, 2);
+			('plain', 'u', 'inbound', 'b@x.test', 'o@one.test', 'received', NULL, 2),
+			('soc', 'u', 'inbound', 'c@facebookmail.com', 'o@one.test', 'received', 'social', 3),
+			('upd', 'u', 'inbound', 'no-reply@shop.test', 'o@one.test', 'received', 'updates', 4);
 	`);
 	globalThis.__mailflareNodeEnv = { DB: database, MAILFLARE_RUNTIME: "node" };
 	t.after(() => { delete globalThis.__mailflareNodeEnv; });
@@ -69,6 +73,8 @@ test("category conditions select promotions or everything else", async (t) => {
 	const ids = async (q) => (await db.select({ id: m.messages.id }).from(m.messages).where(...m.buildSearchConditions(q))).map((row) => row.id).sort();
 	assert.deepEqual(await ids("category:promotions"), ["promo"]);
 	assert.deepEqual(await ids("category:primary"), ["plain"]);
+	assert.deepEqual(await ids("category:social"), ["soc"]);
+	assert.deepEqual(await ids("category:updates"), ["upd"]);
 	assert.deepEqual(await ids("category:promotions is:unread"), ["promo"]);
 	assert.deepEqual(await ids("category:promotions from:b"), []);
 });

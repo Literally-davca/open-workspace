@@ -97,6 +97,8 @@ export type MessageFilterOptions = {
 	group?: "thread";
 	/** Inbox conversations that carry this label. */
 	labelId?: string;
+	/** Inbox category tab. Only meaningful for the inbox folder. */
+	category?: "primary" | "social" | "promotions" | "updates";
 };
 
 export type MessageListResponse = {
@@ -125,6 +127,8 @@ export type MessageCounts = {
 	mailboxes: MailboxCount[];
 	/** Mailboxes in scope with Promotions on (`show` or `separate`); off mailboxes are absent. Missing from older responses. */
 	promotionModes?: Record<string, "show" | "separate">;
+	/** Inbox category tab counts for mailboxes with categories on. Missing from older responses. */
+	categories?: Record<"primary" | "social" | "promotions" | "updates", FolderCount>;
 };
 
 export type MessageCountsDelta = {

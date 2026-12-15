@@ -4,10 +4,12 @@ import { z } from "zod";
 import { getDb } from "@/db";
 import { driveItems, driveShares } from "@/db/schema";
 import { requireUser } from "@/lib/auth/cookies";
+import { hasValidSessionMutationOrigin } from "@/lib/auth/origin";
 import { getEnv } from "@/lib/cloudflare";
 import { getDriveItem, getDriveRole } from "@/lib/drive/access";
-import { canEditDrive, driveObjectKey } from "@/lib/drive/utils";
-import { encryptDriveBytes, getDriveEncryptionPolicy, shouldEncryptDriveForUser } from "@/lib/drive/encryption";
+import { getDriveStorageLimit, getDriveStorageUsed } from "@/lib/drive/storage";
+import { canEditDrive, driveObjectKey, normalizeDriveName } from "@/lib/drive/utils";
+import { encryptDriveBytes, getDriveEncryptionPolicy, isDriveEncryptionError, shouldEncryptDriveForUser } from "@/lib/drive/encryption";
 import { readJsonBody } from "@/lib/http/request";
 import { newId } from "@/lib/ids";
 import { getRequestLocale } from "@/lib/i18n/server";
@@ -117,6 +119,12 @@ export async function POST(request: Request) {
 	} catch {
 		return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 	}
+	if (!hasValidSessionMutationOrigin(request)) {
+		return NextResponse.json({ error: "Invalid origin" }, { status: 403 });
+	}
+	if (!user.driveEnabled) {
+		return NextResponse.json({ error: "Drive is disabled for this account" }, { status: 403 });
+	}
 
 	let rawBody: unknown;
 	try {
@@ -131,15 +139,19 @@ export async function POST(request: Request) {
 
 	const db = getDb(env);
 	const parentId = parsed.data.parentId ?? null;
+	// Creating inside someone else's shared folder makes that owner the file owner,
+	// exactly like an upload there — otherwise quota/ownership could be dodged.
+	let ownerId = user.id;
 	if (parentId) {
 		const parent = await getDriveItem(db, parentId);
-		if (!parent || parent.kind !== "folder") {
+		if (!parent || parent.kind !== "folder" || parent.uploadId) {
 			return NextResponse.json({ error: "Target folder not found" }, { status: 404 });
 		}
 		const role = await getDriveRole(db, user.id, parent);
 		if (!canEditDrive(role)) {
-			return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+			return NextResponse.json({ error: "Not found" }, { status: 404 });
 		}
+		ownerId = parent.ownerId;
 	}
 
 	const kind = parsed.data.kind;
@@ -156,39 +168,56 @@ export async function POST(request: Request) {
 				resolvedName = `${builtin.name}${ext}`;
 			}
 		} else {
+			let row: { name: string; content: string } | null = null;
 			try {
-				const row = await env.DB
-					.prepare(`SELECT name, content FROM ep_workspace_templates WHERE id = ? AND kind = ? LIMIT 1`)
-					.bind(parsed.data.templateId, kind)
+				// Only the caller's own or explicitly shared templates may be used.
+				row = await env.DB
+					.prepare(
+						`SELECT name, content FROM ep_workspace_templates
+						 WHERE id = ? AND kind = ? AND (owner_id = ? OR is_shared = 1) LIMIT 1`,
+					)
+					.bind(parsed.data.templateId, kind, user.id)
 					.first<{ name: string; content: string }>();
-				if (row) {
-					content = row.content;
-					if (!parsed.data.name) {
-						const ext = kind === "doc" ? ".epdoc" : kind === "sheet" ? ".epsheet" : ".pptx";
-						resolvedName = `${row.name}${ext}`;
-					}
-				}
 			} catch {
-				// Template table may not exist yet; fall back to blank content.
+				row = null;
+			}
+			if (!row) {
+				return NextResponse.json({ error: "Template not found" }, { status: 404 });
+			}
+			content = row.content;
+			if (!parsed.data.name) {
+				const ext = kind === "doc" ? ".epdoc" : kind === "sheet" ? ".epsheet" : ".pptx";
+				resolvedName = `${row.name}${ext}`;
 			}
 		}
 	}
 
+	resolvedName = normalizeDriveName(resolvedName) ?? defaultFileName(kind);
 	const id = newId("drv");
-	const key = driveObjectKey(user.id, id);
+	const key = driveObjectKey(ownerId, id);
 	const contentType = WORKSPACE_MIME[kind];
 	const rawBytes =
 		kind === "slide" && !content
 			? createMinimalPptxBytes(resolvedName)
 			: new TextEncoder().encode(content);
-	const encPolicy = await getDriveEncryptionPolicy(env.DB);
-	const storedBytes = shouldEncryptDriveForUser(encPolicy, user.id) ? encryptDriveBytes(rawBytes, env) : rawBytes;
+	const limit = await getDriveStorageLimit(env);
+	if (limit !== null && (await getDriveStorageUsed(db, ownerId)) + rawBytes.byteLength > limit) {
+		return NextResponse.json({ error: "Not enough Drive storage left for this file" }, { status: 413 });
+	}
+	let storedBytes: Uint8Array;
+	try {
+		const encPolicy = await getDriveEncryptionPolicy(env.DB, { forWrite: true });
+		storedBytes = shouldEncryptDriveForUser(encPolicy, ownerId) ? encryptDriveBytes(rawBytes, env) : rawBytes;
+	} catch (error) {
+		if (isDriveEncryptionError(error)) return NextResponse.json({ error: error.message }, { status: 503 });
+		throw error;
+	}
 	await env.BUCKET.put(key, storedBytes, { httpMetadata: { contentType } });
 
 	const now = new Date();
 	await db.insert(driveItems).values({
 		id,
-		ownerId: user.id,
+		ownerId,
 		parentId,
 		kind: "file",
 		name: resolvedName,

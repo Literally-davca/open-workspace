@@ -9,7 +9,7 @@ import { useLanguage } from "@mailflare/plugin-sdk/host/components/language-prov
  * Advanced mail search filters, modelled on Gmail's "Show search options"
  * popover. The form only composes the operator query the backend already
  * understands (see src/lib/search/query-utils.ts: from/to/subject,
- * has:attachment, is:unread|read|starred, category:primary|promotions,
+ * has:attachment, is:unread|read|starred, category:primary|social|promotions|updates,
  * label:, after:/before:) and hands it to the existing useMailSearch query,
  * so the composed query stays visible and editable in the search box.
  */
@@ -19,7 +19,7 @@ export interface MailSearchFilters {
 	to: string;
 	subject: string;
 	label: string;
-	category: "" | "primary" | "promotions";
+	category: "" | "primary" | "social" | "promotions" | "updates";
 	read: "" | "unread" | "read";
 	hasAttachment: boolean;
 	starred: boolean;
@@ -72,6 +72,8 @@ export function parseMailSearchFilters(raw: string): MailSearchFilters {
 				break;
 			case "category":
 				if (/^promotions?$/i.test(value)) filters.category = "promotions";
+				else if (/^social$/i.test(value)) filters.category = "social";
+				else if (/^updates?$/i.test(value)) filters.category = "updates";
 				else if (/^(primary|inbox)$/i.test(value)) filters.category = "primary";
 				else return match;
 				break;
@@ -290,7 +292,9 @@ export function MailSearchFilterButton({
 						>
 							<option value="">{t("search.filterCategoryAny")}</option>
 							<option value="primary">{t("search.filterCategoryPrimary")}</option>
+							<option value="social">{t("mail.category.social")}</option>
 							<option value="promotions">{t("search.filterCategoryPromotions")}</option>
+							<option value="updates">{t("mail.category.updates")}</option>
 						</select>
 					</div>
 					<div className="flex items-center gap-3">

@@ -3,7 +3,7 @@ import { NextResponse } from "next/server";
 import { driveItems, driveUploadParts } from "@mailflare/plugin-sdk/host/db/schema";
 import { authorizeDrive } from "../../../../system/lib/drive/auth";
 import { getDriveItem, getDriveRole, toDriveItemDtos } from "@mailflare/plugin-sdk/host/lib/drive/access";
-import { encryptDriveBytes, getDriveEncryptionPolicy, shouldEncryptDriveForUser } from "@mailflare/plugin-sdk/host/lib/drive/encryption";
+import { driveEncryptionKeyProblem, encryptDriveBytes, getDriveEncryptionPolicy, isDriveEncryptionError, shouldEncryptDriveForUser } from "@mailflare/plugin-sdk/host/lib/drive/encryption";
 import { canEditDrive, DRIVE_MAX_PARTS, DRIVE_PART_BYTES, driveObjectKey } from "@mailflare/plugin-sdk/host/lib/drive/utils";
 import { resolveUploadedRequest } from "@mailflare/plugin-sdk/host/lib/uploads/direct";
 import type { DriveItemParams } from "../../items/[id]/types";
@@ -47,6 +47,19 @@ async function postHandler(request: Request, { params }: DriveItemParams) {
 	const parts = await ctx.db.select({ partNumber: driveUploadParts.partNumber, etag: driveUploadParts.etag }).from(driveUploadParts).where(eq(driveUploadParts.itemId, ctx.item.id));
 	const total = ctx.item.uploadPartSize ? Math.ceil(ctx.item.size / ctx.item.uploadPartSize) : 0;
 	if (!total || parts.length !== total) return NextResponse.json({ error: "Some parts are missing" }, { status: 409 });
+	// Policy/key check BEFORE completing the multipart upload, while the
+	// upload can still be retried: fail closed instead of storing plaintext.
+	let encPolicyPrecheck;
+	try {
+		encPolicyPrecheck = await getDriveEncryptionPolicy(ctx.env.DB, { forWrite: true });
+		if (shouldEncryptDriveForUser(encPolicyPrecheck, ctx.item.ownerId)) {
+			const problem = driveEncryptionKeyProblem(ctx.env);
+			if (problem) return NextResponse.json({ error: problem }, { status: 503 });
+		}
+	} catch (error) {
+		if (isDriveEncryptionError(error)) return NextResponse.json({ error: error.message }, { status: 503 });
+		throw error;
+	}
 	let object;
 	try { object = await ctx.upload.complete(parts); }
 	catch { return NextResponse.json({ error: "Could not complete the upload" }, { status: 400 }); }
@@ -54,7 +67,6 @@ async function postHandler(request: Request, { params }: DriveItemParams) {
 	const key = ctx.item.r2Key ?? driveObjectKey(ctx.item.ownerId, ctx.item.id);
 	// Scan the plaintext before any encryption; a "block" verdict deletes the upload.
 	// Files over the scan limit are not buffered just to be skipped (encryption still needs the bytes).
-	const encPolicyPrecheck = await getDriveEncryptionPolicy(ctx.env.DB);
 	const needsBytes = plaintextSize <= MAX_SCAN_BYTES || shouldEncryptDriveForUser(encPolicyPrecheck, ctx.item.ownerId);
 	const storedObject = needsBytes ? await ctx.env.BUCKET.get(key) : null;
 	if (storedObject) {
@@ -70,7 +82,13 @@ async function postHandler(request: Request, { params }: DriveItemParams) {
 			return NextResponse.json({ error: "This file was blocked by the antivirus scan.", scan: { verdict: scan.verdict, detail: scan.detail } }, { status: 422 });
 		}
 		if (shouldEncryptDriveForUser(encPolicyPrecheck, ctx.item.ownerId)) {
-			const encrypted = encryptDriveBytes(plain, ctx.env);
+			let encrypted: Uint8Array;
+			try {
+				encrypted = encryptDriveBytes(plain, ctx.env);
+			} catch (error) {
+				if (isDriveEncryptionError(error)) return NextResponse.json({ error: error.message }, { status: 503 });
+				throw error;
+			}
 			await ctx.env.BUCKET.put(key, encrypted, {
 				httpMetadata: { contentType: ctx.item.contentType || "application/octet-stream" },
 			});

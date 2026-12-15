@@ -1,9 +1,10 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { requireUser } from "@/lib/auth/cookies";
+import { hasValidSessionMutationOrigin } from "@/lib/auth/origin";
 import { getEnv } from "@/lib/cloudflare";
 import { readJsonBody } from "@/lib/http/request";
-import { ensureFormsTables, type FormField, type FormResponseItem } from "@/lib/workspace/forms";
+import { ensureFormsTables, hasDuplicateFieldIds, isValidThemeColor, type FormField, type FormResponseItem } from "@/lib/workspace/forms";
 import { isWorkspaceModuleEnabled } from "@/lib/workspace/modules";
 
 type Params = { params: Promise<{ id: string }> };
@@ -21,9 +22,9 @@ const fieldSchema = z.object({
 const updateFormSchema = z.object({
 	title: z.string().trim().min(1).max(200).optional(),
 	description: z.string().max(2000).optional(),
-	fields: z.array(fieldSchema).min(1).max(100).optional(),
+	fields: z.array(fieldSchema).min(1).max(100).refine((fields) => !hasDuplicateFieldIds(fields), "Duplicate field id").optional(),
 	acceptingResponses: z.boolean().optional(),
-	themeColor: z.string().max(32).optional(),
+	themeColor: z.string().refine(isValidThemeColor, "Invalid theme color").optional(),
 });
 
 export async function GET(request: Request, { params }: Params) {
@@ -97,12 +98,24 @@ export async function GET(request: Request, { params }: Params) {
 		return NextResponse.json({ error: "Forbidden" }, { status: 403 });
 	}
 
+	// Paginated so a form with many responses cannot return an unbounded
+	// payload; the builder client walks the pages for analytics and CSV.
+	const limitParam = Number(url.searchParams.get("limit"));
+	const offsetParam = Number(url.searchParams.get("offset"));
+	const limit = Number.isFinite(limitParam) && limitParam > 0 ? Math.min(Math.floor(limitParam), 1000) : 500;
+	const offset = Number.isFinite(offsetParam) && offsetParam > 0 ? Math.floor(offsetParam) : 0;
+	const totalRow = await env.DB
+		.prepare(`SELECT COUNT(*) AS total FROM ep_form_responses WHERE form_id = ?`)
+		.bind(id)
+		.first<{ total: number }>();
+	const responsesTotal = Number(totalRow?.total ?? 0);
+
 	const { results } = await env.DB
 		.prepare(
 			`SELECT id, form_id, respondent_email, answers_json, submitted_at
-			 FROM ep_form_responses WHERE form_id = ? ORDER BY submitted_at DESC`,
+			 FROM ep_form_responses WHERE form_id = ? ORDER BY submitted_at DESC, id DESC LIMIT ? OFFSET ?`,
 		)
-		.bind(id)
+		.bind(id, limit, offset)
 		.all<{
 			id: string;
 			form_id: string;
@@ -119,7 +132,10 @@ export async function GET(request: Request, { params }: Params) {
 		submittedAt: Number(r.submitted_at),
 	}));
 
-	return NextResponse.json({ form, responses }, { headers: { "Cache-Control": "no-store" } });
+	return NextResponse.json(
+		{ form, responses, responsesTotal, responsesLimit: limit, responsesOffset: offset, hasMoreResponses: offset + responses.length < responsesTotal },
+		{ headers: { "Cache-Control": "no-store" } },
+	);
 }
 
 export async function PUT(request: Request, { params }: Params) {
@@ -133,6 +149,7 @@ export async function PUT(request: Request, { params }: Params) {
 	} catch {
 		return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 	}
+	if (!hasValidSessionMutationOrigin(request)) return NextResponse.json({ error: "Invalid origin" }, { status: 403 });
 	const { id } = await params;
 	await ensureFormsTables(env.DB);
 
@@ -192,6 +209,7 @@ export async function DELETE(request: Request, { params }: Params) {
 	} catch {
 		return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 	}
+	if (!hasValidSessionMutationOrigin(request)) return NextResponse.json({ error: "Invalid origin" }, { status: 403 });
 	const { id } = await params;
 	await ensureFormsTables(env.DB);
 

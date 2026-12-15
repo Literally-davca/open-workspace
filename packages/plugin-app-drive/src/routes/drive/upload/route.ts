@@ -4,7 +4,7 @@ import { driveItems, driveUploadParts } from "@mailflare/plugin-sdk/host/db/sche
 import { newId } from "@mailflare/plugin-sdk/host/lib/ids";
 import { authorizeDrive } from "../../../system/lib/drive/auth";
 import { getDriveItem, getDriveRole, toDriveItemDtos } from "@mailflare/plugin-sdk/host/lib/drive/access";
-import { encryptDriveBytes, getDriveEncryptionPolicy, shouldEncryptDriveForUser } from "@mailflare/plugin-sdk/host/lib/drive/encryption";
+import { driveEncryptionKeyProblem, encryptDriveBytes, getDriveEncryptionPolicy, isDriveEncryptionError, shouldEncryptDriveForUser } from "@mailflare/plugin-sdk/host/lib/drive/encryption";
 import { getDriveStorageLimit, getDriveStorageUsed } from "@mailflare/plugin-sdk/host/lib/drive/storage";
 import { isVercelRuntime } from "@mailflare/plugin-sdk/host/lib/runtime";
 import { canEditDrive, DRIVE_MAX_FILE_BYTES, DRIVE_MAX_PARTS, DRIVE_PART_BYTES, DRIVE_UPLOAD_RESUME_MS, DRIVE_VERCEL_PART_BYTES, driveObjectKey, normalizeDriveName } from "@mailflare/plugin-sdk/host/lib/drive/utils";
@@ -53,6 +53,20 @@ async function postHandler(request: Request) {
 
 	const fingerprint = typeof body.fingerprint === "string" ? body.fingerprint.slice(0, 100) : "";
 
+	// Fail closed before any bytes move: if the owner's policy requires
+	// encryption but the policy cannot be read or no strong key is configured,
+	// refuse now instead of completing the upload and storing plaintext.
+	try {
+		const encPolicy = await getDriveEncryptionPolicy(env.DB, { forWrite: true });
+		if (shouldEncryptDriveForUser(encPolicy, ownerId)) {
+			const problem = driveEncryptionKeyProblem(env);
+			if (problem) return NextResponse.json({ error: problem }, { status: 503 });
+		}
+	} catch (error) {
+		if (isDriveEncryptionError(error)) return NextResponse.json({ error: error.message }, { status: 503 });
+		throw error;
+	}
+
 	// Uploads nobody came back to are discarded so they do not pile up.
 	const stale = await db.select().from(driveItems).where(and(eq(driveItems.ownerId, ownerId), isNotNull(driveItems.uploadId), lt(driveItems.updatedAt, new Date(Date.now() - DRIVE_UPLOAD_RESUME_MS)))).limit(20);
 	for (const old of stale) {
@@ -83,10 +97,16 @@ async function postHandler(request: Request) {
 
 	// Multipart uploads need at least one part, so an empty file is simply stored.
 	if (size === 0) {
-		const encPolicy = await getDriveEncryptionPolicy(env.DB);
-		const emptyPayload = shouldEncryptDriveForUser(encPolicy, ownerId)
-			? encryptDriveBytes(new Uint8Array(0), env)
-			: new Uint8Array(0);
+		let emptyPayload: Uint8Array;
+		try {
+			const encPolicy = await getDriveEncryptionPolicy(env.DB, { forWrite: true });
+			emptyPayload = shouldEncryptDriveForUser(encPolicy, ownerId)
+				? encryptDriveBytes(new Uint8Array(0), env)
+				: new Uint8Array(0);
+		} catch (error) {
+			if (isDriveEncryptionError(error)) return NextResponse.json({ error: error.message }, { status: 503 });
+			throw error;
+		}
 		await env.BUCKET.put(key, emptyPayload, { httpMetadata: { contentType } });
 		try { await db.insert(driveItems).values(row); }
 		catch (error) { await env.BUCKET.delete(key); throw error; }

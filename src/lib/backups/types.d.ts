@@ -1,5 +1,5 @@
 export type BackupScheduleType = "daily" | "weekly" | "monthly";
-export type BackupTableGroupId = "accounts" | "mail" | "automation" | "assistant" | "drive" | "system";
+export type BackupTableGroupId = "accounts" | "mail" | "automation" | "assistant" | "drive" | "workspace" | "system";
 
 /** A table name. Which tables exist comes from the system list and each app's `mailflare.tables` (`tables.ts`). */
 export type DatabaseBackupTable = string;

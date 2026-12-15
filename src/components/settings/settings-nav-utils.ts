@@ -40,6 +40,11 @@ export const settingsNavSections: SettingsNavSection[] = [
 				labelKey: "settings.nav.mcpCredentials",
 			},
 			{
+				href: "/settings/desktop",
+				searchPrefixes: ["settingsPage.desktop."],
+				labelKey: "settings.nav.desktop",
+			},
+			{
 				href: "/settings/rules",
 				searchPrefixes: ["rules.", "routing."],
 				labelKey: "settings.nav.rules",

@@ -44,12 +44,13 @@ export async function GET(request: Request) {
 	}
 
 	const url = new URL(request.url);
-	const rawQ = url.searchParams.get("q") ?? "";
+	// Cap the query so an oversized q cannot make every matcher scan megabytes of needle.
+	const rawQ = (url.searchParams.get("q") ?? "").slice(0, 200);
 	const scopeParam = (url.searchParams.get("scope") ?? "all") as SearchScope;
 	const parsed = parseWorkspaceSearchQuery(rawQ, scopeParam);
 
 	// Allow explicit query params from filter chips to supplement inline operators.
-	const fromFilter = (url.searchParams.get("from")?.trim() || parsed.from || "").toLowerCase();
+	const fromFilter = (url.searchParams.get("from")?.trim().slice(0, 200) || parsed.from || "").toLowerCase();
 	const afterStr = url.searchParams.get("after")?.trim() || parsed.after;
 	const beforeStr = url.searchParams.get("before")?.trim() || parsed.before;
 	const unreadOnly = url.searchParams.get("unread") === "1" || Boolean(parsed.unread);
@@ -143,13 +144,49 @@ export async function GET(request: Request) {
 						.orderBy(desc(driveItems.updatedAt))
 						.limit(160);
 
+					const candidates = rows.filter(
+						(item) =>
+							(!afterDate || item.updatedAt >= afterDate) &&
+							(!beforeDate || item.updatedAt <= beforeDate) &&
+							matchesDriveType(item, driveType) &&
+							matchesText([item.name], text),
+					);
+
+					// An item inside a trashed folder is trashed with it, even though
+					// its own trashedAt is still null. Walk the parent chains of the
+					// candidates level by level and drop any with a trashed (or
+					// missing) ancestor.
+					const ancestorState = new Map<string, { parentId: string | null; trashed: boolean }>();
+					let frontier = [...new Set(candidates.map((item) => item.parentId).filter((id): id is string => Boolean(id)))];
+					for (let depth = 0; frontier.length > 0 && depth < 64; depth += 1) {
+						const parents = await db
+							.select({ id: driveItems.id, parentId: driveItems.parentId, trashedAt: driveItems.trashedAt })
+							.from(driveItems)
+							.where(inArray(driveItems.id, frontier));
+						const next: string[] = [];
+						for (const parent of parents) {
+							ancestorState.set(parent.id, { parentId: parent.parentId, trashed: parent.trashedAt !== null });
+							if (parent.parentId && !ancestorState.has(parent.parentId)) next.push(parent.parentId);
+						}
+						frontier = [...new Set(next)];
+					}
+					const hasTrashedAncestor = (item: (typeof candidates)[number]): boolean => {
+						const seen = new Set<string>();
+						let parentId = item.parentId;
+						while (parentId) {
+							if (seen.has(parentId)) return true;
+							seen.add(parentId);
+							const ancestor = ancestorState.get(parentId);
+							if (!ancestor || ancestor.trashed) return true;
+							parentId = ancestor.parentId;
+						}
+						return false;
+					};
+
 					let count = 0;
-					for (const item of rows) {
+					for (const item of candidates) {
 						if (count >= 12) break;
-						if (afterDate && item.updatedAt < afterDate) continue;
-						if (beforeDate && item.updatedAt > beforeDate) continue;
-						if (!matchesDriveType(item, driveType)) continue;
-						if (!matchesText([item.name], text)) continue;
+						if (hasTrashedAncestor(item)) continue;
 
 						const docKind = item.kind === "file" ? classifyDriveFile(item.name, item.contentType) : null;
 						const href =

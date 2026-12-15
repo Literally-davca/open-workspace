@@ -20,8 +20,12 @@ MalwareBazaar, disguised program binaries, EICAR).
 ## Action on findings
 
 - **Quarantine** (default): the file stays stored but cannot be opened or downloaded
-  (Drive content and mail attachment downloads return 403) until an admin releases it
-  in Admin → Scanning.
+  (Drive content, copy, save-to-Drive, shared links, the workspace editor, WebDAV and
+  mail attachment downloads return 403) until an admin releases it in Admin → Scanning.
+  A later clean/flagged/skipped scan never lifts quarantine by itself, deleting a scan
+  record cannot lift it either (quarantined records cannot be deleted; release first,
+  which is audited with who/when), and if the scan tables cannot be read the file is
+  treated as quarantined (fail closed).
 - **Block**: Drive uploads are rejected and deleted; mail attachments are stripped
   (the message stays); outbound mail with a blocked attachment is refused.
 - **Flag**: record and warn only; access is unchanged.
@@ -56,6 +60,27 @@ decrypts EPENC1 files **in memory only** for the scan; plaintext is never writte
 back or logged. The server already holds the drive encryption key, so rescan does
 not widen the trust boundary — but it is an explicit admin action for that reason.
 During rescan, a "block" action quarantines instead of deleting existing files.
+Rescan runs one batch at a time, skips files over the 100 MB scan limit in SQL
+(they are never buffered), and one undecryptable file does not abort the batch.
+
+Drive encryption at rest (Admin → Plugins) requires a dedicated
+`DRIVE_ENCRYPTION_KEY` of at least 32 characters in the server environment —
+generate one with `openssl rand -hex 32` and keep a copy in your password
+manager. Without a strong key, enabling encryption is refused and writes that
+the policy says must be encrypted fail with a clear error instead of being
+stored in plaintext or under a known/default key; the same fail-closed rule
+applies if the encryption policy cannot be read from the database during a
+write. Copying, saving a mail attachment to Drive, and restoring a version
+re-encrypt to the target owner's policy (buffered up to 100 MB; above that an
+already-encrypted object is copied byte for byte and a plaintext one is refused
+rather than stored against policy).
+
+Files encrypted by older versions — which derived the key from an empty
+`DRIVE_ENCRYPTION_KEY`, a hard-coded default, or `BACKUP_RECOVERY_SECRET` /
+`EP_SETUP_TOKEN` — remain readable: decryption tries the configured key first
+and those legacy derivations only as a read-only fallback. New data is never
+encrypted with them. To retire a legacy key, set a strong `DRIVE_ENCRYPTION_KEY`;
+files are re-encrypted under it as they are rewritten, copied or restored.
 
 ## Where scanning hooks in
 

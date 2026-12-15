@@ -5,12 +5,13 @@ import { getEnv } from "@mailflare/plugin-sdk/host/lib/cloudflare";
 import { getAttachmentContentDisposition } from "@mailflare/plugin-sdk/host/app/api/messages/[messageId]/attachments/[attachmentId]/utils";
 import type { SharedFileParams } from "./types";
 import { appGate } from "@mailflare/plugin-sdk/host/lib/apps/gate";
+import { isQuarantined } from "@mailflare/plugin-sdk/host/lib/scanning/store";
 
 async function getHandler(_request: Request, { params }: SharedFileParams) {
 	const { id } = await params;
 	const env = getEnv();
 	const [file] = await getDb(env)
-		.select({ r2Key: messageAttachments.r2Key, filename: messageAttachments.filename, size: messageAttachments.size, contentType: messageAttachments.contentType })
+		.select({ attachmentId: messageAttachments.id, r2Key: messageAttachments.r2Key, filename: messageAttachments.filename, size: messageAttachments.size, contentType: messageAttachments.contentType })
 		.from(sharedAttachmentLinks)
 		.innerJoin(messageAttachments, eq(sharedAttachmentLinks.attachmentId, messageAttachments.id))
 		.innerJoin(messages, eq(messageAttachments.messageId, messages.id))
@@ -19,6 +20,10 @@ async function getHandler(_request: Request, { params }: SharedFileParams) {
 		.where(and(eq(sharedAttachmentLinks.id, id), gt(sharedAttachmentLinks.expiresAt, new Date()), ne(messages.status, "trash"), ne(messages.status, "spam"), eq(mailboxes.disabled, false), isNull(messageAttachments.trashedAt)))
 		.limit(1);
 	if (!file) return new Response("Link expired or not found", { status: 404 });
+	// A public link must not bypass quarantine (isQuarantined fails closed).
+	if (await isQuarantined(env, file.attachmentId)) {
+		return new Response("This file is quarantined by the antivirus scan", { status: 403 });
+	}
 	const object = await env.BUCKET.get(file.r2Key);
 	if (!object) return new Response("File not found", { status: 404 });
 	const headers = new Headers();

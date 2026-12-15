@@ -1,7 +1,10 @@
 [Setup]
 AppId={{7D9E4A21-8C44-4B79-9E55-4E6B1E02A8B4}
 AppName=OpenWorkspace Desktop
-AppVersion=0.1.0
+#ifndef AppVersion
+#define AppVersion "0.1.0"
+#endif
+AppVersion={#AppVersion}
 AppPublisher=Empty Pockets / OpenWorkspace
 AppPublisherURL=https://github.com/Literally-davca/open-workspace
 DefaultDirName={autopf}\OpenWorkspace Desktop

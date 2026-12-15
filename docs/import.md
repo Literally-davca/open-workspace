@@ -1,6 +1,8 @@
 # Importing from Google Takeout
 
-Move your Google Calendar events, contacts and Drive files into Mailflare. This page does not cover mail import.
+Move your Google Calendar events, contacts and Drive files into Open Workspace. For the
+overview of all Takeout imports — including Gmail, Keep notes and Tasks — see
+[takeout-import.md](takeout-import.md); this page covers Calendar, Contacts and Drive in detail.
 
 ## Prerequisites
 
@@ -11,7 +13,7 @@ Move your Google Calendar events, contacts and Drive files into Mailflare. This 
 1. Open [Google Takeout](https://takeout.google.com) and choose **Deselect all**.
 2. Tick **Calendar**, **Contacts** or **Drive**.
 3. Export once. Download every `.zip` from Google's email.
-4. In Mailflare, open **Settings → Import → Google Takeout: Calendar, Contacts, Drive**.
+4. In Open Workspace, open **Settings → Import → Google Takeout: Calendar, Contacts, Drive**.
 5. Pick all the files. A card appears for each kind found.
 6. For contacts, select the target mailbox at the top of the page first.
 7. Use **Preview** (calendar, contacts), then start the import.
@@ -37,11 +39,11 @@ Accepted files:
 
 ### What changes or is lost
 
-| Google Calendar | In Mailflare |
+| Google Calendar | In Open Workspace |
 | --- | --- |
 | All-day events | Midnight to midnight in your time zone |
 | Every N days or weeks, yearly, "second Tuesday", other unsupported rules | **One event on the first date** (counted as simplified) |
-| Monthly on the 29th–31st | One event on the first date (Mailflare would handle short months differently) |
+| Monthly on the 29th–31st | One event on the first date (Open Workspace would handle short months differently) |
 | Invalid end date or count (count: 1–10,000) | One event on the first date |
 | Daily, weekly, multi-day weekly, monthly by date | Repeats, including exceptions |
 | Several reminders | Smallest only; absolute and end-based ones ignored |
@@ -64,7 +66,7 @@ HTML becomes plain text. Links are never opened.
 
 ### What changes or is lost
 
-| Google Contacts | In Mailflare |
+| Google Contacts | In Open Workspace |
 | --- | --- |
 | No email address | Not imported (counted; first five named) |
 | Invalid address | Skipped; others import |
@@ -143,7 +145,7 @@ Over 5,000 files, the card offers **Import only this folder**. Repeat after limi
 | Problem | Cause | Fix |
 | --- | --- | --- |
 | Import stops | Tab closed or limit hit | Pick the same files again |
-| "Too many requests" | Rate limit | Mailflare retries five times; then try later |
+| "Too many requests" | Rate limit | Open Workspace retries five times; then try later |
 | Large calendar or contact requests fail | Too big | They are split and retried automatically; oversize items are counted |
 | Drive stops after 5 failures | Server problem | Fix it, then retry |
 | "Apply pending database migrations" | Old database | Migrate in **Admin → Settings** |

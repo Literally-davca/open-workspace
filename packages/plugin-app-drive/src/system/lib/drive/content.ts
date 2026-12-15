@@ -1,6 +1,6 @@
 import { getInlineContentType } from "@mailflare/plugin-sdk/host/lib/http/content-type";
 import { driveContentDisposition, driveObjectKey } from "@mailflare/plugin-sdk/host/lib/drive/utils";
-import { decryptDriveBytes, hasEncryptedDriveMagic } from "@mailflare/plugin-sdk/host/lib/drive/encryption";
+import { decryptDriveBytes, hasEncryptedDriveMagic, isDriveEncryptionError } from "@mailflare/plugin-sdk/host/lib/drive/encryption";
 import type { DriveRow } from "@mailflare/plugin-sdk/host/lib/drive/types";
 import { isQuarantined } from "@mailflare/plugin-sdk/host/lib/scanning/store";
 
@@ -60,7 +60,13 @@ export async function streamDriveFile(env: CloudflareEnv, request: Request, item
 			return new Response(null, { headers });
 		}
 		const raw = new Uint8Array(await object.arrayBuffer());
-		const plain = decryptDriveBytes(raw, env);
+		let plain: Uint8Array;
+		try {
+			plain = decryptDriveBytes(raw, env);
+		} catch (error) {
+			if (isDriveEncryptionError(error)) return Response.json({ error: error.message }, { status: 503 });
+			throw error;
+		}
 		headers.set("Content-Length", String(plain.byteLength));
 		return new Response(Buffer.from(plain), { headers });
 	}
@@ -72,7 +78,13 @@ export async function streamDriveFile(env: CloudflareEnv, request: Request, item
 	if (hasEncryptedDriveMagic(headBytes)) {
 		const fullObject = await env.BUCKET.get(key);
 		if (!fullObject) return new Response("File not found", { status: 404 });
-		const plain = decryptDriveBytes(new Uint8Array(await fullObject.arrayBuffer()), env);
+		let plain: Uint8Array;
+		try {
+			plain = decryptDriveBytes(new Uint8Array(await fullObject.arrayBuffer()), env);
+		} catch (error) {
+			if (isDriveEncryptionError(error)) return Response.json({ error: error.message }, { status: 503 });
+			throw error;
+		}
 		const plainSize = plain.byteLength;
 		const resolvedRange = parseByteRange(request.headers.get("Range"), plainSize);
 		if (resolvedRange === "invalid" || !resolvedRange) {

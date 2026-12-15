@@ -18,3 +18,10 @@ Lightweight pure-Rust desktop sync client and native OS notification center for 
 cd desktop
 cargo build --release
 ```
+
+## Releases & updates
+
+CI (`.github/workflows/build-desktop.yml`) publishes installers and the
+self-update binary to GitHub Releases; see
+[docs/desktop-release.md](../docs/desktop-release.md) for the release
+model, optional code signing, and the manual Windows checklist.

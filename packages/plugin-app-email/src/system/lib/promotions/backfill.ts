@@ -80,12 +80,11 @@ export async function selectBackfillCandidates(db: Db, input: { mailboxId: strin
 		lt(messages.createdAt, new Date(input.cursor.createdAt)),
 		and(eq(messages.createdAt, new Date(input.cursor.createdAt)), lt(messages.id, input.cursor.id)),
 	);
-	return db.select({ id: messages.id, rawR2Key: messages.rawR2Key, fromAddr: messages.fromAddr, userId: messages.userId, createdAt: messages.createdAt })
+	return db.select({ id: messages.id, rawR2Key: messages.rawR2Key, fromAddr: messages.fromAddr, subject: messages.subject, userId: messages.userId, createdAt: messages.createdAt })
 		.from(messages)
 		.where(and(
 			eq(messages.mailboxId, input.mailboxId),
 			eq(messages.direction, "inbound"),
-			eq(messages.hasUnsubscribe, true),
 			isNull(messages.category),
 			isNotNull(messages.rawR2Key),
 			gte(messages.createdAt, backfillCutoff(input.now)),
@@ -121,29 +120,33 @@ async function loadDecisionContext(db: Db, mailboxId: string, rows: Candidate[])
  * `decideCategory`). A missing object or an unparseable one is skipped. A bucket error is not: it ends the run,
  * and the stale-takeover logic retries it.
  */
-async function promotionIds(env: CloudflareEnv, rows: Candidate[], context: Awaited<ReturnType<typeof loadDecisionContext>>) {
-	const promotions: Array<{ id: string; senderAddress: string | null }> = [];
+async function categorizedIds(env: CloudflareEnv, rows: Candidate[], context: Awaited<ReturnType<typeof loadDecisionContext>>) {
+	const categorized: Array<{ id: string; category: "social" | "promotions" | "updates"; senderAddress: string | null }> = [];
 	for (const row of rows) {
 		const object = await env.BUCKET.get(row.rawR2Key!, { range: { offset: 0, length: BACKFILL_HEAD_BYTES } });
 		if (!object) continue;
 		try {
 			const senderAddress = toSenderAddress(row.fromAddr);
+			const headers = readHeaderMap(await object.arrayBuffer());
 			const category = decideCategory({
-				verdict: detectBulkMail(readHeaderMap(await object.arrayBuffer())),
+				verdict: detectBulkMail(headers),
 				override: senderAddress ? context.overrides.get(senderAddress) ?? null : null,
 				correspondent: senderAddress ? context.correspondents.has(senderAddress) : false,
+				from: row.fromAddr,
+				subject: row.subject,
+				headers,
 			});
-			if (category === "promotions") promotions.push({ id: row.id, senderAddress });
+			if (category) categorized.push({ id: row.id, category, senderAddress });
 		} catch (error) {
 			console.error(`Promotions backfill skipped message ${row.id}`, error);
 		}
 	}
-	return promotions;
+	return categorized;
 }
 
 /**
  * Background job: classifies the last 90 days of one mailbox that turned Promotions on, 25 messages per run (and at most
- * 2,000 a day across the installation, counted in `backfill_day_rows`), in chunks of 10 with the cursor saved after each chunk. Writes only promotions (category and sender_address). Every save is fenced on
+ * 2,000 a day across the installation, counted in `backfill_day_rows`), in chunks of 10 with the cursor saved after each chunk. Writes only categorized rows (category and sender_address). Every save is fenced on
  * `running`, the mode not being off and the claim's `updated_at`, so a mailbox switched off mid-run, or a run taken over
  * by a newer one, stops without writing. A thrown error leaves the row `running` for the 15-minute takeover.
  */
@@ -177,11 +180,11 @@ export async function runPromotionsBackfill(env: CloudflareEnv, now: Date = new 
 	}
 	const chunks = chunk(page, BACKFILL_CHUNK);
 	for (const [index, rows] of chunks.entries()) {
-		const promotions = await promotionIds(env, rows, context);
+		const categorized = await categorizedIds(env, rows, context);
 		if (!(await stillOwned())) return { claimed: true, scanned: scanned - claim.scanned, promoted };
-		if (promotions.length > 0) {
+		if (categorized.length > 0) {
 			// The category guard keeps a message the user moved to Inbox meanwhile.
-			await db.batch(promotions.map((item) => db.update(messages).set({ category: "promotions", senderAddress: item.senderAddress })
+			await db.batch(categorized.map((item) => db.update(messages).set({ category: item.category, senderAddress: item.senderAddress })
 				.where(and(eq(messages.id, item.id), isNull(messages.category)))) as never);
 		}
 		const last = rows[rows.length - 1];
@@ -195,7 +198,7 @@ export async function runPromotionsBackfill(env: CloudflareEnv, now: Date = new 
 			...(lastChunk ? { backfillStatus: finalStatus } : {}),
 		});
 		if (!saved) return { claimed: true, scanned: scanned - claim.scanned, promoted };
-		promoted += promotions.length;
+		promoted += categorized.length;
 	}
 	return { claimed: true, scanned: scanned - claim.scanned, promoted };
 }

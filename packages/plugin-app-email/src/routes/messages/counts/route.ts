@@ -8,7 +8,7 @@ import { getEnv } from "@mailflare/plugin-sdk/host/lib/cloudflare";
 import { scheduledMessageCondition } from "@mailflare/plugin-sdk/host/lib/email/scheduled";
 import { draftsVisibleTo } from "@mailflare/plugin-sdk/host/lib/email/draft-access";
 import { countInboxLabels } from "@mailflare/plugin-sdk/host/lib/labels/service";
-import { activePromotionModes, applyPromotionCounts, buildMessageCounts } from "./utils";
+import { activePromotionModes, applyCategoryCounts, applyPromotionCounts, buildMessageCounts } from "./utils";
 import { loadPromotionModes } from "@mailflare/plugin-sdk/host/lib/promotions/settings";
 import { getMailboxAccessLevel, listAccessibleMailboxIds } from "@mailflare/plugin-sdk/host/lib/mailboxes/access";
 import { scopeUnifiedMailboxes } from "@mailflare/plugin-sdk/host/lib/plugins/host";
@@ -101,6 +101,18 @@ async function getHandler(request: Request) {
 			))
 			.groupBy(messages.mailboxId, messages.read);
 		applyPromotionCounts(counts, promotionRows, new Set(activeIds.filter((id) => modes.get(id) === "separate")));
+		const categoryRows = await db
+			.select({ category: messages.category, read: messages.read, total: count() })
+			.from(messages)
+			.where(and(
+				inArray(messages.mailboxId, activeIds),
+				eq(messages.direction, "inbound"),
+				eq(messages.status, "received"),
+				isNull(messages.folderId),
+				or(isNull(messages.snoozedUntil), lte(messages.snoozedUntil, new Date())),
+			))
+			.groupBy(messages.category, messages.read);
+		applyCategoryCounts(counts, categoryRows);
 	}
 
 	return NextResponse.json({ counts });

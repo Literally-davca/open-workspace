@@ -1,6 +1,8 @@
 import { decodeContactsCsv, isGoogleContactsHeader, parseCsv } from "../contacts/google-csv";
 import { takeoutDrivePath } from "../drive/import-utils";
 import type { ContactSource, DriveRoot, TakeoutScan, TakeoutSource } from "./takeout-data-types";
+import { isKeepNoteShape } from "./takeout-keep-utils";
+import { isTasksExportShape } from "./takeout-tasks-utils";
 import type { ZipEntry } from "./zip-types";
 import { listZipEntries, openZipEntry, readStreamChunks, readZipEntryBytes } from "./zip-utils";
 
@@ -44,6 +46,34 @@ async function isGoogleContactsCsv(file: File, entry: ZipEntry | null): Promise<
 	}
 }
 
+/**
+ * Which product a plain .json file belongs to, by its content: a Tasks export or a Keep note. A file no larger
+ * than the peek is parsed and shape-checked; a larger one is only peeked, so its opening keys decide (a quote
+ * escaped inside a string value does not count as a key).
+ */
+async function sniffJsonKind(file: File, size: number): Promise<"keep" | "tasks" | null> {
+	let text: string;
+	try {
+		text = new TextDecoder().decode(await peek(file, null)).replace(/^\uFEFF/, "");
+	} catch {
+		return null;
+	}
+	if (size <= HEADER_PEEK_BYTES) {
+		let value: unknown;
+		try {
+			value = JSON.parse(text);
+		} catch {
+			return null;
+		}
+		if (isTasksExportShape(value)) return "tasks";
+		return isKeepNoteShape(value) ? "keep" : null;
+	}
+	const key = (name: string) => new RegExp(`(?<!\\\\)"${name}"\\s*:`).test(text);
+	if (/"tasks#/.test(text) || (key("items") && (key("title") || key("status") || key("due") || key("parent"))) || (key("status") && key("title"))) return "tasks";
+	if (key("textContent") || key("listContent") || key("createdTimestampUsec") || key("userEditedTimestampUsec")) return "keep";
+	return null;
+}
+
 /** The product folder of a Takeout entry: `Takeout/<product>` or, in a re-zipped export, the first folder. Null for a top-level file. */
 function driveRootOf(entryName: string): string[] | null {
 	const parts = entryName.split(/[\\/]/).filter((part) => part !== "" && part !== ".");
@@ -55,15 +85,18 @@ const JUNK_NAME = /^(\.DS_Store|Thumbs\.db|desktop\.ini|\._.*)$/i;
 
 /**
  * Finds what the picked files hold: calendars (.ics) and contacts (.vcf, and .csv with a Google contacts header), as
- * plain files or entries of Takeout zips, and the files of the Drive folder (and of other product folders, for the
- * user to choose from). Entries are classified by extension, not folder name, because Takeout folder names are
- * localized; the exception is a folder called `Drive`, whose .ics, .vcf and .csv files are the user's own Drive files
- * and never calendars or contacts. Only the zip directories (and the first bytes of each CSV) are read here. Entry
- * names are labels and Drive item names only; they never become paths.
+ * plain files or entries of Takeout zips, Keep notes and Tasks exports, and the files of the Drive folder (and of
+ * other product folders, for the user to choose from). Entries are classified by extension, not folder name, because
+ * Takeout folder names are localized; the exceptions are a folder called `Drive`, whose files are the user's own
+ * Drive files and never calendars, contacts, notes or tasks, and the `Keep`/`Tasks` folders, whose .json files are
+ * notes and task exports rather than Drive files or sidecars (JSON anywhere else in a zip stays a sidecar). A plain
+ * .json file is classified by its content instead. Only the zip directories (and the first bytes of each CSV and
+ * plain .json) are read here. Entry names are labels and Drive item names only; they never become paths, and an
+ * entry whose name traverses (`..`, absolute) is never a Keep or Tasks source.
  */
 export async function scanTakeoutData(files: File[], options: { maxDriveFiles?: number } = {}): Promise<TakeoutScan> {
 	const maxDriveFiles = options.maxDriveFiles ?? MAX_DRIVE_FILES;
-	const scan: TakeoutScan = { calendars: [], contacts: [], tooLarge: [], ignored: [], unreadable: [], drive: { roots: [], files: [], dirs: [], skipped: { symlinks: 0, encrypted: 0 }, rejected: [], rejectedCount: 0 } };
+	const scan: TakeoutScan = { calendars: [], contacts: [], keep: [], tasks: [], tooLarge: [], ignored: [], unreadable: [], drive: { roots: [], files: [], dirs: [], skipped: { symlinks: 0, encrypted: 0 }, rejected: [], rejectedCount: 0 } };
 	const roots = new Map<string, DriveRoot>();
 	const dirCounts = new Map<string, number>();
 	let count = 0;
@@ -75,6 +108,12 @@ export async function scanTakeoutData(files: File[], options: { maxDriveFiles?: 
 		if (/\.ics$/i.test(name)) add(scan.calendars, {}, file, entry, name, size);
 		else if (/\.vcf$/i.test(name)) add(scan.contacts, { kind: "vcard" } satisfies Pick<ContactSource, "kind">, file, entry, name, size);
 		else if (/\.csv$/i.test(name) && await isGoogleContactsCsv(file, entry)) add(scan.contacts, { kind: "csv" } satisfies Pick<ContactSource, "kind">, file, entry, name, size);
+		// In a zip a .json is classified by its folder (below), never sniffed: sidecars are everywhere.
+		else if (!entry && /\.json$/i.test(name)) {
+			const kind = await sniffJsonKind(file, size);
+			if (!kind) return false;
+			add(kind === "keep" ? scan.keep : scan.tasks, {}, file, entry, name, size);
+		}
 		else return false;
 		return true;
 	};
@@ -121,9 +160,19 @@ export async function scanTakeoutData(files: File[], options: { maxDriveFiles?: 
 					continue;
 				}
 				if (prefix && inDrive) { addDrive(file, entry, prefix); continue; }
-				if (name.startsWith(".") || await classify(file, entry, name, entry.size)) continue;
-				// Mail and JSON sidecars are not Drive files.
-				if (prefix && !/\.(json|mbox)$/i.test(name)) addDrive(file, entry, prefix);
+				if (name.startsWith(".")) continue;
+				// Keep notes are the .json files of a Keep folder (the product folder or a subfolder of one),
+				// and a Tasks export is Tasks.json in a Tasks folder. A traversing or absolute name is neither.
+				const segments = entry.name.split(/[\\/]/).filter((part) => part !== "" && part !== ".");
+				const folders = segments.slice(0, -1).map((part) => part.toLowerCase());
+				const traversing = segments.includes("..") || /^[\\/]/.test(entry.name) || /^[a-z]:/i.test(entry.name);
+				if (!traversing && /\.json$/i.test(name) && folders.includes("keep")) { add(scan.keep, {}, file, entry, name, entry.size); continue; }
+				if (!traversing && name.toLowerCase() === "tasks.json" && folders.includes("tasks")) { add(scan.tasks, {}, file, entry, name, entry.size); continue; }
+				if (await classify(file, entry, name, entry.size)) continue;
+				// Mail and JSON sidecars are not Drive files, and neither is the rest of the Keep/Tasks folders
+				// (note attachments and the like are not imported, so they are not offered as a Drive root).
+				const product = prefix?.at(-1)?.toLowerCase();
+				if (prefix && product !== "keep" && product !== "tasks" && !/\.(json|mbox)$/i.test(name)) addDrive(file, entry, prefix);
 			}
 		} else if (!(await classify(file, null, file.name, file.size))) scan.ignored.push(file.name);
 	}

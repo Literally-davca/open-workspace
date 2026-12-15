@@ -41,11 +41,25 @@ export default function FormBuilderPage() {
 		setLoading(true);
 		setError(null);
 		try {
-			const res = await authFetch(`/api/workspace/forms/${encodeURIComponent(formId)}`);
-			if (!res.ok) throw new Error(`HTTP ${res.status}`);
-			const data = (await res.json()) as { form: WorkspaceForm; responses?: FormResponseItem[] };
-			setForm(data.form);
-			setResponses(data.responses ?? []);
+			// Responses come back paginated; walk every page so the summary
+			// analytics and the CSV export still cover all of them.
+			const pageSize = 500;
+			const allResponses: FormResponseItem[] = [];
+			let loadedForm: WorkspaceForm | null = null;
+			for (let offset = 0; ; offset += pageSize) {
+				const res = await authFetch(`/api/workspace/forms/${encodeURIComponent(formId)}?limit=${pageSize}&offset=${offset}`);
+				if (!res.ok) throw new Error(`HTTP ${res.status}`);
+				const data = (await res.json()) as {
+					form: WorkspaceForm;
+					responses?: FormResponseItem[];
+					hasMoreResponses?: boolean;
+				};
+				loadedForm = data.form;
+				allResponses.push(...(data.responses ?? []));
+				if (!data.hasMoreResponses) break;
+			}
+			setForm(loadedForm);
+			setResponses(allResponses);
 		} catch (err) {
 			setError(err instanceof Error ? err.message : t("forms.errorLoadForm"));
 		} finally {

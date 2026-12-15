@@ -106,3 +106,24 @@ test("an unexpected database error classifies as unclassified instead of losing 
 		assert.deepEqual(await m.classifyInboundCategory(broken, base), { category: null, senderAddress: "news@acme.com" });
 	} finally { console.error = quiet; }
 });
+
+test("decideCategory: social-network senders are Social, even on bulk infrastructure", () => {
+	assert.equal(m.decideCategory({ verdict: marketing, from: "Facebook <notification@facebookmail.com>" }), "social");
+	assert.equal(m.decideCategory({ verdict: none, from: "LinkedIn <invitations@linkedin.com>" }), "social");
+	assert.equal(m.decideCategory({ verdict: marketing, from: "notify@mail.x.com" }), "social");
+	// A lookalike domain is not the social network.
+	assert.equal(m.decideCategory({ verdict: none, from: "x@notfacebook.com" }), null);
+	// Correspondents and overrides still win.
+	assert.equal(m.decideCategory({ verdict: marketing, from: "a@facebook.com", correspondent: true }), null);
+	assert.equal(m.decideCategory({ verdict: marketing, from: "a@facebook.com", override: "inbox" }), null);
+});
+
+test("decideCategory: transactional mail is Updates, plain human mail stays Primary", () => {
+	assert.equal(m.decideCategory({ verdict: marketing, from: "Shop <no-reply@shop.test>", subject: "Your receipt" }), "updates");
+	assert.equal(m.decideCategory({ verdict: none, from: "Bank <alerts@bank.test>", subject: "Výpis z účtu", headers: { "auto-submitted": "auto-generated" } }), "updates");
+	assert.equal(m.decideCategory({ verdict: marketing, from: "E-shop <objednavky@eshop.test>", subject: "Potvrzení objednávky" }), "updates");
+	// A person writing about an invoice is not Updates.
+	assert.equal(m.decideCategory({ verdict: none, from: "Maya <maya@acme.test>", subject: "Invoice attached" }), null);
+	// A newsletter from a notification address without transactional signals stays Promotions.
+	assert.equal(m.decideCategory({ verdict: marketing, from: "News <no-reply@news.test>", subject: "Weekly digest" }), "promotions");
+});

@@ -1,12 +1,43 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { requireUser } from "@/lib/auth/cookies";
+import { hasValidSessionMutationOrigin } from "@/lib/auth/origin";
 import { getEnv } from "@/lib/cloudflare";
 import { readJsonBody } from "@/lib/http/request";
 import { newId } from "@/lib/ids";
 import { isWorkspaceModuleEnabled } from "@/lib/workspace/modules";
 
 const DEFAULT_LIST = "My Tasks";
+/** Per-user ceilings so one account cannot grow the tables without bound. */
+const MAX_TASKS_PER_USER = 10_000;
+const MAX_LISTS_PER_USER = 100;
+
+/** A real calendar date in YYYY-MM-DD form (the regex alone accepts 2026-02-30). */
+function isValidDueDate(value: string): boolean {
+	const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value);
+	if (!match) return false;
+	const [year, month, day] = [Number(match[1]), Number(match[2]), Number(match[3])];
+	const date = new Date(Date.UTC(year, month - 1, day));
+	return date.getUTCFullYear() === year && date.getUTCMonth() === month - 1 && date.getUTCDate() === day;
+}
+
+/**
+ * Where a task links back to: an in-app path or an https URL. Anything else
+ * (javascript:, data:, protocol-relative //host, backslash tricks) would be
+ * rendered as a link href.
+ */
+function isValidSourceUrl(value: string): boolean {
+	if (!value || /[\s\\]/.test(value) || [...value].some((char) => char.charCodeAt(0) < 0x20)) return false;
+	if (value.startsWith("/")) return !value.startsWith("//");
+	try {
+		return new URL(value).protocol === "https:";
+	} catch {
+		return false;
+	}
+}
+
+const dueDateSchema = z.string().refine(isValidDueDate, "Invalid due date").nullable().optional();
+const sourceUrlSchema = z.string().max(500).refine(isValidSourceUrl, "Invalid source URL").nullable().optional();
 
 async function ensureTasksTable(db: D1Database) {
 	await db
@@ -78,10 +109,10 @@ const createTaskSchema = z.object({
 	title: z.string().trim().min(1).max(300),
 	notes: z.string().max(4000).optional(),
 	listName: z.string().trim().min(1).max(80).optional(),
-	dueDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().optional(),
+	dueDate: dueDateSchema,
 	starred: z.boolean().optional(),
 	subtasks: z.array(subtaskSchema).max(100).optional(),
-	sourceUrl: z.string().max(500).nullable().optional(),
+	sourceUrl: sourceUrlSchema,
 });
 
 // Creating a list is a POST without a task title: { createList: "Name" }.
@@ -94,7 +125,7 @@ const updateTaskSchema = z.object({
 	title: z.string().trim().min(1).max(300).optional(),
 	notes: z.string().max(4000).optional(),
 	listName: z.string().trim().min(1).max(80).optional(),
-	dueDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().optional(),
+	dueDate: dueDateSchema,
 	completed: z.boolean().optional(),
 	starred: z.boolean().optional(),
 	subtasks: z.array(subtaskSchema).max(100).optional(),
@@ -177,6 +208,7 @@ export async function GET(request: Request) {
 export async function POST(request: Request) {
 	const auth = await requireTasksUser(request);
 	if (auth.error) return auth.error;
+	if (!hasValidSessionMutationOrigin(request)) return NextResponse.json({ error: "Invalid origin" }, { status: 403 });
 	const { env } = auth;
 	const user = auth.user!;
 	await ensureTasksTable(env.DB);
@@ -196,6 +228,13 @@ export async function POST(request: Request) {
 			.bind(user.id, name)
 			.first<{ id: string }>();
 		if (!existing) {
+			const countRow = await env.DB
+				.prepare(`SELECT COUNT(*) AS total FROM ep_task_lists WHERE user_id = ?`)
+				.bind(user.id)
+				.first<{ total: number }>();
+			if (Number(countRow?.total ?? 0) >= MAX_LISTS_PER_USER) {
+				return NextResponse.json({ error: "Too many task lists" }, { status: 409 });
+			}
 			await env.DB
 				.prepare(`INSERT INTO ep_task_lists (id, user_id, name, created_at) VALUES (?, ?, ?, ?)`)
 				.bind(newId("lst"), user.id, name, Date.now())
@@ -207,6 +246,14 @@ export async function POST(request: Request) {
 	const parsed = createTaskSchema.safeParse(rawBody);
 	if (!parsed.success) {
 		return NextResponse.json({ error: "Invalid task payload" }, { status: 400 });
+	}
+
+	const taskCountRow = await env.DB
+		.prepare(`SELECT COUNT(*) AS total FROM ep_tasks WHERE user_id = ?`)
+		.bind(user.id)
+		.first<{ total: number }>();
+	if (Number(taskCountRow?.total ?? 0) >= MAX_TASKS_PER_USER) {
+		return NextResponse.json({ error: "Too many tasks" }, { status: 409 });
 	}
 
 	const id = newId("tsk");
@@ -256,6 +303,7 @@ export async function POST(request: Request) {
 export async function PUT(request: Request) {
 	const auth = await requireTasksUser(request);
 	if (auth.error) return auth.error;
+	if (!hasValidSessionMutationOrigin(request)) return NextResponse.json({ error: "Invalid origin" }, { status: 403 });
 	const { env } = auth;
 	const user = auth.user!;
 	await ensureTasksTable(env.DB);
@@ -309,6 +357,7 @@ export async function PUT(request: Request) {
 export async function DELETE(request: Request) {
 	const auth = await requireTasksUser(request);
 	if (auth.error) return auth.error;
+	if (!hasValidSessionMutationOrigin(request)) return NextResponse.json({ error: "Invalid origin" }, { status: 403 });
 	const { env } = auth;
 	const user = auth.user!;
 	await ensureTasksTable(env.DB);

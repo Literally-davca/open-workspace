@@ -4,6 +4,7 @@ import { z } from "zod";
 import { getDb } from "@/db";
 import { driveItems, driveShares, users } from "@/db/schema";
 import { requireUser } from "@/lib/auth/cookies";
+import { hasValidSessionMutationOrigin } from "@/lib/auth/origin";
 import { getRolePermissions, resolveWorkspaceRole } from "@/lib/auth/roles";
 import { getEnv } from "@/lib/cloudflare";
 import { createSharedDrive, listSharedDrivesForUser } from "@/lib/drive/shared-drives";
@@ -87,6 +88,9 @@ export async function POST(request: Request) {
 		}
 	} catch {
 		return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+	}
+	if (!hasValidSessionMutationOrigin(request)) {
+		return NextResponse.json({ error: "Invalid origin" }, { status: 403 });
 	}
 
 	let rawBody: unknown;

@@ -1,4 +1,4 @@
-import crypto from "node:crypto";
+import { nanoid } from "nanoid";
 
 type DriveDb = Pick<D1Database, "prepare">;
 
@@ -51,7 +51,8 @@ export async function createSharedDrive(
 	input: { name: string; description?: string | null; quotaBytes?: number | null; createdBy: string },
 ): Promise<SharedDrive> {
 	await ensureSharedDrivesTables(db);
-	const id = `shd_${crypto.randomUUID().replace(/-/g, "").slice(0, 16)}`;
+	// Full nanoid entropy (21 chars); older 16-hex ids keep working, they are opaque strings.
+	const id = `shd_${nanoid()}`;
 	const now = Date.now();
 	await db
 		.prepare(
@@ -157,4 +158,37 @@ export async function deleteSharedDrive(db: DriveDb, driveId: string): Promise<v
 	await ensureSharedDrivesTables(db);
 	await db.prepare(`DELETE FROM ep_shared_drive_members WHERE drive_id = ?`).bind(driveId).run();
 	await db.prepare(`DELETE FROM ep_shared_drives WHERE id = ?`).bind(driveId).run();
+}
+
+/** One shared drive with its members, or null when no such drive exists. */
+export async function getSharedDrive(db: DriveDb, driveId: string): Promise<SharedDrive | null> {
+	await ensureSharedDrivesTables(db);
+	const row = await db
+		.prepare(`SELECT id, name, description, quota_bytes, created_by, created_at FROM ep_shared_drives WHERE id = ? LIMIT 1`)
+		.bind(driveId)
+		.first<{ id: string; name: string; description: string | null; quota_bytes: number | null; created_by: string; created_at: number }>();
+	if (!row) return null;
+	const { results: memberRows } = await db
+		.prepare(`SELECT user_id, role, added_at FROM ep_shared_drive_members WHERE drive_id = ?`)
+		.bind(driveId)
+		.all<{ user_id: string; role: SharedDriveRole; added_at: number }>();
+	return {
+		id: row.id,
+		name: row.name,
+		description: row.description,
+		quotaBytes: row.quota_bytes === null ? null : Number(row.quota_bytes),
+		createdBy: row.created_by,
+		createdAt: Number(row.created_at),
+		members: (memberRows ?? []).map((m) => ({ userId: m.user_id, role: m.role, addedAt: Number(m.added_at) })),
+	};
+}
+
+/**
+ * Who may administer one specific shared drive: a member with the manager role on
+ * that drive, or the primary admin. A workspace-wide manager/admin role alone is
+ * not enough — that was the IDOR.
+ */
+export function canManageSharedDrive(drive: SharedDrive, userId: string, isPrimaryAdmin: boolean): boolean {
+	if (isPrimaryAdmin) return true;
+	return drive.members.some((m) => m.userId === userId && m.role === "manager");
 }

@@ -72,6 +72,7 @@ export function getMessageQueryParams(
 		params.set("status", folder);
 	}
 
+	if (folder === "inbox" && filters?.category) params.set("category", filters.category);
 	if (folderId) params.set("folderId", folderId);
 	if (filters?.labelId) params.set("labelId", filters.labelId);
 	if (mailboxId) params.set("mailboxId", mailboxId);

@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { requireUser } from "@/lib/auth/cookies";
+import { hasValidSessionMutationOrigin } from "@/lib/auth/origin";
 import { getEnv } from "@/lib/cloudflare";
 import { checkGotenbergHealth, convertDocumentWithGotenberg, MAX_CONVERT_FILE_BYTES } from "@/lib/drive/converter";
 import { isFeatureEnabled } from "@/lib/features/ep-features";
@@ -25,6 +26,9 @@ export async function POST(request: Request) {
 		await requireUser(env, request);
 	} catch {
 		return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+	}
+	if (!hasValidSessionMutationOrigin(request)) {
+		return NextResponse.json({ error: "Invalid origin" }, { status: 403 });
 	}
 
 	if (!(await isFeatureEnabled("converter", env))) {

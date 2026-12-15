@@ -21,13 +21,33 @@ export function getCollaboraUrl(env?: CloudflareEnv): string | null {
 	return url || null;
 }
 
-function wopiSecret(env?: CloudflareEnv): Buffer {
-	const raw =
-		readEnv(env, "WOPI_SECRET") ||
-		readEnv(env, "BACKUP_RECOVERY_SECRET") ||
-		readEnv(env, "EP_SETUP_TOKEN") ||
-		"ep-wopi-dev-secret";
+/** Known placeholder values that must never sign real tokens. */
+const KNOWN_WEAK_WOPI_SECRETS = new Set([
+	"ep-wopi-dev-secret",
+	"openworkspace_wopi_secret_change_me",
+	"change-me",
+	"changeme",
+	"secret",
+]);
+
+export const WOPI_MIN_SECRET_LENGTH = 32;
+export const WOPI_TOKEN_TTL_MS = 60 * 60_000;
+/** Upper bound for a PutFile body; also keeps the post-write scan (100 MB cap) able to cover it. */
+export const WOPI_MAX_FILE_BYTES = 100 * 1024 * 1024;
+
+/**
+ * Fail closed: WOPI only works with an explicitly configured, strong WOPI_SECRET.
+ * There is deliberately no fallback to other secrets or a built-in default, so a
+ * deployment that never set one cannot have tokens forged from a public value.
+ */
+function wopiSecret(env?: CloudflareEnv): Buffer | null {
+	const raw = readEnv(env, "WOPI_SECRET");
+	if (raw.length < WOPI_MIN_SECRET_LENGTH || KNOWN_WEAK_WOPI_SECRETS.has(raw.toLowerCase())) return null;
 	return crypto.createHash("sha256").update(`ep-wopi:${raw}`).digest();
+}
+
+export function isWopiConfigured(env?: CloudflareEnv): boolean {
+	return wopiSecret(env) !== null;
 }
 
 function b64url(buf: Uint8Array): string {
@@ -37,26 +57,36 @@ function b64url(buf: Uint8Array): string {
 export function createWopiToken(
 	env: CloudflareEnv | undefined,
 	claims: Omit<WopiTokenClaims, "exp">,
-	ttlMs = 4 * 60 * 60_000,
+	ttlMs = WOPI_TOKEN_TTL_MS,
 ): { token: string; ttl: number } {
+	const secret = wopiSecret(env);
+	if (!secret) throw new Error("WOPI_SECRET is not configured");
 	const exp = Date.now() + ttlMs;
 	const full: WopiTokenClaims = { ...claims, exp };
 	const payload = b64url(Buffer.from(JSON.stringify(full), "utf8"));
-	const sig = b64url(crypto.createHmac("sha256", wopiSecret(env)).update(payload).digest());
+	const sig = b64url(crypto.createHmac("sha256", secret).update(payload).digest());
 	return { token: `${payload}.${sig}`, ttl: exp };
 }
 
 export function verifyWopiToken(env: CloudflareEnv | undefined, token: string | null | undefined): WopiTokenClaims | null {
-	if (!token) return null;
+	const secret = wopiSecret(env);
+	if (!secret || !token) return null;
 	const [payload, sig] = token.split(".");
 	if (!payload || !sig) return null;
-	const expected = b64url(crypto.createHmac("sha256", wopiSecret(env)).update(payload).digest());
+	const expected = b64url(crypto.createHmac("sha256", secret).update(payload).digest());
 	const a = Buffer.from(sig, "utf8");
 	const b = Buffer.from(expected, "utf8");
 	if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) return null;
 	try {
 		const claims = JSON.parse(Buffer.from(payload.replace(/-/g, "+").replace(/_/g, "/"), "base64").toString("utf8")) as WopiTokenClaims;
-		if (!claims.fileId || !claims.userId || claims.exp < Date.now()) return null;
+		if (
+			typeof claims.fileId !== "string" || !claims.fileId ||
+			typeof claims.userId !== "string" || !claims.userId ||
+			typeof claims.filename !== "string" ||
+			typeof claims.userName !== "string" ||
+			typeof claims.canWrite !== "boolean" ||
+			typeof claims.exp !== "number" || !Number.isFinite(claims.exp) || claims.exp < Date.now()
+		) return null;
 		return claims;
 	} catch {
 		return null;

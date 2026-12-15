@@ -8,7 +8,7 @@ type NewMessageNotificationInput = {
 	fromAddr: string;
 	contact: ContactNameSource | null;
 	subject: string | null;
-	category?: "promotions" | null;
+	category?: "social" | "promotions" | "updates" | null;
 };
 
 /**

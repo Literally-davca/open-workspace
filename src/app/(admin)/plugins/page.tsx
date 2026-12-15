@@ -160,7 +160,7 @@ export default function PluginsPage() {
 								<h2 className="text-base font-semibold text-fg">Drive Encryption at Rest (AES-256-GCM)</h2>
 								<p className="mt-0.5 text-xs text-fg-muted">
 									Encrypt newly saved Drive &amp; Docs/Sheets/WebDAV files at rest. Existing unencrypted files remain readable.
-									{!hasCustomKey && " Tip: set DRIVE_ENCRYPTION_KEY in your deployment environment for a dedicated encryption key."}
+									{!hasCustomKey && " Encryption cannot be enabled yet: set a dedicated DRIVE_ENCRYPTION_KEY (at least 32 characters, e.g. openssl rand -hex 32) in your deployment environment and restart the server."}
 								</p>
 							</div>
 							{encSaved && <Badge className="ep-success-pulse">Saved</Badge>}

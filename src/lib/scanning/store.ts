@@ -38,7 +38,12 @@ export function ensureScanTables(db: D1Database): Promise<void> {
 			released_by VARCHAR(191)
 		)`).run();
 		await db.prepare(`CREATE INDEX IF NOT EXISTS ep_scan_results_source_idx ON ep_scan_results (source_id, created_at)`).run().catch(() => undefined);
-	})();
+	})().catch((error) => {
+		// Do not cache a failure forever: a transient DB error must not wedge
+		// every later check (isQuarantined fails closed while this throws).
+		ensured = null;
+		throw error;
+	});
 	return ensured;
 }
 
@@ -161,29 +166,71 @@ export async function scanStats(env: CloudflareEnv): Promise<Record<string, numb
 	return stats;
 }
 
-/** Latest quarantine state for a stored object (Drive item id or attachment id). */
+/**
+ * Pure quarantine semantics, exported for tests: a file is quarantined while
+ * ANY record for it is still in the quarantined state. A newer clean, flagged
+ * or skipped scan never lifts quarantine on its own — only an explicit admin
+ * release (which flips the state to 'released') does.
+ */
+export function isQuarantinedFromRecords(records: readonly { quarantineState: string }[]): boolean {
+	return records.some((record) => record.quarantineState === "quarantined");
+}
+
+/**
+ * Whether a stored object (Drive item id or attachment id) is quarantined.
+ * Fail-closed: if the scan tables cannot be read, the object is treated as
+ * quarantined (callers answer 403) rather than served unscanned.
+ */
 export async function isQuarantined(env: CloudflareEnv, sourceId: string): Promise<boolean> {
 	try {
 		await ensureScanTables(env.DB);
 		const row = await env.DB.prepare(
-			`SELECT quarantine_state FROM ep_scan_results WHERE source_id = ? ORDER BY created_at DESC LIMIT 1`,
+			`SELECT quarantine_state FROM ep_scan_results WHERE source_id = ? AND quarantine_state = 'quarantined' LIMIT 1`,
 		).bind(sourceId).first<{ quarantine_state: string }>();
-		return row?.quarantine_state === "quarantined";
+		return row !== null && row !== undefined;
 	} catch {
-		return false;
+		return true;
 	}
 }
 
+/**
+ * Explicit admin release. Releases every still-quarantined record for the
+ * same object, so one release action frees the file even if a rescan added a
+ * second quarantined record; released_by/released_at keep the audit trail.
+ */
 export async function releaseScanResult(env: CloudflareEnv, id: string, releasedBy: string): Promise<boolean> {
 	await ensureScanTables(env.DB);
-	const result = await env.DB.prepare(
-		`UPDATE ep_scan_results SET quarantine_state = 'released', released_at = ?, released_by = ? WHERE id = ? AND quarantine_state = 'quarantined'`,
-	).bind(Date.now(), releasedBy, id).run();
-	return (result.meta?.changes ?? 0) > 0;
+	const row = await env.DB.prepare(
+		`SELECT source_id FROM ep_scan_results WHERE id = ? AND quarantine_state = 'quarantined' LIMIT 1`,
+	).bind(id).first<{ source_id: string | null }>();
+	if (!row) return false;
+	const now = Date.now();
+	if (row.source_id) {
+		await env.DB.prepare(
+			`UPDATE ep_scan_results SET quarantine_state = 'released', released_at = ?, released_by = ? WHERE source_id = ? AND quarantine_state = 'quarantined'`,
+		).bind(now, releasedBy, row.source_id).run();
+	} else {
+		await env.DB.prepare(
+			`UPDATE ep_scan_results SET quarantine_state = 'released', released_at = ?, released_by = ? WHERE id = ? AND quarantine_state = 'quarantined'`,
+		).bind(now, releasedBy, id).run();
+	}
+	return true;
 }
 
-export async function deleteScanResult(env: CloudflareEnv, id: string): Promise<boolean> {
+export type DeleteScanResultOutcome = "deleted" | "not-found" | "quarantined";
+
+/**
+ * Deleting a scan record must never lift quarantine: a still-quarantined
+ * record cannot be deleted at all (release it first, which is audited). The
+ * state guard is in the DELETE itself so a concurrent quarantine cannot race.
+ */
+export async function deleteScanResult(env: CloudflareEnv, id: string): Promise<DeleteScanResultOutcome> {
 	await ensureScanTables(env.DB);
-	const result = await env.DB.prepare(`DELETE FROM ep_scan_results WHERE id = ?`).bind(id).run();
-	return (result.meta?.changes ?? 0) > 0;
+	const result = await env.DB.prepare(
+		`DELETE FROM ep_scan_results WHERE id = ? AND quarantine_state <> 'quarantined'`,
+	).bind(id).run();
+	if ((result.meta?.changes ?? 0) > 0) return "deleted";
+	const row = await env.DB.prepare(`SELECT quarantine_state FROM ep_scan_results WHERE id = ? LIMIT 1`)
+		.bind(id).first<{ quarantine_state: string }>();
+	return row ? "quarantined" : "not-found";
 }

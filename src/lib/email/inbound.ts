@@ -205,6 +205,7 @@ export async function processInboundMessage(
 		from: fromAddr,
 		headers: payload.headers ?? readHeaderMap(buffer),
 		contactSource: contact?.source,
+		subject: parsed.subject,
 	});
 	let threadId: string;
 	try {

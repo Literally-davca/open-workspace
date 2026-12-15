@@ -1,0 +1,134 @@
+name: Fresh install verification
+
+# Builds the Docker image once, then verifies a fresh Docker Compose install
+# (default env, incl. FEATURE_REGISTRATION_LOCKED=1 — the N-01 regression:
+# /setup must not redirect-loop and the first admin must be creatable while
+# registration stays locked afterwards) plus the optional integrations
+# (Gotenberg PDF export, Collabora proxy, ClamAV scanning, LiveKit) in
+# separate jobs so one failing integration does not mask the others.
+# All checks live in scripts/verify-fresh-install.mjs and can be run locally
+# against any instance; see docs/ci-verification.md.
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: fresh-install-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  EP_SETUP_TOKEN: ci-verify-token
+  APP_URL: http://localhost:3000
+
+jobs:
+  build-image:
+    # Update Mailflare copies .github/workflows into every installation
+    # repository; this keeps the verification from running there.
+    if: github.repository == 'Literally-davca/open-workspace'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: docker/setup-buildx-action@v4
+      - name: Build image
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          tags: open-workspace:ci
+          outputs: type=docker,dest=/tmp/open-workspace-ci.tar
+          cache-from: type=gha,scope=docker-linux-amd64
+          cache-to: type=gha,mode=max,scope=docker-linux-amd64
+      - uses: actions/upload-artifact@v7
+        with:
+          name: open-workspace-ci-image
+          path: /tmp/open-workspace-ci.tar
+          retention-days: 1
+
+  verify:
+    if: github.repository == 'Literally-davca/open-workspace'
+    needs: build-image
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: fresh-install
+            profiles: ""
+            integrations: ""
+          - name: gotenberg-pdf
+            profiles: ""
+            integrations: pdf
+          - name: collabora
+            profiles: "--profile collabora"
+            integrations: collabora
+          - name: clamav
+            profiles: "--profile scanning"
+            integrations: clamav
+          - name: livekit
+            profiles: ""
+            integrations: livekit
+    name: verify (${{ matrix.name }})
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      - uses: actions/download-artifact@v8
+        with:
+          name: open-workspace-ci-image
+          path: /tmp
+      - name: Load image
+        run: docker load --input /tmp/open-workspace-ci.tar
+      - name: Start Compose stack (default env)
+        env:
+          FEATURE_COLLABORA: ${{ matrix.name == 'collabora' && '1' || '0' }}
+        run: |
+          cat > docker-compose.ci.yml <<'YAML'
+          services:
+            open-workspace:
+              image: open-workspace:ci
+              environment:
+                EP_SETUP_TOKEN: ci-verify-token
+          YAML
+          docker compose -f docker-compose.yml -f docker-compose.ci.yml ${{ matrix.profiles }} up -d
+          docker compose -f docker-compose.yml -f docker-compose.ci.yml ${{ matrix.profiles }} ps
+      - name: Wait for ClamAV signatures
+        if: matrix.name == 'clamav'
+        run: |
+          for i in $(seq 1 60); do
+            status=$(docker inspect --format '{{.State.Health.Status}}' "$(docker compose -f docker-compose.yml -f docker-compose.ci.yml --profile scanning ps -q open-workspace-clamav)" 2>/dev/null || echo starting)
+            echo "clamav health: $status"
+            [ "$status" = "healthy" ] && exit 0
+            sleep 10
+          done
+          echo "ClamAV did not become healthy in time" >&2
+          exit 1
+      - name: Run verification
+        run: |
+          node scripts/verify-fresh-install.mjs \
+            --base http://localhost:3000 \
+            --setup-token "$EP_SETUP_TOKEN" \
+            --timeout 240 \
+            ${{ matrix.integrations && format('--integrations {0}', matrix.integrations) || '' }}
+      - name: Collect logs on failure
+        if: failure()
+        run: |
+          mkdir -p ci-artifacts
+          docker compose -f docker-compose.yml -f docker-compose.ci.yml ${{ matrix.profiles }} logs --no-color > ci-artifacts/compose.log 2>&1 || true
+          docker compose -f docker-compose.yml -f docker-compose.ci.yml ${{ matrix.profiles }} ps > ci-artifacts/compose-ps.txt 2>&1 || true
+      - uses: actions/upload-artifact@v7
+        if: failure()
+        with:
+          name: verify-${{ matrix.name }}-logs
+          path: ci-artifacts/
+          retention-days: 7
+      - name: Tear down
+        if: always()
+        run: docker compose -f docker-compose.yml -f docker-compose.ci.yml ${{ matrix.profiles }} down -v || true

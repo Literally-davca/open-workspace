@@ -38,6 +38,8 @@ export function parseSearchQuery(raw: string, timeZone = "UTC"): ParsedSearchQue
 				break;
 			case "category":
 				if (/^promotions?$/i.test(value)) parsed.category = "promotions";
+				else if (/^social$/i.test(value)) parsed.category = "social";
+				else if (/^updates?$/i.test(value)) parsed.category = "updates";
 				else if (/^(primary|inbox)$/i.test(value)) parsed.category = "primary";
 				else return match; // an unknown value stays free text
 				break;

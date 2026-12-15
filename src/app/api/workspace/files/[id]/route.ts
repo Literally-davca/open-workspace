@@ -7,9 +7,12 @@ import { requireUser } from "@/lib/auth/cookies";
 import { getEnv } from "@/lib/cloudflare";
 import { getPublicOrigin } from "@/lib/auth/oidc";
 import { getDriveItem, getDriveRole } from "@/lib/drive/access";
-import { createWopiToken, getCollaboraUrl } from "@/lib/drive/collabora";
+import { createWopiToken, getCollaboraUrl, isWopiConfigured } from "@/lib/drive/collabora";
 import { canEditDrive, driveObjectKey } from "@/lib/drive/utils";
-import { decryptDriveBytes, encryptDriveBytes, getDriveEncryptionPolicy, shouldEncryptDriveForUser } from "@/lib/drive/encryption";
+import { decryptDriveBytes, encryptDriveBytes, getDriveEncryptionPolicy, isDriveEncryptionError, shouldEncryptDriveForUser } from "@/lib/drive/encryption";
+import { hasValidSessionMutationOrigin } from "@/lib/auth/origin";
+import { scanAndRecord } from "@/lib/scanning/service";
+import { isQuarantined } from "@/lib/scanning/store";
 import { recordDriveVersion } from "@/lib/drive/versions";
 import { readJsonBody } from "@/lib/http/request";
 import { classifyDriveFile, createPptxFromSlides, extractSlidesFromPptx, type SlideItem } from "@/lib/workspace/files";
@@ -24,6 +27,9 @@ const slideItemSchema = z.object({
 	bg: z.enum(["dark", "light", "blue", "emerald", "amber", "violet"]),
 	imageUrl: z.string().max(2_000_000).optional(),
 });
+
+/** The editor loads the whole file into memory and returns it as JSON text. */
+const MAX_WORKSPACE_FILE_BYTES = 32 * 1024 * 1024;
 
 const updateFileSchema = z.object({
 	name: z.string().trim().min(1).max(200).optional(),
@@ -50,12 +56,27 @@ export async function GET(request: Request, { params }: Params) {
 	if (!role) {
 		return NextResponse.json({ error: "Forbidden" }, { status: 403 });
 	}
+	if (await isQuarantined(env, item.id)) {
+		return NextResponse.json({ error: "This file is quarantined by the antivirus scan. An administrator can release it in Admin → Scanning." }, { status: 403 });
+	}
+	if (item.size > MAX_WORKSPACE_FILE_BYTES) {
+		return NextResponse.json({ error: "This file is too large to open in the workspace editor; download it from Drive instead." }, { status: 413 });
+	}
 
 	const canWrite = canEditDrive(role);
 	const fileKind = classifyDriveFile(item.name, item.contentType) ?? "doc";
 	const key = item.r2Key ?? driveObjectKey(item.ownerId, item.id);
 	const obj = await env.BUCKET.get(key);
-	const plainBytes = obj ? decryptDriveBytes(new Uint8Array(await obj.arrayBuffer()), env) : null;
+	if (obj && obj.size > MAX_WORKSPACE_FILE_BYTES + 1024) {
+		return NextResponse.json({ error: "This file is too large to open in the workspace editor; download it from Drive instead." }, { status: 413 });
+	}
+	let plainBytes: Uint8Array | null;
+	try {
+		plainBytes = obj ? decryptDriveBytes(new Uint8Array(await obj.arrayBuffer()), env) : null;
+	} catch (error) {
+		if (isDriveEncryptionError(error)) return NextResponse.json({ error: error.message }, { status: 503 });
+		throw error;
+	}
 	const content = fileKind === "slide" ? "" : plainBytes ? new TextDecoder().decode(plainBytes) : "";
 	const slides: SlideItem[] | undefined =
 		fileKind === "slide" ? extractSlidesFromPptx(plainBytes ?? new Uint8Array(), item.name) : undefined;
@@ -74,7 +95,7 @@ export async function GET(request: Request, { params }: Params) {
 			? rawPublicCollabora
 			: publicOrigin;
 	let collaboraUrl: string | null = null;
-	if (collaboraBase) {
+	if (collaboraBase && isWopiConfigured(env)) {
 		const { token } = createWopiToken(env, {
 			fileId: item.id,
 			filename: item.name,
@@ -96,7 +117,7 @@ export async function GET(request: Request, { params }: Params) {
 				parentId: item.parentId,
 				canWrite,
 				updatedAt: item.updatedAt.toISOString(),
-				collaboraEnabled: Boolean(collaboraBase),
+				collaboraEnabled: Boolean(collaboraBase) && isWopiConfigured(env),
 				collaboraUrl,
 			},
 			content,
@@ -114,6 +135,9 @@ export async function PUT(request: Request, { params }: Params) {
 	} catch {
 		return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 	}
+	if (!hasValidSessionMutationOrigin(request)) {
+		return NextResponse.json({ error: "Invalid origin" }, { status: 403 });
+	}
 
 	const { id } = await params;
 	const db = getDb(env);
@@ -124,6 +148,9 @@ export async function PUT(request: Request, { params }: Params) {
 	const role = await getDriveRole(db, user.id, item);
 	if (!canEditDrive(role)) {
 		return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+	}
+	if (await isQuarantined(env, item.id)) {
+		return NextResponse.json({ error: "This file is quarantined by the antivirus scan. An administrator can release it in Admin → Scanning." }, { status: 403 });
 	}
 
 	let rawBody: unknown;
@@ -147,9 +174,24 @@ export async function PUT(request: Request, { params }: Params) {
 		rawBytes = new TextEncoder().encode(parsed.data.content);
 	}
 	if (rawBytes) {
+		// Scan the new content like an upload; a "block" verdict keeps the old
+		// stored version untouched, quarantine/flag are recorded for the item.
+		const scan = await scanAndRecord(env, {
+			source: "drive-upload", sourceId: item.id, ownerId: item.ownerId,
+			filename: nextName, contentType: item.contentType ?? undefined, bytes: rawBytes,
+		}).catch(() => null);
+		if (scan?.actionTaken === "block") {
+			return NextResponse.json({ error: "This content was blocked by the antivirus scan.", scan: { verdict: scan.verdict, detail: scan.detail } }, { status: 422 });
+		}
 		const key = item.r2Key ?? driveObjectKey(item.ownerId, item.id);
-		const encPolicy = await getDriveEncryptionPolicy(env.DB);
-		const storedBytes = shouldEncryptDriveForUser(encPolicy, item.ownerId) ? encryptDriveBytes(rawBytes, env) : rawBytes;
+		let storedBytes: Uint8Array;
+		try {
+			const encPolicy = await getDriveEncryptionPolicy(env.DB, { forWrite: true });
+			storedBytes = shouldEncryptDriveForUser(encPolicy, item.ownerId) ? encryptDriveBytes(rawBytes, env) : rawBytes;
+		} catch (error) {
+			if (isDriveEncryptionError(error)) return NextResponse.json({ error: error.message }, { status: 503 });
+			throw error;
+		}
 		await env.BUCKET.put(key, storedBytes, { httpMetadata: { contentType: item.contentType } });
 		nextSize = rawBytes.byteLength;
 		await recordDriveVersion(env.DB, env.BUCKET, {

@@ -6,7 +6,7 @@ import { users } from "@/db/schema";
 import { assertPrimaryAdmin } from "@/lib/auth/admin";
 import { requireUser } from "@/lib/auth/cookies";
 import { getEnv } from "@/lib/cloudflare";
-import { getDriveEncryptionPolicy, saveDriveEncryptionPolicy } from "@/lib/drive/encryption";
+import { driveEncryptionKeyProblem, getDriveEncryptionPolicy, hasStrongDriveEncryptionKey, saveDriveEncryptionPolicy } from "@/lib/drive/encryption";
 import { readJsonBody } from "@/lib/http/request";
 
 const updateEncryptionSchema = z.object({
@@ -31,7 +31,8 @@ export async function GET(request: Request) {
 	return NextResponse.json(
 		{
 			policy,
-			hasCustomKey: Boolean(process.env.DRIVE_ENCRYPTION_KEY?.trim()),
+			hasCustomKey: hasStrongDriveEncryptionKey(env),
+			keyProblem: driveEncryptionKeyProblem(env),
 			users: userRows,
 		},
 		{ headers: { "Cache-Control": "no-store" } },
@@ -53,6 +54,14 @@ export async function PUT(request: Request) {
 	}
 	const parsed = updateEncryptionSchema.safeParse(raw);
 	if (!parsed.success) return NextResponse.json({ error: "Invalid encryption policy" }, { status: 400 });
+
+	// Fail closed: never enable a policy the server cannot actually encrypt
+	// with (missing/empty/short/placeholder DRIVE_ENCRYPTION_KEY). Turning
+	// encryption off is always allowed.
+	if (parsed.data.mode !== "off") {
+		const problem = driveEncryptionKeyProblem(env);
+		if (problem) return NextResponse.json({ error: problem }, { status: 400 });
+	}
 
 	const policy = await saveDriveEncryptionPolicy(env.DB, {
 		mode: parsed.data.mode,

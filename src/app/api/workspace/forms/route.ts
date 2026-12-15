@@ -1,11 +1,12 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { requireUser } from "@/lib/auth/cookies";
+import { hasValidSessionMutationOrigin } from "@/lib/auth/origin";
 import { getEnv } from "@/lib/cloudflare";
 import { readJsonBody } from "@/lib/http/request";
 import { newId } from "@/lib/ids";
 import { getRequestLocale } from "@/lib/i18n/server";
-import { ensureFormsTables, FORM_TEMPLATES, localizeFormTemplate, type FormField } from "@/lib/workspace/forms";
+import { ensureFormsTables, FORM_TEMPLATES, hasDuplicateFieldIds, isValidThemeColor, localizeFormTemplate, type FormField } from "@/lib/workspace/forms";
 import { isWorkspaceModuleEnabled } from "@/lib/workspace/modules";
 
 const fieldSchema = z.object({
@@ -22,8 +23,8 @@ const createFormSchema = z.object({
 	title: z.string().trim().min(1).max(200).optional(),
 	description: z.string().max(2000).optional(),
 	templateId: z.string().optional(),
-	fields: z.array(fieldSchema).max(100).optional(),
-	themeColor: z.string().max(32).optional(),
+	fields: z.array(fieldSchema).max(100).refine((fields) => !hasDuplicateFieldIds(fields), "Duplicate field id").optional(),
+	themeColor: z.string().refine(isValidThemeColor, "Invalid theme color").optional(),
 });
 
 export async function GET(request: Request) {
@@ -88,6 +89,7 @@ export async function POST(request: Request) {
 	} catch {
 		return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 	}
+	if (!hasValidSessionMutationOrigin(request)) return NextResponse.json({ error: "Invalid origin" }, { status: 403 });
 
 	let raw: unknown;
 	try {

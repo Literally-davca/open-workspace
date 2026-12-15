@@ -7,13 +7,24 @@ import { driveObjectKey, normalizeDriveName } from "@mailflare/plugin-sdk/host/l
 import { getDriveStorageLimit, getDriveStorageUsed } from "@mailflare/plugin-sdk/host/lib/drive/storage";
 import type { DriveItemParams } from "../types";
 import { appGate } from "@mailflare/plugin-sdk/host/lib/apps/gate";
+import {
+	decryptDriveBytes, DRIVE_ENCRYPTION_TRANSFORM_MAX_BYTES, encryptDriveBytes,
+	getDriveEncryptionPolicy, hasEncryptedDriveMagic, isDriveEncryptionError, shouldEncryptDriveForUser,
+} from "@mailflare/plugin-sdk/host/lib/drive/encryption";
+import { isQuarantined } from "@mailflare/plugin-sdk/host/lib/scanning/store";
 
 /**
  * Makes a copy of a file in the caller's own Drive (same folder for their own files, My Drive root
  * for files shared with them). Anyone who may open the file may copy it, like downloading it.
- * The stored object is copied byte for byte to a new key: an EPENC1 payload is self-contained
- * (magic + IV + tag, one server-wide key), so the copy decrypts exactly like the original, and
- * later edits to either file never touch the other. Shares, comments and versions are not copied.
+ * Normally the stored object is copied byte for byte to a new key: an EPENC1 payload is
+ * self-contained (magic + IV + tag, one server-wide key), so the copy decrypts exactly like
+ * the original, and later edits to either file never touch the other. When the caller's
+ * encryption policy requires encryption, the copy is instead (re-)encrypted with the current
+ * dedicated key — a plaintext (or legacy-key) source must not stay plaintext/weak in the
+ * caller's Drive. That transform buffers the file, so above
+ * DRIVE_ENCRYPTION_TRANSFORM_MAX_BYTES an already-encrypted source is copied byte for byte
+ * and a plaintext source is refused (413) rather than stored against policy.
+ * Quarantined files cannot be copied at all. Shares, comments and versions are not copied.
  */
 async function postHandler(request: Request, { params }: DriveItemParams) {
 	const { id } = await params;
@@ -24,6 +35,9 @@ async function postHandler(request: Request, { params }: DriveItemParams) {
 	const role = item ? await getDriveRole(db, user.id, item) : null;
 	if (!item || !role) return NextResponse.json({ error: "Not found" }, { status: 404 });
 	if (item.kind !== "file" || item.uploadId) return NextResponse.json({ error: "Only files can be copied" }, { status: 400 });
+	if (await isQuarantined(env, item.id)) {
+		return NextResponse.json({ error: "This file is quarantined by the antivirus scan and cannot be copied. An administrator can release it in Admin → Scanning." }, { status: 403 });
+	}
 
 	const limit = await getDriveStorageLimit(env);
 	if (limit !== null && (await getDriveStorageUsed(db, user.id)) + item.size > limit) {
@@ -44,9 +58,33 @@ async function postHandler(request: Request, { params }: DriveItemParams) {
 	const object = await env.BUCKET.get(sourceKey);
 	if (!object) return NextResponse.json({ error: "File not found" }, { status: 404 });
 
+	let copyBody: ReadableStream | Uint8Array = object.body;
+	try {
+		const encPolicy = await getDriveEncryptionPolicy(env.DB, { forWrite: true });
+		if (shouldEncryptDriveForUser(encPolicy, user.id)) {
+			if (object.size <= DRIVE_ENCRYPTION_TRANSFORM_MAX_BYTES + 1024) {
+				const raw = new Uint8Array(await object.arrayBuffer());
+				const plain = hasEncryptedDriveMagic(raw) ? decryptDriveBytes(raw, env) : raw;
+				copyBody = encryptDriveBytes(plain, env);
+			} else {
+				const head = await env.BUCKET.get(sourceKey, { range: { offset: 0, length: 6 } });
+				const headBytes = head ? new Uint8Array(await head.arrayBuffer()) : new Uint8Array();
+				if (!hasEncryptedDriveMagic(headBytes)) {
+					return NextResponse.json({
+						error: "This file is too large to encrypt while copying and your account requires Drive encryption, so the copy was refused instead of storing it unencrypted. Download it and upload it again, or ask an administrator.",
+					}, { status: 413 });
+				}
+				// Already encrypted: byte-for-byte copy keeps it encrypted.
+			}
+		}
+	} catch (error) {
+		if (isDriveEncryptionError(error)) return NextResponse.json({ error: error.message }, { status: 503 });
+		throw error;
+	}
+
 	const copyId = newId("drv");
 	const key = driveObjectKey(user.id, copyId);
-	await env.BUCKET.put(key, object.body, { httpMetadata: { contentType: item.contentType } });
+	await env.BUCKET.put(key, copyBody, { httpMetadata: { contentType: item.contentType } });
 	const now = new Date();
 	const row: typeof driveItems.$inferSelect = {
 		id: copyId, ownerId: user.id, parentId, kind: "file", name, r2Key: key, size: item.size,

@@ -1,10 +1,15 @@
 import { and, eq, isNull } from "drizzle-orm";
 import { getDb } from "@/db";
 import { driveItems, users } from "@/db/schema";
-import { verifyPassword } from "@/lib/auth/password";
+import { getClientIp } from "@/lib/auth/client-ip";
+import { hasPasswordHash, verifyPassword } from "@/lib/auth/password";
 import { getUserFromSession } from "@/lib/auth/session";
-import { driveObjectKey } from "@/lib/drive/utils";
-import { decryptDriveBytes, encryptDriveBytes, getDriveEncryptionPolicy, shouldEncryptDriveForUser } from "@/lib/drive/encryption";
+import { isFeatureEnabled } from "@/lib/features/ep-features";
+import { getInlineContentType, getMimeEssence } from "@/lib/http/content-type";
+import { driveObjectKey, driveContentDisposition, normalizeDriveName, DRIVE_MAX_DEPTH, DRIVE_PART_BYTES } from "@/lib/drive/utils";
+import { decryptDriveBytes, encryptDriveBytes, getDriveEncryptionPolicy, isDriveEncryptionError, shouldEncryptDriveForUser } from "@/lib/drive/encryption";
+import { getDriveStorageLimit, getDriveStorageUsed } from "@/lib/drive/storage";
+import { isWorkspaceModuleEnabled } from "@/lib/workspace/modules";
 import { scanAndRecord } from "@/lib/scanning/service";
 import { isQuarantined } from "@/lib/scanning/store";
 import { recordDriveVersion } from "@/lib/drive/versions";
@@ -12,6 +17,16 @@ import { newId } from "@/lib/ids";
 
 const WEBDAV_PREFIX = "/webdav";
 const ALLOW_METHODS = "OPTIONS, PROPFIND, GET, HEAD, PUT, MKCOL, DELETE";
+
+/**
+ * A PUT body is buffered whole (scan + optional encryption), so cap it at one
+ * Drive upload part instead of letting a client exhaust the isolate's memory.
+ * Larger files go through the chunked Drive upload.
+ */
+export const WEBDAV_MAX_PUT_BYTES = DRIVE_PART_BYTES;
+
+/** Compared against when the account does not exist or has no password, so the response time does not reveal which. */
+const DUMMY_PASSWORD_HASH = "$2b$12$u8nZOHwqAvgsgD4L3vIyqOgjOQAiuMSXb50iYYqJ/6bzYaCicIX5C";
 
 export function isDriveWebDavPath(pathname: string): boolean {
 	return pathname === WEBDAV_PREFIX || pathname.startsWith(`${WEBDAV_PREFIX}/`);
@@ -35,7 +50,100 @@ function unauthorized(): Response {
 	});
 }
 
-async function authenticateBasic(env: CloudflareEnv, request: Request): Promise<{ id: string; email: string } | null> {
+/**
+ * Headers for serving a stored file over WebDAV. The stored content type is
+ * uploader-controlled, so only the inline whitelist may render on this origin;
+ * everything else (HTML, SVG, …) downloads as octet-stream. nosniff plus a
+ * sandbox CSP keep even a whitelisted type from being reinterpreted as script.
+ */
+export function webDavFileHeaders(name: string, contentType: string | null | undefined, size: number, updatedAt: Date): Record<string, string> {
+	const inlineType = getInlineContentType(contentType);
+	return {
+		"Content-Type": inlineType ?? "application/octet-stream",
+		"Content-Length": String(size),
+		"Content-Disposition": driveContentDisposition(name, inlineType !== null),
+		"Content-Security-Policy": "default-src 'none'; sandbox",
+		"X-Content-Type-Options": "nosniff",
+		"Cache-Control": "private, no-store",
+		"Last-Modified": updatedAt.toUTCString(),
+	};
+}
+
+/**
+ * Path segments below /webdav, normalized the same way Drive names are stored,
+ * or null for a malformed escape, a name that normalizes away (".", "..",
+ * separators only) or an over-deep path. Normalizing here means a segment
+ * like "a%2Fb" can never address anything but the single name "a b".
+ */
+export function parseWebDavSegments(pathname: string): string[] | null {
+	const rest = pathname.slice(WEBDAV_PREFIX.length);
+	const raw = rest.split("/").filter(Boolean);
+	if (raw.length > DRIVE_MAX_DEPTH + 1) return null;
+	const segments: string[] = [];
+	for (const part of raw) {
+		let decoded: string;
+		try {
+			decoded = decodeURIComponent(part);
+		} catch {
+			return null;
+		}
+		const name = normalizeDriveName(decoded);
+		if (!name) return null;
+		segments.push(name);
+	}
+	return segments;
+}
+
+/**
+ * Credentials this isolate verified recently. A syncing WebDAV client sends
+ * Basic auth on every request; only unverified credentials are guesses and
+ * spend the per-IP budget, exactly like app passwords (allowAppPasswordGuess).
+ */
+const AUTH_CACHE_TTL_MS = 120_000;
+const AUTH_CACHE_MAX = 200;
+const verifiedCredentials = new Map<string, number>();
+
+async function credentialDigest(email: string, password: string): Promise<string> {
+	const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(`${email}\0${password}`));
+	return [...new Uint8Array(digest)].map((byte) => byte.toString(16).padStart(2, "0")).join("");
+}
+
+function rememberVerified(digest: string): void {
+	if (verifiedCredentials.size >= AUTH_CACHE_MAX && !verifiedCredentials.has(digest)) {
+		const oldest = verifiedCredentials.keys().next().value;
+		if (oldest !== undefined) verifiedCredentials.delete(oldest);
+	}
+	verifiedCredentials.delete(digest);
+	verifiedCredentials.set(digest, Date.now() + AUTH_CACHE_TTL_MS);
+}
+
+function wasVerifiedRecently(digest: string): boolean {
+	const expiresAt = verifiedCredentials.get(digest);
+	if (expiresAt === undefined) return false;
+	if (expiresAt <= Date.now()) {
+		verifiedCredentials.delete(digest);
+		return false;
+	}
+	return true;
+}
+
+/** Spend one guess from the login limiter under a WebDAV-only key, so guessing here cannot lock out web sign-in. */
+async function allowWebDavAuthGuess(env: CloudflareEnv, request: Request): Promise<boolean> {
+	if (!env.LOGIN_RATE_LIMIT) return true;
+	try {
+		return (await env.LOGIN_RATE_LIMIT.limit({ key: `webdav:${getClientIp(request) ?? "unknown"}` })).success;
+	} catch (error) {
+		console.warn("WebDAV rate limiter unavailable", error);
+		return true;
+	}
+}
+
+type WebDavUser = { id: string; email: string; driveEnabled: boolean };
+
+async function authenticateBasic(
+	env: CloudflareEnv,
+	request: Request,
+): Promise<WebDavUser | "throttled" | null> {
 	const auth = request.headers.get("authorization");
 	if (!auth || !auth.toLowerCase().startsWith("basic ")) return null;
 	let decoded: string;
@@ -50,30 +158,29 @@ async function authenticateBasic(env: CloudflareEnv, request: Request): Promise<
 	const password = decoded.slice(colon + 1);
 	if (!email || !password) return null;
 
+	const digest = await credentialDigest(email, password);
+	if (!wasVerifiedRecently(digest) && !(await allowWebDavAuthGuess(env, request))) return "throttled";
+
 	const db = getDb(env);
 	const [user] = await db
-		.select({ id: users.id, email: users.email, passwordHash: users.passwordHash, disabled: users.disabled, deletedAt: users.deletedAt })
+		.select({ id: users.id, email: users.email, passwordHash: users.passwordHash, disabled: users.disabled, deletedAt: users.deletedAt, driveEnabled: users.driveEnabled })
 		.from(users)
 		.where(eq(users.email, email))
 		.limit(1);
+	// Always pay the bcrypt cost, even for a missing or passwordless account.
+	const passwordOk = verifyPassword(password, hasPasswordHash(user?.passwordHash) ? user.passwordHash : DUMMY_PASSWORD_HASH);
 	if (!user || user.disabled || user.deletedAt) return null;
-	if (verifyPassword(password, user.passwordHash)) {
-		return { id: user.id, email: user.email };
+	if (passwordOk) {
+		rememberVerified(digest);
+		return { id: user.id, email: user.email, driveEnabled: user.driveEnabled };
 	}
 	// Also accept revocable Desktop / session tokens (enables WebDAV mount for OIDC SSO & Passkey users).
 	const tokenUser = await getUserFromSession(env, password);
 	if (tokenUser && tokenUser.id === user.id && !tokenUser.disabled && !tokenUser.deletedAt) {
-		return { id: user.id, email: user.email };
+		rememberVerified(digest);
+		return { id: user.id, email: user.email, driveEnabled: user.driveEnabled };
 	}
 	return null;
-}
-
-function parseSegments(pathname: string): string[] {
-	const rest = pathname.slice(WEBDAV_PREFIX.length);
-	return rest
-		.split("/")
-		.filter(Boolean)
-		.map((s) => decodeURIComponent(s));
 }
 
 function propXml(href: string, entry: { isCollection: boolean; displayName: string; size?: number; contentType?: string; updatedAt: Date }): string {
@@ -83,7 +190,38 @@ function propXml(href: string, entry: { isCollection: boolean; displayName: stri
 	return `<D:response><D:href>${escapeXml(href)}</D:href><D:propstat><D:prop>${typeXml}<D:displayname>${escapeXml(entry.displayName)}</D:displayname>${sizeXml}${ctXml}<D:getlastmodified>${entry.updatedAt.toUTCString()}</D:getlastmodified></D:prop><D:status>HTTP/1.1 200 OK</D:status></D:propstat></D:response>`;
 }
 
+/** Read a PUT body with a hard cap, so an oversized upload is refused while streaming instead of after buffering it whole. */
+async function readBodyWithLimit(request: Request, limit: number): Promise<Uint8Array | null> {
+	const declared = Number(request.headers.get("content-length"));
+	if (Number.isFinite(declared) && declared > limit) return null;
+	if (!request.body) return new Uint8Array();
+	const reader = request.body.getReader();
+	const chunks: Uint8Array[] = [];
+	let total = 0;
+	for (;;) {
+		const { done, value } = await reader.read();
+		if (done) break;
+		total += value.byteLength;
+		if (total > limit) {
+			await reader.cancel().catch(() => {});
+			return null;
+		}
+		chunks.push(value);
+	}
+	const bytes = new Uint8Array(total);
+	let offset = 0;
+	for (const chunk of chunks) {
+		bytes.set(chunk, offset);
+		offset += chunk.byteLength;
+	}
+	return bytes;
+}
+
 export async function handleDriveWebDavRequest(request: Request, env: CloudflareEnv): Promise<Response> {
+	// Feature and module gates answer as if WebDAV did not exist, like the DAV switches.
+	if (!(await isFeatureEnabled("webdav", env))) return new Response("Not Found", { status: 404 });
+	if (!(await isWorkspaceModuleEnabled(env.DB, "drive"))) return new Response("Not Found", { status: 404 });
+
 	if (request.method === "OPTIONS") {
 		return new Response(null, {
 			status: 204,
@@ -96,10 +234,13 @@ export async function handleDriveWebDavRequest(request: Request, env: Cloudflare
 	}
 
 	const user = await authenticateBasic(env, request);
+	if (user === "throttled") return new Response("Too many attempts", { status: 429, headers: { "Retry-After": "60" } });
 	if (!user) return unauthorized();
+	if (!user.driveEnabled) return new Response("Drive is turned off for this account", { status: 403 });
 
 	const url = new URL(request.url);
-	const segments = parseSegments(url.pathname);
+	const segments = parseWebDavSegments(url.pathname);
+	if (!segments) return new Response("Bad Request", { status: 400 });
 	const db = getDb(env);
 
 	// Resolve path segments under user's Drive items.
@@ -177,7 +318,7 @@ export async function handleDriveWebDavRequest(request: Request, env: Cloudflare
 		const xml = `<?xml version="1.0" encoding="utf-8"?><D:multistatus xmlns:D="DAV:">${responses.join("")}</D:multistatus>`;
 		return new Response(xml, {
 			status: 207,
-			headers: { "Content-Type": "application/xml; charset=utf-8" },
+			headers: { "Content-Type": "application/xml; charset=utf-8", "Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff" },
 		});
 	}
 
@@ -187,14 +328,16 @@ export async function handleDriveWebDavRequest(request: Request, env: Cloudflare
 		const key = currentItem.r2Key ?? driveObjectKey(currentItem.ownerId, currentItem.id);
 		const obj = await env.BUCKET.get(key);
 		if (!obj) return new Response("Not Found", { status: 404 });
-		const plain = request.method === "HEAD" ? null : decryptDriveBytes(new Uint8Array(await obj.arrayBuffer()), env);
+		let plain: Uint8Array | null;
+		try {
+			plain = request.method === "HEAD" ? null : decryptDriveBytes(new Uint8Array(await obj.arrayBuffer()), env);
+		} catch (error) {
+			if (isDriveEncryptionError(error)) return new Response(error.message, { status: 503 });
+			throw error;
+		}
 		return new Response(plain ? Buffer.from(plain) : null, {
 			status: 200,
-			headers: {
-				"Content-Type": currentItem.contentType || "application/octet-stream",
-				"Content-Length": String(plain ? plain.byteLength : currentItem.size),
-				"Last-Modified": currentItem.updatedAt.toUTCString(),
-			},
+			headers: webDavFileHeaders(currentItem.name, currentItem.contentType, plain ? plain.byteLength : currentItem.size, currentItem.updatedAt),
 		});
 	}
 
@@ -222,16 +365,36 @@ export async function handleDriveWebDavRequest(request: Request, env: Cloudflare
 		if (segments.length === 0 || missingParent) return new Response("Conflict", { status: 409 });
 		if (currentItem?.kind === "folder") return new Response("Method Not Allowed", { status: 405 });
 		const name = segments[segments.length - 1];
-		const rawBytes = new Uint8Array(await request.arrayBuffer());
+		const rawBytes = await readBodyWithLimit(request, WEBDAV_MAX_PUT_BYTES);
+		if (!rawBytes) return new Response("Payload Too Large", { status: 413 });
+
+		// The per-user Drive cap, when the admin set one. Replacing a file only
+		// spends the growth; size is the plaintext length on both paths below.
+		const storageLimit = await getDriveStorageLimit(env);
+		if (storageLimit !== null) {
+			const used = await getDriveStorageUsed(db, user.id);
+			if (used - (currentItem?.size ?? 0) + rawBytes.byteLength > storageLimit) {
+				return new Response("Insufficient Storage", { status: 507 });
+			}
+		}
+
 		let pendingItemId: string | null = null;
 		const scan = await scanAndRecord(env, {
 			source: "drive-upload", sourceId: currentItem?.id ?? (pendingItemId ??= newId("drv")), ownerId: user.id,
 			filename: name, bytes: rawBytes,
 		}).catch(() => null);
 		if (scan?.actionTaken === "block") return new Response("Blocked by the antivirus scan", { status: 403 });
-		const encPolicy = await getDriveEncryptionPolicy(env.DB);
-		const bytes = shouldEncryptDriveForUser(encPolicy, user.id) ? encryptDriveBytes(rawBytes, env) : rawBytes;
-		const contentType = request.headers.get("content-type") || currentItem?.contentType || "application/octet-stream";
+		let bytes: Uint8Array;
+		try {
+			const encPolicy = await getDriveEncryptionPolicy(env.DB, { forWrite: true });
+			bytes = shouldEncryptDriveForUser(encPolicy, user.id) ? encryptDriveBytes(rawBytes, env) : rawBytes;
+		} catch (error) {
+			if (isDriveEncryptionError(error)) return new Response(error.message, { status: 503 });
+			throw error;
+		}
+		// Store only the parsed essence: the header is uploader-controlled and is
+		// echoed back on download and in PROPFIND.
+		const contentType = getMimeEssence(request.headers.get("content-type")) ?? getMimeEssence(currentItem?.contentType) ?? "application/octet-stream";
 		const now = new Date();
 
 		if (currentItem) {
@@ -261,7 +424,9 @@ export async function handleDriveWebDavRequest(request: Request, env: Cloudflare
 			kind: "file",
 			name,
 			r2Key: key,
-			size: bytes.byteLength,
+			// Plaintext length, like the update path; the stored object may carry
+			// 34 bytes of encryption overhead that are not the file's size.
+			size: rawBytes.byteLength,
 			contentType,
 			createdAt: now,
 			updatedAt: now,

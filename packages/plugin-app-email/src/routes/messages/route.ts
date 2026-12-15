@@ -25,7 +25,7 @@ import { labelsForRows } from "@mailflare/plugin-sdk/host/lib/labels/service";
 import { isMissingTableError } from "@mailflare/plugin-sdk/host/lib/database-errors";
 import { parseLimit, parseOffset } from "@mailflare/plugin-sdk/host/lib/api/query-params";
 import { draftsVisibleTo } from "@mailflare/plugin-sdk/host/lib/email/draft-access";
-import { categoryScopeCondition } from "@mailflare/plugin-sdk/host/lib/promotions/settings";
+import { categoryScopeCondition, inboxCategoryCondition, type InboxCategoryView } from "@mailflare/plugin-sdk/host/lib/promotions/settings";
 import { appGate } from "@mailflare/plugin-sdk/host/lib/apps/gate";
 
 async function getHandler(request: Request) {
@@ -54,8 +54,9 @@ async function getHandler(request: Request) {
 	// that matches the filter. Drafts are never grouped.
 	const groupByThread = url.searchParams.get("group") === "thread" && status !== "draft";
 
-	if (category && (category !== "promotions" || status !== "received" || folderId)) {
-		return NextResponse.json({ error: "category=promotions needs status=received and no folderId" }, { status: 400 });
+	const categoryView = category as InboxCategoryView | null;
+	if (category && (!["primary", "social", "promotions", "updates"].includes(category) || status !== "received" || folderId)) {
+		return NextResponse.json({ error: "category needs primary, social, promotions or updates with status=received and no folderId" }, { status: 400 });
 	}
 
 	const db = getDb(env);
@@ -100,8 +101,12 @@ async function getHandler(request: Request) {
 	if (status === "received" && !folderId) {
 		conditions.push(isNull(messages.folderId));
 		conditions.push(or(isNull(messages.snoozedUntil), lte(messages.snoozedUntil, new Date()))!);
-		// Promotions is its own view, only for mailboxes that turned it on; the Inbox hides what `separate` mailboxes moved there.
-		const hidden = await categoryScopeCondition(db, mailboxId ? [mailboxId] : accessibleMailboxIds, category ? "promotions" : "inbox");
+		// A category tab lists that category of mailboxes that turned categories on; without
+		// one, the Inbox hides what `separate` mailboxes moved to Promotions.
+		const scope = mailboxId ? [mailboxId] : accessibleMailboxIds;
+		const hidden = categoryView
+			? await inboxCategoryCondition(db, scope, categoryView)
+			: await categoryScopeCondition(db, scope, "inbox");
 		if (hidden) conditions.push(hidden);
 	}
 	if (starred === "true") {

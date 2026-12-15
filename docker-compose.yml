@@ -17,6 +17,10 @@ services:
       SMTP_INBOUND_PORT: "${SMTP_INBOUND_PORT:-2525}"
       GOTENBERG_URL: "http://open-workspace-gotenberg:3000"
       NODE_OPTIONS: "${NODE_OPTIONS:---max-old-space-size=384}"
+      # Required to enable Drive encryption at rest (Admin -> Plugins): a dedicated
+      # random key of at least 32 characters (openssl rand -hex 32), set in .env.
+      # Empty/short = encryption cannot be enabled and encrypted writes are refused
+      # (fail closed); it never falls back to a known/default key.
       DRIVE_ENCRYPTION_KEY: "${DRIVE_ENCRYPTION_KEY:-}"
       CLAMAV_HOST: "${CLAMAV_HOST:-open-workspace-clamav}"
       CLAMAV_PORT: "${CLAMAV_PORT:-3310}"
@@ -24,7 +28,9 @@ services:
       FEATURE_COLLABORA: "${FEATURE_COLLABORA:-0}"
       COLLABORA_URL: "${COLLABORA_URL:-http://open-workspace-collabora:9980}"
       COLLABORA_PUBLIC_URL: "${COLLABORA_PUBLIC_URL:-}"
-      WOPI_SECRET: "${WOPI_SECRET:-openworkspace_wopi_secret_change_me}"
+      # Required for Collabora/WOPI: set a random value of at least 32 characters.
+      # Left empty, WOPI stays disabled (fail closed) instead of using a known default.
+      WOPI_SECRET: "${WOPI_SECRET:-}"
       LIVEKIT_INTERNAL_URL: "${LIVEKIT_INTERNAL_URL:-http://open-workspace-livekit:7880}"
       LIVEKIT_URL: "${LIVEKIT_URL:-}"
       LIVEKIT_API_KEY: "${LIVEKIT_API_KEY:-devkey}"

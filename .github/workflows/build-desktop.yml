@@ -1,17 +1,28 @@
 name: Build Desktop App
 
+# Release model:
+# - Push to main touching desktop/** (or manual dispatch) publishes the
+#   rolling "desktop-latest" release the in-app self-updater reads.
+# - A "desktop-vX.Y.Z" tag publishes a versioned release; the tag version
+#   must match desktop/Cargo.toml or the build fails before publishing.
+# - The publish job needs every platform build, so a failed platform can
+#   never produce a half-populated release.
+
 on:
   workflow_dispatch:
   push:
     branches: [main]
+    tags: ["desktop-v*"]
     paths:
       - "desktop/**"
       - ".github/workflows/build-desktop.yml"
-  release:
-    types: [published]
 
 permissions:
-  contents: write
+  contents: read
+
+concurrency:
+  group: desktop-release
+  cancel-in-progress: false
 
 jobs:
   build:
@@ -29,9 +40,26 @@ jobs:
             artifact_path: OpenWorkspaceDesktop-arm64.dmg
           - os: ubuntu-24.04
             artifact_name: linux-installer
-            artifact_path: open-workspace-desktop_0.1.0_amd64.deb
+            artifact_path: open-workspace-desktop_amd64.deb
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Resolve version
+        id: version
+        shell: bash
+        run: |
+          VERSION=$(grep -m1 '^version' desktop/Cargo.toml | sed -E 's/.*"([^"]+)".*/\1/')
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "Desktop version: $VERSION"
+          if [[ "$GITHUB_REF" == refs/tags/desktop-v* ]]; then
+            TAG_VERSION="${GITHUB_REF#refs/tags/desktop-v}"
+            if [[ "$TAG_VERSION" != "$VERSION" ]]; then
+              echo "::error::Tag desktop-v$TAG_VERSION does not match desktop/Cargo.toml version $VERSION. Bump Cargo.toml or retag."
+              exit 1
+            fi
+          fi
 
       - name: Install Linux GUI, DBus & Tray deps
         if: runner.os == 'Linux'
@@ -39,18 +67,83 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y libxcb-render0-dev libxcb-shape0-dev libxcb-xfixes0-dev libxkbcommon-dev libssl-dev libdbus-1-dev libgtk-3-dev libayatana-appindicator3-dev libxdo-dev
 
+      - name: Run desktop tests
+        working-directory: desktop
+        run: cargo test --locked
+
       - name: Build release binary
         working-directory: desktop
         env:
           OPEN_WORKSPACE_BUILD_SHA: ${{ github.sha }}
-        run: cargo build --release
+        run: cargo build --release --locked
+
+      # Optional Authenticode signing. When the WINDOWS_CERT_PFX secret is
+      # absent the build proceeds unsigned and the release notes say so.
+      # See docs/desktop-release.md for how to obtain and configure a cert.
+      - name: Sign Windows binary (optional)
+        id: sign-exe
+        if: runner.os == 'Windows'
+        shell: pwsh
+        env:
+          WINDOWS_CERT_PFX: ${{ secrets.WINDOWS_CERT_PFX }}
+          WINDOWS_CERT_PASSWORD: ${{ secrets.WINDOWS_CERT_PASSWORD }}
+        run: |
+          if (-not $env:WINDOWS_CERT_PFX) {
+            Write-Host "WINDOWS_CERT_PFX secret not set; binary stays unsigned."
+            "signed=false" >> $env:GITHUB_OUTPUT
+            exit 0
+          }
+          $pfx = Join-Path $env:RUNNER_TEMP "codesign.pfx"
+          [IO.File]::WriteAllBytes($pfx, [Convert]::FromBase64String($env:WINDOWS_CERT_PFX))
+          try {
+            $signtool = Get-ChildItem "${env:ProgramFiles(x86)}\Windows Kits\10\bin\*\x64\signtool.exe" |
+              Sort-Object FullName -Descending | Select-Object -First 1 -ExpandProperty FullName
+            if (-not $signtool) { throw "signtool.exe not found in Windows SDK" }
+            & $signtool sign /fd SHA256 /tr http://timestamp.digicert.com /td SHA256 `
+              /f $pfx /p $env:WINDOWS_CERT_PASSWORD `
+              "desktop\target\release\open-workspace-desktop.exe"
+            if ($LASTEXITCODE -ne 0) { throw "signtool failed for the binary" }
+            & $signtool verify /pa "desktop\target\release\open-workspace-desktop.exe"
+            "signed=true" >> $env:GITHUB_OUTPUT
+          } finally {
+            Remove-Item $pfx -Force -ErrorAction SilentlyContinue
+          }
 
       - name: Build Windows Installer (Inno Setup .exe)
         if: runner.os == 'Windows'
         shell: pwsh
         run: |
-          iscc "desktop\installer\windows.iss"
+          iscc "/DAppVersion=${{ steps.version.outputs.version }}" "desktop\installer\windows.iss"
           ls "desktop\installer\dist"
+
+      - name: Sign Windows installer (optional)
+        if: runner.os == 'Windows' && steps.sign-exe.outputs.signed == 'true'
+        shell: pwsh
+        env:
+          WINDOWS_CERT_PFX: ${{ secrets.WINDOWS_CERT_PFX }}
+          WINDOWS_CERT_PASSWORD: ${{ secrets.WINDOWS_CERT_PASSWORD }}
+        run: |
+          $pfx = Join-Path $env:RUNNER_TEMP "codesign.pfx"
+          [IO.File]::WriteAllBytes($pfx, [Convert]::FromBase64String($env:WINDOWS_CERT_PFX))
+          try {
+            $signtool = Get-ChildItem "${env:ProgramFiles(x86)}\Windows Kits\10\bin\*\x64\signtool.exe" |
+              Sort-Object FullName -Descending | Select-Object -First 1 -ExpandProperty FullName
+            & $signtool sign /fd SHA256 /tr http://timestamp.digicert.com /td SHA256 `
+              /f $pfx /p $env:WINDOWS_CERT_PASSWORD `
+              "desktop\installer\dist\OpenWorkspaceDesktop-Setup-x86_64.exe"
+            if ($LASTEXITCODE -ne 0) { throw "signtool failed for the installer" }
+            & $signtool verify /pa "desktop\installer\dist\OpenWorkspaceDesktop-Setup-x86_64.exe"
+          } finally {
+            Remove-Item $pfx -Force -ErrorAction SilentlyContinue
+          }
+
+      - name: Record Windows signing status
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $signed = "${{ steps.sign-exe.outputs.signed }}"
+          if (-not $signed) { $signed = "false" }
+          Set-Content -Path "windows-signed.txt" -Value $signed -NoNewline
 
       # Raw binary for in-app self-update (no installer): the desktop app
       # downloads this asset, verifies its SHA-256 from desktop-latest.json
@@ -64,6 +157,8 @@ jobs:
 
       - name: Build macOS Installer (.dmg)
         if: runner.os == 'macOS'
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
         run: |
           APP_DIR="Open Workspace Desktop.app"
           mkdir -p "$APP_DIR/Contents/MacOS"
@@ -75,7 +170,8 @@ jobs:
             <key>CFBundleName</key><string>Open Workspace Desktop</string>
             <key>CFBundleExecutable</key><string>open-workspace-desktop</string>
             <key>CFBundleIdentifier</key><string>eu.emptypockets.open-workspace-desktop</string>
-            <key>CFBundleVersion</key><string>0.1.0</string>
+            <key>CFBundleVersion</key><string>${VERSION}</string>
+            <key>CFBundleShortVersionString</key><string>${VERSION}</string>
             <key>CFBundlePackageType</key><string>APPL</string>
             <key>NSHighResolutionCapable</key><true/>
           </dict></plist>
@@ -87,6 +183,8 @@ jobs:
 
       - name: Build Linux Installer (.deb)
         if: runner.os == 'Linux'
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
         run: |
           PKG="deb-pkg"
           mkdir -p "$PKG/DEBIAN" "$PKG/usr/bin" "$PKG/usr/share/applications"
@@ -94,7 +192,7 @@ jobs:
           chmod 0755 "$PKG/usr/bin/open-workspace-desktop"
           cat > "$PKG/DEBIAN/control" <<EOF
           Package: open-workspace-desktop
-          Version: 0.1.0
+          Version: ${VERSION}
           Section: utils
           Priority: optional
           Architecture: amd64
@@ -109,13 +207,14 @@ jobs:
           Type=Application
           Categories=Network;Utility;
           EOF
-          dpkg-deb --build "$PKG" "open-workspace-desktop_0.1.0_amd64.deb"
+          dpkg-deb --build "$PKG" "open-workspace-desktop_amd64.deb"
 
       - name: Upload installer artifact
         uses: actions/upload-artifact@v4
         with:
           name: ${{ matrix.artifact_name }}
           path: ${{ matrix.artifact_path }}
+          if-no-files-found: error
           retention-days: 14
 
       - name: Upload raw Windows binary artifact
@@ -123,16 +222,23 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: windows-exe
-          path: OpenWorkspaceDesktop-x86_64.exe
+          path: |
+            OpenWorkspaceDesktop-x86_64.exe
+            windows-signed.txt
+          if-no-files-found: error
           retention-days: 14
 
   publish:
-    name: Publish desktop-latest Release
+    name: Publish desktop release
     needs: build
-    if: github.ref == 'refs/heads/main'
+    if: github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/desktop-v')
     runs-on: ubuntu-24.04
+    permissions:
+      contents: write
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
       - name: Download all platform installers
         uses: actions/download-artifact@v4
@@ -147,45 +253,101 @@ jobs:
           path: release-assets
           name: windows-exe
 
-      - name: Generate desktop-latest.json & SHA256SUMS.txt
+      - name: Verify expected assets
+        shell: bash
+        run: |
+          ls -lh release-assets
+          for f in \
+            OpenWorkspaceDesktop-Setup-x86_64.exe \
+            OpenWorkspaceDesktop-x86_64.exe \
+            OpenWorkspaceDesktop-arm64.dmg \
+            open-workspace-desktop_amd64.deb; do
+            if [[ ! -s "release-assets/$f" ]]; then
+              echo "::error::Missing or empty release asset: $f"
+              exit 1
+            fi
+          done
+          head -c 2 release-assets/OpenWorkspaceDesktop-x86_64.exe | grep -q '^MZ$' \
+            || { echo "::error::Raw Windows exe has no MZ header"; exit 1; }
+
+      - name: Generate manifest, checksums and release notes
+        id: meta
         shell: bash
         run: |
           VERSION=$(grep -m1 '^version' desktop/Cargo.toml | sed -E 's/.*"([^"]+)".*/\1/')
+          if [[ "$GITHUB_REF" == refs/tags/desktop-v* ]]; then
+            TAG="desktop-v${VERSION}"
+          else
+            TAG="desktop-latest"
+          fi
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
           BUILT_AT=$(date -u +"%Y-%m-%dT%H:%M:%SZ")
           EXE="release-assets/OpenWorkspaceDesktop-x86_64.exe"
           EXE_SHA256=$(sha256sum "$EXE" | cut -d' ' -f1)
           EXE_SIZE=$(stat -c%s "$EXE")
+          WINDOWS_SIGNED=$(cat release-assets/windows-signed.txt 2>/dev/null || echo false)
+          rm -f release-assets/windows-signed.txt
           cat > release-assets/desktop-latest.json <<EOF
           {
             "version": "${VERSION}",
             "commit": "${GITHUB_SHA}",
             "built_at": "${BUILT_AT}",
-            "release_url": "https://github.com/${GITHUB_REPOSITORY}/releases/tag/desktop-latest",
+            "release_url": "https://github.com/${GITHUB_REPOSITORY}/releases/tag/${TAG}",
+            "windows_signed": ${WINDOWS_SIGNED},
             "windows_exe_url": "https://github.com/${GITHUB_REPOSITORY}/releases/download/desktop-latest/OpenWorkspaceDesktop-x86_64.exe",
             "windows_exe_sha256": "${EXE_SHA256}",
             "windows_exe_size": ${EXE_SIZE}
           }
           EOF
-          (cd release-assets && sha256sum OpenWorkspaceDesktop-* open-workspace-desktop_* > SHA256SUMS.txt)
+          (cd release-assets && sha256sum -- * > SHA256SUMS.txt)
+          PREV_TAG=$(git tag --list 'desktop-v*' --sort=-v:refname | grep -vx "$TAG" | head -1 || true)
+          if [[ -n "$PREV_TAG" ]]; then
+            CHANGES=$(git log --pretty='- %s (%h)' "$PREV_TAG..HEAD" -- desktop/ .github/workflows/build-desktop.yml)
+          else
+            CHANGES=$(git log -20 --pretty='- %s (%h)' -- desktop/ .github/workflows/build-desktop.yml)
+          fi
+          [[ -z "$CHANGES" ]] && CHANGES="- No desktop changes recorded."
+          if [[ "$WINDOWS_SIGNED" == "true" ]]; then
+            SIGNING="Windows binaries are Authenticode-signed."
+          else
+            SIGNING="Windows binaries are **not code-signed yet**; SmartScreen may warn on first run (More info -> Run anyway). Verify downloads against SHA256SUMS.txt."
+          fi
+          {
+            echo "Open Workspace Desktop v${VERSION} (${GITHUB_SHA:0:7})"
+            echo
+            echo "Native installers for Windows (.exe Setup), macOS (.dmg, unsigned/unnotarized) and Linux (.deb), plus the raw Windows exe used by in-app self-update. System Tray, Network Drive (WebDAV) mount or offline Mirror sync, and live OS notifications."
+            echo
+            echo "$SIGNING"
+            echo
+            echo "## Changes"
+            echo "$CHANGES"
+          } > release-notes.md
           cat release-assets/desktop-latest.json
           cat release-assets/SHA256SUMS.txt
-          ls -lh release-assets
+          cat release-notes.md
 
-      - name: Create or update desktop-latest GitHub Release
+      - name: Create or update GitHub Release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         shell: bash
         run: |
-          TAG="desktop-latest"
-          VERSION=$(grep -m1 '^version' desktop/Cargo.toml | sed -E 's/.*"([^"]+)".*/\1/')
-          NOTES="Open Workspace Desktop v${VERSION} (${GITHUB_SHA:0:7}) — native installers for Windows (.exe Setup), macOS (.dmg), and Linux (.deb) with System Tray, Network Drive WebDAV mount, and live OS notifications."
+          TAG="${{ steps.meta.outputs.tag }}"
+          VERSION="${{ steps.meta.outputs.version }}"
+          if [[ "$TAG" == "desktop-latest" ]]; then
+            TITLE="Open Workspace Desktop (latest)"
+          else
+            TITLE="Open Workspace Desktop v${VERSION}"
+          fi
           if gh release view "$TAG" --repo "${{ github.repository }}" >/dev/null 2>&1; then
             gh release upload "$TAG" release-assets/* --clobber --repo "${{ github.repository }}"
-            gh release edit "$TAG" --title "Open Workspace Desktop (latest)" --notes "$NOTES" --latest --repo "${{ github.repository }}"
+            gh release edit "$TAG" --title "$TITLE" --notes-file release-notes.md --repo "${{ github.repository }}"
           else
             gh release create "$TAG" release-assets/* \
               --repo "${{ github.repository }}" \
-              --title "Open Workspace Desktop (latest)" \
-              --notes "$NOTES" \
-              --latest
+              --title "$TITLE" \
+              --notes-file release-notes.md
+          fi
+          if [[ "$TAG" == "desktop-latest" ]]; then
+            gh release edit "$TAG" --latest --repo "${{ github.repository }}"
           fi

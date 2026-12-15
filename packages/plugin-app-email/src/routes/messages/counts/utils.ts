@@ -105,3 +105,23 @@ export function activePromotionModes(modes: ReadonlyMap<string, PromotionMode>):
 	for (const [mailboxId, mode] of modes) if (mode !== "off") active[mailboxId] = mode;
 	return active;
 }
+
+/** Category tab counts from rows grouped by stored category; null and `primary` both count as Primary. */
+export function applyCategoryCounts(
+	counts: MessageCounts,
+	rows: { category: string | null; read: boolean; total: number }[],
+): void {
+	const categories: NonNullable<MessageCounts["categories"]> = {
+		primary: { total: 0, unread: 0 },
+		social: { total: 0, unread: 0 },
+		promotions: { total: 0, unread: 0 },
+		updates: { total: 0, unread: 0 },
+	};
+	for (const row of rows) {
+		const key = row.category === "social" || row.category === "promotions" || row.category === "updates" ? row.category : "primary";
+		const weight = Number(row.total) || 0;
+		categories[key].total += weight;
+		if (!row.read) categories[key].unread += weight;
+	}
+	counts.categories = categories;
+}

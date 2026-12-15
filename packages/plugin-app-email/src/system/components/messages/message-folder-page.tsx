@@ -36,7 +36,7 @@ import { dispatchMessageCountsDelta, toggleMessageStar } from "./message-list-ro
 import { useMessageNavigation } from "./message-navigation";
 import { rememberOpenedUnreadMessage } from "./message-detail-navigation-utils";
 import { useConversationView } from "@mailflare/plugin-sdk/host/components/messages/use-conversation-view";
-import { useTwoColumnReading } from "@mailflare/plugin-sdk/host/components/messages/use-two-column-reading";
+import { useReadingPaneMode } from "@mailflare/plugin-sdk/host/components/messages/use-two-column-reading";
 import { useMessageListDensity, type MessageListDensity } from "@mailflare/plugin-sdk/host/components/messages/use-message-list-density";
 import { PluginListIndicators } from "../../plugins/list-indicators";
 import { MessageNotesPopover, NoteBadge } from "./message-notes-popover";
@@ -434,6 +434,7 @@ export function MessageFolderPage({
 	const { t } = useLanguage();
 	const title = config.titleKey ? t(config.titleKey) : config.title;
 	const { selectedMailbox, isLoading: mailboxesLoading } = useSelectedMailbox();
+	const { counts, isLoading: countsLoading } = useMessageCounts(selectedMailbox?.id, !mailboxesLoading);
 	const { query } = useMailSearch();
 	const router = useRouter();
 	const isMobile = useIsMobile();
@@ -453,9 +454,9 @@ export function MessageFolderPage({
 		Array<{ id: string; read: boolean }>
 	>([]);
 	const [internalUnreadOnly, setInternalUnreadOnly] = useState(false);
-	const [twoColumnReading, setTwoColumnReading] = useTwoColumnReading();
+	const [readingPaneMode, setReadingPaneMode] = useReadingPaneMode();
 	const [density] = useMessageListDensity();
-	const [inboxCategory, setInboxCategory] = useState<"primary" | "social" | "updates">("primary");
+	const [inboxCategory, setInboxCategory] = useState<"primary" | "social" | "promotions" | "updates">("primary");
 	const [pendingBulkAction, setPendingBulkAction] = useState(false);
 	const [emptyingFolder, setEmptyingFolder] = useState(false);
 	const [actionError, setActionError] = useState<string | null>(null);
@@ -483,7 +484,9 @@ export function MessageFolderPage({
 	const setUnreadOnly = listState?.setUnreadOnly ?? setInternalUnreadOnly;
 	// The split-view list scrolls continuously; the full-width list is paged.
 	const lazy = compact;
+	const categoriesActive = config.folder === "inbox" && !config.folderId && !config.labelId && hasActivePromotions(counts.promotionModes);
 	const listFilters = {
+		category: categoriesActive ? inboxCategory : undefined,
 		query,
 		limit: pageSize,
 		offset: lazy ? 0 : offset,
@@ -506,7 +509,7 @@ export function MessageFolderPage({
 		void fetchMessageList(params).catch(() => {});
 	}, [config.folder, config.folderId, config.labelId, grouped, lazy, mailboxesLoading, offset, query, unreadOnly]);
 	const { messages: firstPage, isLoading, total, messageTotal, limit, updateMessages: updateFirstPage } = useMessages(config.folder, selectedMailbox?.id, listFilters, !mailboxesLoading, config.folderId);
-	const viewKey = [query, selectedMailbox?.id ?? "", config.folder, config.folderId ?? "", config.labelId ?? "", grouped, unreadOnly].join("\u0000");
+	const viewKey = [query, selectedMailbox?.id ?? "", config.folder, config.folderId ?? "", config.labelId ?? "", grouped, unreadOnly, categoriesActive ? inboxCategory : ""].join("\u0000");
 	const [loadedPages, setLoadedPages] = useState<{ key: string; pages: Record<number, MessageListPageData> }>({ key: viewKey, pages: {} });
 	const pages = useMemo(() => lazy && loadedPages.key === viewKey ? loadedPages.pages : {}, [lazy, loadedPages, viewKey]);
 	const setPageData = useCallback((index: number, data: MessageListPageData | null) => {
@@ -531,7 +534,6 @@ export function MessageFolderPage({
 	useEffect(() => {
 		if (scrollElement) scrollElement.scrollTop = 0;
 	}, [viewKey, scrollElement]);
-	const { counts, isLoading: countsLoading } = useMessageCounts(selectedMailbox?.id, !mailboxesLoading);
 	const { mailboxes: accessibleMailboxes } = useSelectedMailbox();
 	const getPromotionMode = useCallback((message: Message): "show" | "separate" | undefined => counts.promotionModes?.[message.mailboxId ?? ""], [counts.promotionModes]);
 	// Only received mail in Inbox or Promotions moves between them, in mailboxes with Promotions on that the user manages.
@@ -868,14 +870,23 @@ export function MessageFolderPage({
 				</div>
 				{(selectedIds.length === 0 || compact) && (
 					<div className="flex shrink-0 items-center gap-1 pl-2 text-neutral-500">
-						<button
-							type="button"
-							onClick={() => setTwoColumnReading(!twoColumnReading)}
-							title={twoColumnReading ? "Switch to full-width list" : "Enable split reading pane"}
-							className="hidden whitespace-nowrap rounded-full border border-neutral-200 px-2.5 py-0.5 text-[11px] font-medium text-neutral-600 transition-colors hover:bg-neutral-100 md:inline-flex"
-						>
-							{twoColumnReading ? "Full width" : "Split view"}
-						</button>
+						<DropdownMenu>
+							<DropdownMenuTrigger asChild>
+								<button
+									type="button"
+									title={t("settings.reading.title")}
+									aria-label={t("settings.reading.title")}
+									className="hidden whitespace-nowrap rounded-full border border-neutral-200 px-2.5 py-0.5 text-[11px] font-medium text-neutral-600 transition-colors hover:bg-neutral-100 focus-visible:outline-2 focus-visible:outline-blue-600 md:inline-flex"
+								>
+									{readingPaneMode === "right" ? t("settings.reading.splitRight") : readingPaneMode === "bottom" ? t("settings.reading.splitBottom") : t("settings.reading.splitOff")}
+								</button>
+							</DropdownMenuTrigger>
+							<DropdownMenuContent variant="raised" sideOffset={4} className="min-w-40">
+								<DropdownMenuItem onSelect={() => setReadingPaneMode("right")}>{t("settings.reading.splitRight")}</DropdownMenuItem>
+								<DropdownMenuItem onSelect={() => setReadingPaneMode("bottom")}>{t("settings.reading.splitBottom")}</DropdownMenuItem>
+								<DropdownMenuItem onSelect={() => setReadingPaneMode("off")}>{t("settings.reading.splitOff")}</DropdownMenuItem>
+							</DropdownMenuContent>
+						</DropdownMenu>
 						{!(isLoading && messageTotal === 0) && (
 							<span className="text-xs text-neutral-500 whitespace-nowrap">
 								{messageTotal === 1 ? t("list.totalOne") : t("list.total", { total: messageTotal })}
@@ -945,22 +956,30 @@ export function MessageFolderPage({
 				)}
 			</div>
 
-			{config.folder === "inbox" && !config.folderId && !config.labelId && !compact && (
-				<div className="flex shrink-0 items-center gap-1 border-b border-neutral-200 px-4 text-xs font-medium">
-					{(["primary", "social", "updates"] as const).map((cat) => (
-						<button
-							key={cat}
-							type="button"
-							onClick={() => setInboxCategory(cat)}
-							className={`relative px-4 py-2.5 capitalize transition-colors ${
-								inboxCategory === cat
-									? "text-blue-600 after:absolute after:inset-x-2 after:bottom-0 after:h-0.5 after:rounded-full after:bg-blue-600"
-									: "text-neutral-500 hover:bg-neutral-100/70 hover:text-neutral-800"
-							}`}
-						>
-							{cat}
-						</button>
-					))}
+			{categoriesActive && (
+				<div role="tablist" aria-label={t("search.filterCategory")} className="flex shrink-0 items-center gap-1 overflow-x-auto border-b border-neutral-200 px-2 text-xs font-medium md:px-4">
+					{(["primary", "social", "promotions", "updates"] as const).map((cat) => {
+						const unread = counts.categories?.[cat]?.unread ?? 0;
+						return (
+							<button
+								key={cat}
+								type="button"
+								role="tab"
+								aria-selected={inboxCategory === cat}
+								onClick={() => { setInboxCategory(cat); setOffset(0); setSelectedMessages([]); }}
+								className={`relative flex shrink-0 items-center gap-1.5 whitespace-nowrap px-3 py-2.5 transition-colors focus-visible:outline-2 focus-visible:outline-blue-600 ${
+									inboxCategory === cat
+										? "text-blue-600 after:absolute after:inset-x-2 after:bottom-0 after:h-0.5 after:rounded-full after:bg-blue-600"
+										: "text-neutral-500 hover:bg-neutral-100/70 hover:text-neutral-800"
+								}`}
+							>
+								{t(`mail.category.${cat}`)}
+								{unread > 0 && (
+									<span className={`rounded-full px-1.5 py-px text-[10px] font-semibold ${inboxCategory === cat ? "bg-blue-100 text-blue-700" : "bg-neutral-100 text-neutral-600"}`}>{unread}</span>
+								)}
+							</button>
+						);
+					})}
 				</div>
 			)}
 

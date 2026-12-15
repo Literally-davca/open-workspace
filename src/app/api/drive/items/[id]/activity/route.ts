@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { getDb } from "@/db";
 import { requireUser } from "@/lib/auth/cookies";
+import { hasValidSessionMutationOrigin } from "@/lib/auth/origin";
 import { getEnv } from "@/lib/cloudflare";
 import { getDriveItem, getDriveRole } from "@/lib/drive/access";
 import { readJsonBody } from "@/lib/http/request";
@@ -54,7 +55,7 @@ export async function GET(request: Request, { params }: Params) {
 	const item = await getDriveItem(db, id);
 	if (!item) return NextResponse.json({ error: "Item not found" }, { status: 404 });
 	const role = await getDriveRole(db, user.id, item);
-	if (!role) return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+	if (!role) return NextResponse.json({ error: "Item not found" }, { status: 404 });
 
 	await ensureActivityTables(env.DB);
 	const [{ results: commentRows }, { results: activityRows }] = await Promise.all([
@@ -103,8 +104,9 @@ export async function POST(request: Request, { params }: Params) {
 	const db = getDb(env);
 	const item = await getDriveItem(db, id);
 	if (!item) return NextResponse.json({ error: "Item not found" }, { status: 404 });
+	if (!hasValidSessionMutationOrigin(request)) return NextResponse.json({ error: "Invalid origin" }, { status: 403 });
 	const role = await getDriveRole(db, user.id, item);
-	if (!role) return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+	if (!role) return NextResponse.json({ error: "Item not found" }, { status: 404 });
 
 	let rawBody: unknown;
 	try {
@@ -155,6 +157,7 @@ export async function DELETE(request: Request, { params }: Params) {
 	} catch {
 		return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 	}
+	if (!hasValidSessionMutationOrigin(request)) return NextResponse.json({ error: "Invalid origin" }, { status: 403 });
 	const { id } = await params;
 	const commentId = new URL(request.url).searchParams.get("commentId")?.trim();
 	if (!commentId) return NextResponse.json({ error: "commentId is required" }, { status: 400 });

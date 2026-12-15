@@ -1,6 +1,6 @@
-import { inArray } from "drizzle-orm";
+import { eq, inArray } from "drizzle-orm";
 import { NextResponse } from "next/server";
-import { driveItems } from "@mailflare/plugin-sdk/host/db/schema";
+import { driveItems, driveShares } from "@mailflare/plugin-sdk/host/db/schema";
 import { authorizeDrive } from "../../../../system/lib/drive/auth";
 import { deleteDriveItems, getDriveChain, getDriveItem, getDriveRole } from "@mailflare/plugin-sdk/host/lib/drive/access";
 import { canEditDrive } from "@mailflare/plugin-sdk/host/lib/drive/utils";
@@ -30,6 +30,11 @@ async function postHandler(request: Request) {
 	for (const row of owned) {
 		const allowed = row.ownerId === user.id || (body.action === "trash" && canEditDrive(await getDriveRole(db, user.id, row)));
 		if (!allowed) return NextResponse.json({ error: "Only the owner can change these items" }, { status: 403 });
+		// An editor may trash descendants, but not the root of a share itself.
+		if (body.action === "trash" && row.ownerId !== user.id) {
+			const [share] = await db.select({ id: driveShares.id }).from(driveShares).where(eq(driveShares.itemId, row.id)).limit(1);
+			if (share) return NextResponse.json({ error: "Only the owner can trash a shared item" }, { status: 403 });
+		}
 	}
 	const update = async (rows: DriveRow[], set: Partial<typeof driveItems.$inferInsert>) => {
 		const targets = rows.map((row) => row.id);

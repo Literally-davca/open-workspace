@@ -22,6 +22,7 @@ const LOADERS: Record<SettingsSection, () => Promise<{ default: ComponentType }>
 	"api-keys": () => import("@/app/(settings)/settings/api-keys/page"),
 	"app-passwords": () => import("@/app/(settings)/settings/app-passwords/page"),
 	"mcp-credentials": () => import("@/app/(settings)/settings/mcp-credentials/page"),
+	"desktop": () => import("@/app/(settings)/settings/desktop/page"),
 	"rules": () => import("@/app/(settings)/settings/rules/page"),
 	"mailboxes": () => import("@/app/(admin)/mailboxes/page"),
 	"import": () => import("@/app/(settings)/settings/import/page"),

@@ -267,6 +267,128 @@ fn parse_sha256sums(text: &str, asset: &str) -> Option<String> {
     None
 }
 
+/// Result of streaming a download to disk: everything verification needs
+/// without re-reading the file.
+#[derive(Debug)]
+struct DownloadedFile {
+    size: u64,
+    sha256: String,
+    head: [u8; 2],
+}
+
+/// Streams `url` to `path`, hashing as it goes. On any failure the partial
+/// file is removed so a truncated download can never be installed.
+async fn download_to_file(
+    client: &Client,
+    url: &str,
+    path: &std::path::Path,
+    expected_size: Option<u64>,
+    mut on_progress: impl FnMut(u64, Option<u64>),
+) -> Result<DownloadedFile, String> {
+    let resp = client
+        .get(url)
+        .header("User-Agent", "open-workspace-desktop")
+        .send()
+        .await
+        .map_err(|e| format!("Stažení aktualizace selhalo: {e}"))?;
+    if !resp.status().is_success() {
+        return Err(format!(
+            "Stažení aktualizace selhalo (server vrátil HTTP {}). Zkuste to prosím později.",
+            resp.status().as_u16()
+        ));
+    }
+    let total = resp.content_length().or(expected_size);
+    let mut stream = resp.bytes_stream();
+    let mut file = std::fs::File::create(path).map_err(|e| {
+        format!(
+            "Nelze zapisovat do složky aplikace ({}): {e}. Pokud je aplikace nainstalovaná v Program Files, spusťte ji prosím jako správce, nebo použijte instalátor.",
+            path.parent().map(|p| p.display().to_string()).unwrap_or_default()
+        )
+    })?;
+    let mut hasher = Sha256::new();
+    let mut done: u64 = 0;
+    let mut head = [0u8; 2];
+    let mut head_filled = 0usize;
+    while let Some(chunk) = stream.next().await {
+        let chunk = chunk.map_err(|e| {
+            let _ = std::fs::remove_file(path);
+            format!("Stažení aktualizace bylo přerušeno: {e}")
+        })?;
+        if head_filled < 2 {
+            let take = (2 - head_filled).min(chunk.len());
+            head[head_filled..head_filled + take].copy_from_slice(&chunk[..take]);
+            head_filled += take;
+        }
+        hasher.update(&chunk);
+        file.write_all(&chunk).map_err(|e| {
+            let _ = std::fs::remove_file(path);
+            format!("Zápis aktualizace na disk selhal: {e}")
+        })?;
+        done += chunk.len() as u64;
+        on_progress(done, total);
+    }
+    file.sync_all().ok();
+    Ok(DownloadedFile {
+        size: done,
+        sha256: format!("{:x}", hasher.finalize()),
+        head,
+    })
+}
+
+/// Verifies a downloaded update before the installed binary is touched:
+/// non-empty, PE ("MZ") header, expected size and SHA-256 when known.
+fn verify_download(
+    downloaded: &DownloadedFile,
+    expected_size: Option<u64>,
+    expected_sha256: Option<&str>,
+) -> Result<(), String> {
+    if downloaded.size == 0 || downloaded.head != *b"MZ" {
+        return Err(
+            "Stažený soubor není platná aplikace pro Windows. Aktualizace byla zrušena, vaše verze zůstává beze změny.".to_string(),
+        );
+    }
+    if let Some(expected_size) = expected_size {
+        if downloaded.size != expected_size {
+            return Err(format!(
+                "Stažený soubor má jinou velikost, než se čekalo ({} místo {expected_size} B). Aktualizace byla zrušena.",
+                downloaded.size
+            ));
+        }
+    }
+    if let Some(expected) = expected_sha256 {
+        if downloaded.sha256 != expected.to_lowercase() {
+            return Err(
+                "Kontrolní součet staženého souboru nesouhlasí. Aktualizace byla zrušena, vaše verze zůstává beze změny.".to_string(),
+            );
+        }
+    }
+    Ok(())
+}
+
+/// Swaps the downloaded binary into place: current -> `<exe>.old`,
+/// `<exe>.new` -> current. A failure in the second rename rolls the old
+/// binary back, so the installation is never left without an executable.
+fn swap_binaries(
+    current_exe: &std::path::Path,
+    new_path: &std::path::Path,
+    old_path: &std::path::Path,
+) -> Result<(), String> {
+    let _ = std::fs::remove_file(old_path);
+    std::fs::rename(current_exe, old_path).map_err(|e| {
+        let _ = std::fs::remove_file(new_path);
+        format!("Aktualizaci se nepodařilo nainstalovat (nelze přejmenovat běžící aplikaci): {e}")
+    })?;
+    if let Err(e) = std::fs::rename(new_path, current_exe) {
+        // Roll back: put the old binary back where it was.
+        let _ = std::fs::rename(old_path, current_exe);
+        let _ = std::fs::remove_file(new_path);
+        return Err(format!(
+            "Aktualizaci se nepodařilo dokončit: {e}. Původní verze byla obnovena."
+        ));
+    }
+    Ok(())
+}
+
 /// Downloads the new binary, verifies it, swaps it in place of the running
 /// executable and spawns the new version. No installer involved.
 ///
@@ -305,97 +427,25 @@ pub async fn download_and_install_update(
         done: 0,
         total: info.exe_size,
     });
-    let resp = client
-        .get(&exe_url)
-        .header("User-Agent", "open-workspace-desktop")
-        .send()
-        .await
-        .map_err(|e| format!("Stažení aktualizace selhalo: {e}"))?;
-    if !resp.status().is_success() {
-        return Err(format!(
-            "Stažení aktualizace selhalo (server vrátil HTTP {}). Zkuste to prosím později.",
-            resp.status().as_u16()
-        ));
-    }
-    let total = resp.content_length().or(info.exe_size);
-    let mut stream = resp.bytes_stream();
-    let mut file = std::fs::File::create(&new_path).map_err(|e| {
-        format!(
-            "Nelze zapisovat do složky aplikace ({}): {e}. Pokud je aplikace nainstalovaná v Program Files, spusťte ji prosím jako správce, nebo použijte instalátor.",
-            current_exe.parent().map(|p| p.display().to_string()).unwrap_or_default()
-        )
-    })?;
-    let mut hasher = Sha256::new();
-    let mut done: u64 = 0;
-    let mut head = [0u8; 2];
-    let mut head_filled = 0usize;
-    while let Some(chunk) = stream.next().await {
-        let chunk = chunk.map_err(|e| {
-            let _ = std::fs::remove_file(&new_path);
-            format!("Stažení aktualizace bylo přerušeno: {e}")
-        })?;
-        if head_filled < 2 {
-            let take = (2 - head_filled).min(chunk.len());
-            head[head_filled..head_filled + take].copy_from_slice(&chunk[..take]);
-            head_filled += take;
-        }
-        hasher.update(&chunk);
-        file.write_all(&chunk).map_err(|e| {
-            let _ = std::fs::remove_file(&new_path);
-            format!("Zápis aktualizace na disk selhal: {e}")
-        })?;
-        done += chunk.len() as u64;
+    let downloaded = download_to_file(client, &exe_url, &new_path, info.exe_size, |done, total| {
         set_progress(UpdateProgress::Downloading { done, total });
-    }
-    file.sync_all().ok();
-    drop(file);
+    })
+    .await?;
 
     // --- Verify before touching the installed binary. ---
     set_progress(UpdateProgress::Verifying);
-    let verify_failed = |msg: String| -> String {
-        let _ = std::fs::remove_file(&new_path);
-        msg
-    };
-    if done == 0 || head != *b"MZ" {
-        return Err(verify_failed(
-            "Stažený soubor není platná aplikace pro Windows. Aktualizace byla zrušena, vaše verze zůstává beze změny.".to_string(),
-        ));
-    }
-    if let Some(expected_size) = info.exe_size {
-        if done != expected_size {
-            return Err(verify_failed(format!(
-                "Stažený soubor má jinou velikost, než se čekalo ({done} místo {expected_size} B). Aktualizace byla zrušena."
-            )));
-        }
-    }
-    let actual_sha = format!("{:x}", hasher.finalize());
     let expected_sha = match &info.exe_sha256 {
         Some(s) => Some(s.to_lowercase()),
         None => fetch_expected_sha256(client).await,
     };
-    if let Some(expected) = expected_sha {
-        if actual_sha != expected {
-            return Err(verify_failed(
-                "Kontrolní součet staženého souboru nesouhlasí. Aktualizace byla zrušena, vaše verze zůstává beze změny.".to_string(),
-            ));
-        }
+    if let Err(msg) = verify_download(&downloaded, info.exe_size, expected_sha.as_deref()) {
+        let _ = std::fs::remove_file(&new_path);
+        return Err(msg);
     }
 
     // --- Swap binaries, with rollback. ---
     set_progress(UpdateProgress::Installing);
-    let _ = std::fs::remove_file(&old_path);
-    std::fs::rename(&current_exe, &old_path).map_err(|e| {
-        let _ = std::fs::remove_file(&new_path);
-        format!("Aktualizaci se nepodařilo nainstalovat (nelze přejmenovat běžící aplikaci): {e}")
-    })?;
-    if let Err(e) = std::fs::rename(&new_path, &current_exe) {
-        // Roll back: put the old binary back where it was.
-        let _ = std::fs::rename(&old_path, &current_exe);
-        let _ = std::fs::remove_file(&new_path);
-        return Err(format!(
-            "Aktualizaci se nepodařilo dokončit: {e}. Původní verze byla obnovena."
-        ));
-    }
+    swap_binaries(&current_exe, &new_path, &old_path)?;
 
     // --- Spawn the new version and let the caller exit. ---
     set_progress(UpdateProgress::Restarting);
@@ -500,5 +550,158 @@ mod tests {
             Some("0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef")
         );
         assert_eq!(parse_sha256sums(text, "missing.exe"), None);
+    }
+    fn temp_dir(tag: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!(
+            "ow-desktop-updater-test-{}-{tag}",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    fn sha256_hex(bytes: &[u8]) -> String {
+        format!("{:x}", Sha256::digest(bytes))
+    }
+
+    #[test]
+    fn verify_download_accepts_valid_pe_and_rejects_bad_files() {
+        let bytes = b"MZ fake pe payload";
+        let ok = DownloadedFile {
+            size: bytes.len() as u64,
+            sha256: sha256_hex(bytes),
+            head: *b"MZ",
+        };
+        assert!(verify_download(&ok, Some(bytes.len() as u64), Some(&sha256_hex(bytes))).is_ok());
+        // No expected size/hash known: header check still applies.
+        assert!(verify_download(&ok, None, None).is_ok());
+
+        let not_pe = DownloadedFile {
+            head: *b"PK",
+            ..DownloadedFile {
+                size: ok.size,
+                sha256: ok.sha256.clone(),
+                head: ok.head,
+            }
+        };
+        assert!(verify_download(&not_pe, None, None).is_err());
+        let empty = DownloadedFile {
+            size: 0,
+            sha256: sha256_hex(b""),
+            head: [0, 0],
+        };
+        assert!(verify_download(&empty, None, None).is_err());
+        assert!(verify_download(&ok, Some(999), None).is_err());
+        assert!(verify_download(&ok, None, Some(&sha256_hex(b"other"))).is_err());
+    }
+
+    #[test]
+    fn swap_binaries_installs_new_and_keeps_old() {
+        let dir = temp_dir("swap-ok");
+        let current = dir.join("app.exe");
+        let new = dir.join("app.exe.new");
+        let old = dir.join("app.exe.old");
+        std::fs::write(&current, b"MZ old").unwrap();
+        std::fs::write(&new, b"MZ new").unwrap();
+        swap_binaries(&current, &new, &old).unwrap();
+        assert_eq!(std::fs::read(&current).unwrap(), b"MZ new");
+        assert_eq!(std::fs::read(&old).unwrap(), b"MZ old");
+        assert!(!new.exists());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn swap_binaries_rolls_back_when_new_is_missing() {
+        let dir = temp_dir("swap-rollback");
+        let current = dir.join("app.exe");
+        let new = dir.join("app.exe.new");
+        let old = dir.join("app.exe.old");
+        std::fs::write(&current, b"MZ old").unwrap();
+        // `new` deliberately absent: second rename fails, old must return.
+        assert!(swap_binaries(&current, &new, &old).is_err());
+        assert_eq!(std::fs::read(&current).unwrap(), b"MZ old");
+        assert!(!old.exists());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[tokio::test]
+    async fn download_to_file_streams_hashes_and_verifies() {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let payload: Vec<u8> = b"MZ"
+            .iter()
+            .copied()
+            .chain((0..100_000u32).map(|i| (i % 251) as u8))
+            .collect();
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let body = payload.clone();
+        let server = tokio::spawn(async move {
+            let (mut socket, _) = listener.accept().await.unwrap();
+            let mut buf = [0u8; 4096];
+            let _ = socket.read(&mut buf).await;
+            let header = format!(
+                "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                body.len()
+            );
+            socket.write_all(header.as_bytes()).await.unwrap();
+            socket.write_all(&body).await.unwrap();
+        });
+        let dir = temp_dir("download");
+        let path = dir.join("app.exe.new");
+        let client = Client::new();
+        let downloaded = download_to_file(
+            &client,
+            &format!("http://{addr}/OpenWorkspaceDesktop-x86_64.exe"),
+            &path,
+            Some(payload.len() as u64),
+            |_, _| {},
+        )
+        .await
+        .unwrap();
+        server.await.unwrap();
+        assert_eq!(downloaded.size, payload.len() as u64);
+        assert_eq!(downloaded.sha256, sha256_hex(&payload));
+        assert_eq!(std::fs::read(&path).unwrap(), payload);
+        verify_download(
+            &downloaded,
+            Some(payload.len() as u64),
+            Some(&sha256_hex(&payload)),
+        )
+        .unwrap();
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[tokio::test]
+    async fn download_to_file_rejects_http_error_without_leaving_file() {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let server = tokio::spawn(async move {
+            let (mut socket, _) = listener.accept().await.unwrap();
+            let mut buf = [0u8; 4096];
+            let _ = socket.read(&mut buf).await;
+            socket
+                .write_all(
+                    b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
+                )
+                .await
+                .unwrap();
+        });
+        let dir = temp_dir("download-404");
+        let path = dir.join("app.exe.new");
+        let client = Client::new();
+        let result = download_to_file(
+            &client,
+            &format!("http://{addr}/missing.exe"),
+            &path,
+            None,
+            |_, _| {},
+        )
+        .await;
+        server.await.unwrap();
+        assert!(result.is_err());
+        assert!(!path.exists());
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

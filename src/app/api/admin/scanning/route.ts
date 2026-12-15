@@ -4,7 +4,7 @@ import { requireSessionUser } from "@/lib/api/auth";
 import { isPrimaryAdmin } from "@/lib/auth/admin";
 import { hasValidSessionMutationOrigin } from "@/lib/auth/origin";
 import { clamAvStatus } from "@/lib/scanning/service";
-import { rescanDriveBatch } from "@/lib/scanning/rescan";
+import { RescanInProgressError, rescanDriveBatch } from "@/lib/scanning/rescan";
 import {
 	deleteScanResult, getScanSettings, listScanResults, parseHashBlocklist,
 	releaseScanResult, saveScanSettings, scanStats,
@@ -75,10 +75,20 @@ export async function POST(request: Request) {
 		const released = await releaseScanResult(access.env, parsed.data.id, access.user!.id);
 		if (!released) return Response.json({ error: "Result is not quarantined" }, { status: 409 });
 	} else if (parsed.data.action === "delete-result") {
-		await deleteScanResult(access.env, parsed.data.id);
+		// Deleting must not lift quarantine; release (audited) is the only way out.
+		const outcome = await deleteScanResult(access.env, parsed.data.id);
+		if (outcome === "quarantined") {
+			return Response.json({ error: "This result is quarantined and cannot be deleted. Release the quarantine first." }, { status: 409 });
+		}
+		if (outcome === "not-found") return Response.json({ error: "Result not found" }, { status: 404 });
 	} else {
-		const rescan = await rescanDriveBatch(access.env, parsed.data.offset ?? 0);
-		return Response.json({ ...(await statusPayload(access.env)), rescan }, { headers: noStore });
+		try {
+			const rescan = await rescanDriveBatch(access.env, parsed.data.offset ?? 0);
+			return Response.json({ ...(await statusPayload(access.env)), rescan }, { headers: noStore });
+		} catch (error) {
+			if (error instanceof RescanInProgressError) return Response.json({ error: error.message }, { status: 409 });
+			throw error;
+		}
 	}
 	return Response.json(await statusPayload(access.env), { headers: noStore });
 }

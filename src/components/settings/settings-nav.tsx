@@ -3,7 +3,7 @@
 import Link from "next/link";
 import type { ReactNode } from "react";
 import { matchesPageSearch } from "@/components/admin-search-utils";
-import { Puzzle, Bot, Download, Inbox, KeyRound, LockKeyhole, Mail, Palette, Route, Search, ShieldCheck, Upload, UserRound } from "@/components/icons";
+import { Puzzle, Bot, Download, Inbox, KeyRound, LockKeyhole, Mail, Monitor, Palette, Route, Search, ShieldCheck, Upload, UserRound } from "@/components/icons";
 import { useLanguage } from "@/components/language-provider";
 import { Input } from "@/design-system";
 import { useCurrentUser } from "@/hooks/use-current-user";
@@ -19,6 +19,7 @@ const ICONS: Record<string, typeof Search> = {
 	"/settings/api-keys": KeyRound,
 	"/settings/app-passwords": LockKeyhole,
 	"/settings/mcp-credentials": Bot,
+	"/settings/desktop": Monitor,
 	"/settings/rules": Route,
 	"/settings/mailboxes": Mail,
 	"/settings/import": Upload,

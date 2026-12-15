@@ -49,3 +49,26 @@ export async function categoryScopeCondition(db: Db, scope: string[], view: "pro
 	if (view === "promotions") return promotionsVisibleCondition(scope.filter((id) => (modes.get(id) ?? "off") !== "off"), scope.filter((id) => (modes.get(id) ?? "off") === "off"));
 	return inboxVisibleCondition(scope.filter((id) => modes.get(id) === "separate"), scope.filter((id) => modes.get(id) !== "separate"));
 }
+
+export type InboxCategoryView = "primary" | "social" | "promotions" | "updates";
+
+/**
+ * Category-tab predicate: a named tab lists that category from mailboxes with
+ * categories on; Primary lists everything uncategorized, plus all mail of
+ * mailboxes with categories off (their mail was never sorted away).
+ */
+export async function inboxCategoryCondition(db: Db, scope: string[], view: InboxCategoryView): Promise<SQL | undefined> {
+	const modes = await loadPromotionModes(db, scope);
+	const onIds = scope.filter((id) => (modes.get(id) ?? "off") !== "off");
+	const offIds = scope.filter((id) => (modes.get(id) ?? "off") === "off");
+	if (view !== "primary") {
+		if (onIds.length === 0) return matchNothing;
+		const inScope = onIds.length <= offIds.length ? inArray(messages.mailboxId, onIds) : notInArray(messages.mailboxId, offIds);
+		return and(eq(messages.category, view), inScope)!;
+	}
+	if (onIds.length === 0) return undefined;
+	// Uncategorized or explicitly Primary anywhere, plus everything from off mailboxes.
+	const parts: SQL[] = [isNull(messages.category), eq(messages.category, "primary")];
+	if (offIds.length > 0) parts.push(notInArray(messages.mailboxId, onIds));
+	return or(...parts)!;
+}

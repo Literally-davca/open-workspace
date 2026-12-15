@@ -12,8 +12,9 @@ import { isZipSupported } from "@/lib/import/zip-utils";
 import { TakeoutCalendarCard } from "./takeout-calendar-card";
 import { TakeoutContactsCard } from "./takeout-contacts-card";
 import { TakeoutDriveCard } from "./takeout-drive-card";
+import { TakeoutKeepTasksCard } from "./takeout-keep-tasks-card";
 
-/** Import Google Calendar, Contacts and Drive from a Takeout export. The files are read in the browser; only parsed events and contacts, and the Drive files themselves, are uploaded. */
+/** Import Google Calendar, Contacts, Drive, Keep notes and Tasks from a Takeout export. The files are read in the browser; only parsed events and contacts, and the Drive files themselves, are uploaded. */
 export function TakeoutDataImport() {
 	const { t } = useLanguage();
 	// The server answers 403 when an admin switched Calendar off; say so up front instead of after a scan.
@@ -56,12 +57,13 @@ export function TakeoutDataImport() {
 				<Input
 					id="takeout-data-files"
 					type="file"
-					accept=".zip,.ics,.vcf,.csv,application/zip,text/calendar,text/vcard,text/csv"
+					accept=".zip,.ics,.vcf,.csv,.json,application/zip,text/calendar,text/vcard,text/csv,application/json"
 					multiple
 					onChange={(event) => void onFiles(Array.from(event.target.files ?? []))}
 					className="block w-full rounded-md border border-neutral-200 bg-white px-3 py-1 text-sm shadow-sm shadow-neutral-200/50 file:mr-3 file:rounded-md file:border-0 file:bg-neutral-100 file:px-3 file:py-1.5 file:text-sm file:font-medium"
 				/>
 				<p className="text-xs leading-5 text-neutral-500">{t("importPage.takeoutDataHint")} <InfoHint text={t("importPage.takeoutDataHintInfo")} /></p>
+				<p className="text-xs leading-5 text-neutral-500">{t("importPage.takeoutKeepTasksHint")}</p>
 			</div>
 			{calendarOff && (!scan || scan.calendars.length > 0) && <p role="status" className="rounded-lg border border-amber-100 bg-amber-50 px-4 py-3 text-sm text-amber-700">{t("importPage.takeoutDataCalendarOff")}</p>}
 			{driveOff && (!scan || hasDrive(scan)) && <p role="status" className="rounded-lg border border-amber-100 bg-amber-50 px-4 py-3 text-sm text-amber-700">{t("importPage.takeoutDriveOff")}</p>}
@@ -74,7 +76,8 @@ export function TakeoutDataImport() {
 					{scan.calendars.length > 0 && !calendarOff && <TakeoutCalendarCard key={`calendar-${scanId}`} sources={scan.calendars} />}
 					{scan.contacts.length > 0 && <TakeoutContactsCard key={`contacts-${scanId}`} sources={scan.contacts} />}
 					{hasDrive(scan) && !driveOff && <TakeoutDriveCard key={`drive-${scanId}`} drive={scan.drive} />}
-					{scan.calendars.length === 0 && scan.contacts.length === 0 && !hasDrive(scan) && <p className="rounded-lg border border-neutral-200 bg-neutral-50 px-4 py-3 text-sm text-neutral-600">{t("importPage.takeoutDataNothing")}</p>}
+					{(scan.keep.length > 0 || scan.tasks.length > 0) && <TakeoutKeepTasksCard key={`keep-tasks-${scanId}`} keep={scan.keep} tasks={scan.tasks} />}
+					{scan.calendars.length === 0 && scan.contacts.length === 0 && !hasDrive(scan) && scan.keep.length === 0 && scan.tasks.length === 0 && <p className="rounded-lg border border-neutral-200 bg-neutral-50 px-4 py-3 text-sm text-neutral-600">{t("importPage.takeoutDataNothing")}</p>}
 				</>
 			)}
 			{error && <p role="alert" className="rounded-lg border border-red-100 bg-red-50 px-4 py-3 text-sm text-red-700">{error}</p>}
