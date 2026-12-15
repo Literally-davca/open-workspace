@@ -62,13 +62,14 @@ pub async fn check_for_updates(client: &Client) -> Result<UpdateCheckResult, Str
                 } else {
                     manifest.release_url
                 };
+                let latest_display = if sha_changed && latest == current {
+                    format!("{latest} ({})", &manifest.commit[..manifest.commit.len().min(7)])
+                } else {
+                    latest
+                };
                 return Ok(UpdateCheckResult {
                     current,
-                    latest: if sha_changed && latest == current {
-                        format!("{latest} ({})", &manifest.commit[..manifest.commit.len().min(7)])
-                    } else {
-                        latest
-                    },
+                    latest: latest_display,
                     has_update,
                     download_url,
                 });
