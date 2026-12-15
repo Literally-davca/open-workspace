@@ -30,7 +30,7 @@ export default function MeetLobbyPage() {
 			<header className="flex h-16 items-center justify-between border-b border-line bg-surface px-4 sm:px-6 lg:pr-14">
 				<Link href="/launch" className="flex items-center gap-2.5">
 					<img src={WORKSPACE_APP_ICONS.meet} alt="" className="h-9 w-9" />
-					<span className="text-xl font-medium tracking-tight">Meet</span>
+					<span className="text-xl font-medium tracking-tight">OpenMeet</span>
 				</Link>
 				<WorkspaceAppControls />
 			</header>

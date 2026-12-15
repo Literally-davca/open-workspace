@@ -97,6 +97,7 @@ pub async fn sync_account_once(client: &Client, account: &AccountConfig) -> Resu
                 synced_files: 0,
                 conflicts: 0,
                 detail: format!("WebDAV Stream ready ({webdav_url})"),
+                recent_items: Vec::new(),
             })
         }
         SyncMode::Mirror => sync_mirror(client, account).await,

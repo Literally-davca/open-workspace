@@ -586,7 +586,7 @@ export default function KeepPage() {
 					</button>
 					<Link href="/keep" className="flex items-center gap-2">
 						<img src={WORKSPACE_APP_ICONS.keep} alt="" className="h-8 w-8" />
-						<span className="text-xl font-medium tracking-tight">{activeLabel ?? "Keep"}</span>
+						<span className="text-xl font-medium tracking-tight">{activeLabel ?? "OpenKeep"}</span>
 					</Link>
 				</div>
 

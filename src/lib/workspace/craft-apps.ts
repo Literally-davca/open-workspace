@@ -71,8 +71,8 @@ export const CRAFT_APPS: Record<CraftAppId, CraftAppDef> = {
 	},
 	pdfcraft: {
 		id: "pdfcraft",
-		name: "PdfCraft",
-		tagline: "Pure-Rust WebAssembly PDF reader, annotator & editor directly in Drive",
+		name: "OpenPDF",
+		tagline: "Pure-Rust WebAssembly PDF reader, annotator & editor directly in OpenDrive",
 		repo: "storytold/pdfcraft",
 		webDir: "apps/pdfcraft-web",
 		category: "pdf",

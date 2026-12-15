@@ -16,8 +16,12 @@ fn parse_query(query: &str) -> HashMap<String, String> {
         if let Some((k, v)) = pair.split_once('=') {
             let k_space = k.replace('+', " ");
             let v_space = v.replace('+', " ");
-            let dk = urlencoding::decode(&k_space).unwrap_or_else(|_| k_space.into()).into_owned();
-            let dv = urlencoding::decode(&v_space).unwrap_or_else(|_| v_space.into()).into_owned();
+            let dk = urlencoding::decode(&k_space)
+                .map(|s| s.into_owned())
+                .unwrap_or(k_space);
+            let dv = urlencoding::decode(&v_space)
+                .map(|s| s.into_owned())
+                .unwrap_or(v_space);
             map.insert(dk, dv);
         }
     }
@@ -71,7 +75,7 @@ pub async fn run_browser_login(server_url: &str) -> Result<BrowserAuthResult, St
     let query = path_and_query.split_once('?').map(|(_, q)| q).unwrap_or("");
     let params = parse_query(query);
 
-    let html_ok = "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nConnection: close\r\n\r\n<!doctype html><html><body style='font-family:system-ui;background:#131314;color:#e3e3e3;display:flex;align-items:center;justify-content:center;height:100vh;margin:0'><div><h2>Connected to Open Workspace Desktop</h2><p>You can close this tab now.</p></div></body></html>";
+    let html_ok = "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nConnection: close\r\n\r\n<!doctype html><html><body style='font-family:system-ui;background:#131314;color:#e3e3e3;display:flex;align-items:center;justify-content:center;height:100vh;margin:0'><div><h2>Connected to OpenWorkspace Desktop</h2><p>You can close this tab now.</p></div></body></html>";
     let _ = stream.write_all(html_ok.as_bytes()).await;
 
     if params.get("state").map(String::as_str) != Some(nonce.as_str()) {

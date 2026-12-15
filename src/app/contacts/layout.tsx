@@ -15,7 +15,7 @@ export default function ContactsLayout({ children }: { children: ReactNode }) {
 					<header className="sticky top-0 z-20 flex h-16 shrink-0 items-center justify-between gap-4 border-b border-line bg-surface px-4 sm:px-6">
 						<Link href="/contacts" className="flex items-center gap-2.5">
 							<img src={WORKSPACE_APP_ICONS.contacts} alt="" className="h-8 w-8" />
-							<span className="text-lg font-medium tracking-tight text-fg">Contacts</span>
+							<span className="text-lg font-medium tracking-tight text-fg">OpenContacts</span>
 						</Link>
 						<div className="flex items-center gap-2">
 							<Link

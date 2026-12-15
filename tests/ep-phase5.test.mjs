@@ -232,9 +232,9 @@ test("P2 & Branding regressions: Open Workspace rebrand, 404 routes, Chat mobile
 	const footerSrc = fs.readFileSync(path.join(process.cwd(), "src/components/sidebar-footer.tsx"), "utf8");
 	const offlineSrc = fs.readFileSync(path.join(process.cwd(), "public/offline.html"), "utf8");
 	const enCatalog = fs.readFileSync(path.join(process.cwd(), "src/lib/i18n/en.json"), "utf8");
-	assert.ok(manifestSrc.includes("Open Workspace") && !manifestSrc.includes("Mailflare"));
-	assert.ok(footerSrc.includes("Open Workspace") && !footerSrc.includes("cowork.inc"));
-	assert.ok(offlineSrc.includes("Open Workspace") && !offlineSrc.includes("Mailflare"));
+	assert.ok(manifestSrc.includes("OpenWorkspace") && !manifestSrc.includes("Mailflare"));
+	assert.ok(footerSrc.includes("OpenWorkspace") && !footerSrc.includes("cowork.inc"));
+	assert.ok(offlineSrc.includes("OpenWorkspace") && !offlineSrc.includes("Mailflare"));
 	assert.ok(!enCatalog.includes("Mailflare"), "en.json should not contain leftover Mailflare brand strings");
 
 	assert.ok(fs.existsSync(path.join(process.cwd(), "src/app/api/calls/status/route.ts")));

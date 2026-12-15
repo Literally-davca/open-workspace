@@ -121,7 +121,7 @@ pub async fn run_realtime_listener(
                 let is_dnd = *dnd.lock().unwrap_or_else(|e| e.into_inner());
                 if !is_dnd {
                     let _ = notify_rust::Notification::new()
-                        .summary(&format!("Open Workspace · {title}"))
+                        .summary(&format!("OpenWorkspace · {title}"))
                         .body(&body)
                         .show();
                 }

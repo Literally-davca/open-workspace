@@ -76,7 +76,7 @@ export default function FormsHubPage() {
 			<header className="sticky top-0 z-20 flex h-16 items-center justify-between gap-4 border-b border-line bg-surface px-4 sm:px-6">
 				<Link href="/forms" className="flex items-center gap-2.5">
 					<img src={WORKSPACE_APP_ICONS.forms} alt="" className="h-9 w-9" />
-					<span className="text-xl font-medium tracking-tight">Forms</span>
+					<span className="text-xl font-medium tracking-tight">OpenForms</span>
 				</Link>
 				<div className="flex items-center gap-2">
 					<Link

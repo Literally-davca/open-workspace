@@ -46,7 +46,7 @@ export function PoweredBy({ className = "px-1" }: { className?: string }) {
           className="hover:underline text-neutral-500"
           rel="noreferrer"
         >
-          Open Workspace v{packageJson.version}
+          OpenWorkspace v{packageJson.version}
         </a>
       </p>
 	);

@@ -29,10 +29,10 @@ type QuickAction = {
 
 const SCOPES: { id: SearchScope; label: string }[] = [
 	{ id: "all", label: "All" },
-	{ id: "mail", label: "Mail" },
-	{ id: "drive", label: "Drive" },
-	{ id: "calendar", label: "Calendar" },
-	{ id: "contacts", label: "Contacts" },
+	{ id: "mail", label: "OpenMail" },
+	{ id: "drive", label: "OpenDrive" },
+	{ id: "calendar", label: "OpenCal" },
+	{ id: "contacts", label: "OpenContacts" },
 ];
 
 export function GlobalCommandPalette() {
@@ -267,9 +267,9 @@ export function GlobalCommandPalette() {
 							className="rounded-full border border-neutral-200 bg-white px-2.5 py-1 outline-none focus:border-blue-500"
 						>
 							<option value="">Any file type</option>
-							<option value="doc">Docs</option>
-							<option value="sheet">Sheets</option>
-							<option value="slide">Slides</option>
+							<option value="doc">OpenDocs</option>
+							<option value="sheet">OpenSheets</option>
+							<option value="slide">OpenSlides</option>
 							<option value="folder">Folders</option>
 							<option value="pdf">PDF</option>
 							<option value="image">Images</option>

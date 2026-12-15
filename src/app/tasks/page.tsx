@@ -76,7 +76,7 @@ export default function TasksPage() {
 			<header className="sticky top-0 z-20 flex h-16 items-center justify-between gap-4 border-b border-line bg-surface px-4 sm:px-6 lg:pr-14">
 				<Link href="/launch" className="flex items-center gap-2.5">
 					<img src={WORKSPACE_APP_ICONS.tasks} alt="" className="h-9 w-9" />
-					<span className="text-xl font-medium tracking-tight">Tasks</span>
+					<span className="text-xl font-medium tracking-tight">OpenTasks</span>
 				</Link>
 				<button
 					type="button"

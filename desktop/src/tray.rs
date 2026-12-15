@@ -55,11 +55,11 @@ impl TrayController {
         let icon = Icon::from_rgba(rgba, w, h).ok()?;
 
         let menu = Menu::new();
-        let item_show = MenuItem::new("Open Open Workspace", true, None);
-        let item_sync = MenuItem::new("Sync Drive now", true, None);
+        let item_show = MenuItem::new("Open OpenWorkspace", true, None);
+        let item_sync = MenuItem::new("Sync OpenDrive now", true, None);
         let item_pause = MenuItem::new("Pause / Resume sync", true, None);
         let item_dnd = MenuItem::new("Toggle Do Not Disturb", true, None);
-        let item_quit = MenuItem::new("Quit Open Workspace Desktop", true, None);
+        let item_quit = MenuItem::new("Quit OpenWorkspace Desktop", true, None);
 
         let id_show = item_show.id().clone();
         let id_sync = item_sync.id().clone();
@@ -77,7 +77,7 @@ impl TrayController {
 
         let tray = TrayIconBuilder::new()
             .with_menu(Box::new(menu))
-            .with_tooltip("Open Workspace Desktop — Drive & Notifications")
+            .with_tooltip("OpenWorkspace Desktop — OpenDrive & Notifications")
             .with_icon(icon)
             .build()
             .ok()?;

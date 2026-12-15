@@ -92,6 +92,7 @@ impl OpenWorkspaceDesktopApp {
 
             if acc.sync_mode == SyncMode::WebDavStream && !cfg.sync_paused {
                 let acc_mount = acc.clone();
+                let acc_id = acc.id.clone();
                 let statuses_c = Arc::clone(&sync_statuses);
                 let ctx_c = cc.egui_ctx.clone();
                 rt.spawn(async move {
@@ -103,7 +104,7 @@ impl OpenWorkspaceDesktopApp {
                         };
                         if let Ok(mut map) = statuses_c.lock() {
                             map.insert(
-                                acc.id.clone(),
+                                acc_id,
                                 SyncStatus {
                                     last_sync: chrono::Local::now().format("%H:%M").to_string(),
                                     detail,
@@ -363,7 +364,7 @@ impl eframe::App for OpenWorkspaceDesktopApp {
                         ui.painter().circle_filled(rect.center(), 3.5, c);
                     }
                     ui.add_space(4.0);
-                    ui.label(RichText::new("Drive").size(20.0).color(theme::TEXT_PRIMARY));
+                    ui.label(RichText::new("OpenDrive").size(20.0).color(theme::TEXT_PRIMARY));
                     ui.add_space(40.0);
 
                     // Rounded Search pill
@@ -376,7 +377,7 @@ impl eframe::App for OpenWorkspaceDesktopApp {
                                 egui::TextEdit::singleline(&mut self.search_query)
                                     .desired_width(320.0)
                                     .frame(false)
-                                    .hint_text("Search in Drive"),
+                                    .hint_text("Search in OpenDrive"),
                             );
                             if search_edit.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)) {
                                 if let Some(acc) = &primary_account {
@@ -557,7 +558,7 @@ impl OpenWorkspaceDesktopApp {
     fn render_home(&mut self, ui: &mut egui::Ui, ctx: &egui::Context, primary: Option<&AccountConfig>) {
         if primary.is_none() {
             theme::bento_card().show(ui, |ui| {
-                ui.label(RichText::new("Connect Open Workspace").size(20.0).strong());
+                ui.label(RichText::new("Connect OpenWorkspace").size(20.0).strong());
                 ui.add_space(6.0);
                 ui.label(
                     RichText::new("Sign in with Authentik SSO, Passkey, or password to mount Drive as a network drive (W:) and receive live notifications.")
@@ -630,7 +631,7 @@ impl OpenWorkspaceDesktopApp {
 
                 // Card 2: Workspace Apps
                 theme::bento_card().show(ui, |ui| {
-                    ui.label(RichText::new("Workspace Apps").size(18.0).strong());
+                    ui.label(RichText::new("OpenWorkspace Apps").size(18.0).strong());
                     ui.add_space(4.0);
                     ui.label(
                         RichText::new("Open your self-hosted tools in one click")
@@ -641,14 +642,14 @@ impl OpenWorkspaceDesktopApp {
                     let base = acc.server_url.trim_end_matches('/');
                     ui.horizontal_wrapped(|ui| {
                         for (label, path, color) in [
-                            ("Mail", "/inbox", theme::RED),
-                            ("Docs", "/docs", theme::BLUE_SOLID),
-                            ("Sheets", "/sheets", theme::GREEN_SOLID),
-                            ("Slides", "/slides", theme::AMBER),
-                            ("Keep", "/keep", theme::AMBER),
-                            ("Chat", "/chat", theme::CYAN),
-                            ("Meet", "/meet", theme::GREEN_SOLID),
-                            ("Forms", "/forms", theme::VIOLET),
+                            ("OpenMail", "/inbox", theme::RED),
+                            ("OpenDocs", "/docs", theme::BLUE_SOLID),
+                            ("OpenSheets", "/sheets", theme::GREEN_SOLID),
+                            ("OpenSlides", "/slides", theme::AMBER),
+                            ("OpenKeep", "/keep", theme::AMBER),
+                            ("OpenChat", "/chat", theme::CYAN),
+                            ("OpenMeet", "/meet", theme::GREEN_SOLID),
+                            ("OpenForms", "/forms", theme::VIOLET),
                         ] {
                             let btn = egui::Button::new(RichText::new(label).color(Color32::WHITE).strong().size(12.0))
                                 .fill(color)
@@ -864,7 +865,7 @@ impl OpenWorkspaceDesktopApp {
 
         // Add account card
         theme::bento_card().show(ui, |ui| {
-            ui.label(RichText::new("Connect Open Workspace Account").size(15.0).strong());
+            ui.label(RichText::new("Connect OpenWorkspace Account").size(15.0).strong());
             ui.label(
                 RichText::new("Supports Authentik SSO, Passkeys, and passwords. Stores token in OS Keychain + encrypted fallback.")
                     .size(12.0)
@@ -952,7 +953,7 @@ impl OpenWorkspaceDesktopApp {
         theme::bento_card().show(ui, |ui| {
             ui.label(RichText::new("Startup & Automatic Updates").size(15.0).strong());
             ui.add_space(6.0);
-            if ui.checkbox(&mut self.cfg.autostart, "Start Open Workspace Desktop at login").changed() {
+            if ui.checkbox(&mut self.cfg.autostart, "Start OpenWorkspace Desktop at login").changed() {
                 self.apply_autostart();
                 let _ = save_config(&self.cfg);
             }
@@ -1041,7 +1042,7 @@ fn main() -> eframe::Result<()> {
         ..Default::default()
     };
     eframe::run_native(
-        "Open Workspace Drive",
+        "OpenWorkspace Drive",
         options,
         Box::new(|cc| Ok(Box::new(OpenWorkspaceDesktopApp::new(cc)))),
     )

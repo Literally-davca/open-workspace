@@ -21,10 +21,10 @@ const RAIL_HIDDEN_KEY = "ep-workspace:right-rail-hidden";
 const RAIL_PREFS_KEY = "ep-workspace:right-rail-prefs";
 
 const RAIL_META: Record<RailAppId, { appId: string; label: string; icon: string; href: string; activeRing: string }> = {
-	calendar: { appId: "app-calendar", label: "Calendar", icon: WORKSPACE_APP_ICONS.calendar, href: "/calendar", activeRing: "bg-blue-100 ring-2 ring-blue-500/40" },
-	keep: { appId: "app-keep", label: "Keep", icon: WORKSPACE_APP_ICONS.keep, href: "/keep", activeRing: "bg-amber-100 ring-2 ring-amber-500/40" },
-	tasks: { appId: "app-tasks", label: "Tasks", icon: WORKSPACE_APP_ICONS.tasks, href: "/tasks", activeRing: "bg-blue-100 ring-2 ring-blue-500/40" },
-	contacts: { appId: "app-contacts", label: "Contacts", icon: WORKSPACE_APP_ICONS.contacts, href: "/contacts", activeRing: "bg-blue-100 ring-2 ring-blue-500/40" },
+	calendar: { appId: "app-calendar", label: "OpenCal", icon: WORKSPACE_APP_ICONS.calendar, href: "/calendar", activeRing: "bg-blue-100 ring-2 ring-blue-500/40" },
+	keep: { appId: "app-keep", label: "OpenKeep", icon: WORKSPACE_APP_ICONS.keep, href: "/keep", activeRing: "bg-amber-100 ring-2 ring-amber-500/40" },
+	tasks: { appId: "app-tasks", label: "OpenTasks", icon: WORKSPACE_APP_ICONS.tasks, href: "/tasks", activeRing: "bg-blue-100 ring-2 ring-blue-500/40" },
+	contacts: { appId: "app-contacts", label: "OpenContacts", icon: WORKSPACE_APP_ICONS.contacts, href: "/contacts", activeRing: "bg-blue-100 ring-2 ring-blue-500/40" },
 };
 
 type KeepNote = { id: string; title: string; content: string; color: string; pinned: boolean; updatedAt: number };

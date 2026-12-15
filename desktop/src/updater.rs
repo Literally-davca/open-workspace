@@ -143,7 +143,7 @@ pub async fn run_update_scheduler(
                     let is_dnd = *dnd_shared.lock().unwrap_or_else(|e| e.into_inner());
                     if !is_dnd {
                         let _ = notify_rust::Notification::new()
-                            .summary("Open Workspace Desktop update available")
+                            .summary("OpenWorkspace Desktop update available")
                             .body(&format!("Version {} is ready to download.", res.latest))
                             .show();
                     }

@@ -39,7 +39,7 @@ const CONFIG: Record<
 	}
 > = {
 	doc: {
-		title: "Docs",
+		title: "OpenDocs",
 		icon: WORKSPACE_APP_ICONS.docs,
 		blankLabel: "Blank document",
 		recentHeading: "Recent documents",
@@ -47,7 +47,7 @@ const CONFIG: Record<
 		accent: "text-blue-600",
 	},
 	sheet: {
-		title: "Sheets",
+		title: "OpenSheets",
 		icon: WORKSPACE_APP_ICONS.sheets,
 		blankLabel: "Blank spreadsheet",
 		recentHeading: "Recent spreadsheets",
@@ -55,7 +55,7 @@ const CONFIG: Record<
 		accent: "text-emerald-600",
 	},
 	slide: {
-		title: "Slides",
+		title: "OpenSlides",
 		icon: WORKSPACE_APP_ICONS.slides,
 		blankLabel: "Blank presentation",
 		recentHeading: "Recent presentations",

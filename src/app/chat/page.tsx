@@ -125,7 +125,7 @@ export default function WorkspaceChatPage() {
 					</button>
 					<Link href="/launch" className="flex items-center gap-2.5">
 						<img src={WORKSPACE_APP_ICONS.chat} alt="" className="h-8 w-8" />
-						<span className="text-lg font-medium tracking-tight">Chat</span>
+						<span className="text-lg font-medium tracking-tight">OpenChat</span>
 					</Link>
 				</div>
 				<WorkspaceAppControls />
