@@ -1,0 +1,415 @@
+{
+  "id": "ev_8374ca6d6cd72eb7bcaf657b32267e6c495c6c828d235cf8089222acd2616ab9",
+  "subject": {
+    "kind": "website",
+    "name": "http://127.0.0.1:19180/"
+  },
+  "operation": "web_site_capture",
+  "params": {
+    "include_html": false,
+    "max_height": 12000,
+    "noise_pass": false,
+    "visitor_view": false,
+    "widths": [
+      1440,
+      768,
+      390
+    ]
+  },
+  "result": {
+    "counts": {
+      "forms": 2,
+      "headings": 1,
+      "images": 1,
+      "links": 0,
+      "outline": 121
+    },
+    "design": {
+      "backgrounds": [
+        {
+          "count": 11,
+          "value": "#ffffff"
+        },
+        {
+          "count": 6,
+          "value": "#f8fafd"
+        },
+        {
+          "count": 3,
+          "value": "#1a73e8"
+        },
+        {
+          "count": 2,
+          "value": "#c2e7ff"
+        },
+        {
+          "count": 2,
+          "value": "#20212412"
+        },
+        {
+          "count": 1,
+          "value": "#1a73e814"
+        },
+        {
+          "count": 1,
+          "value": "#e9eef6"
+        },
+        {
+          "count": 1,
+          "value": "#edf2fa"
+        }
+      ],
+      "css_variables": {
+        "--od-accent": "#1a73e8",
+        "--od-accent-hover": "#1557b0",
+        "--od-accent-soft": "#d3e3fd",
+        "--od-accent-subtle": "rgba(26, 115, 232, .08)",
+        "--od-border": "rgba(32, 33, 36, .11)",
+        "--od-border-strong": "rgba(32, 33, 36, .22)",
+        "--od-border-subtle": "rgba(32, 33, 36, .07)",
+        "--od-canvas": "#f8fafd",
+        "--od-code": "#00796b",
+        "--od-danger": "#d93025",
+        "--od-danger-soft": "rgba(217, 48, 37, .1)",
+        "--od-doc": "#1a73e8",
+        "--od-ease-out": "cubic-bezier(.23, 1, .32, 1)",
+        "--od-fast": ".14s",
+        "--od-font-mono": "\"Cascadia Code\", \"JetBrains Mono\", Consolas, ui-monospace, monospace",
+        "--od-font-sans": "Arial, \"Segoe UI\", -apple-system, BlinkMacSystemFont, Roboto, sans-serif",
+        "--od-header-h": "64px",
+        "--od-ink-muted": "#80868b",
+        "--od-ink-on-accent": "#ffffff",
+        "--od-ink-primary": "#202124",
+        "--od-ink-secondary": "#5f6368",
+        "--od-ink-tertiary": "#70757a",
+        "--od-input-bg": "#e9eef6",
+        "--od-input-focus-bg": "#ffffff",
+        "--od-inspector-w": "320px",
+        "--od-media": "#c5221f",
+        "--od-normal": ".2s",
+        "--od-note": "#7b1fa2",
+        "--od-pdf": "#d93025",
+        "--od-radius-lg": "16px",
+        "--od-radius-md": "12px",
+        "--od-radius-pill": "9999px",
+        "--od-radius-sm": "8px",
+        "--od-radius-xl": "24px",
+        "--od-radius-xs": "4px",
+        "--od-shadow-fab": "0 1px 2px rgba(60, 64, 67, .3), 0 1px 3px 1px rgba(60, 64, 67, .15)",
+        "--od-shadow-fab-hover": "0 1px 3px rgba(60, 64, 67, .3), 0 4px 8px 3px rgba(60, 64, 67, .15)",
+        "--od-shadow-menu": "0 2px 6px rgba(32, 33, 36, .12), 0 8px 24px rgba(32, 33, 36, .14)",
+        "--od-shadow-modal": "0 12px 36px rgba(32, 33, 36, .22), 0 0 0 1px rgba(32, 33, 36, .06)",
+        "--od-shadow-search-focus": "0 1px 3px rgba(32, 33, 36, .16), 0 0 0 1px rgba(26, 115, 232, .25)",
+        "--od-sheet": "#188038",
+        "--od-sidebar-w": "256px",
+        "--od-slide": "#e37400",
+        "--od-success": "#188038",
+        "--od-surface": "#ffffff",
+        "--od-surface-active": "#e8f0fe",
+        "--od-surface-hover": "#edf2fa",
+        "--od-surface-pill": "#c2e7ff",
+        "--od-surface-pill-text": "#001d35",
+        "--od-surface-subtle": "#f1f5fb",
+        "--od-warning": "#e37400"
+      },
+      "font_faces": [],
+      "font_sizes": [
+        {
+          "count": 24,
+          "value": "13.5px"
+        },
+        {
+          "count": 8,
+          "value": "14px"
+        },
+        {
+          "count": 8,
+          "value": "12.5px"
+        },
+        {
+          "count": 7,
+          "value": "11px"
+        },
+        {
+          "count": 6,
+          "value": "12px"
+        },
+        {
+          "count": 2,
+          "value": "13px"
+        },
+        {
+          "count": 1,
+          "value": "20px"
+        },
+        {
+          "count": 1,
+          "value": "16px"
+        },
+        {
+          "count": 1,
+          "value": "24px"
+        }
+      ],
+      "font_weights": [
+        {
+          "count": 27,
+          "value": "400"
+        },
+        {
+          "count": 15,
+          "value": "500"
+        },
+        {
+          "count": 14,
+          "value": "600"
+        },
+        {
+          "count": 2,
+          "value": "700"
+        }
+      ],
+      "fonts": [
+        {
+          "count": 57,
+          "value": "Arial, \"Segoe UI\", -apple-system, BlinkMacSystemFont, Roboto, sans-serif"
+        },
+        {
+          "count": 1,
+          "value": "\"Cascadia Code\", \"JetBrains Mono\", Consolas, ui-monospace, monospace"
+        }
+      ],
+      "max_widths": [
+        {
+          "count": 1,
+          "value": "1440px"
+        },
+        {
+          "count": 1,
+          "value": "720px"
+        },
+        {
+          "count": 1,
+          "value": "280px"
+        }
+      ],
+      "radii": [
+        {
+          "count": 28,
+          "value": "9999px"
+        },
+        {
+          "count": 7,
+          "value": "4px"
+        },
+        {
+          "count": 6,
+          "value": "8px"
+        },
+        {
+          "count": 2,
+          "value": "12px"
+        },
+        {
+          "count": 2,
+          "value": "16px"
+        },
+        {
+          "count": 1,
+          "value": "5px"
+        },
+        {
+          "count": 1,
+          "value": "50%"
+        }
+      ],
+      "shadows": [
+        {
+          "count": 1,
+          "value": "rgba(60, 64, 67, 0.3) 0px 1px 2px 0px, rgba(60, 64, 67, 0.15) 0px 1px 3px 1px"
+        }
+      ],
+      "spacing": [
+        {
+          "count": 99,
+          "value": "8px"
+        },
+        {
+          "count": 72,
+          "value": "9px"
+        },
+        {
+          "count": 38,
+          "value": "2px"
+        },
+        {
+          "count": 34,
+          "value": "12px"
+        },
+        {
+          "count": 32,
+          "value": "10px"
+        },
+        {
+          "count": 29,
+          "value": "4px"
+        },
+        {
+          "count": 26,
+          "value": "3px"
+        },
+        {
+          "count": 25,
+          "value": "14px"
+        },
+        {
+          "count": 16,
+          "value": "11px"
+        },
+        {
+          "count": 11,
+          "value": "6px"
+        },
+        {
+          "count": 8,
+          "value": "24px"
+        },
+        {
+          "count": 6,
+          "value": "16px"
+        },
+        {
+          "count": 6,
+          "value": "5px"
+        },
+        {
+          "count": 3,
+          "value": "28px"
+        },
+        {
+          "count": 2,
+          "value": "7px"
+        },
+        {
+          "count": 2,
+          "value": "1px"
+        },
+        {
+          "count": 1,
+          "value": "22px"
+        },
+        {
+          "count": 1,
+          "value": "18px"
+        },
+        {
+          "count": 1,
+          "value": "203.484px"
+        },
+        {
+          "count": 1,
+          "value": "40px"
+        }
+      ],
+      "text_colors": [
+        {
+          "count": 32,
+          "value": "#5f6368"
+        },
+        {
+          "count": 20,
+          "value": "#202124"
+        },
+        {
+          "count": 2,
+          "value": "#1a73e8"
+        },
+        {
+          "count": 2,
+          "value": "#ffffff"
+        },
+        {
+          "count": 1,
+          "value": "#70757a"
+        },
+        {
+          "count": 1,
+          "value": "#001d35"
+        }
+      ]
+    },
+    "files": [
+      "README.md",
+      "capture.json"
+    ],
+    "html_bytes": 0,
+    "output_directory": "C:\\Users\\David\\Documents\\Craft Anything\\drive-google-com\\checks\\round-4",
+    "own_browser": false,
+    "screenshots": [
+      {
+        "css_width": 1440,
+        "cut": false,
+        "file": "screenshot-1440.png",
+        "height": 900,
+        "sha256": "925febedc3f209fbe2d3aa71925b40115aaa928609d509843a34811c9707dcae",
+        "width": 1440
+      },
+      {
+        "css_width": 768,
+        "cut": false,
+        "file": "screenshot-768.png",
+        "height": 900,
+        "sha256": "037150b65ff75a62009dca915a9be36925a6057dc91b0c664839238b49264720",
+        "width": 768
+      },
+      {
+        "css_width": 390,
+        "cut": false,
+        "file": "screenshot-390.png",
+        "height": 900,
+        "sha256": "07bf6d038ca45dad831f3676192e630ae5c919f6bc11fd3623e818e6556b1da0",
+        "width": 390
+      }
+    ],
+    "sign_in_page": false,
+    "signed_in": false,
+    "signed_in_site": null,
+    "title": "OpenDrive — Otevřený pracovní prostor",
+    "url": "http://127.0.0.1:19180/"
+  },
+  "summary": "Captured http://127.0.0.1:19180/: 3 screenshot(s), 121 outline items, 1 headings, 1 images, 0 links, 2 forms → C:\\Users\\David\\Documents\\Craft Anything\\drive-google-com\\checks\\round-4.",
+  "confidence": "observed",
+  "authority": "our-run",
+  "environment": {
+    "clean_room": false,
+    "engine": "cdp",
+    "engine_version": "1.3",
+    "host": "windows-x86_64"
+  },
+  "limitations": [
+    {
+      "code": "one_state",
+      "message": "One state of the page: menus, dialogs and content behind interactions are not opened."
+    },
+    {
+      "code": "cross_origin_css",
+      "message": "CSS custom properties and breakpoints from cross-origin stylesheets can't be read."
+    }
+  ],
+  "coverage": {
+    "status": "complete",
+    "examined": 3,
+    "total": 3
+  },
+  "locations": [
+    {
+      "kind": "url",
+      "value": "http://127.0.0.1:19180/"
+    },
+    {
+      "kind": "path",
+      "value": "C:\\Users\\David\\Documents\\Craft Anything\\drive-google-com\\checks\\round-4"
+    }
+  ],
+  "links": []
+}

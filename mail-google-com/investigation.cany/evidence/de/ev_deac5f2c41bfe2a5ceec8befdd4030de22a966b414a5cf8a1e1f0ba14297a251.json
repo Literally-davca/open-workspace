@@ -1,0 +1,1815 @@
+{
+  "id": "ev_deac5f2c41bfe2a5ceec8befdd4030de22a966b414a5cf8a1e1f0ba14297a251",
+  "subject": {
+    "kind": "website",
+    "name": "http://127.0.0.1:11243/"
+  },
+  "operation": "web_walkthrough_record",
+  "params": {
+    "action_count": 8,
+    "endpoint": "http://127.0.0.1:11007",
+    "launched": false,
+    "sensitive_value_declarations": 0
+  },
+  "result": {
+    "aborted": null,
+    "action_count": 8,
+    "browser": {
+      "cleanup": "disconnected",
+      "product": "Chrome/158.0.8127.108",
+      "started_by": "external"
+    },
+    "dialogs": [],
+    "environment": {
+      "requested": {
+        "bypass_service_workers": true,
+        "color_scheme": "light",
+        "device_scale_factor": 1.0,
+        "height": 720,
+        "locale": "en-US",
+        "reduced_motion": true,
+        "timezone": "UTC",
+        "width": 1280
+      },
+      "settings": {
+        "locale": "applied",
+        "media": "applied",
+        "service_workers": "applied",
+        "timezone": "applied",
+        "viewport": "applied"
+      }
+    },
+    "events": {
+      "dropped": 0,
+      "families": [
+        "console",
+        "page_errors"
+      ],
+      "items": [],
+      "unavailable": []
+    },
+    "final_artifacts": {
+      "accessibility": {
+        "nodes": [
+          {
+            "name": "OpenMail Workspace — Otevřená náhrada za Gmail",
+            "role": "RootWebArea"
+          },
+          {
+            "name": null,
+            "role": "none"
+          },
+          {
+            "name": null,
+            "role": "none"
+          },
+          {
+            "name": "",
+            "role": "generic"
+          },
+          {
+            "name": null,
+            "role": "none"
+          },
+          {
+            "name": "",
+            "role": "banner"
+          },
+          {
+            "name": null,
+            "role": "none"
+          },
+          {
+            "name": "Navigace pošty a štítků",
+            "role": "complementary"
+          },
+          {
+            "name": "",
+            "role": "main"
+          },
+          {
+            "name": "Postranní panel pracovního prostoru",
+            "role": "complementary"
+          },
+          {
+            "name": "Aplikace Open Workspace",
+            "role": "navigation"
+          },
+          {
+            "name": "",
+            "role": "contentinfo"
+          },
+          {
+            "name": "",
+            "role": "status"
+          },
+          {
+            "name": null,
+            "role": "none"
+          },
+          {
+            "name": "Přepnout postranní menu",
+            "role": "button"
+          },
+          {
+            "name": "OpenMail Workspace domů",
+            "role": "button"
+          },
+          {
+            "name": "",
+            "role": "generic"
+          },
+          {
+            "name": null,
+            "role": "none"
+          },
+          {
+            "name": "",
+            "role": "generic"
+          },
+          {
+            "name": "Klávesové zkratky",
+            "role": "button"
+          },
+          {
+            "name": "Přepnout na tmavý režim",
+            "role": "button"
+          },
+          {
+            "name": "Nastavení pracovního prostoru",
+            "role": "button"
+          },
+          {
+            "name": "Účet David Novák",
+            "role": "button"
+          },
+          {
+            "name": "Nová zpráva",
+            "role": "button"
+          },
+          {
+            "name": "",
+            "role": "navigation"
+          },
+          {
+            "name": null,
+            "role": "none"
+          },
+          {
+            "name": null,
+            "role": "none"
+          },
+          {
+            "name": "ŠTÍTKY",
+            "role": "StaticText"
+          },
+          {
+            "name": "Vytvořit nový štítek",
+            "role": "button"
+          },
+          {
+            "name": null,
+            "role": "none"
+          },
+          {
+            "name": "Práce",
+            "role": "button"
+          },
+          {
+            "name": "Projekty",
+            "role": "button"
+          },
+          {
+            "name": "Finance",
+            "role": "button"
+          },
+          {
+            "name": "Osobní",
+            "role": "button"
+          },
+          {
+            "name": null,
+            "role": "none"
+          },
+          {
+            "name": null,
+            "role": "none"
+          },
+          {
+            "name": null,
+            "role": "none"
+          },
+          {
+            "name": "",
+            "role": "generic"
+          },
+          {
+            "name": null,
+            "role": "none"
+          },
+          {
+            "name": null,
+            "role": "none"
+          },
+          {
+            "name": "",
+            "role": "generic"
+          },
+          {
+            "name": "Obnovit poštu",
+            "role": "button"
+          },
+          {
+            "name": null,
+            "role": "none"
+          },
+          {
+            "name": null,
+            "role": "none"
+          },
+          {
+            "name": "1–2 z 2",
+            "role": "StaticText"
+          },
+          {
+            "name": "",
+            "role": "generic"
+          },
+          {
+            "name": null,
+            "role": "none"
+          },
+          {
+            "name": "Seznam e-mailů",
+            "role": "region"
+          },
+          {
+            "name": null,
+            "role": "none"
+          },
+          {
+            "name": null,
+            "role": "none"
+          },
+          {
+            "name": null,
+            "role": "none"
+          },
+          {
+            "name": "Archivovat",
+            "role": "button"
+          },
+          {
+            "name": "Nahlásit spam",
+            "role": "button"
+          },
+          {
+            "name": "Smazat",
+            "role": "button"
+          },
+          {
+            "name": null,
+            "role": "none"
+          },
+          {
+            "name": "Označit jako nepřečtené",
+            "role": "button"
+          },
+          {
+            "name": "",
+            "role": "generic"
+          },
+          {
+            "name": null,
+            "role": "none"
+          },
+          {
+            "name": "Do úkolů",
+            "role": "button"
+          },
+          {
+            "name": "Do kalendáře",
+            "role": "button"
+          },
+          {
+            "name": "Stáhnout jako .eml",
+            "role": "button"
+          },
+          {
+            "name": "Tisknout",
+            "role": "button"
+          },
+          {
+            "name": null,
+            "role": "none"
+          },
+          {
+            "name": null,
+            "role": "none"
+          },
+          {
+            "name": null,
+            "role": "none"
+          },
+          {
+            "name": "Local interaction check",
+            "role": "heading"
+          },
+          {
+            "name": null,
+            "role": "none"
+          },
+          {
+            "name": null,
+            "role": "none"
+          },
+          {
+            "name": "Odeslané",
+            "role": "StaticText"
+          },
+          {
+            "name": "Přidat hvězdičku",
+            "role": "button"
+          },
+          {
+            "name": "",
+            "role": "article"
+          },
+          {
+            "name": null,
+            "role": "none"
+          },
+          {
+            "name": "Odpovědět",
+            "role": "button"
+          },
+          {
+            "name": "Odpovědět všem",
+            "role": "button"
+          },
+          {
+            "name": "Přeposlat",
+            "role": "button"
+          },
+          {
+            "name": null,
+            "role": "none"
+          },
+          {
+            "name": null,
+            "role": "none"
+          },
+          {
+            "name": "Úkoly",
+            "role": "heading"
+          },
+          {
+            "name": null,
+            "role": "none"
+          },
+          {
+            "name": "Otevřít na celou obrazovku",
+            "role": "button"
+          },
+          {
+            "name": "Zavřít panel",
+            "role": "button"
+          },
+          {
+            "name": "",
+            "role": "generic"
+          },
+          {
+            "name": "Pošta",
+            "role": "button"
+          },
+          {
+            "name": null,
+            "role": "none"
+          },
+          {
+            "name": "Kalendář",
+            "role": "button"
+          },
+          {
+            "name": "Úkoly",
+            "role": "button"
+          },
+          {
+            "name": "Kontakty",
+            "role": "button"
+          },
+          {
+            "name": "Poznámky",
+            "role": "button"
+          },
+          {
+            "name": null,
+            "role": "none"
+          },
+          {
+            "name": "Čeština",
+            "role": "StaticText"
+          },
+          {
+            "name": null,
+            "role": "none"
+          },
+          {
+            "name": "OpenMail",
+            "role": "StaticText"
+          },
+          {
+            "name": "",
+            "role": "list"
+          },
+          {
+            "name": null,
+            "role": "none"
+          },
+          {
+            "name": "Zpráva byla odeslána",
+            "role": "StaticText"
+          },
+          {
+            "name": "Zpět",
+            "role": "button"
+          },
+          {
+            "name": "Zavřít oznámení",
+            "role": "button"
+          },
+          {
+            "name": "OpenMail",
+            "role": "image"
+          },
+          {
+            "name": null,
+            "role": "none"
+          },
+          {
+            "name": null,
+            "role": "none"
+          },
+          {
+            "name": "OpenMail",
+            "role": "StaticText"
+          },
+          {
+            "name": null,
+            "role": "none"
+          },
+          {
+            "name": "Open Workspace",
+            "role": "StaticText"
+          },
+          {
+            "name": "",
+            "role": "search"
+          },
+          {
+            "name": "Osobní Open Workspace",
+            "role": "button"
+          },
+          {
+            "name": "DN",
+            "role": "StaticText"
+          },
+          {
+            "name": null,
+            "role": "none"
+          },
+          {
+            "name": "Nová zpráva",
+            "role": "StaticText"
+          },
+          {
+            "name": "Doručená pošta 3",
+            "role": "button"
+          },
+          {
+            "name": "S hvězdičkou 2",
+            "role": "button"
+          },
+          {
+            "name": "Odložené 1",
+            "role": "button"
+          },
+          {
+            "name": "Odeslané",
+            "role": "button"
+          },
+          {
+            "name": "Koncepty 1",
+            "role": "button"
+          },
+          {
+            "name": "Všechny zprávy",
+            "role": "button"
+          },
+          {
+            "name": "Spam 1",
+            "role": "button"
+          },
+          {
+            "name": "Koš",
+            "role": "button"
+          },
+          {
+            "name": "ŠTÍTKY",
+            "role": "InlineTextBox"
+          },
+          {
+            "name": null,
+            "role": "none"
+          },
+          {
+            "name": "Práce",
+            "role": "StaticText"
+          },
+          {
+            "name": null,
+            "role": "none"
+          },
+          {
+            "name": "Projekty",
+            "role": "StaticText"
+          },
+          {
+            "name": null,
+            "role": "none"
+          },
+          {
+            "name": "Finance",
+            "role": "StaticText"
+          },
+          {
+            "name": null,
+            "role": "none"
+          },
+          {
+            "name": "Osobní",
+            "role": "StaticText"
+          },
+          {
+            "name": "Využito ",
+            "role": "StaticText"
+          },
+          {
+            "name": "2,4",
+            "role": "StaticText"
+          },
+          {
+            "name": " GB z",
+            "role": "StaticText"
+          },
+          {
+            "name": " ",
+            "role": "StaticText"
+          },
+          {
+            "name": "15",
+            "role": "StaticText"
+          },
+          {
+            "name": " GB (",
+            "role": "StaticText"
+          },
+          {
+            "name": "16",
+            "role": "StaticText"
+          },
+          {
+            "name": " %)",
+            "role": "StaticText"
+          },
+          {
+            "name": "Vybrat vše",
+            "role": "LabelText"
+          },
+          {
+            "name": "Možnosti výběru",
+            "role": "button"
+          },
+          {
+            "name": "1–2 z 2",
+            "role": "InlineTextBox"
+          },
+          {
+            "name": "Rozložení podokna čtení",
+            "role": "button"
+          },
+          {
+            "name": "",
+            "role": "list"
+          },
+          {
+            "name": "Štítky konverzace",
+            "role": "button"
+          },
+          {
+            "name": "Do úkolů",
+            "role": "StaticText"
+          },
+          {
+            "name": "Do kalendáře",
+            "role": "StaticText"
+          },
+          {
+            "name": "Local interaction check",
+            "role": "StaticText"
+          },
+          {
+            "name": "Odeslané",
+            "role": "InlineTextBox"
+          },
+          {
+            "name": "",
+            "role": "generic"
+          },
+          {
+            "name": "",
+            "role": "generic"
+          },
+          {
+            "name": "Odpovědět",
+            "role": "StaticText"
+          },
+          {
+            "name": "Odpovědět všem",
+            "role": "StaticText"
+          },
+          {
+            "name": "Přeposlat",
+            "role": "StaticText"
+          },
+          {
+            "name": null,
+            "role": "none"
+          },
+          {
+            "name": "Úkoly",
+            "role": "StaticText"
+          },
+          {
+            "name": "",
+            "role": "form"
+          },
+          {
+            "name": null,
+            "role": "none"
+          },
+          {
+            "name": "Aktivní (3)",
+            "role": "button"
+          },
+          {
+            "name": "Hotové (1)",
+            "role": "button"
+          },
+          {
+            "name": "Vše",
+            "role": "button"
+          },
+          {
+            "name": null,
+            "role": "none"
+          },
+          {
+            "name": null,
+            "role": "none"
+          },
+          {
+            "name": "Dokončit úkol",
+            "role": "button"
+          },
+          {
+            "name": null,
+            "role": "none"
+          },
+          {
+            "name": "",
+            "role": "generic"
+          },
+          {
+            "name": null,
+            "role": "none"
+          },
+          {
+            "name": null,
+            "role": "none"
+          },
+          {
+            "name": "Termín: ",
+            "role": "StaticText"
+          },
+          {
+            "name": "15. pro",
+            "role": "StaticText"
+          },
+          {
+            "name": null,
+            "role": "none"
+          },
+          {
+            "name": "Důležité",
+            "role": "StaticText"
+          },
+          {
+            "name": "Otevřít e-mail",
+            "role": "button"
+          },
+          {
+            "name": "Smazat úkol",
+            "role": "button"
+          },
+          {
+            "name": null,
+            "role": "none"
+          },
+          {
+            "name": null,
+            "role": "none"
+          },
+          {
+            "name": "Dokončit úkol",
+            "role": "button"
+          },
+          {
+            "name": null,
+            "role": "none"
+          },
+          {
+            "name": "",
+            "role": "generic"
+          },
+          {
+            "name": null,
+            "role": "none"
+          },
+          {
+            "name": null,
+            "role": "none"
+          },
+          {
+            "name": "Termín: ",
+            "role": "StaticText"
+          },
+          {
+            "name": "19. pro",
+            "role": "StaticText"
+          },
+          {
+            "name": "Otevřít e-mail",
+            "role": "button"
+          },
+          {
+            "name": "Smazat úkol",
+            "role": "button"
+          },
+          {
+            "name": null,
+            "role": "none"
+          },
+          {
+            "name": null,
+            "role": "none"
+          },
+          {
+            "name": "Dokončit úkol",
+            "role": "button"
+          },
+          {
+            "name": null,
+            "role": "none"
+          },
+          {
+            "name": "",
+            "role": "generic"
+          },
+          {
+            "name": null,
+            "role": "none"
+          },
+          {
+            "name": null,
+            "role": "none"
+          },
+          {
+            "name": "Termín: ",
+            "role": "StaticText"
+          },
+          {
+            "name": "16. pro",
+            "role": "StaticText"
+          },
+          {
+            "name": "Otevřít e-mail",
+            "role": "button"
+          },
+          {
+            "name": "Smazat úkol",
+            "role": "button"
+          },
+          {
+            "name": "Čeština",
+            "role": "InlineTextBox"
+          },
+          {
+            "name": "OpenMail",
+            "role": "InlineTextBox"
+          },
+          {
+            "name": "",
+            "role": "listitem"
+          },
+          {
+            "name": "",
+            "role": "listitem"
+          },
+          {
+            "name": "",
+            "role": "listitem"
+          },
+          {
+            "name": "Zpráva byla odeslána",
+            "role": "InlineTextBox"
+          },
+          {
+            "name": "Zpět",
+            "role": "StaticText"
+          },
+          {
+            "name": "OpenMail",
+            "role": "InlineTextBox"
+          },
+          {
+            "name": "Open Workspace",
+            "role": "InlineTextBox"
+          },
+          {
+            "name": "Hledat v poště a pracovním prostoru",
+            "role": "textbox"
+          },
+          {
+            "name": "Možnosti vyhledávání",
+            "role": "button"
+          },
+          {
+            "name": null,
+            "role": "none"
+          },
+          {
+            "name": null,
+            "role": "none"
+          },
+          {
+            "name": "Osobní Open Workspace",
+            "role": "StaticText"
+          },
+          {
+            "name": "DN",
+            "role": "InlineTextBox"
+          },
+          {
+            "name": "Nová zpráva",
+            "role": "InlineTextBox"
+          },
+          {
+            "name": null,
+            "role": "none"
+          },
+          {
+            "name": "Doručená pošta",
+            "role": "StaticText"
+          },
+          {
+            "name": null,
+            "role": "none"
+          },
+          {
+            "name": "3",
+            "role": "StaticText"
+          },
+          {
+            "name": null,
+            "role": "none"
+          },
+          {
+            "name": "S hvězdičkou",
+            "role": "StaticText"
+          },
+          {
+            "name": null,
+            "role": "none"
+          },
+          {
+            "name": "2",
+            "role": "StaticText"
+          },
+          {
+            "name": null,
+            "role": "none"
+          },
+          {
+            "name": "Odložené",
+            "role": "StaticText"
+          },
+          {
+            "name": null,
+            "role": "none"
+          },
+          {
+            "name": "1",
+            "role": "StaticText"
+          },
+          {
+            "name": null,
+            "role": "none"
+          },
+          {
+            "name": "Odeslané",
+            "role": "StaticText"
+          },
+          {
+            "name": null,
+            "role": "none"
+          },
+          {
+            "name": "Koncepty",
+            "role": "StaticText"
+          },
+          {
+            "name": null,
+            "role": "none"
+          },
+          {
+            "name": "1",
+            "role": "StaticText"
+          },
+          {
+            "name": null,
+            "role": "none"
+          },
+          {
+            "name": "Všechny zprávy",
+            "role": "StaticText"
+          },
+          {
+            "name": null,
+            "role": "none"
+          },
+          {
+            "name": "Spam",
+            "role": "StaticText"
+          },
+          {
+            "name": null,
+            "role": "none"
+          },
+          {
+            "name": "1",
+            "role": "StaticText"
+          },
+          {
+            "name": null,
+            "role": "none"
+          },
+          {
+            "name": "Koš",
+            "role": "StaticText"
+          },
+          {
+            "name": "Práce",
+            "role": "InlineTextBox"
+          },
+          {
+            "name": "Projekty",
+            "role": "InlineTextBox"
+          },
+          {
+            "name": "Finance",
+            "role": "InlineTextBox"
+          },
+          {
+            "name": "Osobní",
+            "role": "InlineTextBox"
+          },
+          {
+            "name": "Využito ",
+            "role": "InlineTextBox"
+          },
+          {
+            "name": "2,4",
+            "role": "InlineTextBox"
+          },
+          {
+            "name": " GB z",
+            "role": "InlineTextBox"
+          },
+          {
+            "name": " ",
+            "role": "InlineTextBox"
+          },
+          {
+            "name": "15",
+            "role": "InlineTextBox"
+          },
+          {
+            "name": " GB (",
+            "role": "InlineTextBox"
+          },
+          {
+            "name": "16",
+            "role": "InlineTextBox"
+          },
+          {
+            "name": " %)",
+            "role": "InlineTextBox"
+          },
+          {
+            "name": "Vybrat všechny zprávy",
+            "role": "checkbox"
+          },
+          {
+            "name": "",
+            "role": "listitem"
+          },
+          {
+            "name": "",
+            "role": "listitem"
+          },
+          {
+            "name": "Do úkolů",
+            "role": "InlineTextBox"
+          },
+          {
+            "name": "Do kalendáře",
+            "role": "InlineTextBox"
+          },
+          {
+            "name": "Local interaction check",
+            "role": "InlineTextBox"
+          },
+          {
+            "name": null,
+            "role": "none"
+          },
+          {
+            "name": "DN",
+            "role": "StaticText"
+          },
+          {
+            "name": null,
+            "role": "none"
+          },
+          {
+            "name": null,
+            "role": "none"
+          },
+          {
+            "name": null,
+            "role": "none"
+          },
+          {
+            "name": "David Novák",
+            "role": "StaticText"
+          },
+          {
+            "name": null,
+            "role": "none"
+          },
+          {
+            "name": "<",
+            "role": "StaticText"
+          },
+          {
+            "name": "david@openmail.local",
+            "role": "StaticText"
+          },
+          {
+            "name": ">",
+            "role": "StaticText"
+          },
+          {
+            "name": "",
+            "role": "generic"
+          },
+          {
+            "name": null,
+            "role": "none"
+          },
+          {
+            "name": null,
+            "role": "none"
+          },
+          {
+            "name": "15. pro 2026, 13:05",
+            "role": "StaticText"
+          },
+          {
+            "name": "This is a local-only compose test.",
+            "role": "StaticText"
+          },
+          {
+            "name": "Odpovědět",
+            "role": "InlineTextBox"
+          },
+          {
+            "name": "Odpovědět všem",
+            "role": "InlineTextBox"
+          },
+          {
+            "name": "Přeposlat",
+            "role": "InlineTextBox"
+          },
+          {
+            "name": "Úkoly",
+            "role": "InlineTextBox"
+          },
+          {
+            "name": "Přidat nový úkol",
+            "role": "textbox"
+          },
+          {
+            "name": null,
+            "role": "none"
+          },
+          {
+            "name": "Termín úkolu",
+            "role": "Date"
+          },
+          {
+            "name": "Priorita úkolu",
+            "role": "combobox"
+          },
+          {
+            "name": "Přidat",
+            "role": "button"
+          },
+          {
+            "name": "Aktivní (3)",
+            "role": "StaticText"
+          },
+          {
+            "name": "Hotové (1)",
+            "role": "StaticText"
+          },
+          {
+            "name": "Vše",
+            "role": "StaticText"
+          },
+          {
+            "name": "Zkontrolovat harmonogram migrace z Gmailu",
+            "role": "StaticText"
+          },
+          {
+            "name": "Termín: ",
+            "role": "InlineTextBox"
+          },
+          {
+            "name": "15. pro",
+            "role": "InlineTextBox"
+          },
+          {
+            "name": "Důležité",
+            "role": "InlineTextBox"
+          },
+          {
+            "name": "Otevřít e-mail",
+            "role": "StaticText"
+          },
+          {
+            "name": "Uhradit fakturu CloudNord č. 2026-0418 (690 Kč)",
+            "role": "StaticText"
+          },
+          {
+            "name": "Termín: ",
+            "role": "InlineTextBox"
+          },
+          {
+            "name": "19. pro",
+            "role": "InlineTextBox"
+          },
+          {
+            "name": "Otevřít e-mail",
+            "role": "StaticText"
+          },
+          {
+            "name": "Potvrdit Jakubovi páteční odjezd na Šumavu",
+            "role": "StaticText"
+          },
+          {
+            "name": "Termín: ",
+            "role": "InlineTextBox"
+          },
+          {
+            "name": "16. pro",
+            "role": "InlineTextBox"
+          },
+          {
+            "name": "Otevřít e-mail",
+            "role": "StaticText"
+          },
+          {
+            "name": "Nápověda",
+            "role": "button"
+          },
+          {
+            "name": "Ochrana soukromí",
+            "role": "button"
+          },
+          {
+            "name": "Podmínky",
+            "role": "button"
+          },
+          {
+            "name": "Zpět",
+            "role": "InlineTextBox"
+          },
+          {
+            "name": null,
+            "role": "none"
+          },
+          {
+            "name": "",
+            "role": "generic"
+          },
+          {
+            "name": "Osobní Open Workspace",
+            "role": "InlineTextBox"
+          },
+          {
+            "name": "Doručená pošta",
+            "role": "InlineTextBox"
+          },
+          {
+            "name": "3",
+            "role": "InlineTextBox"
+          },
+          {
+            "name": "S hvězdičkou",
+            "role": "InlineTextBox"
+          },
+          {
+            "name": "2",
+            "role": "InlineTextBox"
+          },
+          {
+            "name": "Odložené",
+            "role": "InlineTextBox"
+          },
+          {
+            "name": "1",
+            "role": "InlineTextBox"
+          },
+          {
+            "name": "Odeslané",
+            "role": "InlineTextBox"
+          },
+          {
+            "name": "Koncepty",
+            "role": "InlineTextBox"
+          },
+          {
+            "name": "1",
+            "role": "InlineTextBox"
+          },
+          {
+            "name": "Všechny zprávy",
+            "role": "InlineTextBox"
+          },
+          {
+            "name": "Spam",
+            "role": "InlineTextBox"
+          },
+          {
+            "name": "1",
+            "role": "InlineTextBox"
+          },
+          {
+            "name": "Koš",
+            "role": "InlineTextBox"
+          },
+          {
+            "name": null,
+            "role": "none"
+          },
+          {
+            "name": "",
+            "role": "generic"
+          },
+          {
+            "name": "",
+            "role": "generic"
+          },
+          {
+            "name": null,
+            "role": "none"
+          },
+          {
+            "name": null,
+            "role": "none"
+          },
+          {
+            "name": "Local interaction check",
+            "role": "StaticText"
+          },
+          {
+            "name": null,
+            "role": "none"
+          },
+          {
+            "name": "— ",
+            "role": "StaticText"
+          },
+          {
+            "name": "This is a local-only compose test.",
+            "role": "StaticText"
+          },
+          {
+            "name": "",
+            "role": "generic"
+          },
+          {
+            "name": null,
+            "role": "none"
+          },
+          {
+            "name": "",
+            "role": "generic"
+          },
+          {
+            "name": "",
+            "role": "generic"
+          },
+          {
+            "name": null,
+            "role": "none"
+          },
+          {
+            "name": null,
+            "role": "none"
+          },
+          {
+            "name": "Podklady k roční revizi rozpočtu",
+            "role": "StaticText"
+          },
+          {
+            "name": null,
+            "role": "none"
+          },
+          {
+            "name": "— ",
+            "role": "StaticText"
+          },
+          {
+            "name": "Ahoj Kláro, posílám slíbené podklady k rozpočtu infrastruktury. Při přechodu na vlastní open-workspace ušetříme zhruba 60 % ročních licenčních nákladů. Zdravím, David",
+            "role": "StaticText"
+          },
+          {
+            "name": null,
+            "role": "none"
+          },
+          {
+            "name": null,
+            "role": "none"
+          },
+          {
+            "name": "Finance",
+            "role": "StaticText"
+          },
+          {
+            "name": "",
+            "role": "generic"
+          },
+          {
+            "name": "DN",
+            "role": "InlineTextBox"
+          },
+          {
+            "name": "David Novák",
+            "role": "InlineTextBox"
+          },
+          {
+            "name": "<",
+            "role": "InlineTextBox"
+          },
+          {
+            "name": "david@openmail.local",
+            "role": "InlineTextBox"
+          },
+          {
+            "name": ">",
+            "role": "InlineTextBox"
+          },
+          {
+            "name": "Komu: demo@example.test",
+            "role": "StaticText"
+          },
+          {
+            "name": "15. pro 2026, 13:05",
+            "role": "InlineTextBox"
+          },
+          {
+            "name": "This is a local-only compose test.",
+            "role": "InlineTextBox"
+          },
+          {
+            "name": null,
+            "role": "none"
+          },
+          {
+            "name": "",
+            "role": "generic"
+          },
+          {
+            "name": null,
+            "role": "none"
+          },
+          {
+            "name": "",
+            "role": "generic"
+          },
+          {
+            "name": "Zobrazit výběr data Zobrazit výběr data",
+            "role": "button"
+          },
+          {
+            "name": "",
+            "role": "MenuListPopup"
+          },
+          {
+            "name": "Přidat",
+            "role": "StaticText"
+          },
+          {
+            "name": "Aktivní (3)",
+            "role": "InlineTextBox"
+          },
+          {
+            "name": "Hotové (1)",
+            "role": "InlineTextBox"
+          },
+          {
+            "name": "Vše",
+            "role": "InlineTextBox"
+          },
+          {
+            "name": "Zkontrolovat ",
+            "role": "InlineTextBox"
+          },
+          {
+            "name": "harmonogram migrace ",
+            "role": "InlineTextBox"
+          },
+          {
+            "name": "z Gmailu",
+            "role": "InlineTextBox"
+          },
+          {
+            "name": "Otevřít e-mail",
+            "role": "InlineTextBox"
+          },
+          {
+            "name": "Uhradit fakturu ",
+            "role": "InlineTextBox"
+          },
+          {
+            "name": "CloudNord č. 2026-",
+            "role": "InlineTextBox"
+          },
+          {
+            "name": "0418 (690 Kč)",
+            "role": "InlineTextBox"
+          },
+          {
+            "name": "Otevřít e-mail",
+            "role": "InlineTextBox"
+          },
+          {
+            "name": "Potvrdit Jakubovi ",
+            "role": "InlineTextBox"
+          },
+          {
+            "name": "páteční odjezd na ",
+            "role": "InlineTextBox"
+          },
+          {
+            "name": "Šumavu",
+            "role": "InlineTextBox"
+          },
+          {
+            "name": "Otevřít e-mail",
+            "role": "InlineTextBox"
+          },
+          {
+            "name": "Nápověda",
+            "role": "StaticText"
+          },
+          {
+            "name": "Ochrana soukromí",
+            "role": "StaticText"
+          },
+          {
+            "name": "Podmínky",
+            "role": "StaticText"
+          },
+          {
+            "name": "Vybrat konverzaci Local interaction check",
+            "role": "checkbox"
+          },
+          {
+            "name": "Přidat hvězdičku",
+            "role": "button"
+          },
+          {
+            "name": "Komu: demo@example.test",
+            "role": "StaticText"
+          },
+          {
+            "name": "Local interaction check",
+            "role": "InlineTextBox"
+          },
+          {
+            "name": "— ",
+            "role": "InlineTextBox"
+          },
+          {
+            "name": "This is a local-only compose test.",
+            "role": "InlineTextBox"
+          },
+          {
+            "name": null,
+            "role": "none"
+          },
+          {
+            "name": "13:05",
+            "role": "StaticText"
+          },
+          {
+            "name": "Vybrat konverzaci Podklady k roční revizi rozpočtu",
+            "role": "checkbox"
+          },
+          {
+            "name": "Přidat hvězdičku",
+            "role": "button"
+          },
+          {
+            "name": "Komu: klara@studio-severka.cz",
+            "role": "StaticText"
+          },
+          {
+            "name": "Podklady k roční revizi rozpočtu",
+            "role": "InlineTextBox"
+          },
+          {
+            "name": "— ",
+            "role": "InlineTextBox"
+          },
+          {
+            "name": "Ahoj Kláro, posílám slíbené podklady k rozpočtu infrastruktury. Při přechodu na vlastní open-workspace ušetříme zhruba 60 % ročních licenčních nákladů. Zdravím, David",
+            "role": "InlineTextBox"
+          },
+          {
+            "name": "Ahoj Kláro, posílám slíbené podklad",
+            "role": "InlineTextBox"
+          },
+          {
+            "name": "…",
+            "role": "InlineTextBox"
+          },
+          {
+            "name": "Finance",
+            "role": "InlineTextBox"
+          },
+          {
+            "name": null,
+            "role": "none"
+          },
+          {
+            "name": "Včera",
+            "role": "StaticText"
+          },
+          {
+            "name": "Komu: ",
+            "role": "InlineTextBox"
+          },
+          {
+            "name": "demo@example.test",
+            "role": "InlineTextBox"
+          },
+          {
+            "name": "",
+            "role": "generic"
+          },
+          {
+            "name": "Běžná priorita",
+            "role": "option"
+          },
+          {
+            "name": "Vysoká priorita",
+            "role": "option"
+          },
+          {
+            "name": "Přidat",
+            "role": "InlineTextBox"
+          },
+          {
+            "name": "Nápověda",
+            "role": "InlineTextBox"
+          },
+          {
+            "name": "Ochrana soukromí",
+            "role": "InlineTextBox"
+          },
+          {
+            "name": "Podmínky",
+            "role": "InlineTextBox"
+          },
+          {
+            "name": "Komu: demo@example.test",
+            "role": "InlineTextBox"
+          },
+          {
+            "name": "13:05",
+            "role": "InlineTextBox"
+          },
+          {
+            "name": "Komu: klara@studio-severka.cz",
+            "role": "InlineTextBox"
+          },
+          {
+            "name": "Včera",
+            "role": "InlineTextBox"
+          },
+          {
+            "name": "Den Den",
+            "role": "spinbutton"
+          },
+          {
+            "name": ".",
+            "role": "StaticText"
+          },
+          {
+            "name": "Měsíc Měsíc",
+            "role": "spinbutton"
+          },
+          {
+            "name": ".",
+            "role": "StaticText"
+          },
+          {
+            "name": "Rok Rok",
+            "role": "spinbutton"
+          },
+          {
+            "name": "15",
+            "role": "StaticText"
+          },
+          {
+            "name": ".",
+            "role": "InlineTextBox"
+          },
+          {
+            "name": "12",
+            "role": "StaticText"
+          },
+          {
+            "name": ".",
+            "role": "InlineTextBox"
+          },
+          {
+            "name": "2026",
+            "role": "StaticText"
+          },
+          {
+            "name": "15",
+            "role": "InlineTextBox"
+          },
+          {
+            "name": "12",
+            "role": "InlineTextBox"
+          },
+          {
+            "name": "2026",
+            "role": "InlineTextBox"
+          }
+        ]
+      },
+      "dom": {
+        "bytes": 47561,
+        "sha256": "1c239cbae907c0f94099066c5feb104d79f8da7c1598c0ee5cc8e1d71cc2a222",
+        "state": "captured",
+        "text": "<!DOCTYPE html><html lang=\"cs\" data-theme=\"light\"><head>\n    <meta charset=\"UTF-8\">\n    <meta name=\"viewport\" content=\"width=device-width, initial-scale=1.0\">\n    <title>OpenMail Workspace — Otevřená náhrada za Gmail</title>\n    <meta name=\"description\" content=\"Otevřený e-mailový a pracovní prostor: pošta, kalendář, úkoly, kontakty a poznámky na jednom místě bez závislosti na jednom poskytovateli.\">\n    <link rel=\"icon\" type=\"image/svg+xml\" href=\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%231a73e8'/%3E%3Cpath d='M7 11l9 6 9-6M7 11v10a2 2 0 002 2h14a2 2 0 002-2V11a2 2 0 00-2-2H9a2 2 0 00-2 2z' fill='none' stroke='%23ffffff' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E\">\n    <script type=\"module\" crossorigin=\"\" src=\"./assets/index-BqakdoWb.js\"></script>\n    <link rel=\"stylesheet\" crossorigin=\"\" href=\"./assets/index-DIH9qSH3.css\">\n  </head>\n  <body>\n    <div id=\"root\"><div class=\"app-shell density-default\"><header class=\"topbar\"><div class=\"topbar-left\"><button type=\"button\" class=\"icon-btn\" aria-label=\"Přepnout postranní menu\" title=\"Hlavní nabídka\"><svg xmlns=\"http://www.w3.org/2000/svg\" width=\"20\" height=\"20\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" class=\"lucide lucide-menu\" aria-hidden=\"true\"><path d=\"M4 12h16\"></path><path d=\"M4 18h16\"></path><path d=\"M4 6h16\"></path></svg></button><button type=\"button\" class=\"brand-btn\" aria-label=\"OpenMail Workspace domů\"><img alt=\"OpenMail\" width=\"32\" height=\"32\" class=\"brand-logo\" src=\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%231a73e8'/%3E%3Cpath d='M7 11l9 6 9-6M7 11v10a2 2 0 002 2h14a2 2 0 002-2V11a2 2 0 00-2-2H9a2 2 0 00-2 2z' fill='none' stroke='%23ffffff' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E\"><span class=\"brand-title\"><span class=\"brand-name\">OpenMail</span><span class=\"brand-sub\">Open Workspace</span></span></button></div><div class=\"topbar-search-wrap\"><div class=\"search-box\" role=\"search\"><svg xmlns=\"http://www.w3.org/2000/svg\" width=\"18\" height=\"18\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"var(--color-text-secondary)\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" class=\"lucide lucide-search\" aria-hidden=\"true\" style=\"flex-shrink: 0;\"><path d=\"m21 21-4.34-4.34\"></path><circle cx=\"11\" cy=\"11\" r=\"8\"></circle></svg><input class=\"search-input\" aria-label=\"Hledat v poště a pracovním prostoru\" placeholder=\"Hledat v poště (klávesa /)…\" type=\"text\" value=\"\"><button type=\"button\" class=\"icon-btn sm \" aria-label=\"Možnosti vyhledávání\" title=\"Filtry vyhledávání\"><svg xmlns=\"http://www.w3.org/2000/svg\" width=\"17\" height=\"17\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" class=\"lucide lucide-sliders-horizontal\" aria-hidden=\"true\"><line x1=\"21\" x2=\"14\" y1=\"4\" y2=\"4\"></line><line x1=\"10\" x2=\"3\" y1=\"4\" y2=\"4\"></line><line x1=\"21\" x2=\"12\" y1=\"12\" y2=\"12\"></line><line x1=\"8\" x2=\"3\" y1=\"12\" y2=\"12\"></line><line x1=\"21\" x2=\"16\" y1=\"20\" y2=\"20\"></line><line x1=\"12\" x2=\"3\" y1=\"20\" y2=\"20\"></line><line x1=\"14\" x2=\"14\" y1=\"2\" y2=\"6\"></line><line x1=\"8\" x2=\"8\" y1=\"10\" y2=\"14\"></line><line x1=\"16\" x2=\"16\" y1=\"18\" y2=\"22\"></line></svg></button></div></div><div class=\"topbar-right\"><div style=\"position: relative;\"><button type=\"button\" class=\"workspace-pill\" title=\"Přepnout pracovní prostor\"><span class=\"workspace-pill-dot\" style=\"background: rgb(26, 115, 232);\"></span><span class=\"workspace-pill-text\">Osobní Open Workspace</span></button></div><button type=\"button\" class=\"icon-btn hide-mobile\" aria-label=\"Klávesové zkratky\" title=\"Klávesové zkratky (?)\"><svg xmlns=\"http://www.w3.org/2000/svg\" width=\"19\" height=\"19\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" class=\"lucide lucide-keyboard\" aria-hidden=\"true\"><path d=\"M10 8h.01\"></path><path d=\"M12 12h.01\"></path><path d=\"M14 8h.01\"></path><path d=\"M16 12h.01\"></path><path d=\"M18 8h.01\"></path><path d=\"M6 8h.01\"></path><path d=\"M7 16h10\"></path><path d=\"M8 12h.01\"></path><rect width=\"20\" height=\"16\" x=\"2\" y=\"4\" rx=\"2\"></rect></svg></button><button type=\"button\" class=\"icon-btn hide-mobile\" aria-label=\"Přepnout na tmavý režim\" title=\"Tmavý režim\"><svg xmlns=\"http://www.w3.org/2000/svg\" width=\"19\" height=\"19\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" class=\"lucide lucide-moon\" aria-hidden=\"true\"><path d=\"M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z\"></path></svg></button><button type=\"button\" class=\"icon-btn\" aria-label=\"Nastavení pracovního prostoru\" title=\"Nastavení\"><svg xmlns=\"http://www.w3.org/2000/svg\" width=\"19\" height=\"19\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" class=\"lucide lucide-settings\" aria-hidden=\"true\"><path d=\"M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z\"></path><circle cx=\"12\" cy=\"12\" r=\"3\"></circle></svg></button><button type=\"button\" class=\"avatar-btn\" aria-label=\"Účet David Novák\" title=\"David Novák (david@openmail.local)\" style=\"background: rgb(26, 115, 232);\">DN</button></div></header><div class=\"app-body\"><div class=\"drawer-backdrop \" aria-hidden=\"true\"></div><aside class=\"sidebar  \" aria-label=\"Navigace pošty a štítků\"><button type=\"button\" class=\"compose-cta\" title=\"Nová zpráva (klávesa c)\"><svg xmlns=\"http://www.w3.org/2000/svg\" width=\"20\" height=\"20\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" class=\"lucide lucide-pen-line\" aria-hidden=\"true\"><path d=\"M12 20h9\"></path><path d=\"M16.376 3.622a1 1 0 0 1 3.002 3.002L7.368 18.635a2 2 0 0 1-.855.506l-2.872.838a.5.5 0 0 1-.62-.62l.838-2.872a2 2 0 0 1 .506-.854z\"></path></svg><span>Nová zpráva</span></button><nav class=\"sidebar-nav\"><button type=\"button\" class=\"nav-item \" title=\"Doručená pošta\"><svg xmlns=\"http://www.w3.org/2000/svg\" width=\"18\" height=\"18\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" class=\"lucide lucide-inbox\" aria-hidden=\"true\"><polyline points=\"22 12 16 12 14 15 10 15 8 12 2 12\"></polyline><path d=\"M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z\"></path></svg><span class=\"nav-item-label\">Doručená pošta</span><span class=\"nav-badge\">3</span></button><button type=\"button\" class=\"nav-item \" title=\"S hvězdičkou\"><svg xmlns=\"http://www.w3.org/2000/svg\" width=\"18\" height=\"18\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" class=\"lucide lucide-star\" aria-hidden=\"true\"><path d=\"M11.525 2.295a.53.53 0 0 1 .95 0l2.31 4.679a2.123 2.123 0 0 0 1.595 1.16l5.166.756a.53.53 0 0 1 .294.904l-3.736 3.638a2.123 2.123 0 0 0-.611 1.878l.882 5.14a.53.53 0 0 1-.771.56l-4.618-2.428a2.122 2.122 0 0 0-1.973 0L6.396 21.01a.53.53 0 0 1-.77-.56l.881-5.139a2.122 2.122 0 0 0-.611-1.879L2.16 9.795a.53.53 0 0 1 .294-.906l5.165-.755a2.122 2.122 0 0 0 1.597-1.16z\"></path></svg><span class=\"nav-item-label\">S hvězdičkou</span><span class=\"nav-badge\">2</span></button><button type=\"button\" class=\"nav-item \" title=\"Odložené\"><svg xmlns=\"http://www.w3.org/2000/svg\" width=\"18\" height=\"18\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" class=\"lucide lucide-clock\" aria-hidden=\"true\"><circle cx=\"12\" cy=\"12\" r=\"10\"></circle><polyline points=\"12 6 12 12 16 14\"></polyline></svg><span class=\"nav-item-label\">Odložené</span><span class=\"nav-badge\">1</span></button><button type=\"button\" class=\"nav-item active\" title=\"Odeslané\"><svg xmlns=\"http://www.w3.org/2000/svg\" width=\"18\" height=\"18\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" class=\"lucide lucide-send\" aria-hidden=\"true\"><path d=\"M14.536 21.686a.5.5 0 0 0 .937-.024l6.5-19a.496.496 0 0 0-.635-.635l-19 6.5a.5.5 0 0 0-.024.937l7.93 3.18a2 2 0 0 1 1.112 1.11z\"></path><path d=\"m21.854 2.147-10.94 10.939\"></path></svg><span class=\"nav-item-label\">Odeslané</span></button><button type=\"button\" class=\"nav-item \" title=\"Koncepty\"><svg xmlns=\"http://www.w3.org/2000/svg\" width=\"18\" height=\"18\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" class=\"lucide lucide-file-pen\" aria-hidden=\"true\"><path d=\"M12.5 22H18a2 2 0 0 0 2-2V7l-5-5H6a2 2 0 0 0-2 2v9.5\"></path><path d=\"M14 2v4a2 2 0 0 0 2 2h4\"></path><path d=\"M13.378 15.626a1 1 0 1 0-3.004-3.004l-5.01 5.012a2 2 0 0 0-.506.854l-.837 2.87a.5.5 0 0 0 .62.62l2.87-.837a2 2 0 0 0 .854-.506z\"></path></svg><span class=\"nav-item-label\">Koncepty</span><span class=\"nav-badge\">1</span></button><button type=\"button\" class=\"nav-item \" title=\"Všechny zprávy\"><svg xmlns=\"http://www.w3.org/2000/svg\" width=\"18\" height=\"18\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" class=\"lucide lucide-mail\" aria-hidden=\"true\"><path d=\"m22 7-8.991 5.727a2 2 0 0 1-2.009 0L2 7\"></path><rect x=\"2\" y=\"4\" width=\"20\" height=\"16\" rx=\"2\"></rect></svg><span class=\"nav-item-label\">Všechny zprávy</span></button><button type=\"button\" class=\"nav-item \" title=\"Spam\"><svg xmlns=\"http://www.w3.org/2000/svg\" width=\"18\" height=\"18\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" class=\"lucide lucide-octagon-alert\" aria-hidden=\"true\"><path d=\"M12 16h.01\"></path><path d=\"M12 8v4\"></path><path d=\"M15.312 2a2 2 0 0 1 1.414.586l4.688 4.688A2 2 0 0 1 22 8.688v6.624a2 2 0 0 1-.586 1.414l-4.688 4.688a2 2 0 0 1-1.414.586H8.688a2 2 0 0 1-1.414-.586l-4.688-4.688A2 2 0 0 1 2 15.312V8.688a2 2 0 0 1 .586-1.414l4.688-4.688A2 2 0 0 1 8.688 2z\"></path></svg><span class=\"nav-item-label\">Spam</span><span class=\"nav-badge\">1</span></button><button type=\"button\" class=\"nav-item \" title=\"Koš\"><svg xmlns=\"http://www.w3.org/2000/svg\" width=\"18\" height=\"18\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" class=\"lucide lucide-trash2 lucide-trash-2\" aria-hidden=\"true\"><path d=\"M3 6h18\"></path><path d=\"M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6\"></path><path d=\"M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2\"></path><line x1=\"10\" x2=\"10\" y1=\"11\" y2=\"17\"></line><line x1=\"14\" x2=\"14\" y1=\"11\" y2=\"17\"></line></svg><span class=\"nav-item-label\">Koš</span></button></nav><div class=\"sidebar-section-header\"><span>Štítky</span><button type=\"button\" class=\"icon-btn sm\" aria-label=\"Vytvořit nový štítek\" title=\"Nový štítek\"><svg xmlns=\"http://www.w3.org/2000/svg\" width=\"15\" height=\"15\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" class=\"lucide lucide-plus\" aria-hidden=\"true\"><path d=\"M5 12h14\"></path><path d=\"M12 5v14\"></path></svg></button></div><div class=\"sidebar-nav\"><button type=\"button\" class=\"nav-item \"><svg xmlns=\"http://www.w3.org/2000/svg\" width=\"16\" height=\"16\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"#1a73e8\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" class=\"lucide lucide-tag\" aria-hidden=\"true\"><path d=\"M12.586 2.586A2 2 0 0 0 11.172 2H4a2 2 0 0 0-2 2v7.172a2 2 0 0 0 .586 1.414l8.704 8.704a2.426 2.426 0 0 0 3.42 0l6.58-6.58a2.426 2.426 0 0 0 0-3.42z\"></path><circle cx=\"7.5\" cy=\"7.5\" r=\".5\" fill=\"currentColor\"></circle></svg><span class=\"nav-item-label\">Práce</span></button><button type=\"button\" class=\"nav-item \"><svg xmlns=\"http://www.w3.org/2000/svg\" width=\"16\" height=\"16\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"#188038\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" class=\"lucide lucide-tag\" aria-hidden=\"true\"><path d=\"M12.586 2.586A2 2 0 0 0 11.172 2H4a2 2 0 0 0-2 2v7.172a2 2 0 0 0 .586 1.414l8.704 8.704a2.426 2.426 0 0 0 3.42 0l6.58-6.58a2.426 2.426 0 0 0 0-3.42z\"></path><circle cx=\"7.5\" cy=\"7.5\" r=\".5\" fill=\"currentColor\"></circle></svg><span class=\"nav-item-label\">Projekty</span></button><button type=\"button\" class=\"nav-item \"><svg xmlns=\"http://www.w3.org/2000/svg\" width=\"16\" height=\"16\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"#e37400\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" class=\"lucide lucide-tag\" aria-hidden=\"true\"><path d=\"M12.586 2.586A2 2 0 0 0 11.172 2H4a2 2 0 0 0-2 2v7.172a2 2 0 0 0 .586 1.414l8.704 8.704a2.426 2.426 0 0 0 3.42 0l6.58-6.58a2.426 2.426 0 0 0 0-3.42z\"></path><circle cx=\"7.5\" cy=\"7.5\" r=\".5\" fill=\"currentColor\"></circle></svg><span class=\"nav-item-label\">Finance</span></button><button type=\"button\" class=\"nav-item \"><svg xmlns=\"http://www.w3.org/2000/svg\" width=\"16\" height=\"16\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"#8430ce\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" class=\"lucide lucide-tag\" aria-hidden=\"true\"><path d=\"M12.586 2.586A2 2 0 0 0 11.172 2H4a2 2 0 0 0-2 2v7.172a2 2 0 0 0 .586 1.414l8.704 8.704a2.426 2.426 0 0 0 3.42 0l6.58-6.58a2.426 2.426 0 0 0 0-3.42z\"></path><circle cx=\"7.5\" cy=\"7.5\" r=\".5\" fill=\"currentColor\"></circle></svg><span class=\"nav-item-label\">Osobní</span></button></div><div class=\"sidebar-apps-block\"><div class=\"sidebar-section-header\" style=\"padding-top: 4px;\"><span>Open Workspace</span></div><div class=\"sidebar-nav\"><button type=\"button\" class=\"nav-item \"><svg xmlns=\"http://www.w3.org/2000/svg\" width=\"18\" height=\"18\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" class=\"lucide lucide-calendar\" aria-hidden=\"true\"><path d=\"M8 2v4\"></path><path d=\"M16 2v4\"></path><rect width=\"18\" height=\"18\" x=\"3\" y=\"4\" rx=\"2\"></rect><path d=\"M3 10h18\"></path></svg><span class=\"nav-item-label\">Kalendář</span></button><button type=\"button\" class=\"nav-item \"><svg xmlns=\"http://www.w3.org/2000/svg\" width=\"18\" height=\"18\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" class=\"lucide lucide-square-check-big\" aria-hidden=\"true\"><path d=\"M21 10.5V19a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h12.5\"></path><path d=\"m9 11 3 3L22 4\"></path></svg><span class=\"nav-item-label\">Úkoly</span></button><button type=\"button\" class=\"nav-item \"><svg xmlns=\"http://www.w3.org/2000/svg\" width=\"18\" height=\"18\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" class=\"lucide lucide-users\" aria-hidden=\"true\"><path d=\"M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2\"></path><path d=\"M16 3.128a4 4 0 0 1 0 7.744\"></path><path d=\"M22 21v-2a4 4 0 0 0-3-3.87\"></path><circle cx=\"9\" cy=\"7\" r=\"4\"></circle></svg><span class=\"nav-item-label\">Kontakty</span></button><button type=\"button\" class=\"nav-item \"><svg xmlns=\"http://www.w3.org/2000/svg\" width=\"18\" height=\"18\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" class=\"lucide lucide-sticky-note\" aria-hidden=\"true\"><path d=\"M16 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V8Z\"></path><path d=\"M15 3v4a2 2 0 0 0 2 2h4\"></path></svg><span class=\"nav-item-label\">Poznámky</span></button></div></div><div class=\"sidebar-storage\"><div class=\"storage-bar\"><div class=\"storage-bar-fill\" style=\"width: 16%;\"></div></div><div class=\"storage-caption\">Využito 2,4 GB z 15 GB (16 %)</div></div></aside><main class=\"main-surface\"><div class=\"mail-toolbar\"><div class=\"toolbar-group\"><div class=\"select-group\"><label title=\"Vybrat vše\" style=\"display: inline-flex; align-items: center; padding: 6px 4px 6px 8px; cursor: pointer;\"><input class=\"checkbox-input\" aria-label=\"Vybrat všechny zprávy\" type=\"checkbox\"></label><button type=\"button\" class=\"icon-btn sm\" aria-label=\"Možnosti výběru\" style=\"width: 24px; height: 30px; border-radius: 4px;\"><svg xmlns=\"http://www.w3.org/2000/svg\" width=\"15\" height=\"15\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" class=\"lucide lucide-chevron-down\" aria-hidden=\"true\"><path d=\"m6 9 6 6 6-6\"></path></svg></button></div><button type=\"button\" class=\"icon-btn sm\" aria-label=\"Obnovit poštu\" title=\"Zkontrolovat nové zprávy\"><svg xmlns=\"http://www.w3.org/2000/svg\" width=\"17\" height=\"17\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" class=\"lucide lucide-refresh-cw\" aria-hidden=\"true\"><path d=\"M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8\"></path><path d=\"M21 3v5h-5\"></path><path d=\"M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16\"></path><path d=\"M8 16H3v5\"></path></svg></button></div><div class=\"toolbar-group\"><span class=\"toolbar-count\">1–2 z 2</span><div class=\"hide-mobile\" style=\"position: relative;\"><button type=\"button\" class=\"icon-btn sm\" aria-label=\"Rozložení podokna čtení\" title=\"Podokno čtení\"><svg xmlns=\"http://www.w3.org/2000/svg\" width=\"17\" height=\"17\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" class=\"lucide lucide-columns2 lucide-columns-2\" aria-hidden=\"true\"><rect width=\"18\" height=\"18\" x=\"3\" y=\"3\" rx=\"2\"></rect><path d=\"M12 3v18\"></path></svg></button></div></div></div><div class=\"mail-workspace split-right\"><section class=\"mail-list-pane\" aria-label=\"Seznam e-mailů\"><div class=\"mail-rows\" role=\"list\"><div role=\"listitem\" tabindex=\"0\" class=\"mail-row   active-thread\"><div class=\"row-top-line\" style=\"display: flex; align-items: center; gap: 8px;\"><div class=\"row-controls\"><input class=\"checkbox-input\" aria-label=\"Vybrat konverzaci Local interaction check\" type=\"checkbox\"><button type=\"button\" class=\"star-btn \" aria-label=\"Přidat hvězdičku\"><svg xmlns=\"http://www.w3.org/2000/svg\" width=\"16\" height=\"16\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" class=\"lucide lucide-star\" aria-hidden=\"true\"><path d=\"M11.525 2.295a.53.53 0 0 1 .95 0l2.31 4.679a2.123 2.123 0 0 0 1.595 1.16l5.166.756a.53.53 0 0 1 .294.904l-3.736 3.638a2.123 2.123 0 0 0-.611 1.878l.882 5.14a.53.53 0 0 1-.771.56l-4.618-2.428a2.122 2.122 0 0 0-1.973 0L6.396 21.01a.53.53 0 0 1-.77-.56l.881-5.139a2.122 2.122 0 0 0-.611-1.879L2.16 9.795a.53.53 0 0 1 .294-.906l5.165-.755a2.122 2.122 0 0 0 1.597-1.16z\"></path></svg></button></div><div class=\"row-sender\">Komu: demo@example.test</div></div><div class=\"row-content\"><span class=\"row-subject\">Local interaction check</span><span class=\"row-snippet\">— This is a local-only compose test.</span></div><div class=\"row-meta\"><span class=\"row-date\">13:05</span><div class=\"row-hover-actions\"><button type=\"button\" class=\"icon-btn sm\" title=\"Archivovat\" aria-label=\"Archivovat\"><svg xmlns=\"http://www.w3.org/2000/svg\" width=\"15\" height=\"15\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" class=\"lucide lucide-archive\" aria-hidden=\"true\"><rect width=\"20\" height=\"5\" x=\"2\" y=\"3\" rx=\"1\"></rect><path d=\"M4 8v11a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8\"></path><path d=\"M10 12h4\"></path></svg></button><button type=\"button\" class=\"icon-btn sm\" title=\"Smazat\" aria-label=\"Smazat\"><svg xmlns=\"http://www.w3.org/2000/svg\" width=\"15\" height=\"15\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" class=\"lucide lucide-trash2 lucide-trash-2\" aria-hidden=\"true\"><path d=\"M3 6h18\"></path><path d=\"M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6\"></path><path d=\"M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2\"></path><line x1=\"10\" x2=\"10\" y1=\"11\" y2=\"17\"></line><line x1=\"14\" x2=\"14\" y1=\"11\" y2=\"17\"></line></svg></button><button type=\"button\" class=\"icon-btn sm\" title=\"Označit jako nepřečtené\" aria-label=\"Označit jako nepřečtené\"><svg xmlns=\"http://www.w3.org/2000/svg\" width=\"15\" height=\"15\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" class=\"lucide lucide-mail\" aria-hidden=\"true\"><path d=\"m22 7-8.991 5.727a2 2 0 0 1-2.009 0L2 7\"></path><rect x=\"2\" y=\"4\" width=\"20\" height=\"16\" rx=\"2\"></rect></svg></button><button type=\"button\" class=\"icon-btn sm\" title=\"Odložit na zítra\" aria-label=\"Odložit na zítra\"><svg xmlns=\"http://www.w3.org/2000/svg\" width=\"15\" height=\"15\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" class=\"lucide lucide-clock\" aria-hidden=\"true\"><circle cx=\"12\" cy=\"12\" r=\"10\"></circle><polyline points=\"12 6 12 12 16 14\"></polyline></svg></button></div></div></div><div role=\"listitem\" tabindex=\"0\" class=\"mail-row   \"><div class=\"row-top-line\" style=\"display: flex; align-items: center; gap: 8px;\"><div class=\"row-controls\"><input class=\"checkbox-input\" aria-label=\"Vybrat konverzaci Podklady k roční revizi rozpočtu\" type=\"checkbox\"><button type=\"button\" class=\"star-btn \" aria-label=\"Přidat hvězdičku\"><svg xmlns=\"http://www.w3.org/2000/svg\" width=\"16\" height=\"16\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" class=\"lucide lucide-star\" aria-hidden=\"true\"><path d=\"M11.525 2.295a.53.53 0 0 1 .95 0l2.31 4.679a2.123 2.123 0 0 0 1.595 1.16l5.166.756a.53.53 0 0 1 .294.904l-3.736 3.638a2.123 2.123 0 0 0-.611 1.878l.882 5.14a.53.53 0 0 1-.771.56l-4.618-2.428a2.122 2.122 0 0 0-1.973 0L6.396 21.01a.53.53 0 0 1-.77-.56l.881-5.139a2.122 2.122 0 0 0-.611-1.879L2.16 9.795a.53.53 0 0 1 .294-.906l5.165-.755a2.122 2.122 0 0 0 1.597-1.16z\"></path></svg></button></div><div class=\"row-sender\">Komu: klara@studio-severka.cz</div></div><div class=\"row-content\"><span class=\"row-subject\">Podklady k roční revizi rozpočtu</span><span class=\"row-snippet\">— Ahoj Kláro, posílám slíbené podklady k rozpočtu infrastruktury. Při přechodu na vlastní open-workspace ušetříme zhruba 60 % ročních licenčních nákladů. Zdravím, David</span><span class=\"row-labels\"><span class=\"label-tag\" style=\"background: rgba(227, 116, 0, 0.11); color: rgb(227, 116, 0);\">Finance</span></span></div><div class=\"row-meta\"><span class=\"row-date\">Včera</span><div class=\"row-hover-actions\"><button type=\"button\" class=\"icon-btn sm\" title=\"Archivovat\" aria-label=\"Archivovat\"><svg xmlns=\"http://www.w3.org/2000/svg\" width=\"15\" height=\"15\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" class=\"lucide lucide-archive\" aria-hidden=\"true\"><rect width=\"20\" height=\"5\" x=\"2\" y=\"3\" rx=\"1\"></rect><path d=\"M4 8v11a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8\"></path><path d=\"M10 12h4\"></path></svg></button><button type=\"button\" class=\"icon-btn sm\" title=\"Smazat\" aria-label=\"Smazat\"><svg xmlns=\"http://www.w3.org/2000/svg\" width=\"15\" height=\"15\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" class=\"lucide lucide-trash2 lucide-trash-2\" aria-hidden=\"true\"><path d=\"M3 6h18\"></path><path d=\"M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6\"></path><path d=\"M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2\"></path><line x1=\"10\" x2=\"10\" y1=\"11\" y2=\"17\"></line><line x1=\"14\" x2=\"14\" y1=\"11\" y2=\"17\"></line></svg></button><button type=\"button\" class=\"icon-btn sm\" title=\"Označit jako nepřečtené\" aria-label=\"Označit jako nepřečtené\"><svg xmlns=\"http://www.w3.org/2000/svg\" width=\"15\" height=\"15\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" class=\"lucide lucide-mail\" aria-hidden=\"true\"><path d=\"m22 7-8.991 5.727a2 2 0 0 1-2.009 0L2 7\"></path><rect x=\"2\" y=\"4\" width=\"20\" height=\"16\" rx=\"2\"></rect></svg></button><button type=\"button\" class=\"icon-btn sm\" title=\"Odložit na zítra\" aria-label=\"Odložit na zítra\"><svg xmlns=\"http://www.w3.org/2000/svg\" width=\"15\" height=\"15\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" class=\"lucide lucide-clock\" aria-hidden=\"true\"><circle cx=\"12\" cy=\"12\" r=\"10\"></circle><polyline points=\"12 6 12 12 16 14\"></polyline></svg></button></div></div></div></div></section><div class=\"mail-reader-pane\"><div class=\"thread-header-bar\"><div class=\"toolbar-group\"><button type=\"button\" class=\"icon-btn sm\" aria-label=\"Archivovat\" title=\"Archivovat (e)\"><svg xmlns=\"http://www.w3.org/2000/svg\" width=\"17\" height=\"17\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" class=\"lucide lucide-archive\" aria-hidden=\"true\"><rect width=\"20\" height=\"5\" x=\"2\" y=\"3\" rx=\"1\"></rect><path d=\"M4 8v11a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8\"></path><path d=\"M10 12h4\"></path></svg></button><button type=\"button\" class=\"icon-btn sm\" aria-label=\"Nahlásit spam\" title=\"Spam\"><svg xmlns=\"http://www.w3.org/2000/svg\" width=\"17\" height=\"17\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" class=\"lucide lucide-octagon-alert\" aria-hidden=\"true\"><path d=\"M12 16h.01\"></path><path d=\"M12 8v4\"></path><path d=\"M15.312 2a2 2 0 0 1 1.414.586l4.688 4.688A2 2 0 0 1 22 8.688v6.624a2 2 0 0 1-.586 1.414l-4.688 4.688a2 2 0 0 1-1.414.586H8.688a2 2 0 0 1-1.414-.586l-4.688-4.688A2 2 0 0 1 2 15.312V8.688a2 2 0 0 1 .586-1.414l4.688-4.688A2 2 0 0 1 8.688 2z\"></path></svg></button><button type=\"button\" class=\"icon-btn sm\" aria-label=\"Smazat\" title=\"Smazat (#)\"><svg xmlns=\"http://www.w3.org/2000/svg\" width=\"17\" height=\"17\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" class=\"lucide lucide-trash2 lucide-trash-2\" aria-hidden=\"true\"><path d=\"M3 6h18\"></path><path d=\"M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6\"></path><path d=\"M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2\"></path><line x1=\"10\" x2=\"10\" y1=\"11\" y2=\"17\"></line><line x1=\"14\" x2=\"14\" y1=\"11\" y2=\"17\"></line></svg></button><div class=\"toolbar-divider\"></div><button type=\"button\" class=\"icon-btn sm\" aria-label=\"Označit jako nepřečtené\" title=\"Označit jako nepřečtené\"><svg xmlns=\"http://www.w3.org/2000/svg\" width=\"17\" height=\"17\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" class=\"lucide lucide-mail\" aria-hidden=\"true\"><path d=\"m22 7-8.991 5.727a2 2 0 0 1-2.009 0L2 7\"></path><rect x=\"2\" y=\"4\" width=\"20\" height=\"16\" rx=\"2\"></rect></svg></button><div style=\"position: relative;\"><button type=\"button\" class=\"icon-btn sm\" aria-label=\"Štítky konverzace\" title=\"Štítky\"><svg xmlns=\"http://www.w3.org/2000/svg\" width=\"17\" height=\"17\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" class=\"lucide lucide-tag\" aria-hidden=\"true\"><path d=\"M12.586 2.586A2 2 0 0 0 11.172 2H4a2 2 0 0 0-2 2v7.172a2 2 0 0 0 .586 1.414l8.704 8.704a2.426 2.426 0 0 0 3.42 0l6.58-6.58a2.426 2.426 0 0 0 0-3.42z\"></path><circle cx=\"7.5\" cy=\"7.5\" r=\".5\" fill=\"currentColor\"></circle></svg></button></div></div><div class=\"toolbar-group\" style=\"\"><button type=\"button\" class=\"chip\" title=\"Převést zprávu na úkol v Open Workspace\"><svg xmlns=\"http://www.w3.org/2000/svg\" width=\"14\" height=\"14\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" class=\"lucide lucide-square-check-big\" aria-hidden=\"true\"><path d=\"M21 10.5V19a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h12.5\"></path><path d=\"m9 11 3 3L22 4\"></path></svg> Do úkolů</button><button type=\"button\" class=\"chip\" title=\"Vytvořit událost v kalendáři z této zprávy\"><svg xmlns=\"http://www.w3.org/2000/svg\" width=\"14\" height=\"14\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" class=\"lucide lucide-calendar-plus\" aria-hidden=\"true\"><path d=\"M16 19h6\"></path><path d=\"M16 2v4\"></path><path d=\"M19 16v6\"></path><path d=\"M21 12.598V6a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h8.5\"></path><path d=\"M3 10h18\"></path><path d=\"M8 2v4\"></path></svg> Do kalendáře</button><button type=\"button\" class=\"icon-btn sm\" title=\"Exportovat otevřený soubor .eml\" aria-label=\"Stáhnout jako .eml\"><svg xmlns=\"http://www.w3.org/2000/svg\" width=\"17\" height=\"17\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" class=\"lucide lucide-download\" aria-hidden=\"true\"><path d=\"M12 15V3\"></path><path d=\"M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4\"></path><path d=\"m7 10 5 5 5-5\"></path></svg></button><button type=\"button\" class=\"icon-btn sm hide-mobile\" title=\"Tisknout konverzaci\" aria-label=\"Tisknout\"><svg xmlns=\"http://www.w3.org/2000/svg\" width=\"17\" height=\"17\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" class=\"lucide lucide-printer\" aria-hidden=\"true\"><path d=\"M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2\"></path><path d=\"M6 9V3a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v6\"></path><rect x=\"6\" y=\"14\" width=\"12\" height=\"8\" rx=\"1\"></rect></svg></button></div></div><div class=\"thread-scroll\"><div class=\"thread-subject-row\"><div style=\"display: flex; flex-direction: column; gap: 8px; flex: 1 1 0%; min-width: 0px;\"><h1 class=\"thread-subject\">Local interaction check</h1><div style=\"display: flex; flex-wrap: wrap; gap: 6px; align-items: center;\"><span class=\"label-tag\" style=\"background: var(--color-surface-subtle); color: var(--color-text-secondary);\">Odeslané</span></div></div><button type=\"button\" class=\"star-btn \" aria-label=\"Přidat hvězdičku\"><svg xmlns=\"http://www.w3.org/2000/svg\" width=\"20\" height=\"20\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" class=\"lucide lucide-star\" aria-hidden=\"true\"><path d=\"M11.525 2.295a.53.53 0 0 1 .95 0l2.31 4.679a2.123 2.123 0 0 0 1.595 1.16l5.166.756a.53.53 0 0 1 .294.904l-3.736 3.638a2.123 2.123 0 0 0-.611 1.878l.882 5.14a.53.53 0 0 1-.771.56l-4.618-2.428a2.122 2.122 0 0 0-1.973 0L6.396 21.01a.53.53 0 0 1-.77-.56l.881-5.139a2.122 2.122 0 0 0-.611-1.879L2.16 9.795a.53.53 0 0 1 .294-.906l5.165-.755a2.122 2.122 0 0 0 1.597-1.16z\"></path></svg></button></div><article class=\"message-card\"><div class=\"message-card-head\"><div class=\"msg-avatar\" style=\"background: rgb(26, 115, 232);\">DN</div><div class=\"msg-head-info\"><div class=\"msg-sender-line\"><span class=\"msg-sender-name\">David Novák</span><span class=\"msg-sender-email\">&lt;david@openmail.local&gt;</span></div><div class=\"msg-to-line\">Komu: demo@example.test</div></div><div style=\"font-size: 12px; color: var(--color-text-secondary); white-space: nowrap; display: flex; align-items: center; gap: 6px;\"><span>15. pro 2026, 13:05</span></div></div><div class=\"message-body\">This is a local-only compose test.</div></article><div class=\"reply-actions-row\"><button type=\"button\" class=\"btn\"><svg xmlns=\"http://www.w3.org/2000/svg\" width=\"16\" height=\"16\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" class=\"lucide lucide-reply\" aria-hidden=\"true\"><path d=\"M20 18v-2a4 4 0 0 0-4-4H4\"></path><path d=\"m9 17-5-5 5-5\"></path></svg> Odpovědět</button><button type=\"button\" class=\"btn\"><svg xmlns=\"http://www.w3.org/2000/svg\" width=\"16\" height=\"16\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" class=\"lucide lucide-reply-all\" aria-hidden=\"true\"><path d=\"m12 17-5-5 5-5\"></path><path d=\"M22 18v-2a4 4 0 0 0-4-4H7\"></path><path d=\"m7 17-5-5 5-5\"></path></svg> Odpovědět všem</button><button type=\"button\" class=\"btn\"><svg xmlns=\"http://www.w3.org/2000/svg\" width=\"16\" height=\"16\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" class=\"lucide lucide-forward\" aria-hidden=\"true\"><path d=\"m15 17 5-5-5-5\"></path><path d=\"M4 18v-2a4 4 0 0 1 4-4h12\"></path></svg> Přeposlat</button></div></div></div></div></main><aside class=\"companion-panel\" aria-label=\"Postranní panel pracovního prostoru\"><div class=\"ws-view\"><div class=\"ws-view-header\"><h2 class=\"ws-view-title\"><svg xmlns=\"http://www.w3.org/2000/svg\" width=\"18\" height=\"18\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"var(--color-primary)\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" class=\"lucide lucide-square-check-big\" aria-hidden=\"true\"><path d=\"M21 10.5V19a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h12.5\"></path><path d=\"m9 11 3 3L22 4\"></path></svg><span>Úkoly</span></h2><div style=\"display: flex; align-items: center; gap: 4px;\"><button type=\"button\" class=\"icon-btn sm\" title=\"Otevřít na celou obrazovku\" aria-label=\"Otevřít na celou obrazovku\"><svg xmlns=\"http://www.w3.org/2000/svg\" width=\"15\" height=\"15\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" class=\"lucide lucide-external-link\" aria-hidden=\"true\"><path d=\"M15 3h6v6\"></path><path d=\"M10 14 21 3\"></path><path d=\"M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6\"></path></svg></button><button type=\"button\" class=\"icon-btn sm\" title=\"Zavřít postranní panel\" aria-label=\"Zavřít panel\"><svg xmlns=\"http://www.w3.org/2000/svg\" width=\"16\" height=\"16\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" class=\"lucide lucide-x\" aria-hidden=\"true\"><path d=\"M18 6 6 18\"></path><path d=\"m6 6 12 12\"></path></svg></button></div></div><div class=\"ws-view-body\"><form class=\"card-item\"><input class=\"field-input\" aria-label=\"Přidat nový úkol\" placeholder=\"Přidat nový úkol…\" required=\"\" type=\"text\" value=\"\"><div style=\"display: flex; gap: 8px; align-items: center; flex-wrap: wrap;\"><input class=\"field-input\" aria-label=\"Termín úkolu\" type=\"date\" value=\"2026-12-15\" style=\"flex: 1 1 0%; min-width: 130px;\"><select class=\"field-select\" aria-label=\"Priorita úkolu\" style=\"width: auto;\"><option value=\"normal\">Běžná priorita</option><option value=\"high\">Vysoká priorita</option></select><button type=\"submit\" class=\"btn btn-primary btn-sm\"><svg xmlns=\"http://www.w3.org/2000/svg\" width=\"14\" height=\"14\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" class=\"lucide lucide-plus\" aria-hidden=\"true\"><path d=\"M5 12h14\"></path><path d=\"M12 5v14\"></path></svg> Přidat</button></div></form><div style=\"display: flex; gap: 6px;\"><button type=\"button\" class=\"chip active\">Aktivní (3)</button><button type=\"button\" class=\"chip \">Hotové (1)</button><button type=\"button\" class=\"chip \">Vše</button></div><div class=\"card-item\"><div style=\"display: flex; align-items: flex-start; gap: 10px;\"><button type=\"button\" aria-label=\"Dokončit úkol\" style=\"width: 20px; height: 20px; border-radius: 50%; border: 2px solid var(--color-text-secondary); background: transparent; color: rgb(255, 255, 255); display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; margin-top: 1px; padding: 0px;\"></button><div style=\"flex: 1 1 0%; min-width: 0px;\"><div style=\"font-weight: 500; text-decoration: none; color: var(--color-text);\">Zkontrolovat harmonogram migrace z Gmailu</div><div style=\"display: flex; align-items: center; gap: 8px; margin-top: 4px; flex-wrap: wrap;\"><span style=\"font-size: 11px; color: var(--color-text-secondary);\">Termín: 15. pro</span><span class=\"label-tag\" style=\"background: var(--color-danger-soft); color: var(--color-danger);\">Důležité</span></div><button type=\"button\" class=\"chip\" style=\"margin-top: 6px; height: 24px;\"><svg xmlns=\"http://www.w3.org/2000/svg\" width=\"11\" height=\"11\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" class=\"lucide lucide-mail\" aria-hidden=\"true\"><path d=\"m22 7-8.991 5.727a2 2 0 0 1-2.009 0L2 7\"></path><rect x=\"2\" y=\"4\" width=\"20\" height=\"16\" rx=\"2\"></rect></svg> Otevřít e-mail</button></div><button type=\"button\" class=\"icon-btn sm\" aria-label=\"Smazat úkol\"><svg xmlns=\"http://www.w3.org/2000/svg\" width=\"14\" height=\"14\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" class=\"lucide lucide-trash2 lucide-trash-2\" aria-hidden=\"true\"><path d=\"M3 6h18\"></path><path d=\"M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6\"></path><path d=\"M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2\"></path><line x1=\"10\" x2=\"10\" y1=\"11\" y2=\"17\"></line><line x1=\"14\" x2=\"14\" y1=\"11\" y2=\"17\"></line></svg></button></div></div><div class=\"card-item\"><div style=\"display: flex; align-items: flex-start; gap: 10px;\"><button type=\"button\" aria-label=\"Dokončit úkol\" style=\"width: 20px; height: 20px; border-radius: 50%; border: 2px solid var(--color-text-secondary); background: transparent; color: rgb(255, 255, 255); display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; margin-top: 1px; padding: 0px;\"></button><div style=\"flex: 1 1 0%; min-width: 0px;\"><div style=\"font-weight: 500; text-decoration: none; color: var(--color-text);\">Uhradit fakturu CloudNord č. 2026-0418 (690 Kč)</div><div style=\"display: flex; align-items: center; gap: 8px; margin-top: 4px; flex-wrap: wrap;\"><span style=\"font-size: 11px; color: var(--color-text-secondary);\">Termín: 19. pro</span></div><button type=\"button\" class=\"chip\" style=\"margin-top: 6px; height: 24px;\"><svg xmlns=\"http://www.w3.org/2000/svg\" width=\"11\" height=\"11\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" class=\"lucide lucide-mail\" aria-hidden=\"true\"><path d=\"m22 7-8.991 5.727a2 2 0 0 1-2.009 0L2 7\"></path><rect x=\"2\" y=\"4\" width=\"20\" height=\"16\" rx=\"2\"></rect></svg> Otevřít e-mail</button></div><button type=\"button\" class=\"icon-btn sm\" aria-label=\"Smazat úkol\"><svg xmlns=\"http://www.w3.org/2000/svg\" width=\"14\" height=\"14\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" class=\"lucide lucide-trash2 lucide-trash-2\" aria-hidden=\"true\"><path d=\"M3 6h18\"></path><path d=\"M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6\"></path><path d=\"M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2\"></path><line x1=\"10\" x2=\"10\" y1=\"11\" y2=\"17\"></line><line x1=\"14\" x2=\"14\" y1=\"11\" y2=\"17\"></line></svg></button></div></div><div class=\"card-item\"><div style=\"display: flex; align-items: flex-start; gap: 10px;\"><button type=\"button\" aria-label=\"Dokončit úkol\" style=\"width: 20px; height: 20px; border-radius: 50%; border: 2px solid var(--color-text-secondary); background: transparent; color: rgb(255, 255, 255); display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; margin-top: 1px; padding: 0px;\"></button><div style=\"flex: 1 1 0%; min-width: 0px;\"><div style=\"font-weight: 500; text-decoration: none; color: var(--color-text);\">Potvrdit Jakubovi páteční odjezd na Šumavu</div><div style=\"display: flex; align-items: center; gap: 8px; margin-top: 4px; flex-wrap: wrap;\"><span style=\"font-size: 11px; color: var(--color-text-secondary);\">Termín: 16. pro</span></div><button type=\"button\" class=\"chip\" style=\"margin-top: 6px; height: 24px;\"><svg xmlns=\"http://www.w3.org/2000/svg\" width=\"11\" height=\"11\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" class=\"lucide lucide-mail\" aria-hidden=\"true\"><path d=\"m22 7-8.991 5.727a2 2 0 0 1-2.009 0L2 7\"></path><rect x=\"2\" y=\"4\" width=\"20\" height=\"16\" rx=\"2\"></rect></svg> Otevřít e-mail</button></div><button type=\"button\" class=\"icon-btn sm\" aria-label=\"Smazat úkol\"><svg xmlns=\"http://www.w3.org/2000/svg\" width=\"14\" height=\"14\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" class=\"lucide lucide-trash2 lucide-trash-2\" aria-hidden=\"true\"><path d=\"M3 6h18\"></path><path d=\"M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6\"></path><path d=\"M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2\"></path><line x1=\"10\" x2=\"10\" y1=\"11\" y2=\"17\"></line><line x1=\"14\" x2=\"14\" y1=\"11\" y2=\"17\"></line></svg></button></div></div></div></div></aside><nav class=\"companion-rail\" aria-label=\"Aplikace Open Workspace\"><button type=\"button\" class=\"rail-btn active\" title=\"Pošta\" aria-label=\"Pošta\"><svg xmlns=\"http://www.w3.org/2000/svg\" width=\"20\" height=\"20\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" class=\"lucide lucide-mail\" aria-hidden=\"true\"><path d=\"m22 7-8.991 5.727a2 2 0 0 1-2.009 0L2 7\"></path><rect x=\"2\" y=\"4\" width=\"20\" height=\"16\" rx=\"2\"></rect></svg></button><div style=\"width: 24px; height: 1px; background: var(--color-border);\"></div><button type=\"button\" class=\"rail-btn \" title=\"Kalendář\" aria-label=\"Kalendář\"><svg xmlns=\"http://www.w3.org/2000/svg\" width=\"20\" height=\"20\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" class=\"lucide lucide-calendar\" aria-hidden=\"true\"><path d=\"M8 2v4\"></path><path d=\"M16 2v4\"></path><rect width=\"18\" height=\"18\" x=\"3\" y=\"4\" rx=\"2\"></rect><path d=\"M3 10h18\"></path></svg></button><button type=\"button\" class=\"rail-btn active\" title=\"Úkoly\" aria-label=\"Úkoly\"><svg xmlns=\"http://www.w3.org/2000/svg\" width=\"20\" height=\"20\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" class=\"lucide lucide-square-check-big\" aria-hidden=\"true\"><path d=\"M21 10.5V19a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h12.5\"></path><path d=\"m9 11 3 3L22 4\"></path></svg></button><button type=\"button\" class=\"rail-btn \" title=\"Kontakty\" aria-label=\"Kontakty\"><svg xmlns=\"http://www.w3.org/2000/svg\" width=\"20\" height=\"20\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" class=\"lucide lucide-users\" aria-hidden=\"true\"><path d=\"M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2\"></path><path d=\"M16 3.128a4 4 0 0 1 0 7.744\"></path><path d=\"M22 21v-2a4 4 0 0 0-3-3.87\"></path><circle cx=\"9\" cy=\"7\" r=\"4\"></circle></svg></button><button type=\"button\" class=\"rail-btn \" title=\"Poznámky\" aria-label=\"Poznámky\"><svg xmlns=\"http://www.w3.org/2000/svg\" width=\"20\" height=\"20\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" class=\"lucide lucide-sticky-note\" aria-hidden=\"true\"><path d=\"M16 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V8Z\"></path><path d=\"M15 3v4a2 2 0 0 0 2 2h4\"></path></svg></button></nav></div><footer class=\"workspace-footer\"><div class=\"footer-item\">Čeština</div><div class=\"footer-item footer-status\">OpenMail</div><ul class=\"workspace-footer-links\"><li><button type=\"button\">Nápověda</button></li><li><button type=\"button\">Ochrana soukromí</button></li><li><button type=\"button\">Podmínky</button></li></ul></footer><button type=\"button\" class=\"mobile-fab\" aria-label=\"Napsat novou zprávu\"><svg xmlns=\"http://www.w3.org/2000/svg\" width=\"18\" height=\"18\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" class=\"lucide lucide-pen-line\" aria-hidden=\"true\"><path d=\"M12 20h9\"></path><path d=\"M16.376 3.622a1 1 0 0 1 3.002 3.002L7.368 18.635a2 2 0 0 1-.855.506l-2.872.838a.5.5 0 0 1-.62-.62l.838-2.872a2 2 0 0 1 .506-.854z\"></path></svg><span>Nová zpráva</span></button><nav class=\"mobile-bottom-nav\" aria-label=\"Mobilní navigace pracovního prostoru\"><button type=\"button\" class=\"mobile-nav-btn active\"><svg xmlns=\"http://www.w3.org/2000/svg\" width=\"18\" height=\"18\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" class=\"lucide lucide-mail\" aria-hidden=\"true\"><path d=\"m22 7-8.991 5.727a2 2 0 0 1-2.009 0L2 7\"></path><rect x=\"2\" y=\"4\" width=\"20\" height=\"16\" rx=\"2\"></rect></svg><span>Pošta</span></button><button type=\"button\" class=\"mobile-nav-btn \"><svg xmlns=\"http://www.w3.org/2000/svg\" width=\"18\" height=\"18\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" class=\"lucide lucide-calendar\" aria-hidden=\"true\"><path d=\"M8 2v4\"></path><path d=\"M16 2v4\"></path><rect width=\"18\" height=\"18\" x=\"3\" y=\"4\" rx=\"2\"></rect><path d=\"M3 10h18\"></path></svg><span>Kalendář</span></button><button type=\"button\" class=\"mobile-nav-btn \"><svg xmlns=\"http://www.w3.org/2000/svg\" width=\"18\" height=\"18\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" class=\"lucide lucide-square-check-big\" aria-hidden=\"true\"><path d=\"M21 10.5V19a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h12.5\"></path><path d=\"m9 11 3 3L22 4\"></path></svg><span>Úkoly</span></button><button type=\"button\" class=\"mobile-nav-btn \"><svg xmlns=\"http://www.w3.org/2000/svg\" width=\"18\" height=\"18\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" class=\"lucide lucide-users\" aria-hidden=\"true\"><path d=\"M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2\"></path><path d=\"M16 3.128a4 4 0 0 1 0 7.744\"></path><path d=\"M22 21v-2a4 4 0 0 0-3-3.87\"></path><circle cx=\"9\" cy=\"7\" r=\"4\"></circle></svg><span>Kontakty</span></button><button type=\"button\" class=\"mobile-nav-btn \"><svg xmlns=\"http://www.w3.org/2000/svg\" width=\"18\" height=\"18\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" class=\"lucide lucide-sticky-note\" aria-hidden=\"true\"><path d=\"M16 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V8Z\"></path><path d=\"M15 3v4a2 2 0 0 0 2 2h4\"></path></svg><span>Poznámky</span></button></nav><div class=\"toast\" role=\"status\" aria-live=\"polite\"><span style=\"flex: 1 1 0%;\">Zpráva byla odeslána</span><button type=\"button\" class=\"toast-undo\">Zpět</button><button type=\"button\" aria-label=\"Zavřít oznámení\" style=\"border-width: medium; border-style: none; border-color: currentcolor; border-image: none; background: transparent; color: rgb(189, 193, 198); padding: 2px; display: inline-flex;\"><svg xmlns=\"http://www.w3.org/2000/svg\" width=\"16\" height=\"16\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" class=\"lucide lucide-x\" aria-hidden=\"true\"><path d=\"M18 6 6 18\"></path><path d=\"m6 6 12 12\"></path></svg></button></div></div></div>\n  \n\n</body></html>",
+        "truncated": false
+      }
+    },
+    "keep_bodies": {
+      "header_values": false,
+      "request_body": false,
+      "response_body": false
+    },
+    "network": {
+      "request_count": 0,
+      "requests": []
+    },
+    "secret_redactions": 0,
+    "secrets_hidden": 0,
+    "start_url": "http://127.0.0.1:11243/",
+    "starting_storage": {
+      "cookies_set": [],
+      "failed": [],
+      "storage_entries_set": 0
+    },
+    "steps": [
+      {
+        "action": "click",
+        "index": 0,
+        "status": "ok",
+        "step_id": "open-compose",
+        "url": "http://127.0.0.1:11243/"
+      },
+      {
+        "action": "fill",
+        "index": 1,
+        "status": "ok",
+        "step_id": "fill-recipient",
+        "url": "http://127.0.0.1:11243/"
+      },
+      {
+        "action": "fill",
+        "index": 2,
+        "status": "ok",
+        "step_id": "fill-subject",
+        "url": "http://127.0.0.1:11243/"
+      },
+      {
+        "action": "fill",
+        "index": 3,
+        "status": "ok",
+        "step_id": "fill-message",
+        "url": "http://127.0.0.1:11243/"
+      },
+      {
+        "action": "click",
+        "index": 4,
+        "status": "ok",
+        "step_id": "send-local-message",
+        "url": "http://127.0.0.1:11243/"
+      },
+      {
+        "action": "wait",
+        "index": 5,
+        "status": "ok",
+        "step_id": "verify-toast",
+        "url": "http://127.0.0.1:11243/"
+      },
+      {
+        "action": "click",
+        "index": 6,
+        "status": "ok",
+        "step_id": "open-sent-folder",
+        "url": "http://127.0.0.1:11243/"
+      },
+      {
+        "action": "wait",
+        "index": 7,
+        "status": "ok",
+        "step_id": "verify-sent-list",
+        "url": "http://127.0.0.1:11243/"
+      }
+    ]
+  },
+  "summary": "Ran 8 of 8 scripted step(s) on http://127.0.0.1:11243/.",
+  "confidence": "observed",
+  "authority": "our-run",
+  "environment": {
+    "clean_room": false,
+    "engine": "cdp",
+    "engine_version": "1.3",
+    "host": "windows-x86_64"
+  },
+  "limitations": [
+    {
+      "code": "controlled_run",
+      "message": "This is one controlled run of scripted steps; different steps or timing would show different behaviour."
+    },
+    {
+      "code": "values_not_kept",
+      "message": "Request/response bodies are reduced to outlines, cookies and auth headers are dropped, and declared secrets are redacted in every encoding."
+    }
+  ],
+  "coverage": {
+    "status": "complete",
+    "examined": 8,
+    "total": 8
+  },
+  "locations": [
+    {
+      "kind": "url",
+      "value": "http://127.0.0.1:11243/"
+    }
+  ],
+  "links": []
+}

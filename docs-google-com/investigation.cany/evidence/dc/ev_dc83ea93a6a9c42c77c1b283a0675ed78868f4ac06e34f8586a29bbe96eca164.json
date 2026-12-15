@@ -1,0 +1,265 @@
+{
+  "id": "ev_dc83ea93a6a9c42c77c1b283a0675ed78868f4ac06e34f8586a29bbe96eca164",
+  "subject": {
+    "kind": "website",
+    "name": "https://accounts.google.com/v3/signin/identifier"
+  },
+  "operation": "web_site_capture",
+  "params": {
+    "include_html": true,
+    "max_height": 12000,
+    "noise_pass": true,
+    "visitor_view": false,
+    "widths": [
+      1440,
+      768,
+      390
+    ]
+  },
+  "result": {
+    "counts": {
+      "forms": 2,
+      "headings": 1,
+      "images": 1,
+      "links": 6,
+      "outline": 19
+    },
+    "design": {
+      "backgrounds": [
+        {
+          "count": 3,
+          "value": "#ffffff"
+        },
+        {
+          "count": 1,
+          "value": "#1a73e8"
+        }
+      ],
+      "css_variables": {
+        "--wf-harmonize-filter-dark": "none",
+        "--wf-harmonize-filter-light": "none",
+        "--wf-stfs": "calc(var(--c-stfs,16)/16*1rem)",
+        "--wf-stfs-bp5": "calc(var(--c-stfs,16)/16*1rem)",
+        "--wf-tfs": "calc(var(--c-tfs,32)/16*1rem)",
+        "--wf-tfs-bp2": "calc(var(--c-tfs,36)/16*1rem)",
+        "--wf-tfs-bp3": "calc(var(--c-tfs,36)/16*1rem)",
+        "--wf-tfs-bp5": "calc(var(--c-tfs,44)/16*1rem)"
+      },
+      "font_faces": [],
+      "font_sizes": [
+        {
+          "count": 5,
+          "value": "14px"
+        },
+        {
+          "count": 4,
+          "value": "12px"
+        },
+        {
+          "count": 1,
+          "value": "24px"
+        },
+        {
+          "count": 1,
+          "value": "16px"
+        }
+      ],
+      "font_weights": [
+        {
+          "count": 9,
+          "value": "400"
+        },
+        {
+          "count": 2,
+          "value": "500"
+        }
+      ],
+      "fonts": [
+        {
+          "count": 11,
+          "value": "arial, sans-serif"
+        }
+      ],
+      "max_widths": [],
+      "radii": [
+        {
+          "count": 8,
+          "value": "4px"
+        },
+        {
+          "count": 1,
+          "value": "8px"
+        },
+        {
+          "count": 1,
+          "value": "4px 0px 0px 4px"
+        },
+        {
+          "count": 1,
+          "value": "0px 4px 4px 0px"
+        }
+      ],
+      "shadows": [],
+      "spacing": [
+        {
+          "count": 16,
+          "value": "16px"
+        },
+        {
+          "count": 6,
+          "value": "24px"
+        },
+        {
+          "count": 4,
+          "value": "8px"
+        },
+        {
+          "count": 3,
+          "value": "14px"
+        },
+        {
+          "count": 2,
+          "value": "40px"
+        },
+        {
+          "count": 2,
+          "value": "6px"
+        },
+        {
+          "count": 2,
+          "value": "9px"
+        },
+        {
+          "count": 2,
+          "value": "3px"
+        },
+        {
+          "count": 2,
+          "value": "32px"
+        },
+        {
+          "count": 2,
+          "value": "16.0002px"
+        },
+        {
+          "count": 1,
+          "value": "48px"
+        },
+        {
+          "count": 1,
+          "value": "36px"
+        },
+        {
+          "count": 1,
+          "value": "-6px"
+        },
+        {
+          "count": 1,
+          "value": "20px"
+        },
+        {
+          "count": 1,
+          "value": "-16px"
+        }
+      ],
+      "text_colors": [
+        {
+          "count": 5,
+          "value": "#5f6368"
+        },
+        {
+          "count": 3,
+          "value": "#1a73e8"
+        },
+        {
+          "count": 2,
+          "value": "#202124"
+        },
+        {
+          "count": 1,
+          "value": "#ffffff"
+        }
+      ]
+    },
+    "files": [
+      "README.md",
+      "capture.json"
+    ],
+    "html_bytes": 859620,
+    "output_directory": "C:\\Users\\David\\Documents\\Craft Anything\\docs-google-com\\capture",
+    "own_browser": false,
+    "screenshots": [
+      {
+        "css_width": 1440,
+        "cut": false,
+        "file": "screenshot-1440.png",
+        "height": 900,
+        "noise_tiles": 0,
+        "sha256": "058c0b7e31f4239ee0db2df3d7be69c96fe6b3e74ee064b78ea0a4f2d97f1665",
+        "width": 1440
+      },
+      {
+        "css_width": 768,
+        "cut": false,
+        "file": "screenshot-768.png",
+        "height": 900,
+        "noise_tiles": 0,
+        "sha256": "297efffbb40de83a508442a68792a59ddedea729dee2ed97fb53878a3e147928",
+        "width": 768
+      },
+      {
+        "css_width": 390,
+        "cut": false,
+        "file": "screenshot-390.png",
+        "height": 900,
+        "noise_tiles": 0,
+        "sha256": "de0a2c3428b7eea7c7b9c27d1d33084cddbbaad814c6b6e93f099288680d80cd",
+        "width": 390
+      }
+    ],
+    "sign_in_page": true,
+    "signed_in": false,
+    "signed_in_site": null,
+    "title": "Dokumenty Google",
+    "url": "https://accounts.google.com/v3/signin/identifier?continue=https://docs.google.com/document/u/0/&followup=https://docs.google.com/document/u/0/&ltmpl=docs&osid=1&passive=1209600&service=wise&flowName=WebLiteSignIn&flowEntry=ServiceLogin&dsh=S-1305839952:1797336583600573"
+  },
+  "summary": "Captured https://accounts.google.com/v3/signin/identifier: 3 screenshot(s), 19 outline items, 1 headings, 1 images, 6 links, 2 forms → C:\\Users\\David\\Documents\\Craft Anything\\docs-google-com\\capture.",
+  "confidence": "observed",
+  "authority": "our-run",
+  "environment": {
+    "clean_room": false,
+    "engine": "cdp",
+    "engine_version": "1.3",
+    "host": "windows-x86_64"
+  },
+  "limitations": [
+    {
+      "code": "one_state",
+      "message": "One state of the page: menus, dialogs and content behind interactions are not opened."
+    },
+    {
+      "code": "cross_origin_css",
+      "message": "CSS custom properties and breakpoints from cross-origin stylesheets can't be read."
+    },
+    {
+      "code": "sign_in_page",
+      "message": "This may be a sign-in page (it asks for a password). To study what's behind it, sign in once with web_site_sign_in and capture again."
+    }
+  ],
+  "coverage": {
+    "status": "complete",
+    "examined": 3,
+    "total": 3
+  },
+  "locations": [
+    {
+      "kind": "url",
+      "value": "https://accounts.google.com/v3/signin/identifier"
+    },
+    {
+      "kind": "path",
+      "value": "C:\\Users\\David\\Documents\\Craft Anything\\docs-google-com\\capture"
+    }
+  ],
+  "links": []
+}

@@ -1,0 +1,99 @@
+{
+  "id": "ev_aa7a3e0d47f726927d89a4afcc9e215d68e9d69339670f6af804d06ba72710a1",
+  "subject": {
+    "kind": "website",
+    "name": "https://accounts.google.com/v3/signin/identifier?continue=https://mail.google.com/mail/u/0/&emr=1&followup=https://mail.google.com/mail/u/0/&osid=1&passive=1209600&service=mail&flowName=WebLiteSignIn&flowEntry=ServiceLogin&dsh=S-365432978:1797337992956834"
+  },
+  "operation": "web_page_js_analyze",
+  "params": {
+    "endpoint": "http://127.0.0.1:28083",
+    "limit": 500,
+    "load_source_maps": true,
+    "offset": 0
+  },
+  "result": {
+    "api_operations": [],
+    "app_kind": "unknown",
+    "bundlers": [],
+    "dialogs": [],
+    "edges": [],
+    "effects": [],
+    "endpoints": [],
+    "entry_points": {
+      "pages": [],
+      "preloads": [],
+      "renderers": [],
+      "workers": []
+    },
+    "exposed": [],
+    "graph_id": "ag_57501e5c6808b3e14852a4ea21dc7873abf9409032a06f9b740c973e83f62cf7",
+    "input_format": "web",
+    "ipc": [],
+    "label": "https://accounts.google.com/v3/signin/identifier?continue=https://mail.google.com/mail/u/0/&emr=1&followup=https://mail.google.com/mail/u/0/&osid=1&passive=1209600&service=mail&flowName=WebLiteSignIn&flowEntry=ServiceLogin&dsh=S-365432978:1797337992956834",
+    "limitations": [],
+    "modules": [],
+    "modules_total": 0,
+    "native_modules": [],
+    "nodes": [],
+    "origin": "https://accounts.google.com/v3/signin/identifier?continue=https://mail.google.com/mail/u/0/&emr=1&followup=https://mail.google.com/mail/u/0/&osid=1&passive=1209600&service=mail&flowName=WebLiteSignIn&flowEntry=ServiceLogin&dsh=S-365432978:1797337992956834",
+    "package": null,
+    "routes": [],
+    "scripts_seen": 1,
+    "source_maps": [
+      {
+        "bytes": 133,
+        "declared_url": "inline data: URL",
+        "effective_url": "inline",
+        "fetched": true,
+        "script": "https://accounts.google.com/v3/signin/identifier?continue=https://mail.google.com/mail/u/0/&emr=1&followup=https://mail.google.com/mail/u/0/&osid=1&passive=1209600&service=mail&flowName=WebLiteSignIn&flowEntry=ServiceLogin&dsh=S-365432978:1797337992956834"
+      }
+    ],
+    "stats": {
+      "api_operations": 0,
+      "bundle_modules": 0,
+      "edges": 0,
+      "endpoints": 0,
+      "files": 1,
+      "functions": 0,
+      "ipc_channels": 0,
+      "listed": 1,
+      "modules": 0,
+      "nodes": 0,
+      "paired_channels": 0
+    },
+    "storage": [],
+    "vendors": [],
+    "windows": []
+  },
+  "summary": "Analysed 1 script(s) from https://accounts.google.com/v3/signin/identifier?continue=https://mail.google.com/mail/u/0/&emr=1&followup=https://mail.google.com/mail/u/0/&osid=1&passive=1209600&service=mail&flowName=WebLiteSignIn&flowEntry=ServiceLogin&dsh=S-365432978:1797337992956834: 0 module(s), 0 endpoint(s), 0 route(s).",
+  "confidence": "derived",
+  "authority": "earlier-record",
+  "environment": {
+    "clean_room": false,
+    "engine": "cdp",
+    "engine_version": "1.3",
+    "host": "windows-x86_64"
+  },
+  "limitations": [
+    {
+      "code": "live_subset",
+      "message": "Only the scripts this live page had loaded during the window were analysed; lazily loaded chunks may be missing."
+    },
+    {
+      "code": "static_only",
+      "message": "Static reading only: code built at run time (eval, computed imports) is invisible."
+    }
+  ],
+  "coverage": {
+    "status": "complete",
+    "examined": 0,
+    "total": 0
+  },
+  "locations": [
+    {
+      "kind": "url",
+      "value": "https://accounts.google.com/v3/signin/identifier?continue=https://mail.google.com/mail/u/0/&emr=1&followup=https://mail.google.com/mail/u/0/&osid=1&passive=1209600&service=mail&flowName=WebLiteSignIn&flowEntry=ServiceLogin&dsh=S-365432978:1797337992956834"
+    }
+  ],
+  "links": []
+}

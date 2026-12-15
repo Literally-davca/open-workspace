@@ -1,0 +1,2773 @@
+{
+  "a11y": {
+    "images_without_alt": 0,
+    "landmarks": {
+      "banner": 1,
+      "complementary": 1,
+      "contentinfo": 1,
+      "main": 1,
+      "navigation": 1,
+      "search": 1
+    },
+    "lang": "cs",
+    "unnamed_controls": 0,
+    "unnamed_examples": []
+  },
+  "assets": {
+    "background_images": [],
+    "fonts": [],
+    "images": [
+      {
+        "alt": "OpenWorkspace",
+        "h": 32,
+        "src": "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='32' height='32' viewBox='0 0 32 32' fill='none'%3E%3Crect x='2' y='2' width='13' height='13' rx='3.5' fill='%231a73e8'/%3E%3Crect x='17' y='2' width='13' height='13' rx='3.5' fill='%23188038'/%3E%3Crect x='2' y='17' width='13' height='13' rx='3.5' fill='%23e37400'/%3E%3Crect x='17' y='17' width='13' height='13' rx='3.5' fill='%237627bb'/%3E%3C/svg%3E",
+        "w": 32
+      }
+    ],
+    "inline_scripts": 0,
+    "requests": [
+      {
+        "bytes": 286368,
+        "type": "script",
+        "url": "http://127.0.0.1:18846/assets/index-CgHDny9Q.js"
+      },
+      {
+        "bytes": 25672,
+        "type": "link",
+        "url": "http://127.0.0.1:18846/assets/index-DuvZi1ev.css"
+      },
+      {
+        "bytes": 1450,
+        "type": "other",
+        "url": "http://127.0.0.1:18846/favicon.ico"
+      }
+    ],
+    "scripts": [
+      "http://127.0.0.1:18846/assets/index-CgHDny9Q.js"
+    ],
+    "stylesheets": [
+      "http://127.0.0.1:18846/assets/index-DuvZi1ev.css"
+    ]
+  },
+  "breakpoints": [
+    {
+      "count": 1,
+      "px": 600,
+      "query": "max-width 600px"
+    },
+    {
+      "count": 1,
+      "px": 720,
+      "query": "max-width 720px"
+    },
+    {
+      "count": 1,
+      "px": 960,
+      "query": "max-width 960px"
+    },
+    {
+      "count": 1,
+      "px": 1100,
+      "query": "max-width 1100px"
+    }
+  ],
+  "design": {
+    "backgrounds": [
+      {
+        "count": 45,
+        "value": "#ffffff"
+      },
+      {
+        "count": 10,
+        "value": "#f9fbfd"
+      },
+      {
+        "count": 8,
+        "value": "#f1f3f4"
+      },
+      {
+        "count": 6,
+        "value": "#e8f0fe"
+      },
+      {
+        "count": 6,
+        "value": "#f8f9fa"
+      },
+      {
+        "count": 3,
+        "value": "#e6f4ea"
+      },
+      {
+        "count": 2,
+        "value": "#1a73e8"
+      },
+      {
+        "count": 2,
+        "value": "#e8eaed"
+      },
+      {
+        "count": 1,
+        "value": "#1a73e824"
+      },
+      {
+        "count": 1,
+        "value": "#fff475"
+      },
+      {
+        "count": 1,
+        "value": "#ccff90"
+      },
+      {
+        "count": 1,
+        "value": "#cbf0f8"
+      }
+    ],
+    "css_variables": {
+      "--accent-docs": "#1a73e8",
+      "--accent-docs-soft": "#e8f0fe",
+      "--accent-forms": "#7627bb",
+      "--accent-forms-soft": "#f3e8fd",
+      "--accent-keep": "#f9ab00",
+      "--accent-keep-soft": "#fef7e0",
+      "--accent-primary": "#1a73e8",
+      "--accent-primary-hover": "#1557b0",
+      "--accent-primary-soft": "#e8f0fe",
+      "--accent-sheets": "#188038",
+      "--accent-sheets-soft": "#e6f4ea",
+      "--accent-slides": "#e37400",
+      "--accent-slides-soft": "#fef7e0",
+      "--accent-tasks": "#1a73e8",
+      "--accent-tasks-soft": "#d3e3fd",
+      "--bg-canvas": "#f9fbfd",
+      "--bg-hover": "#e8eaed",
+      "--bg-page": "#ffffff",
+      "--bg-subtle": "#f1f3f4",
+      "--border-color": "#dadce0",
+      "--border-light": "#e8eaed",
+      "--font-sans": "Arial, sans-serif",
+      "--radius-lg": "12px",
+      "--radius-md": "8px",
+      "--radius-pill": "999px",
+      "--radius-sm": "4px",
+      "--rail-w": "56px",
+      "--shadow-lg": "0 8px 24px rgba(60, 64, 67, .18)",
+      "--shadow-md": "0 2px 6px 2px rgba(60, 64, 67, .12), 0 1px 2px rgba(60, 64, 67, .16)",
+      "--shadow-sm": "0 1px 2px rgba(60, 64, 67, .16), 0 1px 3px 1px rgba(60, 64, 67, .08)",
+      "--space-1": "4px",
+      "--space-2": "8px",
+      "--space-3": "14px",
+      "--space-4": "16px",
+      "--space-5": "24px",
+      "--space-6": "32px",
+      "--text-on-primary": "#ffffff",
+      "--text-primary": "#202124",
+      "--text-secondary": "#5f6368",
+      "--topbar-h": "64px"
+    },
+    "font_faces": [],
+    "font_sizes": [
+      {
+        "count": 23,
+        "value": "13px"
+      },
+      {
+        "count": 20,
+        "value": "12px"
+      },
+      {
+        "count": 16,
+        "value": "11px"
+      },
+      {
+        "count": 14,
+        "value": "14px"
+      },
+      {
+        "count": 9,
+        "value": "9px"
+      },
+      {
+        "count": 6,
+        "value": "10px"
+      },
+      {
+        "count": 1,
+        "value": "20px"
+      },
+      {
+        "count": 1,
+        "value": "24px"
+      },
+      {
+        "count": 1,
+        "value": "16px"
+      }
+    ],
+    "font_weights": [
+      {
+        "count": 44,
+        "value": "500"
+      },
+      {
+        "count": 32,
+        "value": "400"
+      },
+      {
+        "count": 12,
+        "value": "600"
+      },
+      {
+        "count": 3,
+        "value": "700"
+      }
+    ],
+    "fonts": [
+      {
+        "count": 91,
+        "value": "Arial, sans-serif"
+      }
+    ],
+    "max_widths": [
+      {
+        "count": 5,
+        "value": "1440px"
+      },
+      {
+        "count": 2,
+        "value": "1120px"
+      },
+      {
+        "count": 1,
+        "value": "640px"
+      },
+      {
+        "count": 1,
+        "value": "1072px"
+      }
+    ],
+    "radii": [
+      {
+        "count": 27,
+        "value": "50%"
+      },
+      {
+        "count": 26,
+        "value": "999px"
+      },
+      {
+        "count": 19,
+        "value": "8px"
+      },
+      {
+        "count": 9,
+        "value": "2px"
+      },
+      {
+        "count": 7,
+        "value": "4px"
+      },
+      {
+        "count": 3,
+        "value": "6px"
+      }
+    ],
+    "shadows": [],
+    "spacing": [
+      {
+        "count": 106,
+        "value": "12px"
+      },
+      {
+        "count": 82,
+        "value": "6px"
+      },
+      {
+        "count": 61,
+        "value": "8px"
+      },
+      {
+        "count": 60,
+        "value": "1px"
+      },
+      {
+        "count": 58,
+        "value": "14px"
+      },
+      {
+        "count": 58,
+        "value": "10px"
+      },
+      {
+        "count": 36,
+        "value": "4px"
+      },
+      {
+        "count": 23,
+        "value": "2px"
+      },
+      {
+        "count": 18,
+        "value": "3px"
+      },
+      {
+        "count": 17,
+        "value": "16px"
+      },
+      {
+        "count": 14,
+        "value": "9px"
+      },
+      {
+        "count": 14,
+        "value": "7px"
+      },
+      {
+        "count": 6,
+        "value": "24px"
+      },
+      {
+        "count": 2,
+        "value": "28px"
+      },
+      {
+        "count": 1,
+        "value": "38px"
+      },
+      {
+        "count": 1,
+        "value": "42px"
+      },
+      {
+        "count": 1,
+        "value": "20px"
+      },
+      {
+        "count": 1,
+        "value": "40px"
+      }
+    ],
+    "text_colors": [
+      {
+        "count": 37,
+        "value": "#202124"
+      },
+      {
+        "count": 32,
+        "value": "#5f6368"
+      },
+      {
+        "count": 11,
+        "value": "#3c4043"
+      },
+      {
+        "count": 6,
+        "value": "#1a73e8"
+      },
+      {
+        "count": 3,
+        "value": "#188038"
+      },
+      {
+        "count": 2,
+        "value": "#ffffff"
+      }
+    ]
+  },
+  "forms": [
+    {
+      "action": "",
+      "fields": [
+        {
+          "label": "Vyhledávání v pracovním prostoru",
+          "name": "",
+          "placeholder": "Hledat v dokumentech, tabulkách, poznámkách i úkolech…",
+          "required": false,
+          "tag": "input",
+          "type": "text"
+        }
+      ],
+      "method": "get"
+    },
+    {
+      "action": "",
+      "fields": [
+        {
+          "label": "Jazyk rozhraní",
+          "name": "",
+          "placeholder": "",
+          "required": false,
+          "tag": "select",
+          "type": "select-one"
+        }
+      ],
+      "method": "get"
+    }
+  ],
+  "headings": [
+    {
+      "level": 1,
+      "text": "Začít nový soubor"
+    },
+    {
+      "level": 2,
+      "text": "Poslední soubory"
+    }
+  ],
+  "health": {
+    "errors": [],
+    "failed_requests": []
+  },
+  "lang": "cs",
+  "layouts": [
+    {
+      "blocks": [
+        {
+          "background": "#ffffff",
+          "column": {
+            "max_w": 640,
+            "pad": [
+              0,
+              0
+            ],
+            "w": 640,
+            "x": 407
+          },
+          "gap": 14,
+          "h": 64,
+          "pad": [
+            0,
+            16,
+            0,
+            16
+          ],
+          "per_row": 2,
+          "tag": "header",
+          "w": 1425,
+          "y": 0
+        },
+        {
+          "background": "#ffffff",
+          "gap": 4,
+          "h": 1333,
+          "pad": [
+            14,
+            10,
+            14,
+            10
+          ],
+          "per_row": 1,
+          "tag": "nav",
+          "w": 236,
+          "y": 64
+        },
+        {
+          "background": "#f9fbfd",
+          "column": {
+            "max_w": 1120,
+            "pad": [
+              24,
+              24
+            ],
+            "w": 1120,
+            "x": 243
+          },
+          "h": 1333,
+          "heading": "Začít nový soubor",
+          "pad": [
+            0,
+            0,
+            0,
+            0
+          ],
+          "per_row": 4,
+          "tag": "main",
+          "w": 1133,
+          "y": 64
+        },
+        {
+          "background": "#f1f3f4",
+          "column": {
+            "max_w": 1120,
+            "pad": [
+              24,
+              24
+            ],
+            "w": 1120,
+            "x": 243
+          },
+          "h": 406,
+          "heading": "Začít nový soubor",
+          "pad": [
+            0,
+            0,
+            0,
+            0
+          ],
+          "per_row": 4,
+          "tag": "section",
+          "w": 1133,
+          "y": 64
+        },
+        {
+          "h": 478,
+          "heading": "Poslední soubory",
+          "pad": [
+            0,
+            0,
+            0,
+            0
+          ],
+          "per_row": 4,
+          "tag": "section",
+          "w": 1072,
+          "y": 494
+        },
+        {
+          "background": "#ffffff",
+          "h": 213,
+          "pad": [
+            0,
+            0,
+            0,
+            0
+          ],
+          "per_row": 2,
+          "tag": "article",
+          "w": 256,
+          "y": 548
+        },
+        {
+          "background": "#ffffff",
+          "h": 213,
+          "pad": [
+            0,
+            0,
+            0,
+            0
+          ],
+          "per_row": 3,
+          "tag": "article",
+          "w": 256,
+          "y": 548
+        },
+        {
+          "background": "#ffffff",
+          "h": 213,
+          "pad": [
+            0,
+            0,
+            0,
+            0
+          ],
+          "per_row": 2,
+          "tag": "article",
+          "w": 256,
+          "y": 548
+        },
+        {
+          "background": "#ffffff",
+          "h": 213,
+          "pad": [
+            0,
+            0,
+            0,
+            0
+          ],
+          "per_row": 2,
+          "tag": "article",
+          "w": 256,
+          "y": 548
+        },
+        {
+          "background": "#ffffff",
+          "h": 195,
+          "pad": [
+            0,
+            0,
+            0,
+            0
+          ],
+          "per_row": 2,
+          "tag": "article",
+          "w": 256,
+          "y": 777
+        },
+        {
+          "column": {
+            "max_w": 1072,
+            "pad": [
+              0,
+              0
+            ],
+            "w": 1072,
+            "x": 267
+          },
+          "gap": 12,
+          "h": 62,
+          "pad": [
+            0,
+            0,
+            14,
+            0
+          ],
+          "per_row": 1,
+          "tag": "footer",
+          "w": 1072,
+          "y": 1335
+        },
+        {
+          "background": "#ffffff",
+          "gap": 12,
+          "h": 1333,
+          "pad": [
+            12,
+            0,
+            12,
+            0
+          ],
+          "per_row": 1,
+          "tag": "aside",
+          "w": 56,
+          "y": 64
+        }
+      ],
+      "page_h": 1397,
+      "page_w": 1425,
+      "type": {
+        "body": 0,
+        "h1": 24,
+        "h2": 16,
+        "h3": 0
+      },
+      "width": 1440
+    },
+    {
+      "blocks": [
+        {
+          "background": "#ffffff",
+          "column": {
+            "max_w": 640,
+            "pad": [
+              0,
+              0
+            ],
+            "w": 229,
+            "x": 276
+          },
+          "gap": 14,
+          "h": 64,
+          "pad": [
+            0,
+            16,
+            0,
+            16
+          ],
+          "per_row": 2,
+          "tag": "header",
+          "w": 753,
+          "y": 0
+        },
+        {
+          "background": "#ffffff",
+          "gap": 4,
+          "h": 836,
+          "pad": [
+            14,
+            10,
+            14,
+            10
+          ],
+          "per_row": 1,
+          "tag": "nav",
+          "w": 236,
+          "y": 64
+        },
+        {
+          "background": "#f9fbfd",
+          "column": {
+            "max_w": 1120,
+            "pad": [
+              24,
+              24
+            ],
+            "w": 697,
+            "x": 0
+          },
+          "h": 1560,
+          "heading": "Začít nový soubor",
+          "pad": [
+            0,
+            0,
+            0,
+            0
+          ],
+          "per_row": 4,
+          "tag": "main",
+          "w": 697,
+          "y": 64
+        },
+        {
+          "background": "#f1f3f4",
+          "column": {
+            "max_w": 1120,
+            "pad": [
+              24,
+              24
+            ],
+            "w": 697,
+            "x": 0
+          },
+          "h": 406,
+          "heading": "Začít nový soubor",
+          "pad": [
+            0,
+            0,
+            0,
+            0
+          ],
+          "per_row": 4,
+          "tag": "section",
+          "w": 697,
+          "y": 64
+        },
+        {
+          "h": 705,
+          "heading": "Poslední soubory",
+          "pad": [
+            0,
+            0,
+            0,
+            0
+          ],
+          "per_row": 2,
+          "tag": "section",
+          "w": 649,
+          "y": 494
+        },
+        {
+          "background": "#ffffff",
+          "h": 195,
+          "pad": [
+            0,
+            0,
+            0,
+            0
+          ],
+          "per_row": 2,
+          "tag": "article",
+          "w": 317,
+          "y": 582
+        },
+        {
+          "background": "#ffffff",
+          "h": 195,
+          "pad": [
+            0,
+            0,
+            0,
+            0
+          ],
+          "per_row": 3,
+          "tag": "article",
+          "w": 317,
+          "y": 582
+        },
+        {
+          "background": "#ffffff",
+          "h": 195,
+          "pad": [
+            0,
+            0,
+            0,
+            0
+          ],
+          "per_row": 2,
+          "tag": "article",
+          "w": 317,
+          "y": 793
+        },
+        {
+          "background": "#ffffff",
+          "h": 195,
+          "pad": [
+            0,
+            0,
+            0,
+            0
+          ],
+          "per_row": 2,
+          "tag": "article",
+          "w": 317,
+          "y": 793
+        },
+        {
+          "background": "#ffffff",
+          "h": 195,
+          "pad": [
+            0,
+            0,
+            0,
+            0
+          ],
+          "per_row": 2,
+          "tag": "article",
+          "w": 317,
+          "y": 1004
+        },
+        {
+          "column": {
+            "max_w": 1072,
+            "pad": [
+              0,
+              0
+            ],
+            "w": 649,
+            "x": 24
+          },
+          "gap": 12,
+          "h": 62,
+          "pad": [
+            0,
+            0,
+            14,
+            0
+          ],
+          "per_row": 1,
+          "tag": "footer",
+          "w": 649,
+          "y": 1562
+        },
+        {
+          "background": "#ffffff",
+          "gap": 12,
+          "h": 1560,
+          "pad": [
+            12,
+            0,
+            12,
+            0
+          ],
+          "per_row": 1,
+          "tag": "aside",
+          "w": 56,
+          "y": 64
+        }
+      ],
+      "page_h": 1624,
+      "page_w": 753,
+      "type": {
+        "body": 0,
+        "h1": 24,
+        "h2": 16,
+        "h3": 0
+      },
+      "width": 768
+    },
+    {
+      "blocks": [
+        {
+          "background": "#ffffff",
+          "column": {
+            "max_w": 640,
+            "pad": [
+              0,
+              0
+            ],
+            "w": 206,
+            "x": 90
+          },
+          "gap": 6,
+          "h": 64,
+          "pad": [
+            0,
+            8,
+            0,
+            8
+          ],
+          "per_row": 3,
+          "tag": "header",
+          "w": 390,
+          "y": 0
+        },
+        {
+          "background": "#ffffff",
+          "gap": 4,
+          "h": 836,
+          "pad": [
+            14,
+            10,
+            14,
+            10
+          ],
+          "per_row": 1,
+          "tag": "nav",
+          "w": 236,
+          "y": 64
+        },
+        {
+          "background": "#f9fbfd",
+          "column": {
+            "max_w": 1120,
+            "pad": [
+              12,
+              12
+            ],
+            "w": 390,
+            "x": 0
+          },
+          "h": 2217,
+          "heading": "Začít nový soubor",
+          "pad": [
+            0,
+            0,
+            0,
+            0
+          ],
+          "per_row": 3,
+          "tag": "main",
+          "w": 390,
+          "y": 64
+        },
+        {
+          "background": "#f1f3f4",
+          "column": {
+            "max_w": 1120,
+            "pad": [
+              12,
+              12
+            ],
+            "w": 390,
+            "x": 0
+          },
+          "h": 742,
+          "heading": "Začít nový soubor",
+          "pad": [
+            0,
+            0,
+            0,
+            0
+          ],
+          "per_row": 2,
+          "tag": "section",
+          "w": 390,
+          "y": 64
+        },
+        {
+          "h": 755,
+          "heading": "Poslední soubory",
+          "pad": [
+            0,
+            0,
+            0,
+            0
+          ],
+          "per_row": 3,
+          "tag": "section",
+          "w": 366,
+          "y": 822
+        },
+        {
+          "background": "#ffffff",
+          "h": 189,
+          "pad": [
+            0,
+            0,
+            0,
+            0
+          ],
+          "per_row": 1,
+          "tag": "article",
+          "w": 178,
+          "y": 990
+        },
+        {
+          "background": "#ffffff",
+          "h": 189,
+          "pad": [
+            0,
+            0,
+            0,
+            0
+          ],
+          "per_row": 3,
+          "tag": "article",
+          "w": 178,
+          "y": 990
+        },
+        {
+          "background": "#ffffff",
+          "h": 189,
+          "pad": [
+            0,
+            0,
+            0,
+            0
+          ],
+          "per_row": 1,
+          "tag": "article",
+          "w": 178,
+          "y": 1189
+        },
+        {
+          "background": "#ffffff",
+          "h": 189,
+          "pad": [
+            0,
+            0,
+            0,
+            0
+          ],
+          "per_row": 1,
+          "tag": "article",
+          "w": 178,
+          "y": 1189
+        },
+        {
+          "background": "#ffffff",
+          "h": 189,
+          "pad": [
+            0,
+            0,
+            0,
+            0
+          ],
+          "per_row": 1,
+          "tag": "article",
+          "w": 178,
+          "y": 1388
+        },
+        {
+          "column": {
+            "max_w": 1072,
+            "pad": [
+              24,
+              24
+            ],
+            "w": 390,
+            "x": 0
+          },
+          "gap": 12,
+          "h": 122,
+          "pad": [
+            0,
+            24,
+            14,
+            24
+          ],
+          "per_row": 3,
+          "tag": "footer",
+          "w": 390,
+          "y": 2159
+        }
+      ],
+      "page_h": 2281,
+      "page_w": 390,
+      "type": {
+        "body": 0,
+        "h1": 24,
+        "h2": 16,
+        "h3": 0
+      },
+      "width": 390
+    }
+  ],
+  "links": [],
+  "meta": {
+    "description": "Otevřená kancelářská sada pro tvorbu dokumentů, tabulek, prezentací, formulářů, poznámek a úkolů přímo v prohlížeči.",
+    "icons": [
+      "http://127.0.0.1:18846/favicon.ico"
+    ],
+    "og_image": "",
+    "og_title": "",
+    "theme_color": ""
+  },
+  "outline": [
+    {
+      "background": "#ffffff",
+      "box": {
+        "h": 64,
+        "w": 1425,
+        "x": 0,
+        "y": 0
+      },
+      "class": "ow-topbar",
+      "color": "#202124",
+      "depth": 4,
+      "display": "flex",
+      "flex": "row",
+      "font": "14px 400",
+      "tag": "header"
+    },
+    {
+      "box": {
+        "h": 38,
+        "w": 38,
+        "x": 16,
+        "y": 13
+      },
+      "class": "ow-icon-btn",
+      "color": "#5f6368",
+      "depth": 6,
+      "font": "14px 400",
+      "tag": "button"
+    },
+    {
+      "box": {
+        "h": 20,
+        "w": 20,
+        "x": 25,
+        "y": 22
+      },
+      "color": "#5f6368",
+      "depth": 7,
+      "font": "14px 400",
+      "tag": "svg"
+    },
+    {
+      "box": {
+        "h": 38,
+        "w": 198,
+        "x": 64,
+        "y": 13
+      },
+      "class": "ow-brand-btn",
+      "color": "#202124",
+      "depth": 6,
+      "font": "20px 500",
+      "tag": "button",
+      "text": "OpenWorkspace"
+    },
+    {
+      "alt": "OpenWorkspace",
+      "box": {
+        "h": 26,
+        "w": 26,
+        "x": 72,
+        "y": 19
+      },
+      "color": "#202124",
+      "depth": 7,
+      "font": "20px 500",
+      "src": "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='32' height='32' viewBox='0 0 32 32' fill='none'%3E%3Crect x='2' y='2' width='13' height='13' rx='3.5' fill='%231a73e8'/%3E%3Crect x='17' y='2' width='13' height='13' rx='3.5' fill='%23188038'/%3E%3Crect x='2' y='17' width='13' height='13' rx='3.5' fill='%23e37400'/%3E%3Crect x='17' y='17' width='13' height='13' rx='3.5' fill='%237627bb'/%3E%3C/svg%3E",
+      "tag": "img"
+    },
+    {
+      "box": {
+        "h": 44,
+        "w": 640,
+        "x": 407,
+        "y": 10
+      },
+      "class": "ow-search-wrap",
+      "color": "#202124",
+      "depth": 5,
+      "display": "flex",
+      "flex": "row",
+      "font": "14px 400",
+      "role": "search",
+      "tag": "form"
+    },
+    {
+      "box": {
+        "h": 18,
+        "w": 18,
+        "x": 421,
+        "y": 23
+      },
+      "color": "#5f6368",
+      "depth": 6,
+      "font": "14px 400",
+      "tag": "svg"
+    },
+    {
+      "background": "#f1f3f4",
+      "box": {
+        "h": 44,
+        "w": 640,
+        "x": 407,
+        "y": 10
+      },
+      "class": "ow-search-input",
+      "color": "#202124",
+      "depth": 6,
+      "font": "15px 400",
+      "name": "",
+      "placeholder": "Hledat v dokumentech, tabulkách, poznámkách i úkolech…",
+      "tag": "input",
+      "type": "text"
+    },
+    {
+      "background": "#1a73e8",
+      "box": {
+        "h": 32,
+        "w": 80,
+        "x": 1191,
+        "y": 16
+      },
+      "class": "ow-btn ow-btn-primary ow-btn-pill ow-btn-sm",
+      "color": "#ffffff",
+      "depth": 7,
+      "font": "13px 500",
+      "tag": "button",
+      "text": "Nový"
+    },
+    {
+      "box": {
+        "h": 16,
+        "w": 16,
+        "x": 1204,
+        "y": 24
+      },
+      "color": "#ffffff",
+      "depth": 8,
+      "font": "13px 500",
+      "tag": "svg"
+    },
+    {
+      "box": {
+        "h": 38,
+        "w": 38,
+        "x": 1279,
+        "y": 13
+      },
+      "class": "ow-icon-btn ow-hide-mobile",
+      "color": "#5f6368",
+      "depth": 6,
+      "font": "14px 400",
+      "tag": "button"
+    },
+    {
+      "box": {
+        "h": 18,
+        "w": 18,
+        "x": 1289,
+        "y": 23
+      },
+      "color": "#5f6368",
+      "depth": 7,
+      "font": "14px 400",
+      "tag": "svg"
+    },
+    {
+      "box": {
+        "h": 38,
+        "w": 38,
+        "x": 1325,
+        "y": 13
+      },
+      "class": "ow-icon-btn ow-hide-mobile",
+      "color": "#5f6368",
+      "depth": 6,
+      "font": "14px 400",
+      "tag": "button"
+    },
+    {
+      "box": {
+        "h": 18,
+        "w": 18,
+        "x": 1335,
+        "y": 23
+      },
+      "color": "#5f6368",
+      "depth": 7,
+      "font": "14px 400",
+      "tag": "svg"
+    },
+    {
+      "box": {
+        "h": 38,
+        "w": 38,
+        "x": 1371,
+        "y": 13
+      },
+      "class": "ow-icon-btn",
+      "color": "#5f6368",
+      "depth": 7,
+      "font": "14px 400",
+      "tag": "button"
+    },
+    {
+      "box": {
+        "h": 20,
+        "w": 20,
+        "x": 1380,
+        "y": 22
+      },
+      "color": "#5f6368",
+      "depth": 8,
+      "font": "14px 400",
+      "tag": "svg"
+    },
+    {
+      "background": "#ffffff",
+      "box": {
+        "h": 1333,
+        "w": 236,
+        "x": 0,
+        "y": 64
+      },
+      "class": "ow-left-nav",
+      "color": "#202124",
+      "depth": 5,
+      "display": "flex",
+      "flex": "column",
+      "font": "14px 400",
+      "tag": "nav"
+    },
+    {
+      "background": "#e8f0fe",
+      "box": {
+        "h": 36,
+        "w": 215,
+        "x": 10,
+        "y": 78
+      },
+      "class": "ow-nav-item active",
+      "color": "#1a73e8",
+      "depth": 6,
+      "font": "14px 500",
+      "tag": "button",
+      "text": "Přehled 5"
+    },
+    {
+      "box": {
+        "h": 18,
+        "w": 18,
+        "x": 24,
+        "y": 87
+      },
+      "color": "#1a73e8",
+      "depth": 7,
+      "font": "14px 500",
+      "tag": "svg"
+    },
+    {
+      "box": {
+        "h": 38,
+        "w": 215,
+        "x": 10,
+        "y": 174
+      },
+      "class": "ow-nav-item",
+      "color": "#202124",
+      "depth": 6,
+      "font": "14px 500",
+      "tag": "button",
+      "text": "Dokumenty 2"
+    },
+    {
+      "box": {
+        "h": 20,
+        "w": 20,
+        "x": 24,
+        "y": 183
+      },
+      "color": "#202124",
+      "depth": 7,
+      "font": "14px 500",
+      "tag": "svg"
+    },
+    {
+      "box": {
+        "h": 38,
+        "w": 215,
+        "x": 10,
+        "y": 216
+      },
+      "class": "ow-nav-item",
+      "color": "#202124",
+      "depth": 6,
+      "font": "14px 500",
+      "tag": "button",
+      "text": "Tabulky 1"
+    },
+    {
+      "box": {
+        "h": 20,
+        "w": 20,
+        "x": 24,
+        "y": 225
+      },
+      "color": "#202124",
+      "depth": 7,
+      "font": "14px 500",
+      "tag": "svg"
+    },
+    {
+      "box": {
+        "h": 38,
+        "w": 215,
+        "x": 10,
+        "y": 258
+      },
+      "class": "ow-nav-item",
+      "color": "#202124",
+      "depth": 6,
+      "font": "14px 500",
+      "tag": "button",
+      "text": "Prezentace 1"
+    },
+    {
+      "box": {
+        "h": 20,
+        "w": 20,
+        "x": 24,
+        "y": 267
+      },
+      "color": "#202124",
+      "depth": 7,
+      "font": "14px 500",
+      "tag": "svg"
+    },
+    {
+      "box": {
+        "h": 38,
+        "w": 215,
+        "x": 10,
+        "y": 300
+      },
+      "class": "ow-nav-item",
+      "color": "#202124",
+      "depth": 6,
+      "font": "14px 500",
+      "tag": "button",
+      "text": "Formuláře 1"
+    },
+    {
+      "box": {
+        "h": 20,
+        "w": 20,
+        "x": 24,
+        "y": 309
+      },
+      "color": "#202124",
+      "depth": 7,
+      "font": "14px 500",
+      "tag": "svg"
+    },
+    {
+      "box": {
+        "h": 38,
+        "w": 215,
+        "x": 10,
+        "y": 397
+      },
+      "class": "ow-nav-item",
+      "color": "#202124",
+      "depth": 6,
+      "font": "14px 500",
+      "tag": "button",
+      "text": "Keep Poznámky 4"
+    },
+    {
+      "box": {
+        "h": 20,
+        "w": 20,
+        "x": 24,
+        "y": 406
+      },
+      "color": "#202124",
+      "depth": 7,
+      "font": "14px 500",
+      "tag": "svg"
+    },
+    {
+      "box": {
+        "h": 38,
+        "w": 215,
+        "x": 10,
+        "y": 439
+      },
+      "class": "ow-nav-item",
+      "color": "#202124",
+      "depth": 6,
+      "font": "14px 500",
+      "tag": "button",
+      "text": "Úkoly 3"
+    },
+    {
+      "box": {
+        "h": 20,
+        "w": 20,
+        "x": 24,
+        "y": 448
+      },
+      "color": "#202124",
+      "depth": 7,
+      "font": "14px 500",
+      "tag": "svg"
+    },
+    {
+      "background": "#f9fbfd",
+      "box": {
+        "h": 1333,
+        "w": 1133,
+        "x": 236,
+        "y": 64
+      },
+      "class": "ow-main",
+      "color": "#202124",
+      "depth": 5,
+      "display": "flex",
+      "flex": "column",
+      "font": "14px 400",
+      "tag": "main"
+    },
+    {
+      "background": "#f1f3f4",
+      "box": {
+        "h": 406,
+        "w": 1133,
+        "x": 236,
+        "y": 64
+      },
+      "class": "ow-template-band",
+      "color": "#202124",
+      "depth": 7,
+      "display": "block",
+      "font": "14px 400",
+      "tag": "section"
+    },
+    {
+      "box": {
+        "h": 31,
+        "w": 191,
+        "x": 267,
+        "y": 84
+      },
+      "class": "ow-hero-heading",
+      "color": "#202124",
+      "depth": 10,
+      "font": "24px 400",
+      "tag": "h1",
+      "text": "Začít nový soubor"
+    },
+    {
+      "background": "#ffffff",
+      "box": {
+        "h": 151,
+        "w": 258,
+        "x": 267,
+        "y": 129
+      },
+      "class": "ow-template-card",
+      "color": "#202124",
+      "depth": 10,
+      "font": "14px 400",
+      "tag": "button",
+      "text": "Prázdný dokument Dokumenty"
+    },
+    {
+      "box": {
+        "h": 40,
+        "w": 40,
+        "x": 375,
+        "y": 157
+      },
+      "color": "#202124",
+      "depth": 13,
+      "font": "14px 400",
+      "tag": "svg"
+    },
+    {
+      "box": {
+        "h": 12,
+        "w": 12,
+        "x": 405,
+        "y": 188
+      },
+      "color": "#202124",
+      "depth": 14,
+      "font": "14px 400",
+      "tag": "svg"
+    },
+    {
+      "background": "#ffffff",
+      "box": {
+        "h": 151,
+        "w": 258,
+        "x": 538,
+        "y": 129
+      },
+      "class": "ow-template-card",
+      "color": "#202124",
+      "depth": 10,
+      "font": "14px 400",
+      "tag": "button",
+      "text": "Zápis ze schůzky Dokumenty"
+    },
+    {
+      "box": {
+        "h": 38,
+        "w": 38,
+        "x": 648,
+        "y": 160
+      },
+      "color": "#202124",
+      "depth": 12,
+      "font": "14px 400",
+      "tag": "svg"
+    },
+    {
+      "background": "#ffffff",
+      "box": {
+        "h": 151,
+        "w": 258,
+        "x": 810,
+        "y": 129
+      },
+      "class": "ow-template-card",
+      "color": "#202124",
+      "depth": 10,
+      "font": "14px 400",
+      "tag": "button",
+      "text": "Prázdná tabulka Tabulky"
+    },
+    {
+      "box": {
+        "h": 40,
+        "w": 40,
+        "x": 918,
+        "y": 157
+      },
+      "color": "#202124",
+      "depth": 13,
+      "font": "14px 400",
+      "tag": "svg"
+    },
+    {
+      "box": {
+        "h": 12,
+        "w": 12,
+        "x": 948,
+        "y": 188
+      },
+      "color": "#202124",
+      "depth": 14,
+      "font": "14px 400",
+      "tag": "svg"
+    },
+    {
+      "background": "#ffffff",
+      "box": {
+        "h": 151,
+        "w": 258,
+        "x": 1081,
+        "y": 129
+      },
+      "class": "ow-template-card",
+      "color": "#202124",
+      "depth": 10,
+      "font": "14px 400",
+      "tag": "button",
+      "text": "Měsíční rozpočet Tabulky"
+    },
+    {
+      "box": {
+        "h": 38,
+        "w": 38,
+        "x": 1191,
+        "y": 160
+      },
+      "color": "#202124",
+      "depth": 12,
+      "font": "14px 400",
+      "tag": "svg"
+    },
+    {
+      "background": "#ffffff",
+      "box": {
+        "h": 151,
+        "w": 258,
+        "x": 267,
+        "y": 294
+      },
+      "class": "ow-template-card",
+      "color": "#202124",
+      "depth": 10,
+      "font": "14px 400",
+      "tag": "button",
+      "text": "Prázdná prezentace Prezentace"
+    },
+    {
+      "box": {
+        "h": 40,
+        "w": 40,
+        "x": 375,
+        "y": 322
+      },
+      "color": "#202124",
+      "depth": 13,
+      "font": "14px 400",
+      "tag": "svg"
+    },
+    {
+      "box": {
+        "h": 12,
+        "w": 12,
+        "x": 405,
+        "y": 353
+      },
+      "color": "#202124",
+      "depth": 14,
+      "font": "14px 400",
+      "tag": "svg"
+    },
+    {
+      "background": "#ffffff",
+      "box": {
+        "h": 151,
+        "w": 258,
+        "x": 538,
+        "y": 294
+      },
+      "class": "ow-template-card",
+      "color": "#202124",
+      "depth": 10,
+      "font": "14px 400",
+      "tag": "button",
+      "text": "Firemní přehled Prezentace"
+    },
+    {
+      "box": {
+        "h": 38,
+        "w": 38,
+        "x": 648,
+        "y": 325
+      },
+      "color": "#202124",
+      "depth": 12,
+      "font": "14px 400",
+      "tag": "svg"
+    },
+    {
+      "background": "#ffffff",
+      "box": {
+        "h": 151,
+        "w": 258,
+        "x": 810,
+        "y": 294
+      },
+      "class": "ow-template-card",
+      "color": "#202124",
+      "depth": 10,
+      "font": "14px 400",
+      "tag": "button",
+      "text": "Prázdný formulář Formuláře"
+    },
+    {
+      "box": {
+        "h": 40,
+        "w": 40,
+        "x": 918,
+        "y": 322
+      },
+      "color": "#202124",
+      "depth": 13,
+      "font": "14px 400",
+      "tag": "svg"
+    },
+    {
+      "box": {
+        "h": 12,
+        "w": 12,
+        "x": 948,
+        "y": 353
+      },
+      "color": "#202124",
+      "depth": 14,
+      "font": "14px 400",
+      "tag": "svg"
+    },
+    {
+      "background": "#ffffff",
+      "box": {
+        "h": 151,
+        "w": 258,
+        "x": 1081,
+        "y": 294
+      },
+      "class": "ow-template-card",
+      "color": "#202124",
+      "depth": 10,
+      "font": "14px 400",
+      "tag": "button",
+      "text": "Registrace na akci Formuláře"
+    },
+    {
+      "box": {
+        "h": 38,
+        "w": 38,
+        "x": 1191,
+        "y": 325
+      },
+      "color": "#202124",
+      "depth": 12,
+      "font": "14px 400",
+      "tag": "svg"
+    },
+    {
+      "box": {
+        "h": 478,
+        "w": 1072,
+        "x": 267,
+        "y": 494
+      },
+      "color": "#202124",
+      "depth": 8,
+      "display": "block",
+      "font": "14px 400",
+      "tag": "section"
+    },
+    {
+      "box": {
+        "h": 24,
+        "w": 124,
+        "x": 267,
+        "y": 501
+      },
+      "class": "ow-section-title",
+      "color": "#202124",
+      "depth": 10,
+      "font": "16px 500",
+      "tag": "h2",
+      "text": "Poslední soubory"
+    },
+    {
+      "background": "#e8f0fe",
+      "box": {
+        "h": 32,
+        "w": 52,
+        "x": 704,
+        "y": 497
+      },
+      "class": "ow-pill active",
+      "color": "#1a73e8",
+      "depth": 12,
+      "font": "13px 500",
+      "tag": "button",
+      "text": "Vše"
+    },
+    {
+      "background": "#ffffff",
+      "box": {
+        "h": 32,
+        "w": 96,
+        "x": 762,
+        "y": 497
+      },
+      "class": "ow-pill",
+      "color": "#5f6368",
+      "depth": 12,
+      "font": "13px 500",
+      "tag": "button",
+      "text": "Dokumenty"
+    },
+    {
+      "background": "#ffffff",
+      "box": {
+        "h": 32,
+        "w": 74,
+        "x": 864,
+        "y": 497
+      },
+      "class": "ow-pill",
+      "color": "#5f6368",
+      "depth": 12,
+      "font": "13px 500",
+      "tag": "button",
+      "text": "Tabulky"
+    },
+    {
+      "background": "#ffffff",
+      "box": {
+        "h": 32,
+        "w": 96,
+        "x": 944,
+        "y": 497
+      },
+      "class": "ow-pill",
+      "color": "#5f6368",
+      "depth": 12,
+      "font": "13px 500",
+      "tag": "button",
+      "text": "Prezentace"
+    },
+    {
+      "background": "#ffffff",
+      "box": {
+        "h": 32,
+        "w": 89,
+        "x": 1046,
+        "y": 497
+      },
+      "class": "ow-pill",
+      "color": "#5f6368",
+      "depth": 12,
+      "font": "13px 500",
+      "tag": "button",
+      "text": "Formuláře"
+    },
+    {
+      "background": "#ffffff",
+      "box": {
+        "h": 32,
+        "w": 107,
+        "x": 1141,
+        "y": 497
+      },
+      "class": "ow-pill",
+      "color": "#5f6368",
+      "depth": 12,
+      "font": "13px 500",
+      "tag": "button",
+      "text": "S hvězdičkou"
+    },
+    {
+      "background": "#e8f0fe",
+      "box": {
+        "h": 38,
+        "w": 38,
+        "x": 1259,
+        "y": 494
+      },
+      "class": "ow-icon-btn active",
+      "color": "#1a73e8",
+      "depth": 12,
+      "font": "14px 400",
+      "tag": "button"
+    },
+    {
+      "box": {
+        "h": 17,
+        "w": 17,
+        "x": 1269,
+        "y": 505
+      },
+      "color": "#1a73e8",
+      "depth": 13,
+      "font": "14px 400",
+      "tag": "svg"
+    },
+    {
+      "box": {
+        "h": 38,
+        "w": 38,
+        "x": 1301,
+        "y": 494
+      },
+      "class": "ow-icon-btn",
+      "color": "#5f6368",
+      "depth": 12,
+      "font": "14px 400",
+      "tag": "button"
+    },
+    {
+      "box": {
+        "h": 17,
+        "w": 17,
+        "x": 1311,
+        "y": 505
+      },
+      "color": "#5f6368",
+      "depth": 13,
+      "font": "14px 400",
+      "tag": "svg"
+    },
+    {
+      "background": "#ffffff",
+      "box": {
+        "h": 213,
+        "w": 256,
+        "x": 267,
+        "y": 548
+      },
+      "class": "ow-file-card",
+      "color": "#202124",
+      "depth": 10,
+      "display": "flex",
+      "flex": "column",
+      "font": "14px 400",
+      "tag": "article"
+    },
+    {
+      "box": {
+        "h": 22,
+        "w": 10,
+        "x": 280,
+        "y": 708
+      },
+      "color": "#202124",
+      "depth": 13,
+      "font": "14px 400",
+      "tag": "svg"
+    },
+    {
+      "box": {
+        "h": 28,
+        "w": 28,
+        "x": 422,
+        "y": 689
+      },
+      "class": "ow-icon-btn",
+      "color": "#5f6368",
+      "depth": 13,
+      "font": "14px 400",
+      "tag": "button"
+    },
+    {
+      "box": {
+        "h": 15,
+        "w": 15,
+        "x": 428,
+        "y": 696
+      },
+      "color": "#5f6368",
+      "depth": 14,
+      "font": "14px 400",
+      "tag": "svg"
+    },
+    {
+      "box": {
+        "h": 28,
+        "w": 28,
+        "x": 452,
+        "y": 689
+      },
+      "class": "ow-icon-btn",
+      "color": "#5f6368",
+      "depth": 13,
+      "font": "14px 400",
+      "tag": "button"
+    },
+    {
+      "box": {
+        "h": 14,
+        "w": 14,
+        "x": 459,
+        "y": 696
+      },
+      "color": "#5f6368",
+      "depth": 14,
+      "font": "14px 400",
+      "tag": "svg"
+    },
+    {
+      "box": {
+        "h": 28,
+        "w": 28,
+        "x": 482,
+        "y": 689
+      },
+      "class": "ow-icon-btn",
+      "color": "#5f6368",
+      "depth": 13,
+      "font": "14px 400",
+      "tag": "button"
+    },
+    {
+      "box": {
+        "h": 14,
+        "w": 14,
+        "x": 489,
+        "y": 696
+      },
+      "color": "#5f6368",
+      "depth": 14,
+      "font": "14px 400",
+      "tag": "svg"
+    },
+    {
+      "background": "#ffffff",
+      "box": {
+        "h": 213,
+        "w": 256,
+        "x": 539,
+        "y": 548
+      },
+      "class": "ow-file-card",
+      "color": "#202124",
+      "depth": 10,
+      "display": "flex",
+      "flex": "column",
+      "font": "14px 400",
+      "tag": "article"
+    },
+    {
+      "box": {
+        "h": 22,
+        "w": 14,
+        "x": 552,
+        "y": 699
+      },
+      "color": "#202124",
+      "depth": 13,
+      "font": "14px 400",
+      "tag": "svg"
+    },
+    {
+      "box": {
+        "h": 28,
+        "w": 28,
+        "x": 694,
+        "y": 689
+      },
+      "class": "ow-icon-btn",
+      "color": "#5f6368",
+      "depth": 13,
+      "font": "14px 400",
+      "tag": "button"
+    },
+    {
+      "box": {
+        "h": 15,
+        "w": 15,
+        "x": 700,
+        "y": 696
+      },
+      "color": "#5f6368",
+      "depth": 14,
+      "font": "14px 400",
+      "tag": "svg"
+    },
+    {
+      "box": {
+        "h": 28,
+        "w": 28,
+        "x": 724,
+        "y": 689
+      },
+      "class": "ow-icon-btn",
+      "color": "#5f6368",
+      "depth": 13,
+      "font": "14px 400",
+      "tag": "button"
+    },
+    {
+      "box": {
+        "h": 14,
+        "w": 14,
+        "x": 731,
+        "y": 696
+      },
+      "color": "#5f6368",
+      "depth": 14,
+      "font": "14px 400",
+      "tag": "svg"
+    },
+    {
+      "box": {
+        "h": 28,
+        "w": 28,
+        "x": 754,
+        "y": 689
+      },
+      "class": "ow-icon-btn",
+      "color": "#5f6368",
+      "depth": 13,
+      "font": "14px 400",
+      "tag": "button"
+    },
+    {
+      "box": {
+        "h": 14,
+        "w": 14,
+        "x": 761,
+        "y": 696
+      },
+      "color": "#5f6368",
+      "depth": 14,
+      "font": "14px 400",
+      "tag": "svg"
+    },
+    {
+      "background": "#ffffff",
+      "box": {
+        "h": 213,
+        "w": 256,
+        "x": 811,
+        "y": 548
+      },
+      "class": "ow-file-card",
+      "color": "#202124",
+      "depth": 10,
+      "display": "flex",
+      "flex": "column",
+      "font": "14px 400",
+      "tag": "article"
+    },
+    {
+      "box": {
+        "h": 22,
+        "w": 14,
+        "x": 824,
+        "y": 708
+      },
+      "color": "#202124",
+      "depth": 13,
+      "font": "14px 400",
+      "tag": "svg"
+    },
+    {
+      "box": {
+        "h": 28,
+        "w": 28,
+        "x": 966,
+        "y": 689
+      },
+      "class": "ow-icon-btn",
+      "color": "#5f6368",
+      "depth": 13,
+      "font": "14px 400",
+      "tag": "button"
+    },
+    {
+      "box": {
+        "h": 15,
+        "w": 15,
+        "x": 972,
+        "y": 696
+      },
+      "color": "#5f6368",
+      "depth": 14,
+      "font": "14px 400",
+      "tag": "svg"
+    },
+    {
+      "box": {
+        "h": 28,
+        "w": 28,
+        "x": 996,
+        "y": 689
+      },
+      "class": "ow-icon-btn",
+      "color": "#5f6368",
+      "depth": 13,
+      "font": "14px 400",
+      "tag": "button"
+    },
+    {
+      "box": {
+        "h": 14,
+        "w": 14,
+        "x": 1003,
+        "y": 696
+      },
+      "color": "#5f6368",
+      "depth": 14,
+      "font": "14px 400",
+      "tag": "svg"
+    },
+    {
+      "box": {
+        "h": 28,
+        "w": 28,
+        "x": 1026,
+        "y": 689
+      },
+      "class": "ow-icon-btn",
+      "color": "#5f6368",
+      "depth": 13,
+      "font": "14px 400",
+      "tag": "button"
+    },
+    {
+      "box": {
+        "h": 14,
+        "w": 14,
+        "x": 1033,
+        "y": 696
+      },
+      "color": "#5f6368",
+      "depth": 14,
+      "font": "14px 400",
+      "tag": "svg"
+    },
+    {
+      "background": "#ffffff",
+      "box": {
+        "h": 213,
+        "w": 256,
+        "x": 1083,
+        "y": 548
+      },
+      "class": "ow-file-card",
+      "color": "#202124",
+      "depth": 10,
+      "display": "flex",
+      "flex": "column",
+      "font": "14px 400",
+      "tag": "article"
+    },
+    {
+      "box": {
+        "h": 22,
+        "w": 12,
+        "x": 1096,
+        "y": 699
+      },
+      "color": "#202124",
+      "depth": 13,
+      "font": "14px 400",
+      "tag": "svg"
+    },
+    {
+      "box": {
+        "h": 28,
+        "w": 28,
+        "x": 1238,
+        "y": 689
+      },
+      "class": "ow-icon-btn",
+      "color": "#5f6368",
+      "depth": 13,
+      "font": "14px 400",
+      "tag": "button"
+    },
+    {
+      "box": {
+        "h": 15,
+        "w": 15,
+        "x": 1244,
+        "y": 696
+      },
+      "color": "#5f6368",
+      "depth": 14,
+      "font": "14px 400",
+      "tag": "svg"
+    },
+    {
+      "box": {
+        "h": 28,
+        "w": 28,
+        "x": 1268,
+        "y": 689
+      },
+      "class": "ow-icon-btn",
+      "color": "#5f6368",
+      "depth": 13,
+      "font": "14px 400",
+      "tag": "button"
+    },
+    {
+      "box": {
+        "h": 14,
+        "w": 14,
+        "x": 1275,
+        "y": 696
+      },
+      "color": "#5f6368",
+      "depth": 14,
+      "font": "14px 400",
+      "tag": "svg"
+    },
+    {
+      "box": {
+        "h": 28,
+        "w": 28,
+        "x": 1298,
+        "y": 689
+      },
+      "class": "ow-icon-btn",
+      "color": "#5f6368",
+      "depth": 13,
+      "font": "14px 400",
+      "tag": "button"
+    },
+    {
+      "box": {
+        "h": 14,
+        "w": 14,
+        "x": 1305,
+        "y": 696
+      },
+      "color": "#5f6368",
+      "depth": 14,
+      "font": "14px 400",
+      "tag": "svg"
+    },
+    {
+      "background": "#ffffff",
+      "box": {
+        "h": 195,
+        "w": 256,
+        "x": 267,
+        "y": 777
+      },
+      "class": "ow-file-card",
+      "color": "#202124",
+      "depth": 10,
+      "display": "flex",
+      "flex": "column",
+      "font": "14px 400",
+      "tag": "article"
+    },
+    {
+      "box": {
+        "h": 22,
+        "w": 17,
+        "x": 280,
+        "y": 928
+      },
+      "color": "#202124",
+      "depth": 13,
+      "font": "14px 400",
+      "tag": "svg"
+    },
+    {
+      "box": {
+        "h": 28,
+        "w": 28,
+        "x": 422,
+        "y": 918
+      },
+      "class": "ow-icon-btn",
+      "color": "#5f6368",
+      "depth": 13,
+      "font": "14px 400",
+      "tag": "button"
+    },
+    {
+      "box": {
+        "h": 15,
+        "w": 15,
+        "x": 428,
+        "y": 925
+      },
+      "color": "#5f6368",
+      "depth": 14,
+      "font": "14px 400",
+      "tag": "svg"
+    },
+    {
+      "box": {
+        "h": 28,
+        "w": 28,
+        "x": 452,
+        "y": 918
+      },
+      "class": "ow-icon-btn",
+      "color": "#5f6368",
+      "depth": 13,
+      "font": "14px 400",
+      "tag": "button"
+    },
+    {
+      "box": {
+        "h": 14,
+        "w": 14,
+        "x": 459,
+        "y": 925
+      },
+      "color": "#5f6368",
+      "depth": 14,
+      "font": "14px 400",
+      "tag": "svg"
+    },
+    {
+      "box": {
+        "h": 28,
+        "w": 28,
+        "x": 482,
+        "y": 918
+      },
+      "class": "ow-icon-btn",
+      "color": "#5f6368",
+      "depth": 13,
+      "font": "14px 400",
+      "tag": "button"
+    },
+    {
+      "box": {
+        "h": 14,
+        "w": 14,
+        "x": 489,
+        "y": 925
+      },
+      "color": "#5f6368",
+      "depth": 14,
+      "font": "14px 400",
+      "tag": "svg"
+    },
+    {
+      "box": {
+        "h": 295,
+        "w": 1072,
+        "x": 267,
+        "y": 1000
+      },
+      "class": "ow-quick-summary-grid",
+      "color": "#202124",
+      "depth": 8,
+      "font": "14px 400",
+      "role": "region",
+      "tag": "div",
+      "text": "Keep Poznámky Otevřít Keep Rychlý checklist na demo 2/4 splněno · Ukázat formátování a osnovu v Dokumentech Nápady na šablony • Faktura a kalkulace projektu v Tabulkách • Týdenní přehled pro tým v Dok"
+    },
+    {
+      "box": {
+        "h": 22,
+        "w": 22,
+        "x": 284,
+        "y": 1022
+      },
+      "color": "#202124",
+      "depth": 12,
+      "font": "14px 600",
+      "tag": "svg"
+    },
+    {
+      "background": "#ffffff",
+      "box": {
+        "h": 32,
+        "w": 121,
+        "x": 657,
+        "y": 1017
+      },
+      "class": "ow-btn ow-btn-sm",
+      "color": "#202124",
+      "depth": 11,
+      "font": "13px 500",
+      "tag": "button",
+      "text": "Otevřít Keep"
+    },
+    {
+      "box": {
+        "h": 14,
+        "w": 14,
+        "x": 751,
+        "y": 1026
+      },
+      "color": "#202124",
+      "depth": 12,
+      "font": "13px 500",
+      "tag": "svg"
+    },
+    {
+      "box": {
+        "h": 22,
+        "w": 22,
+        "x": 828,
+        "y": 1022
+      },
+      "color": "#202124",
+      "depth": 12,
+      "font": "14px 600",
+      "tag": "svg"
+    },
+    {
+      "background": "#ffffff",
+      "box": {
+        "h": 32,
+        "w": 123,
+        "x": 1198,
+        "y": 1017
+      },
+      "class": "ow-btn ow-btn-sm",
+      "color": "#202124",
+      "depth": 11,
+      "font": "13px 500",
+      "tag": "button",
+      "text": "Otevřít Úkoly"
+    },
+    {
+      "box": {
+        "h": 14,
+        "w": 14,
+        "x": 1295,
+        "y": 1026
+      },
+      "color": "#202124",
+      "depth": 12,
+      "font": "13px 500",
+      "tag": "svg"
+    },
+    {
+      "box": {
+        "h": 62,
+        "w": 1072,
+        "x": 267,
+        "y": 1335
+      },
+      "class": "ow-footer",
+      "color": "#5f6368",
+      "depth": 6,
+      "display": "flex",
+      "flex": "row",
+      "font": "12px 400",
+      "tag": "footer"
+    },
+    {
+      "box": {
+        "h": 48,
+        "w": 91,
+        "x": 267,
+        "y": 1335
+      },
+      "class": "ow-footer-form",
+      "color": "#5f6368",
+      "depth": 7,
+      "display": "flex",
+      "flex": "row",
+      "font": "12px 400",
+      "tag": "form"
+    },
+    {
+      "box": {
+        "h": 48,
+        "w": 91,
+        "x": 267,
+        "y": 1335
+      },
+      "class": "ow-footer-select",
+      "color": "#5f6368",
+      "depth": 8,
+      "font": "12px 400",
+      "name": "",
+      "placeholder": "",
+      "tag": "select",
+      "text": "Čeština Slovenčina English",
+      "type": "select-one"
+    },
+    {
+      "box": {
+        "h": 48,
+        "w": 275,
+        "x": 1064,
+        "y": 1335
+      },
+      "class": "ow-footer-links",
+      "color": "#5f6368",
+      "depth": 7,
+      "display": "flex",
+      "flex": "row",
+      "font": "12px 400",
+      "tag": "ul"
+    },
+    {
+      "box": {
+        "h": 48,
+        "w": 67,
+        "x": 1064,
+        "y": 1335
+      },
+      "class": "ow-footer-link-btn",
+      "color": "#5f6368",
+      "depth": 9,
+      "font": "12px 400",
+      "tag": "button",
+      "text": "Nápověda"
+    },
+    {
+      "box": {
+        "h": 48,
+        "w": 111,
+        "x": 1146,
+        "y": 1335
+      },
+      "class": "ow-footer-link-btn",
+      "color": "#5f6368",
+      "depth": 9,
+      "font": "12px 400",
+      "tag": "button",
+      "text": "Ochrana soukromí"
+    },
+    {
+      "box": {
+        "h": 48,
+        "w": 65,
+        "x": 1273,
+        "y": 1335
+      },
+      "class": "ow-footer-link-btn",
+      "color": "#5f6368",
+      "depth": 9,
+      "font": "12px 400",
+      "tag": "button",
+      "text": "Podmínky"
+    },
+    {
+      "background": "#ffffff",
+      "box": {
+        "h": 1333,
+        "w": 56,
+        "x": 1369,
+        "y": 64
+      },
+      "class": "ow-companion-rail",
+      "color": "#202124",
+      "depth": 5,
+      "display": "flex",
+      "flex": "column",
+      "font": "14px 400",
+      "tag": "aside"
+    },
+    {
+      "box": {
+        "h": 40,
+        "w": 40,
+        "x": 1378,
+        "y": 76
+      },
+      "class": "ow-rail-btn",
+      "color": "#202124",
+      "depth": 6,
+      "font": "14px 400",
+      "tag": "button"
+    },
+    {
+      "box": {
+        "h": 24,
+        "w": 24,
+        "x": 1386,
+        "y": 84
+      },
+      "color": "#202124",
+      "depth": 7,
+      "font": "14px 400",
+      "tag": "svg"
+    },
+    {
+      "box": {
+        "h": 40,
+        "w": 40,
+        "x": 1378,
+        "y": 128
+      },
+      "class": "ow-rail-btn",
+      "color": "#202124",
+      "depth": 6,
+      "font": "14px 400",
+      "tag": "button",
+      "text": "3"
+    },
+    {
+      "box": {
+        "h": 24,
+        "w": 24,
+        "x": 1386,
+        "y": 136
+      },
+      "color": "#202124",
+      "depth": 7,
+      "font": "14px 400",
+      "tag": "svg"
+    }
+  ],
+  "own_browser": false,
+  "page": {
+    "h": 1397,
+    "w": 1425
+  },
+  "sign_in_page": false,
+  "signed_in": false,
+  "signed_in_site": null,
+  "text": "OpenWorkspace Nový Přehled 5 KANCELÁŘ Dokumenty 2 Tabulky 1 Prezentace 1 Formuláře 1 ORGANIZACE Keep Poznámky 4 Úkoly 3 Začít nový soubor Vše se ukládá automaticky v prohlížeči Prázdný dokument Dokumenty Zápis ze schůzky Dokumenty Prázdná tabulka Tabulky Měsíční rozpočet Tabulky Prázdná prezentace Prezentace Firemní přehled Prezentace Prázdný formulář Formuláře Registrace na akci Formuláře Poslední soubory Vše Dokumenty Tabulky Prezentace Formuláře S hvězdičkou Projektový plán — OpenWorkspace 2026 Projektový plán — OpenWorkspace 2026 Tento dokument slouží jako centrální přehled cílů, milníků a rozdělení úkolů pro náš nový otevřený pracovní prostor bez závislosti na Projektový plán — OpenWorkspace 2026 Dokument · Právě teď Kategorie Plán (Kč) Skutečnost (Kč) Kancelář a energie 28000 26500 Cloud a domény 8500 7200 2 listy · aktivní vzorce Měsíční rozpočet & Cashflow Tabulka · Právě teď Celá kancelář na jednom místě 3 snímků Představení OpenWorkspace Prezentace · Právě teď Zpětná vazba na týmový workshop 5 otázek · 3 odpovědí Zpětná vazba na týmový workshop Formulář · Právě teď Zápis ze schůzky týmu Zápis ze schůzky — pondělní synchronizace Účastníci: David, Tereza, Marek, Klára Projednané body Kontrola měsíčního rozpočtu v modulu Tabulky. Příprava prezentace pro čtv Zápis ze schůzky týmu Dokument · 14. 12. Keep Poznámky Otevřít Keep Rychlý checklist na demo 2/4 splněno · Ukázat formátování a osnovu v Dokumentech Nápady na šablony • Faktura a kalkulace projektu v Tabulkách • Týdenní přehled pro tým v Dokumentech • Onboarding dotazník ve Formulářích Klávesové zkratky v Tabulkách Šipky: pohyb po buňkách Enter: upravit / potvrdit buňku Tab: další sloupec =SUM(A1:A5) nebo =IF(B2>0,\"OK\",\"Pozor\") Nadcházející úkoly Otevřít Úkoly Dokončit revizi měsíčního rozpočtu Dnes Rozeslat dotazník zpětné vazby účastníkům 17. 12. Vytvořit zálohu pracovního prostoru (Export JSON) 19. 12. Čeština Slovenčina English Nápověda Ochrana soukromí Podmínky 3",
+  "title": "OpenWorkspace — Dokumenty, Tabulky, Prezentace, Formuláře, Keep a Úkoly",
+  "unreadable_stylesheets": 0,
+  "url": "http://127.0.0.1:18846/",
+  "viewport": {
+    "h": 900,
+    "w": 1440
+  }
+}

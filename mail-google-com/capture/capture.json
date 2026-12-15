@@ -1,0 +1,843 @@
+{
+  "a11y": {
+    "images_without_alt": 0,
+    "landmarks": {
+      "contentinfo": 1
+    },
+    "lang": "cs",
+    "unnamed_controls": 0,
+    "unnamed_examples": []
+  },
+  "assets": {
+    "background_images": [
+      "data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSIyNCIgaGVpZ2h0PSIyNCIgZmlsbD0iIzQ1NWE2NCIgdmlld0JveD0iMCAwIDI0IDI0Ij48cGF0aCBmaWxsPSJub25lIiBkPSJNMCAwaDI0djI0SDB6Ii8+PHBhdGggZD0ibTcgMTAgNSA1IDUtNXoiLz48L3N2Zz4="
+    ],
+    "fonts": [],
+    "images": [
+      {
+        "alt": "Google",
+        "h": 48,
+        "src": "https://ssl.gstatic.com/images/branding/googlelogo/2x/googlelogo_color_74x24dp.png",
+        "w": 148
+      }
+    ],
+    "inline_scripts": 7,
+    "requests": [
+      {
+        "bytes": 0,
+        "type": "img",
+        "url": "https://ssl.gstatic.com/images/branding/googlelogo/2x/googlelogo_color_74x24dp.png"
+      },
+      {
+        "bytes": 341,
+        "type": "iframe",
+        "url": "https://accounts.google.com/_/bscframe"
+      },
+      {
+        "bytes": 300,
+        "type": "img",
+        "url": "https://accounts.google.com/generate_204"
+      },
+      {
+        "bytes": 0,
+        "type": "other",
+        "url": "https://accounts.google.com/favicon.ico"
+      }
+    ],
+    "scripts": [],
+    "stylesheets": []
+  },
+  "breakpoints": [
+    {
+      "count": 4,
+      "px": 450,
+      "query": "min-width 450px"
+    },
+    {
+      "count": 5,
+      "px": 592,
+      "query": "max-width 592px"
+    },
+    {
+      "count": 3,
+      "px": 592,
+      "query": "min-width 592px"
+    },
+    {
+      "count": 3,
+      "px": 600,
+      "query": "max-width 600px"
+    },
+    {
+      "count": 17,
+      "px": 600,
+      "query": "min-width 600px"
+    },
+    {
+      "count": 11,
+      "px": 601,
+      "query": "min-width 601px"
+    },
+    {
+      "count": 2,
+      "px": 672,
+      "query": "max-width 672px"
+    },
+    {
+      "count": 2,
+      "px": 672,
+      "query": "min-width 672px"
+    },
+    {
+      "count": 13,
+      "px": 720,
+      "query": "max-width 720px"
+    },
+    {
+      "count": 2,
+      "px": 720,
+      "query": "min-width 720px"
+    },
+    {
+      "count": 3,
+      "px": 800,
+      "query": "min-width 800px"
+    },
+    {
+      "count": 6,
+      "px": 840,
+      "query": "min-width 840px"
+    },
+    {
+      "count": 2,
+      "px": 960,
+      "query": "max-width 960px"
+    },
+    {
+      "count": 6,
+      "px": 960,
+      "query": "min-width 960px"
+    },
+    {
+      "count": 1,
+      "px": 1240,
+      "query": "min-width 1240px"
+    },
+    {
+      "count": 12,
+      "px": 1600,
+      "query": "min-width 1600px"
+    }
+  ],
+  "design": {
+    "backgrounds": [
+      {
+        "count": 3,
+        "value": "#ffffff"
+      },
+      {
+        "count": 1,
+        "value": "#1a73e8"
+      }
+    ],
+    "css_variables": {
+      "--wf-harmonize-filter-dark": "none",
+      "--wf-harmonize-filter-light": "none",
+      "--wf-stfs": "calc(var(--c-stfs,16)/16*1rem)",
+      "--wf-stfs-bp5": "calc(var(--c-stfs,16)/16*1rem)",
+      "--wf-tfs": "calc(var(--c-tfs,32)/16*1rem)",
+      "--wf-tfs-bp2": "calc(var(--c-tfs,36)/16*1rem)",
+      "--wf-tfs-bp3": "calc(var(--c-tfs,36)/16*1rem)",
+      "--wf-tfs-bp5": "calc(var(--c-tfs,44)/16*1rem)"
+    },
+    "font_faces": [],
+    "font_sizes": [
+      {
+        "count": 5,
+        "value": "14px"
+      },
+      {
+        "count": 4,
+        "value": "12px"
+      },
+      {
+        "count": 1,
+        "value": "24px"
+      },
+      {
+        "count": 1,
+        "value": "16px"
+      }
+    ],
+    "font_weights": [
+      {
+        "count": 9,
+        "value": "400"
+      },
+      {
+        "count": 2,
+        "value": "500"
+      }
+    ],
+    "fonts": [
+      {
+        "count": 11,
+        "value": "arial, sans-serif"
+      }
+    ],
+    "max_widths": [],
+    "radii": [
+      {
+        "count": 8,
+        "value": "4px"
+      },
+      {
+        "count": 1,
+        "value": "8px"
+      },
+      {
+        "count": 1,
+        "value": "4px 0px 0px 4px"
+      },
+      {
+        "count": 1,
+        "value": "0px 4px 4px 0px"
+      }
+    ],
+    "shadows": [],
+    "spacing": [
+      {
+        "count": 16,
+        "value": "16px"
+      },
+      {
+        "count": 6,
+        "value": "24px"
+      },
+      {
+        "count": 4,
+        "value": "8px"
+      },
+      {
+        "count": 3,
+        "value": "14px"
+      },
+      {
+        "count": 2,
+        "value": "40px"
+      },
+      {
+        "count": 2,
+        "value": "6px"
+      },
+      {
+        "count": 2,
+        "value": "9px"
+      },
+      {
+        "count": 2,
+        "value": "3px"
+      },
+      {
+        "count": 2,
+        "value": "32px"
+      },
+      {
+        "count": 2,
+        "value": "16.0002px"
+      },
+      {
+        "count": 1,
+        "value": "48px"
+      },
+      {
+        "count": 1,
+        "value": "36px"
+      },
+      {
+        "count": 1,
+        "value": "-6px"
+      },
+      {
+        "count": 1,
+        "value": "20px"
+      },
+      {
+        "count": 1,
+        "value": "-16px"
+      }
+    ],
+    "text_colors": [
+      {
+        "count": 5,
+        "value": "#5f6368"
+      },
+      {
+        "count": 3,
+        "value": "#1a73e8"
+      },
+      {
+        "count": 2,
+        "value": "#202124"
+      },
+      {
+        "count": 1,
+        "value": "#ffffff"
+      }
+    ]
+  },
+  "forms": [
+    {
+      "action": "/v3/signin/identifier?continue=https://mail.google.com/mail/u/0/&dsh=S-904473327:1797337978600550&emr=1&flowEntry=ServiceLogin&flowName=WebLiteSignIn&followup=https://mail.google.com/mail/u/0/&osid=1&service=mail",
+      "fields": [
+        {
+          "label": "E-mail nebo telefon",
+          "name": "identifier",
+          "placeholder": "",
+          "required": false,
+          "tag": "input",
+          "type": "text"
+        },
+        {
+          "label": "",
+          "name": "hiddenPassword",
+          "placeholder": "",
+          "required": false,
+          "tag": "input",
+          "type": "password"
+        },
+        {
+          "label": "",
+          "name": "usi",
+          "placeholder": "",
+          "required": false,
+          "tag": "input",
+          "type": "hidden"
+        },
+        {
+          "label": "",
+          "name": "domain",
+          "placeholder": "",
+          "required": false,
+          "tag": "input",
+          "type": "hidden"
+        },
+        {
+          "label": "",
+          "name": "region",
+          "placeholder": "",
+          "required": false,
+          "tag": "input",
+          "type": "hidden"
+        },
+        {
+          "label": "",
+          "name": "",
+          "placeholder": "",
+          "required": false,
+          "tag": "input",
+          "type": "hidden"
+        },
+        {
+          "label": "",
+          "name": "bgresponse",
+          "placeholder": "",
+          "required": false,
+          "tag": "input",
+          "type": "hidden"
+        },
+        {
+          "label": "",
+          "name": "action",
+          "placeholder": "",
+          "required": false,
+          "tag": "button",
+          "type": "submit"
+        },
+        {
+          "label": "",
+          "name": "at",
+          "placeholder": "",
+          "required": false,
+          "tag": "input",
+          "type": "hidden"
+        }
+      ],
+      "method": "post"
+    },
+    {
+      "action": "",
+      "fields": [
+        {
+          "label": "",
+          "name": "hl",
+          "placeholder": "",
+          "required": false,
+          "tag": "select",
+          "type": "select-one"
+        }
+      ],
+      "method": "get"
+    }
+  ],
+  "headings": [
+    {
+      "level": 1,
+      "text": "Přihlaste se"
+    }
+  ],
+  "health": {
+    "errors": [],
+    "failed_requests": []
+  },
+  "lang": "cs",
+  "layouts": [
+    {
+      "blocks": [
+        {
+          "h": 88,
+          "pad": [
+            0,
+            0,
+            0,
+            0
+          ],
+          "per_row": 2,
+          "tag": "section",
+          "w": 368,
+          "y": 418
+        },
+        {
+          "h": 62,
+          "pad": [
+            0,
+            0,
+            14,
+            0
+          ],
+          "per_row": 3,
+          "tag": "footer",
+          "w": 448,
+          "y": 714
+        }
+      ],
+      "page_h": 900,
+      "page_w": 1440,
+      "type": {
+        "body": 16,
+        "h1": 24,
+        "h2": 0,
+        "h3": 0
+      },
+      "width": 1440
+    },
+    {
+      "blocks": [
+        {
+          "h": 88,
+          "pad": [
+            0,
+            0,
+            0,
+            0
+          ],
+          "per_row": 2,
+          "tag": "section",
+          "w": 368,
+          "y": 418
+        },
+        {
+          "h": 62,
+          "pad": [
+            0,
+            0,
+            14,
+            0
+          ],
+          "per_row": 3,
+          "tag": "footer",
+          "w": 448,
+          "y": 714
+        }
+      ],
+      "page_h": 900,
+      "page_w": 768,
+      "type": {
+        "body": 16,
+        "h1": 24,
+        "h2": 0,
+        "h3": 0
+      },
+      "width": 768
+    },
+    {
+      "blocks": [
+        {
+          "h": 88,
+          "pad": [
+            0,
+            0,
+            0,
+            0
+          ],
+          "per_row": 2,
+          "tag": "section",
+          "w": 342,
+          "y": 208
+        },
+        {
+          "h": 110,
+          "pad": [
+            0,
+            24,
+            14,
+            24
+          ],
+          "per_row": 3,
+          "tag": "footer",
+          "w": 390,
+          "y": 790
+        }
+      ],
+      "page_h": 900,
+      "page_w": 390,
+      "type": {
+        "body": 16,
+        "h1": 24,
+        "h2": 0,
+        "h3": 0
+      },
+      "width": 390
+    }
+  ],
+  "links": [
+    {
+      "href": "https://accounts.google.com/signin/usernamerecovery?continue=https://mail.google.com/mail/u/0/&dsh=S-904473327:1797337978600550&emr=1&flowEntry=ServiceLogin&flowName=WebLiteSignIn&followup=https://mail.google.com/mail/u/0/&osid=1&service=mail",
+      "text": "Zapomněli jste e-mail?"
+    },
+    {
+      "href": "https://support.google.com/accounts?p=signin_privatebrowsing&hl=cs",
+      "text": "Další informace o používání režimu hosta"
+    },
+    {
+      "href": "https://accounts.google.com/lifecycle/flows/signup?continue=https://mail.google.com/mail/u/0/&dsh=S-904473327:1797337978600550&emr=1&flowEntry=SignUp&flowName=GlifWebSignIn&followup=https://mail.google.com/mail/u/0/&osid=1&service=mail",
+      "text": "Vytvořit účet"
+    },
+    {
+      "href": "https://support.google.com/accounts?hl=cs&p=account_iph",
+      "text": "Nápověda"
+    },
+    {
+      "href": "https://accounts.google.com/TOS?loc=CZ&hl=cs&privacy=true",
+      "text": "Ochrana soukromí"
+    },
+    {
+      "href": "https://accounts.google.com/TOS?loc=CZ&hl=cs",
+      "text": "Podmínky"
+    }
+  ],
+  "meta": {
+    "description": "Služba Gmail vám nabízí intuitivní, efektivní a užitečný e-mail. 15 GB úložného prostoru, méně spamu a mobilní přístup.",
+    "icons": [],
+    "og_image": "",
+    "og_title": "",
+    "theme_color": ""
+  },
+  "outline": [
+    {
+      "alt": "Google",
+      "box": {
+        "h": 24,
+        "w": 74,
+        "x": 683,
+        "y": 234
+      },
+      "class": "TrZEUc",
+      "color": "#202124",
+      "depth": 9,
+      "font": "14px 400",
+      "src": "https://ssl.gstatic.com/images/branding/googlelogo/2x/googlelogo_color_74x24dp.png",
+      "tag": "img"
+    },
+    {
+      "box": {
+        "h": 48,
+        "w": 368,
+        "x": 536,
+        "y": 258
+      },
+      "class": "Tn0LBd",
+      "color": "#202124",
+      "depth": 10,
+      "font": "24px 400",
+      "tag": "h1",
+      "text": "Přihlaste se"
+    },
+    {
+      "box": {
+        "h": 80,
+        "w": 368,
+        "x": 536,
+        "y": 306
+      },
+      "class": "a2CQh",
+      "color": "#202124",
+      "depth": 10,
+      "font": "16px 400",
+      "tag": "p",
+      "text": "k účtu Google a pokračujte do služby Gmail. Účet bude k dispozici pro ostatní aplikace od Googlu v prohlížeči."
+    },
+    {
+      "box": {
+        "h": 308,
+        "w": 368,
+        "x": 536,
+        "y": 386
+      },
+      "class": "dWbYgb",
+      "color": "#202124",
+      "depth": 10,
+      "display": "block",
+      "font": "14px 400",
+      "tag": "form"
+    },
+    {
+      "box": {
+        "h": 88,
+        "w": 368,
+        "x": 536,
+        "y": 418
+      },
+      "class": "aN1Vld",
+      "color": "#202124",
+      "depth": 12,
+      "display": "block",
+      "font": "14px 400",
+      "tag": "section"
+    },
+    {
+      "box": {
+        "h": 56,
+        "w": 368,
+        "x": 536,
+        "y": 418
+      },
+      "class": "xyezD",
+      "color": "#202124",
+      "depth": 19,
+      "font": "16px 400",
+      "id": "identifierId",
+      "name": "identifier",
+      "placeholder": "",
+      "tag": "input",
+      "type": "text"
+    },
+    {
+      "box": {
+        "h": 32,
+        "w": 368,
+        "x": 536,
+        "y": 474
+      },
+      "class": "vOZun",
+      "color": "#202124",
+      "depth": 14,
+      "font": "14px 400",
+      "tag": "p",
+      "text": "Zapomněli jste e-mail?"
+    },
+    {
+      "box": {
+        "h": 20,
+        "w": 146,
+        "x": 536,
+        "y": 483
+      },
+      "color": "#1a73e8",
+      "depth": 15,
+      "font": "14px 500",
+      "href": "https://accounts.google.com/signin/usernamerecovery?continue=https://mail.google.com/mail/u/0/&dsh=S-904473327:1797337978600550&emr=1&flowEntry=ServiceLogin&flowName=WebLiteSignIn&followup=https://mail.google.com/mail/u/0/&osid=1&service=mail",
+      "tag": "a",
+      "text": "Zapomněli jste e-mail?"
+    },
+    {
+      "box": {
+        "h": 52,
+        "w": 368,
+        "x": 536,
+        "y": 538
+      },
+      "class": "vOZun",
+      "color": "#5f6368",
+      "depth": 13,
+      "font": "14px 400",
+      "tag": "p",
+      "text": "Není to váš počítač? Přihlaste se v anonymním okně. Další informace o používání režimu hosta"
+    },
+    {
+      "box": {
+        "h": 20,
+        "w": 268,
+        "x": 536,
+        "y": 567
+      },
+      "color": "#1a73e8",
+      "depth": 14,
+      "font": "14px 500",
+      "href": "https://support.google.com/accounts?p=signin_privatebrowsing&hl=cs",
+      "tag": "a",
+      "text": "Další informace o používání režimu hosta"
+    },
+    {
+      "background": "#1a73e8",
+      "box": {
+        "h": 36,
+        "w": 81,
+        "x": 823,
+        "y": 622
+      },
+      "class": "JnOM6e TrZEUc Pbg5uc rDisVe",
+      "color": "#ffffff",
+      "depth": 14,
+      "font": "14px 400",
+      "id": "identifierNext",
+      "tag": "button",
+      "text": "Další"
+    },
+    {
+      "box": {
+        "h": 36,
+        "w": 94,
+        "x": 528,
+        "y": 622
+      },
+      "class": "JnOM6e TrZEUc kTeh9 Pbg5uc KXbQ4b",
+      "color": "#1a73e8",
+      "depth": 14,
+      "font": "14px 400",
+      "href": "https://accounts.google.com/lifecycle/flows/signup?continue=https://mail.google.com/mail/u/0/&dsh=S-904473327:1797337978600550&emr=1&flowEntry=SignUp&flowName=GlifWebSignIn&followup=https://mail.google.com/mail/u/0/&osid=1&service=mail",
+      "tag": "a",
+      "text": "Vytvořit účet"
+    },
+    {
+      "box": {
+        "h": 62,
+        "w": 448,
+        "x": 496,
+        "y": 714
+      },
+      "class": "HUYFt",
+      "color": "#202124",
+      "depth": 5,
+      "display": "flex",
+      "flex": "row",
+      "font": "12px 400",
+      "tag": "footer"
+    },
+    {
+      "box": {
+        "h": 48,
+        "w": 177,
+        "x": 480,
+        "y": 714
+      },
+      "color": "#202124",
+      "depth": 7,
+      "display": "block",
+      "font": "12px 400",
+      "tag": "form"
+    },
+    {
+      "box": {
+        "h": 48,
+        "w": 177,
+        "x": 480,
+        "y": 714
+      },
+      "class": "N158t",
+      "color": "#5f6368",
+      "depth": 8,
+      "font": "12px 400",
+      "name": "hl",
+      "placeholder": "",
+      "tag": "select",
+      "text": "Afrikaans azərbaycan bosanski català Cymraeg Čeština Dansk Deutsch eesti English (United Kingdom) English (United States) Español (España) Español (Latinoamérica) euskara Filipino Français (Canada) Fr",
+      "type": "select-one"
+    },
+    {
+      "box": {
+        "h": 48,
+        "w": 303,
+        "x": 657,
+        "y": 714
+      },
+      "class": "M2nKge",
+      "color": "#202124",
+      "depth": 6,
+      "display": "block",
+      "font": "12px 400",
+      "tag": "ul"
+    },
+    {
+      "box": {
+        "h": 48,
+        "w": 87,
+        "x": 657,
+        "y": 714
+      },
+      "class": "pUP0Nd TrZEUc",
+      "color": "#5f6368",
+      "depth": 8,
+      "font": "12px 400",
+      "href": "https://support.google.com/accounts?hl=cs&p=account_iph",
+      "tag": "a",
+      "text": "Nápověda"
+    },
+    {
+      "box": {
+        "h": 48,
+        "w": 131,
+        "x": 744,
+        "y": 714
+      },
+      "class": "pUP0Nd TrZEUc",
+      "color": "#5f6368",
+      "depth": 8,
+      "font": "12px 400",
+      "href": "https://accounts.google.com/TOS?loc=CZ&hl=cs&privacy=true",
+      "tag": "a",
+      "text": "Ochrana soukromí"
+    },
+    {
+      "box": {
+        "h": 48,
+        "w": 85,
+        "x": 875,
+        "y": 714
+      },
+      "class": "pUP0Nd TrZEUc",
+      "color": "#5f6368",
+      "depth": 8,
+      "font": "12px 400",
+      "href": "https://accounts.google.com/TOS?loc=CZ&hl=cs",
+      "tag": "a",
+      "text": "Podmínky"
+    }
+  ],
+  "own_browser": false,
+  "page": {
+    "h": 900,
+    "w": 1440
+  },
+  "sign_in_page": true,
+  "signed_in": false,
+  "signed_in_site": null,
+  "text": "Přihlaste se k účtu Google a pokračujte do služby Gmail. Účet bude k dispozici pro ostatní aplikace od Googlu v prohlížeči. E-mail nebo telefon Zapomněli jste e-mail? Není to váš počítač? Přihlaste se v anonymním okně. Další informace o používání režimu hosta Další Vytvořit účet Afrikaans azərbaycan bosanski català Cymraeg Čeština Dansk Deutsch eesti English (United Kingdom) English (United States) Español (España) Español (Latinoamérica) euskara Filipino Français (Canada) Français (France) Gaeilge galego Hrvatski Indonesia isiZulu íslenska Italiano Kiswahili latviešu lietuvių magyar Melayu Nederlands norsk o‘zbek polski Português (Brasil) Português (Portugal) română shqip Slovenčina slovenščina srpski (latinica) Suomi Svenska Tiếng Việt Türkçe Ελληνικά беларуская български кыргызча қазақ тілі македонски монгол Русский српски (ћирилица) Українська ქართული հայերեն ‫עברית‬‎ ‫اردو‬‎ ‫العربية‬‎ ‫فارسی‬‎ አማርኛ नेपाली मराठी हिन्दी অসমীয়া বাংলা ਪੰਜਾਬੀ ગુજરાતી ଓଡ଼ିଆ தமிழ் తెలుగు ಕನ್ನಡ മലയാളം සිංහල ไทย ລາວ မြန်မာ ខ្មែរ 한국어 中文（香港） 日本語 简体中文 繁體中文 NápovědaOchrana soukromíPodmínky",
+  "title": "Gmail",
+  "unreadable_stylesheets": 0,
+  "url": "https://accounts.google.com/v3/signin/identifier?continue=https://mail.google.com/mail/u/0/&emr=1&followup=https://mail.google.com/mail/u/0/&osid=1&passive=1209600&service=mail&flowName=WebLiteSignIn&flowEntry=ServiceLogin&dsh=S-904473327:1797337978600550",
+  "viewport": {
+    "h": 900,
+    "w": 1440
+  }
+}

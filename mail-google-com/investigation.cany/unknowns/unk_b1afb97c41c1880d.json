@@ -1,0 +1,19 @@
+{
+  "id": "unk_b1afb97c41c1880d",
+  "revision": 2,
+  "question": "What does the signed-in Gmail inbox look like and how do its mail actions behave?",
+  "severity": "critical",
+  "domain": "web-reconstruction",
+  "status": "blocked",
+  "probes": [
+    "If the person chooses to sign in through the private browser, capture the authenticated inbox and key flows."
+  ],
+  "evidence_for": [
+    "ev_a16837408e25d55058adc322e4780bc9b979de0286172955a33938739de6728f",
+    "ev_21c48840d0ff082814262340994d9c7cc6ae75bed74c83b72c51eff9295ca5f4",
+    "ev_56effa1cb39078ece22242bf5befe4c0ae2d0d677d3581a60fd2e617a4a5a160",
+    "ev_4d03edc8d922a3207d6dc0c7e873050408d33253f4bc40260e51080bd1712337"
+  ],
+  "evidence_against": [],
+  "resolution": "The live target and evidence consistently show Gmail's signed-out identifier page, not the inbox. An empty submit only prompts for an email/phone; no mailbox data or inbox API was recorded. Proceeded with a local synthetic OpenMail workspace and its local-only controls; real Gmail behavior remains unverified pending permitted sign-in."
+}

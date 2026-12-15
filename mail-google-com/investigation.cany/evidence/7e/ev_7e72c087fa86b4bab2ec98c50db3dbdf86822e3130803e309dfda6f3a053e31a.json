@@ -1,0 +1,271 @@
+{
+  "id": "ev_7e72c087fa86b4bab2ec98c50db3dbdf86822e3130803e309dfda6f3a053e31a",
+  "subject": {
+    "kind": "website",
+    "name": "https://accounts.google.com/v3/signin/identifier?continue=https://mail.google.com/mail/u/0/&emr=1&followup=https://mail.google.com/mail/u/0/&osid=1&passive=1209600&service=mail&flowName=WebLiteSignIn&flowEntry=ServiceLogin&dsh=S270357803:1797339760615401"
+  },
+  "operation": "core_evidence_browse",
+  "params": {
+    "show": {
+      "field_names": true,
+      "kind": "rows",
+      "limit": 10,
+      "list": "requests"
+    },
+    "source": {
+      "evidence_id": "ev_56effa1cb39078ece22242bf5befe4c0ae2d0d677d3581a60fd2e617a4a5a160",
+      "kind": "saved"
+    }
+  },
+  "result": {
+    "coverage": {
+      "at_end": true,
+      "examined": 5,
+      "next_offset": null,
+      "status": "page",
+      "total": 5
+    },
+    "from_evidence": "ev_56effa1cb39078ece22242bf5befe4c0ae2d0d677d3581a60fd2e617a4a5a160",
+    "from_tool": "web_walkthrough_record",
+    "shown": {
+      "field_names": [
+        "initiator",
+        "method",
+        "mime_type",
+        "response_headers",
+        "status",
+        "type",
+        "url"
+      ],
+      "items": [
+        {
+          "initiator": "other",
+          "method": "POST",
+          "mime_type": "text/html",
+          "response_headers": {
+            "credentials_present": [],
+            "kept": {
+              "accept-ch": {
+                "value_length": 192
+              },
+              "alt-svc": {
+                "value_length": 46
+              },
+              "cache-control": "no-cache, no-store, max-age=0, must-revalidate",
+              "content-encoding": "gzip",
+              "content-security-policy": "require-trusted-types-for 'script';report-uri /v3/signin/_/AccountsSignInUi/cspreport\nscript-src 'report-sample' 'nonce-qBbaR4k58U69-3QOpQ56fg' 'unsafe-inline';object-src 'none';base-uri 'self';report-uri /v3/signin/_/AccountsSignInUi/cspreport;worker-src 'self'\nscript-src 'unsafe-inline' 'unsafe-eval' blob: data: 'self' https://apis.google.com https://ssl.gstatic.com https://www.google.com https://www.googletagmanager.com https://www.gstatic.com https://www.google-analytics.com https://ssl.gstatic.com/external_hosted/lottie/lottie_light.js https://www.google.com/tools/feedback/ https://www.gstatic.com/feedback/js/ https://www.gstatic.com/inproduct_help/ https://www.gstatic.com/support/content/ https://www.gstatic.com/uservoice/feedback/client/web/live/ https://www.gstatic.com/uservoice/surveys/resources/prod/js/survey/ https://support.google.com/inapp/;report-uri /v3/signin/_/AccountsSignInUi/cspreport/allowlist",
+              "content-security-policy-report-only": "script-src 'unsafe-inline' 'unsafe-eval' blob: data: https://ajax.googleapis.com/ajax/libs/jquery/3.6.4/jquery.min.js https://translate.google.com/translate_a/element.js https://www.google.com/recaptcha/api.js https://www.google.com/recaptcha/enterprise.js https://www.gstatic.com/recaptcha/ https://www.gstatic.com/_/mss/boq-one-google/_/ https://www.gstatic.com/og/_/js/ https://apis.google.com/js/api.js https://apis.google.com/js/client.js https://www.gstatic.com/identity/boq/scui/mp-fm/20260406/fmmp_assets.js https://www.gstatic.com/identity/boq/scui/mp-fm/20260406/fmmp_cpu_internal.js https://www.gstatic.com/identity/boq/scui/mp-fm/20260406/fmmp_cpu_nosimd_internal.js https://www.gstatic.com/identity/boq/scui/mp-fm/20260406/fmmp_gpu_internal.js https://www.gstatic.com/identity/boq/scui/mp-fm/20260406/fmmp_gpu_nosimd_internal.js https://www.gstatic.com/identity/boq/scui/mp-audio/20260420/audio_wasm_internal.js https://www.gstatic.com/identity/boq/scui/mp-audio/20260420/audio_wasm_nosimd_internal.js https://www.gstatic.com/identity/boq/scui/mp-audio/20260420/audiomp_assets.js https://www.gstatic.com/identity/boq/scui/mp-audio/20260420/audiomp_cpu_internal.js https://www.gstatic.com/identity/boq/scui/mp-audio/20260420/audiomp_cpu_nosimd_internal.js https://www.gstatic.com/identity/boq/scui/mp-bfmp/20261026/bfmp_cpu_internal.js https://www.gstatic.com/identity/boq/scui/mp-bfmp/20261026/bfmp_cpu_nosimd_internal.js https://www.gstatic.com/identity/boq/scui/mp-bfmp/20261026/bfmp_assets.js https://www.gstatic.com/identity/boq/scui/mp-bfmp/20261117/bfmp_cpu_internal.js https://www.gstatic.com/identity/boq/scui/mp-bfmp/20261117/bfmp_cpu_nosimd_internal.js https://www.gstatic.com/identity/boq/scui/mp-bfmp/20261117/bfmp_assets_bundled.js https://support.google.com/inapp/api.js https://www.google.com/tools/feedback/activate.js https://www.google.com/tools/feedback/chat_load.js https://www.google.com/tools/feedback/help_api.js https://www.google.com/tools/feedback/load.js https://www.google.com/tools/feedback/open.js https://www.google.com/tools/feedback/open_to_help_guide_lazy.js https://www.gstatic.com/feedback/js/ https://www.gstatic.com/feedback/js/help/prod/service/lazy.min.js https://www.gstatic.com/inproduct_help/api/main.min.js https://www.gstatic.com/inproduct_help/chatsupport/chatsupport_button_v2.js https://www.gstatic.com/inproduct_help/service/lazy.min.js https://www.gstatic.com/uservoice/feedback/client/web/live/ https://www.gstatic.com/uservoice/surveys/resources/prod/js/survey/ https://www.google.com/js/bg/ https://www.googletagmanager.com/gtag/js https://www.google-analytics.com/analytics.js https://www.googletagmanager.com/gtag/destination https://www.gstatic.com/_/mss/boq-identity/_/js/k=boq-identity.AccountsSignInUi.cs.aNbO8BSlbmk.es5.O/ https://apis.google.com/_/scs/abc-static/_/js/ https://translate.googleapis.com/_/translate_http/_/js/ https://www.gstatic.com/recaptcha/releases/;report-uri /v3/signin/_/AccountsSignInUi/cspreport/fine-allowlist",
+              "content-type": "text/html; charset=utf-8",
+              "cross-origin-opener-policy-report-only": {
+                "value_length": 41
+              },
+              "cross-origin-resource-policy": "same-site",
+              "date": {
+                "value_length": 29
+              },
+              "document-policy": {
+                "value_length": 39
+              },
+              "expires": {
+                "value_length": 29
+              },
+              "permissions-policy": {
+                "value_length": 174
+              },
+              "pragma": {
+                "value_length": 8
+              },
+              "report-to": {
+                "value_length": 128
+              },
+              "reporting-endpoints": {
+                "value_length": 818
+              },
+              "server": {
+                "value_length": 3
+              },
+              "strict-transport-security": "max-age=31536000; includeSubDomains",
+              "vary": {
+                "value_length": 46
+              },
+              "x-content-type-options": "nosniff",
+              "x-frame-options": {
+                "value_length": 4
+              },
+              "x-ua-compatible": {
+                "value_length": 7
+              },
+              "x-xss-protection": {
+                "value_length": 1
+              }
+            }
+          },
+          "status": 200,
+          "type": "Document",
+          "url": "https://accounts.google.com/v3/signin/identifier?continue=https://mail.google.com/mail/u/0/&dsh=S270357803:1797339760615401&emr=1&flowEntry=ServiceLogin&flowName=WebLiteSignIn&followup=https://mail.google.com/mail/u/0/&osid=1&service=mail"
+        },
+        {
+          "initiator": "parser",
+          "method": "GET",
+          "mime_type": "image/png",
+          "response_headers": {
+            "credentials_present": [],
+            "kept": {
+              "accept-ranges": {
+                "value_length": 5
+              },
+              "age": {
+                "value_length": 6
+              },
+              "alt-svc": {
+                "value_length": 46
+              },
+              "cache-control": "public, max-age=31536000",
+              "content-length": "3240",
+              "content-type": "image/png",
+              "cross-origin-opener-policy-report-only": {
+                "value_length": 43
+              },
+              "cross-origin-resource-policy": "cross-origin",
+              "date": {
+                "value_length": 29
+              },
+              "expires": {
+                "value_length": 29
+              },
+              "last-modified": {
+                "value_length": 29
+              },
+              "report-to": {
+                "value_length": 132
+              },
+              "server": {
+                "value_length": 4
+              },
+              "vary": {
+                "value_length": 6
+              },
+              "x-content-type-options": "nosniff",
+              "x-xss-protection": {
+                "value_length": 1
+              }
+            }
+          },
+          "status": 200,
+          "type": "Image",
+          "url": "https://ssl.gstatic.com/images/branding/googlelogo/2x/googlelogo_color_74x24dp.png"
+        },
+        {
+          "initiator": "script",
+          "method": "GET",
+          "mime_type": "text/html",
+          "response_headers": {
+            "credentials_present": [],
+            "kept": {
+              "accept-ch": {
+                "value_length": 192
+              },
+              "alt-svc": {
+                "value_length": 46
+              },
+              "cache-control": "no-cache, no-store, max-age=0, must-revalidate",
+              "content-encoding": "gzip",
+              "content-security-policy": "script-src 'unsafe-eval';require-trusted-types-for 'script';object-src 'none'",
+              "content-type": "text/html; charset=utf-8",
+              "cross-origin-opener-policy-report-only": {
+                "value_length": 47
+              },
+              "cross-origin-resource-policy": "same-site",
+              "date": {
+                "value_length": 29
+              },
+              "expires": {
+                "value_length": 29
+              },
+              "permissions-policy": {
+                "value_length": 174
+              },
+              "pragma": {
+                "value_length": 8
+              },
+              "report-to": {
+                "value_length": 140
+              },
+              "server": {
+                "value_length": 3
+              },
+              "strict-transport-security": "max-age=31536000; includeSubDomains",
+              "x-content-type-options": "nosniff",
+              "x-frame-options": {
+                "value_length": 10
+              },
+              "x-xss-protection": {
+                "value_length": 1
+              }
+            }
+          },
+          "status": 200,
+          "type": "Document",
+          "url": "https://accounts.google.com/_/bscframe"
+        },
+        {
+          "initiator": "parser",
+          "method": "GET",
+          "mime_type": "image/svg+xml",
+          "response_headers": {
+            "credentials_present": [],
+            "kept": {
+              "content-type": "image/svg+xml"
+            }
+          },
+          "status": 200,
+          "type": "Image",
+          "url": "data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSIyNCIgaGVpZ2h0PSIyNCIgZmlsbD0iIzQ1NWE2NCIgdmlld0JveD0iMCAwIDI0IDI0Ij48cGF0aCBmaWxsPSJub25lIiBkPSJNMCAwaDI0djI0SDB6Ii8+PHBhdGggZD0ibTcgMTAgNSA1IDUtNXoiLz48L3N2Zz4="
+        },
+        {
+          "initiator": "other",
+          "method": "GET",
+          "mime_type": "text/plain",
+          "response_headers": {
+            "credentials_present": [],
+            "kept": {
+              "alt-svc": {
+                "value_length": 46
+              },
+              "content-length": "0",
+              "cross-origin-resource-policy": "cross-origin",
+              "date": {
+                "value_length": 29
+              }
+            }
+          },
+          "status": 204,
+          "type": "Image",
+          "url": "https://accounts.google.com/generate_204?3N88-A"
+        }
+      ],
+      "list": "requests",
+      "offset": 0,
+      "total": 5
+    }
+  },
+  "summary": "Part of web_walkthrough_record evidence (page).",
+  "confidence": "observed",
+  "authority": "our-run",
+  "environment": {
+    "clean_room": false,
+    "engine": "builtin",
+    "engine_version": "0.7.0",
+    "host": "windows-x86_64"
+  },
+  "limitations": [],
+  "coverage": {
+    "status": "complete",
+    "examined": 5,
+    "total": 5
+  },
+  "locations": [],
+  "links": [
+    "ev_56effa1cb39078ece22242bf5befe4c0ae2d0d677d3581a60fd2e617a4a5a160"
+  ]
+}

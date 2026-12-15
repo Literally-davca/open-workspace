@@ -1,0 +1,795 @@
+{
+  "a11y": {
+    "images_without_alt": 0,
+    "landmarks": {
+      "contentinfo": 1,
+      "form": 1,
+      "main": 1
+    },
+    "lang": "cs",
+    "unnamed_controls": 0,
+    "unnamed_examples": []
+  },
+  "assets": {
+    "background_images": [],
+    "fonts": [],
+    "images": [
+      {
+        "alt": "",
+        "h": 150,
+        "src": "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Crect width='24' height='24' rx='4' fill='%231a73e8'/%3E%3Cpath d='M4 7l8 5 8-5M5 6h14a1 1 0 011 1v10a1 1 0 01-1 1H5a1 1 0 01-1-1V7a1 1 0 011-1z' fill='none' stroke='%23ffffff' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E",
+        "w": 150
+      }
+    ],
+    "inline_scripts": 0,
+    "requests": [
+      {
+        "bytes": 351613,
+        "type": "script",
+        "url": "http://127.0.0.1:6293/assets/index-Cdd3ymVD.js"
+      },
+      {
+        "bytes": 33314,
+        "type": "link",
+        "url": "http://127.0.0.1:6293/assets/index-BXmH33rM.css"
+      }
+    ],
+    "scripts": [
+      "http://127.0.0.1:6293/assets/index-Cdd3ymVD.js"
+    ],
+    "stylesheets": [
+      "http://127.0.0.1:6293/assets/index-BXmH33rM.css"
+    ]
+  },
+  "breakpoints": [
+    {
+      "count": 2,
+      "px": 600,
+      "query": "max-width 600px"
+    },
+    {
+      "count": 1,
+      "px": 720,
+      "query": "max-width 720px"
+    },
+    {
+      "count": 1,
+      "px": 960,
+      "query": "max-width 960px"
+    },
+    {
+      "count": 1,
+      "px": 1120,
+      "query": "max-width 1120px"
+    }
+  ],
+  "design": {
+    "backgrounds": [
+      {
+        "count": 3,
+        "value": "#f6f8fc"
+      },
+      {
+        "count": 2,
+        "value": "#ffffff"
+      },
+      {
+        "count": 1,
+        "value": "#1a73e8"
+      }
+    ],
+    "css_variables": {
+      "--color-border": "#dadce0",
+      "--color-border-subtle": "#e4e7ec",
+      "--color-canvas": "#f6f8fc",
+      "--color-compose-btn": "#c2e7ff",
+      "--color-compose-btn-hover": "#b2defc",
+      "--color-compose-btn-text": "#001d35",
+      "--color-danger": "#d93025",
+      "--color-danger-soft": "#fce8e6",
+      "--color-primary": "#1a73e8",
+      "--color-primary-hover": "#1557b0",
+      "--color-primary-on": "#ffffff",
+      "--color-primary-pill": "#d3e3fd",
+      "--color-primary-soft": "#e8f0fe",
+      "--color-star": "#f4b400",
+      "--color-success": "#188038",
+      "--color-success-soft": "#e6f4ea",
+      "--color-surface": "#ffffff",
+      "--color-surface-hover": "#eaeef5",
+      "--color-surface-read": "#f2f6fc",
+      "--color-surface-selected": "#c2dbff",
+      "--color-surface-subtle": "#f1f3f4",
+      "--color-surface-unread": "#ffffff",
+      "--color-text": "#202124",
+      "--color-text-muted": "#70757a",
+      "--color-text-secondary": "#5f6368",
+      "--color-warning": "#f29900",
+      "--companion-panel-w": "292px",
+      "--companion-rail-w": "52px",
+      "--font-sans": "Arial, sans-serif",
+      "--radius-lg": "16px",
+      "--radius-md": "8px",
+      "--radius-pill": "9999px",
+      "--radius-sm": "4px",
+      "--radius-xl": "24px",
+      "--shadow-lg": "0 8px 24px rgba(32, 33, 36, .22), 0 2px 6px rgba(32, 33, 36, .12)",
+      "--shadow-md": "0 2px 6px 2px rgba(60, 64, 67, .14), 0 1px 2px rgba(60, 64, 67, .22)",
+      "--shadow-sm": "0 1px 2px rgba(60, 64, 67, .14), 0 1px 3px 1px rgba(60, 64, 67, .08)",
+      "--sidebar-collapsed-w": "72px",
+      "--sidebar-w": "244px",
+      "--space-1": "4px",
+      "--space-10": "40px",
+      "--space-12": "48px",
+      "--space-2": "8px",
+      "--space-3": "12px",
+      "--space-4": "16px",
+      "--space-5": "20px",
+      "--space-6": "24px",
+      "--space-8": "32px",
+      "--text-base": "16px",
+      "--text-sm": "14px",
+      "--text-xl": "24px",
+      "--text-xs": "12px",
+      "--topbar-h": "64px"
+    },
+    "font_faces": [],
+    "font_sizes": [
+      {
+        "count": 5,
+        "value": "14px"
+      },
+      {
+        "count": 4,
+        "value": "12px"
+      },
+      {
+        "count": 2,
+        "value": "16px"
+      },
+      {
+        "count": 1,
+        "value": "24px"
+      }
+    ],
+    "font_weights": [
+      {
+        "count": 8,
+        "value": "400"
+      },
+      {
+        "count": 4,
+        "value": "500"
+      }
+    ],
+    "fonts": [
+      {
+        "count": 12,
+        "value": "Arial, sans-serif"
+      }
+    ],
+    "max_widths": [],
+    "radii": [
+      {
+        "count": 2,
+        "value": "4px"
+      }
+    ],
+    "shadows": [],
+    "spacing": [
+      {
+        "count": 4,
+        "value": "16px"
+      },
+      {
+        "count": 3,
+        "value": "40px"
+      },
+      {
+        "count": 3,
+        "value": "32px"
+      },
+      {
+        "count": 2,
+        "value": "6px"
+      },
+      {
+        "count": 2,
+        "value": "18px"
+      },
+      {
+        "count": 2,
+        "value": "-1px"
+      },
+      {
+        "count": 2,
+        "value": "12px"
+      },
+      {
+        "count": 2,
+        "value": "3px"
+      },
+      {
+        "count": 1,
+        "value": "194px"
+      },
+      {
+        "count": 1,
+        "value": "24px"
+      },
+      {
+        "count": 1,
+        "value": "8px"
+      },
+      {
+        "count": 1,
+        "value": "9px"
+      },
+      {
+        "count": 1,
+        "value": "14px"
+      }
+    ],
+    "text_colors": [
+      {
+        "count": 6,
+        "value": "#5f6368"
+      },
+      {
+        "count": 3,
+        "value": "#1a73e8"
+      },
+      {
+        "count": 2,
+        "value": "#202124"
+      },
+      {
+        "count": 1,
+        "value": "#ffffff"
+      }
+    ]
+  },
+  "forms": [
+    {
+      "action": "",
+      "fields": [
+        {
+          "label": "E-mail nebo telefon",
+          "name": "",
+          "placeholder": "",
+          "required": false,
+          "tag": "input",
+          "type": "text"
+        },
+        {
+          "label": "",
+          "name": "",
+          "placeholder": "",
+          "required": false,
+          "tag": "button",
+          "type": "button"
+        },
+        {
+          "label": "",
+          "name": "",
+          "placeholder": "",
+          "required": false,
+          "tag": "button",
+          "type": "button"
+        },
+        {
+          "label": "",
+          "name": "",
+          "placeholder": "",
+          "required": false,
+          "tag": "button",
+          "type": "button"
+        },
+        {
+          "label": "",
+          "name": "",
+          "placeholder": "",
+          "required": false,
+          "tag": "button",
+          "type": "submit"
+        }
+      ],
+      "method": "get"
+    },
+    {
+      "action": "",
+      "fields": [
+        {
+          "label": "Jazyk",
+          "name": "",
+          "placeholder": "",
+          "required": false,
+          "tag": "select",
+          "type": "select-one"
+        }
+      ],
+      "method": "get"
+    }
+  ],
+  "headings": [
+    {
+      "level": 1,
+      "text": "Přihlaste se"
+    }
+  ],
+  "health": {
+    "errors": [],
+    "failed_requests": []
+  },
+  "lang": "cs",
+  "layouts": [
+    {
+      "blocks": [
+        {
+          "h": 682,
+          "heading": "Přihlaste se",
+          "pad": [
+            194,
+            0,
+            0,
+            0
+          ],
+          "per_row": 1,
+          "tag": "main",
+          "w": 1440,
+          "y": 0
+        },
+        {
+          "gap": 8,
+          "h": 88,
+          "pad": [
+            0,
+            0,
+            0,
+            0
+          ],
+          "per_row": 1,
+          "tag": "section",
+          "w": 368,
+          "y": 418
+        },
+        {
+          "h": 62,
+          "pad": [
+            0,
+            0,
+            14,
+            0
+          ],
+          "per_row": 3,
+          "tag": "footer",
+          "w": 480,
+          "y": 714
+        }
+      ],
+      "page_h": 900,
+      "page_w": 1440,
+      "type": {
+        "body": 16,
+        "h1": 24,
+        "h2": 0,
+        "h3": 0
+      },
+      "width": 1440
+    },
+    {
+      "blocks": [
+        {
+          "h": 682,
+          "heading": "Přihlaste se",
+          "pad": [
+            194,
+            0,
+            0,
+            0
+          ],
+          "per_row": 1,
+          "tag": "main",
+          "w": 768,
+          "y": 0
+        },
+        {
+          "gap": 8,
+          "h": 88,
+          "pad": [
+            0,
+            0,
+            0,
+            0
+          ],
+          "per_row": 1,
+          "tag": "section",
+          "w": 368,
+          "y": 418
+        },
+        {
+          "h": 62,
+          "pad": [
+            0,
+            0,
+            14,
+            0
+          ],
+          "per_row": 3,
+          "tag": "footer",
+          "w": 480,
+          "y": 714
+        }
+      ],
+      "page_h": 900,
+      "page_w": 768,
+      "type": {
+        "body": 16,
+        "h1": 24,
+        "h2": 0,
+        "h3": 0
+      },
+      "width": 768
+    },
+    {
+      "blocks": [
+        {
+          "h": 448,
+          "heading": "Přihlaste se",
+          "pad": [
+            0,
+            0,
+            0,
+            0
+          ],
+          "per_row": 1,
+          "tag": "main",
+          "w": 390,
+          "y": 0
+        },
+        {
+          "gap": 8,
+          "h": 88,
+          "pad": [
+            0,
+            0,
+            0,
+            0
+          ],
+          "per_row": 1,
+          "tag": "section",
+          "w": 342,
+          "y": 208
+        },
+        {
+          "h": 110,
+          "pad": [
+            0,
+            24,
+            14,
+            24
+          ],
+          "per_row": 3,
+          "tag": "footer",
+          "w": 390,
+          "y": 790
+        }
+      ],
+      "page_h": 900,
+      "page_w": 390,
+      "type": {
+        "body": 16,
+        "h1": 24,
+        "h2": 0,
+        "h3": 0
+      },
+      "width": 390
+    }
+  ],
+  "links": [],
+  "meta": {
+    "description": "Otevřený e-mailový a pracovní prostor: pošta, kalendář, úkoly, kontakty a poznámky na jednom místě bez závislosti na jednom poskytovateli.",
+    "icons": [
+      "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%231a73e8'/%3E%3Cpath d='M7 11l9 6 9-6M7 11v10a2 2 0 002 2h14a2 2 0 002-2V11a2 2 0 00-2-2H9a2 2 0 00-2 2z' fill='none' stroke='%23ffffff' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E"
+    ],
+    "og_image": "",
+    "og_title": "",
+    "theme_color": ""
+  },
+  "outline": [
+    {
+      "box": {
+        "h": 682,
+        "w": 1440,
+        "x": 0,
+        "y": 0
+      },
+      "class": "welcome-main",
+      "color": "#202124",
+      "depth": 4,
+      "display": "flex",
+      "flex": "row",
+      "font": "14px 400",
+      "tag": "main"
+    },
+    {
+      "alt": "",
+      "box": {
+        "h": 24,
+        "w": 24,
+        "x": 671,
+        "y": 234
+      },
+      "class": "welcome-brand-mark",
+      "color": "#5f6368",
+      "depth": 8,
+      "font": "16px 400",
+      "src": "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Crect width='24' height='24' rx='4' fill='%231a73e8'/%3E%3Cpath d='M4 7l8 5 8-5M5 6h14a1 1 0 011 1v10a1 1 0 01-1 1H5a1 1 0 01-1-1V7a1 1 0 011-1z' fill='none' stroke='%23ffffff' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E",
+      "tag": "img"
+    },
+    {
+      "box": {
+        "h": 48,
+        "w": 368,
+        "x": 536,
+        "y": 258
+      },
+      "color": "#202124",
+      "depth": 7,
+      "font": "24px 400",
+      "id": "welcome-title",
+      "tag": "h1",
+      "text": "Přihlaste se"
+    },
+    {
+      "box": {
+        "h": 80,
+        "w": 368,
+        "x": 536,
+        "y": 306
+      },
+      "class": "welcome-description",
+      "color": "#202124",
+      "depth": 7,
+      "font": "16px 400",
+      "tag": "p",
+      "text": "k účtu OpenMail a pokračujte do své pošty. Účet bude k dispozici v tomto prohlížeči pro další aplikace."
+    },
+    {
+      "box": {
+        "h": 272,
+        "w": 368,
+        "x": 536,
+        "y": 386
+      },
+      "class": "welcome-form",
+      "color": "#202124",
+      "depth": 7,
+      "display": "flex",
+      "flex": "column",
+      "font": "14px 400",
+      "tag": "form"
+    },
+    {
+      "box": {
+        "h": 88,
+        "w": 368,
+        "x": 536,
+        "y": 418
+      },
+      "class": "welcome-form-section",
+      "color": "#202124",
+      "depth": 8,
+      "display": "grid",
+      "font": "14px 400",
+      "grid": "180px 180px",
+      "tag": "section"
+    },
+    {
+      "background": "#ffffff",
+      "box": {
+        "h": 56,
+        "w": 368,
+        "x": 536,
+        "y": 418
+      },
+      "class": "welcome-email",
+      "color": "#202124",
+      "depth": 9,
+      "font": "16px 400",
+      "id": "welcome-email",
+      "name": "",
+      "placeholder": "",
+      "tag": "input",
+      "type": "text"
+    },
+    {
+      "box": {
+        "h": 32,
+        "w": 368,
+        "x": 536,
+        "y": 474
+      },
+      "class": "welcome-text-link welcome-recovery",
+      "color": "#1a73e8",
+      "depth": 9,
+      "font": "14px 500",
+      "tag": "button",
+      "text": "Zapomněli jste e-mail?"
+    },
+    {
+      "box": {
+        "h": 52,
+        "w": 368,
+        "x": 536,
+        "y": 538
+      },
+      "class": "welcome-note",
+      "color": "#5f6368",
+      "depth": 8,
+      "font": "14px 400",
+      "tag": "p",
+      "text": "Není to váš počítač? Otevřete v anonymním okně v režimu hosta. Další informace o pracovním prostoru"
+    },
+    {
+      "box": {
+        "h": 20,
+        "w": 233,
+        "x": 578,
+        "y": 558
+      },
+      "class": "welcome-text-link",
+      "color": "#1a73e8",
+      "depth": 9,
+      "font": "14px 500",
+      "tag": "button",
+      "text": "Další informace o pracovním prostoru"
+    },
+    {
+      "box": {
+        "h": 20,
+        "w": 77,
+        "x": 536,
+        "y": 630
+      },
+      "class": "welcome-text-link",
+      "color": "#1a73e8",
+      "depth": 9,
+      "font": "14px 500",
+      "tag": "button",
+      "text": "Vytvořit účet"
+    },
+    {
+      "background": "#1a73e8",
+      "box": {
+        "h": 36,
+        "w": 81,
+        "x": 823,
+        "y": 622
+      },
+      "class": "welcome-next",
+      "color": "#ffffff",
+      "depth": 9,
+      "font": "14px 500",
+      "tag": "button",
+      "text": "Další"
+    },
+    {
+      "box": {
+        "h": 62,
+        "w": 480,
+        "x": 480,
+        "y": 714
+      },
+      "class": "welcome-footer",
+      "color": "#5f6368",
+      "depth": 4,
+      "display": "flex",
+      "flex": "row",
+      "font": "12px 400",
+      "tag": "footer"
+    },
+    {
+      "box": {
+        "h": 48,
+        "w": 177,
+        "x": 480,
+        "y": 714
+      },
+      "class": "welcome-language-form",
+      "color": "#5f6368",
+      "depth": 5,
+      "display": "block",
+      "font": "12px 400",
+      "tag": "form"
+    },
+    {
+      "box": {
+        "h": 48,
+        "w": 177,
+        "x": 480,
+        "y": 714
+      },
+      "class": "welcome-language",
+      "color": "#5f6368",
+      "depth": 6,
+      "font": "12px 400",
+      "id": "welcome-language",
+      "name": "",
+      "placeholder": "",
+      "tag": "select",
+      "text": "Afrikaans azərbaycan bosanski català Cymraeg Čeština Dansk Deutsch eesti English (United Kingdom) English (United States) Español (España) Español (Latinoamérica) euskara Filipino Français (Canada) Fr",
+      "type": "select-one"
+    },
+    {
+      "box": {
+        "h": 48,
+        "w": 303,
+        "x": 657,
+        "y": 714
+      },
+      "class": "welcome-footer-nav",
+      "color": "#5f6368",
+      "depth": 5,
+      "display": "grid",
+      "font": "12px 400",
+      "grid": "85px 129px 83px",
+      "tag": "ul"
+    },
+    {
+      "box": {
+        "h": 48,
+        "w": 85,
+        "x": 657,
+        "y": 714
+      },
+      "color": "#5f6368",
+      "depth": 7,
+      "font": "12px 400",
+      "tag": "button",
+      "text": "Nápověda"
+    },
+    {
+      "box": {
+        "h": 48,
+        "w": 129,
+        "x": 745,
+        "y": 714
+      },
+      "color": "#5f6368",
+      "depth": 7,
+      "font": "12px 400",
+      "tag": "button",
+      "text": "Ochrana soukromí"
+    },
+    {
+      "box": {
+        "h": 48,
+        "w": 83,
+        "x": 877,
+        "y": 714
+      },
+      "color": "#5f6368",
+      "depth": 7,
+      "font": "12px 400",
+      "tag": "button",
+      "text": "Podmínky"
+    }
+  ],
+  "own_browser": false,
+  "page": {
+    "h": 900,
+    "w": 1440
+  },
+  "sign_in_page": false,
+  "signed_in": false,
+  "signed_in_site": null,
+  "text": "OpenMail Přihlaste se k účtu OpenMail a pokračujte do své pošty. Účet bude k dispozici v tomto prohlížeči pro další aplikace. Zapomněli jste e-mail? Není to váš počítač? Otevřete v anonymním okně v režimu hosta. Další informace o pracovním prostoru Vytvořit účet Další Jazyk Afrikaans azərbaycan bosanski català Cymraeg Čeština Dansk Deutsch eesti English (United Kingdom) English (United States) Español (España) Español (Latinoamérica) euskara Filipino Français (Canada) Français (France) Gaeilge galego Hrvatski Indonesia isiZulu íslenska Italiano Kiswahili latviešu lietuvių magyar Melayu Nederlands norsk o‘zbek polski Português (Brasil) Português (Portugal) română shqip Slovenčina slovenščina srpski (latinica) Suomi Svenska Tiếng Việt Türkçe Ελληνικά беларуская български кыргызча қазақ тілі македонски монгол Русский српски (ћирилица) Українська ქართული հայերեն עברית اردو العربية فارسی አማርኛ नेपाली मराठी हिन्दी অসমীয়া বাংলা ਪੰਜਾਬੀ ગુજરાતી ଓଡ଼ିଆ தமிழ் తెలుగు ಕನ್ನಡ മലയാളം සිංහල ไทย ລາວ မြန်မာ ខ្មែរ 한국어 中文（香港） 日本語 简体中文 繁體中文 Nápověda Ochrana soukromí Podmínky",
+  "title": "OpenMail Workspace — Otevřený pracovní prostor e-mailu",
+  "unreadable_stylesheets": 0,
+  "url": "http://127.0.0.1:6293/",
+  "viewport": {
+    "h": 900,
+    "w": 1440
+  }
+}

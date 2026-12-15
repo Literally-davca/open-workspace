@@ -1,0 +1,45 @@
+{
+  "id": "ev_e4b37440a7ebe0836ca708f2942f8f0d4f15ebe2bb6f7f8f3f0b11c15e7941d1",
+  "subject": {
+    "kind": "website",
+    "name": "https://accounts.google.com/v3/signin/identifier"
+  },
+  "operation": "web_page_states_capture",
+  "params": {
+    "max_states": 4,
+    "width": 1440
+  },
+  "result": {
+    "folder": "C:\\Users\\David\\Documents\\Craft Anything\\docs-google-com\\capture\\states",
+    "found": 0,
+    "states": [],
+    "url": "https://accounts.google.com/v3/signin/identifier?continue=https://docs.google.com/document/u/0/&followup=https://docs.google.com/document/u/0/&ltmpl=docs&osid=1&passive=1209600&service=wise&flowName=WebLiteSignIn&flowEntry=ServiceLogin&dsh=S-1305839952:1797336583600573"
+  },
+  "summary": "https://accounts.google.com/v3/signin/identifier has no menus, pop-ups, tabs or collapsed sections to open.",
+  "confidence": "observed",
+  "authority": "our-run",
+  "environment": {
+    "clean_room": false,
+    "engine": "cdp",
+    "engine_version": "1.3",
+    "host": "windows-x86_64"
+  },
+  "limitations": [
+    {
+      "code": "first_controls",
+      "message": "Only the first controls found are opened, one at a time; menus inside menus and hover-only menus are not."
+    }
+  ],
+  "coverage": {
+    "status": "complete",
+    "examined": 0,
+    "total": 0
+  },
+  "locations": [
+    {
+      "kind": "url",
+      "value": "https://accounts.google.com/v3/signin/identifier?continue=https://docs.google.com/document/u/0/&followup=https://docs.google.com/document/u/0/&ltmpl=docs&osid=1&passive=1209600&service=wise&flowName=WebLiteSignIn&flowEntry=ServiceLogin&dsh=S-1305839952:1797336583600573"
+    }
+  ],
+  "links": []
+}

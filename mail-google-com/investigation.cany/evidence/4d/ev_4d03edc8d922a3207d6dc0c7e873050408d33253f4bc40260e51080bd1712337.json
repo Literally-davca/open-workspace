@@ -1,0 +1,60 @@
+{
+  "id": "ev_4d03edc8d922a3207d6dc0c7e873050408d33253f4bc40260e51080bd1712337",
+  "subject": {
+    "kind": "website",
+    "name": "https://accounts.google.com/v3/signin/identifier?continue=https://mail.google.com/mail/u/0/&emr=1&followup=https://mail.google.com/mail/u/0/&osid=1&passive=1209600&service=mail&flowName=WebLiteSignIn&flowEntry=ServiceLogin&dsh=S270357803:1797339760615401"
+  },
+  "operation": "web_coverage_measure",
+  "params": {
+    "endpoint": "http://127.0.0.1:11007",
+    "limit": 100,
+    "offset": 0,
+    "watch_ms": 6000
+  },
+  "result": {
+    "dialogs": [],
+    "origin": "https://accounts.google.com/v3/signin/identifier?continue=https://mail.google.com/mail/u/0/&emr=1&followup=https://mail.google.com/mail/u/0/&osid=1&passive=1209600&service=mail&flowName=WebLiteSignIn&flowEntry=ServiceLogin&dsh=S270357803:1797339760615401",
+    "scripts": [
+      {
+        "functions": 4,
+        "functions_executed": 4,
+        "is_block_coverage": false,
+        "ranges": 4,
+        "url": "https://accounts.google.com/v3/signin/identifier?continue=https://mail.google.com/mail/u/0/&emr=1&followup=https://mail.google.com/mail/u/0/&osid=1&passive=1209600&service=mail&flowName=WebLiteSignIn&flowEntry=ServiceLogin&dsh=S270357803:1797339760615401"
+      }
+    ],
+    "scripts_total": 1,
+    "scripts_with_execution": 1
+  },
+  "summary": "Coverage on https://accounts.google.com/v3/signin/identifier?continue=https://mail.google.com/mail/u/0/&emr=1&followup=https://mail.google.com/mail/u/0/&osid=1&passive=1209600&service=mail&flowName=WebLiteSignIn&flowEntry=ServiceLogin&dsh=S270357803:1797339760615401: 1 of 1 script(s) executed code during the window.",
+  "confidence": "observed",
+  "authority": "our-run",
+  "environment": {
+    "clean_room": false,
+    "engine": "cdp",
+    "engine_version": "1.3",
+    "host": "windows-x86_64"
+  },
+  "limitations": [
+    {
+      "code": "window_only",
+      "message": "Coverage reflects only what ran during the observation window; code triggered by later interaction is not counted."
+    },
+    {
+      "code": "discarded",
+      "message": "Precise coverage is reset on read and stopped afterwards, so the measurement is not repeatable from this record."
+    }
+  ],
+  "coverage": {
+    "status": "partial",
+    "examined": 1,
+    "total": 1
+  },
+  "locations": [
+    {
+      "kind": "url",
+      "value": "https://accounts.google.com/v3/signin/identifier?continue=https://mail.google.com/mail/u/0/&emr=1&followup=https://mail.google.com/mail/u/0/&osid=1&passive=1209600&service=mail&flowName=WebLiteSignIn&flowEntry=ServiceLogin&dsh=S270357803:1797339760615401"
+    }
+  ],
+  "links": []
+}

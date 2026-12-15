@@ -1,0 +1,873 @@
+{
+  "id": "ev_73715f6d3df3c6e214c8dd80ea3c6637527c7e25e6bb0a16c41f7f9f12f5e862",
+  "subject": {
+    "kind": "website",
+    "name": "https://accounts.google.com/v3/signin/identifier?continue=https://mail.google.com/mail/u/0/&dsh=S270357803:1797339760615401&emr=1&flowEntry=ServiceLogin&flowName=WebLiteSignIn&followup=https://mail.google.com/mail/u/0/&osid=1&service=mail"
+  },
+  "operation": "web_page_show",
+  "params": {
+    "endpoint": "http://127.0.0.1:11007",
+    "sensitive_value_declarations": 0
+  },
+  "result": {
+    "accessibility": {
+      "nodes": [
+        {
+          "name": "Gmail",
+          "role": "RootWebArea"
+        },
+        {
+          "name": null,
+          "role": "none"
+        },
+        {
+          "name": "",
+          "role": "generic"
+        },
+        {
+          "name": null,
+          "role": "none"
+        },
+        {
+          "name": "",
+          "role": "generic"
+        },
+        {
+          "name": "",
+          "role": "generic"
+        },
+        {
+          "name": null,
+          "role": "none"
+        },
+        {
+          "name": null,
+          "role": "none"
+        },
+        {
+          "name": null,
+          "role": "none"
+        },
+        {
+          "name": null,
+          "role": "none"
+        },
+        {
+          "name": "Google",
+          "role": "image"
+        },
+        {
+          "name": null,
+          "role": "none"
+        },
+        {
+          "name": null,
+          "role": "none"
+        },
+        {
+          "name": null,
+          "role": "none"
+        },
+        {
+          "name": "Přihlaste se",
+          "role": "heading"
+        },
+        {
+          "name": "",
+          "role": "paragraph"
+        },
+        {
+          "name": null,
+          "role": "none"
+        },
+        {
+          "name": null,
+          "role": "none"
+        },
+        {
+          "name": "",
+          "role": "form"
+        },
+        {
+          "name": "",
+          "role": "contentinfo"
+        },
+        {
+          "name": "Přihlaste se",
+          "role": "StaticText"
+        },
+        {
+          "name": "k účtu Google a pokračujte do služby Gmail. Účet bude k dispozici pro ostatní aplikace od Googlu v prohlížeči.",
+          "role": "StaticText"
+        },
+        {
+          "name": null,
+          "role": "none"
+        },
+        {
+          "name": "",
+          "role": "generic"
+        },
+        {
+          "name": null,
+          "role": "none"
+        },
+        {
+          "name": "",
+          "role": "paragraph"
+        },
+        {
+          "name": null,
+          "role": "none"
+        },
+        {
+          "name": null,
+          "role": "none"
+        },
+        {
+          "name": "",
+          "role": "generic"
+        },
+        {
+          "name": "",
+          "role": "generic"
+        },
+        {
+          "name": null,
+          "role": "none"
+        },
+        {
+          "name": "",
+          "role": "form"
+        },
+        {
+          "name": "",
+          "role": "list"
+        },
+        {
+          "name": "Přihlaste se",
+          "role": "InlineTextBox"
+        },
+        {
+          "name": "k účtu Google a pokračujte do služby Gmail. Účet ",
+          "role": "InlineTextBox"
+        },
+        {
+          "name": "bude k dispozici pro ostatní aplikace od Googlu ",
+          "role": "InlineTextBox"
+        },
+        {
+          "name": "v prohlížeči.",
+          "role": "InlineTextBox"
+        },
+        {
+          "name": null,
+          "role": "none"
+        },
+        {
+          "name": null,
+          "role": "none"
+        },
+        {
+          "name": null,
+          "role": "none"
+        },
+        {
+          "name": "",
+          "role": "generic"
+        },
+        {
+          "name": null,
+          "role": "none"
+        },
+        {
+          "name": "",
+          "role": "generic"
+        },
+        {
+          "name": "",
+          "role": "paragraph"
+        },
+        {
+          "name": null,
+          "role": "none"
+        },
+        {
+          "name": "",
+          "role": "generic"
+        },
+        {
+          "name": "Není to váš počítač? Přihlaste se v anonymním okně. ",
+          "role": "StaticText"
+        },
+        {
+          "name": "Další informace o používání režimu hosta (externí, otevře se v novém okně)",
+          "role": "link"
+        },
+        {
+          "name": "Další",
+          "role": "button"
+        },
+        {
+          "name": "Vytvořit účet",
+          "role": "link"
+        },
+        {
+          "name": "",
+          "role": "combobox"
+        },
+        {
+          "name": "",
+          "role": "listitem"
+        },
+        {
+          "name": "",
+          "role": "listitem"
+        },
+        {
+          "name": "",
+          "role": "listitem"
+        },
+        {
+          "name": null,
+          "role": "none"
+        },
+        {
+          "name": "",
+          "role": "LabelText"
+        },
+        {
+          "name": "Zadejte e-mail nebo telefonní číslo",
+          "role": "StaticText"
+        },
+        {
+          "name": "Zapomněli jste e-mail?",
+          "role": "link"
+        },
+        {
+          "name": "Není to váš počítač? Přihlaste se v anonymním okně. ",
+          "role": "InlineTextBox"
+        },
+        {
+          "name": "Další informace o používání režimu hosta",
+          "role": "StaticText"
+        },
+        {
+          "name": "Další",
+          "role": "StaticText"
+        },
+        {
+          "name": "Vytvořit účet",
+          "role": "StaticText"
+        },
+        {
+          "name": "",
+          "role": "MenuListPopup"
+        },
+        {
+          "name": "Otevřít centrum nápovědy k účtu Google (externí, otevře se v novém okně)",
+          "role": "link"
+        },
+        {
+          "name": "Zásady ochrany soukromí Google (externí, otevře se v novém okně)",
+          "role": "link"
+        },
+        {
+          "name": "Smluvní podmínky společnosti Google (externí, otevře se v novém okně)",
+          "role": "link"
+        },
+        {
+          "name": "E-mail nebo telefon",
+          "role": "textbox"
+        },
+        {
+          "name": "",
+          "role": "generic"
+        },
+        {
+          "name": "Zadejte e-mail nebo telefonní číslo",
+          "role": "InlineTextBox"
+        },
+        {
+          "name": "Zapomněli jste e-mail?",
+          "role": "StaticText"
+        },
+        {
+          "name": "Další informace o používání režimu hosta",
+          "role": "InlineTextBox"
+        },
+        {
+          "name": "Další",
+          "role": "InlineTextBox"
+        },
+        {
+          "name": "Vytvořit účet",
+          "role": "InlineTextBox"
+        },
+        {
+          "name": "Afrikaans",
+          "role": "option"
+        },
+        {
+          "name": "azərbaycan",
+          "role": "option"
+        },
+        {
+          "name": "bosanski",
+          "role": "option"
+        },
+        {
+          "name": "català",
+          "role": "option"
+        },
+        {
+          "name": "Cymraeg",
+          "role": "option"
+        },
+        {
+          "name": "Čeština",
+          "role": "option"
+        },
+        {
+          "name": "Dansk",
+          "role": "option"
+        },
+        {
+          "name": "Deutsch",
+          "role": "option"
+        },
+        {
+          "name": "eesti",
+          "role": "option"
+        },
+        {
+          "name": "English (United Kingdom)",
+          "role": "option"
+        },
+        {
+          "name": "English (United States)",
+          "role": "option"
+        },
+        {
+          "name": "Español (España)",
+          "role": "option"
+        },
+        {
+          "name": "Español (Latinoamérica)",
+          "role": "option"
+        },
+        {
+          "name": "euskara",
+          "role": "option"
+        },
+        {
+          "name": "Filipino",
+          "role": "option"
+        },
+        {
+          "name": "Français (Canada)",
+          "role": "option"
+        },
+        {
+          "name": "Français (France)",
+          "role": "option"
+        },
+        {
+          "name": "Gaeilge",
+          "role": "option"
+        },
+        {
+          "name": "galego",
+          "role": "option"
+        },
+        {
+          "name": "Hrvatski",
+          "role": "option"
+        },
+        {
+          "name": "Indonesia",
+          "role": "option"
+        },
+        {
+          "name": "isiZulu",
+          "role": "option"
+        },
+        {
+          "name": "íslenska",
+          "role": "option"
+        },
+        {
+          "name": "Italiano",
+          "role": "option"
+        },
+        {
+          "name": "Kiswahili",
+          "role": "option"
+        },
+        {
+          "name": "latviešu",
+          "role": "option"
+        },
+        {
+          "name": "lietuvių",
+          "role": "option"
+        },
+        {
+          "name": "magyar",
+          "role": "option"
+        },
+        {
+          "name": "Melayu",
+          "role": "option"
+        },
+        {
+          "name": "Nederlands",
+          "role": "option"
+        },
+        {
+          "name": "norsk",
+          "role": "option"
+        },
+        {
+          "name": "o‘zbek",
+          "role": "option"
+        },
+        {
+          "name": "polski",
+          "role": "option"
+        },
+        {
+          "name": "Português (Brasil)",
+          "role": "option"
+        },
+        {
+          "name": "Português (Portugal)",
+          "role": "option"
+        },
+        {
+          "name": "română",
+          "role": "option"
+        },
+        {
+          "name": "shqip",
+          "role": "option"
+        },
+        {
+          "name": "Slovenčina",
+          "role": "option"
+        },
+        {
+          "name": "slovenščina",
+          "role": "option"
+        },
+        {
+          "name": "srpski (latinica)",
+          "role": "option"
+        },
+        {
+          "name": "Suomi",
+          "role": "option"
+        },
+        {
+          "name": "Svenska",
+          "role": "option"
+        },
+        {
+          "name": "Tiếng Việt",
+          "role": "option"
+        },
+        {
+          "name": "Türkçe",
+          "role": "option"
+        },
+        {
+          "name": "Ελληνικά",
+          "role": "option"
+        },
+        {
+          "name": "беларуская",
+          "role": "option"
+        },
+        {
+          "name": "български",
+          "role": "option"
+        },
+        {
+          "name": "кыргызча",
+          "role": "option"
+        },
+        {
+          "name": "қазақ тілі",
+          "role": "option"
+        },
+        {
+          "name": "македонски",
+          "role": "option"
+        },
+        {
+          "name": "монгол",
+          "role": "option"
+        },
+        {
+          "name": "Русский",
+          "role": "option"
+        },
+        {
+          "name": "српски (ћирилица)",
+          "role": "option"
+        },
+        {
+          "name": "Українська",
+          "role": "option"
+        },
+        {
+          "name": "ქართული",
+          "role": "option"
+        },
+        {
+          "name": "հայերեն",
+          "role": "option"
+        },
+        {
+          "name": "‫עברית‬‎",
+          "role": "option"
+        },
+        {
+          "name": "‫اردو‬‎",
+          "role": "option"
+        },
+        {
+          "name": "‫العربية‬‎",
+          "role": "option"
+        },
+        {
+          "name": "‫فارسی‬‎",
+          "role": "option"
+        },
+        {
+          "name": "አማርኛ",
+          "role": "option"
+        },
+        {
+          "name": "नेपाली",
+          "role": "option"
+        },
+        {
+          "name": "मराठी",
+          "role": "option"
+        },
+        {
+          "name": "हिन्दी",
+          "role": "option"
+        },
+        {
+          "name": "অসমীয়া",
+          "role": "option"
+        },
+        {
+          "name": "বাংলা",
+          "role": "option"
+        },
+        {
+          "name": "ਪੰਜਾਬੀ",
+          "role": "option"
+        },
+        {
+          "name": "ગુજરાતી",
+          "role": "option"
+        },
+        {
+          "name": "ଓଡ଼ିଆ",
+          "role": "option"
+        },
+        {
+          "name": "தமிழ்",
+          "role": "option"
+        },
+        {
+          "name": "తెలుగు",
+          "role": "option"
+        },
+        {
+          "name": "ಕನ್ನಡ",
+          "role": "option"
+        },
+        {
+          "name": "മലയാളം",
+          "role": "option"
+        },
+        {
+          "name": "සිංහල",
+          "role": "option"
+        },
+        {
+          "name": "ไทย",
+          "role": "option"
+        },
+        {
+          "name": "ລາວ",
+          "role": "option"
+        },
+        {
+          "name": "မြန်မာ",
+          "role": "option"
+        },
+        {
+          "name": "ខ្មែរ",
+          "role": "option"
+        },
+        {
+          "name": "한국어",
+          "role": "option"
+        },
+        {
+          "name": "中文（香港）",
+          "role": "option"
+        },
+        {
+          "name": "日本語",
+          "role": "option"
+        },
+        {
+          "name": "简体中文",
+          "role": "option"
+        },
+        {
+          "name": "繁體中文",
+          "role": "option"
+        },
+        {
+          "name": "Nápověda",
+          "role": "StaticText"
+        },
+        {
+          "name": "Ochrana soukromí",
+          "role": "StaticText"
+        },
+        {
+          "name": "Podmínky",
+          "role": "StaticText"
+        },
+        {
+          "name": "",
+          "role": "generic"
+        },
+        {
+          "name": null,
+          "role": "none"
+        },
+        {
+          "name": "",
+          "role": "generic"
+        },
+        {
+          "name": null,
+          "role": "none"
+        },
+        {
+          "name": "Zapomněli jste e-mail?",
+          "role": "InlineTextBox"
+        },
+        {
+          "name": "Nápověda",
+          "role": "InlineTextBox"
+        },
+        {
+          "name": "Ochrana soukromí",
+          "role": "InlineTextBox"
+        },
+        {
+          "name": "Podmínky",
+          "role": "InlineTextBox"
+        },
+        {
+          "name": "E-mail nebo telefon",
+          "role": "StaticText"
+        },
+        {
+          "name": "E-mail nebo telefon",
+          "role": "InlineTextBox"
+        }
+      ]
+    },
+    "console": {
+      "count": 3,
+      "entries": [
+        {
+          "level": "verbose",
+          "source": "recommendation",
+          "text": "[DOM] Input elements should have autocomplete attributes (suggested: \"current-password\"): (More info: https://goo.gl/9p2vKq) %o"
+        },
+        {
+          "level": "warning",
+          "source": "rendering",
+          "text": "The powerPreference option is currently ignored when calling requestAdapter() on Windows. See https://crbug.com/369219127"
+        },
+        {
+          "level": "warning",
+          "source": "rendering",
+          "text": "No available adapters."
+        }
+      ],
+      "has_text": true
+    },
+    "dialogs": [],
+    "dom": {
+      "attribute_names": [
+        "action",
+        "alt",
+        "aria-hidden",
+        "aria-invalid",
+        "aria-label",
+        "aria-live",
+        "autocapitalize",
+        "autocomplete",
+        "autofocus",
+        "c-wiz",
+        "class",
+        "content",
+        "d",
+        "data-allow-sign-up-types",
+        "data-href",
+        "data-language-selector-select",
+        "data-locale",
+        "data-node-index",
+        "data-p",
+        "data-view-id",
+        "dir",
+        "fill",
+        "focusable",
+        "height",
+        "href",
+        "id",
+        "jsdata",
+        "jsmodel",
+        "jsname",
+        "jsrenderer",
+        "jsshadow",
+        "jsslot",
+        "lang",
+        "method",
+        "name",
+        "nonce",
+        "novalidate",
+        "program-data",
+        "rel",
+        "selected",
+        "spellcheck",
+        "src",
+        "style",
+        "tabindex",
+        "target",
+        "type",
+        "value",
+        "viewbox",
+        "width",
+        "xmlns"
+      ],
+      "elements_by_name": {
+        "a": 6,
+        "base": 1,
+        "body": 2,
+        "button": 1,
+        "c-data": 3,
+        "c-wiz": 3,
+        "div": 34,
+        "footer": 1,
+        "form": 2,
+        "h1": 1,
+        "head": 2,
+        "html": 2,
+        "iframe": 1,
+        "img": 1,
+        "input": 8,
+        "label": 1,
+        "li": 3,
+        "link": 1,
+        "meta": 4,
+        "noscript": 1,
+        "option": 83,
+        "p": 4,
+        "path": 1,
+        "script": 7,
+        "section": 1,
+        "select": 1,
+        "span": 7,
+        "style": 1,
+        "svg": 1,
+        "title": 1,
+        "ul": 1
+      },
+      "text_nodes": 105,
+      "total_nodes": 295,
+      "truncated": false
+    },
+    "dropped_events": 0,
+    "frame_origins": [
+      "https://accounts.google.com"
+    ],
+    "network": {
+      "request_count": 0,
+      "requests": []
+    },
+    "origin": "https://accounts.google.com/v3/signin/identifier?continue=https://mail.google.com/mail/u/0/&dsh=S270357803:1797339760615401&emr=1&flowEntry=ServiceLogin&flowName=WebLiteSignIn&followup=https://mail.google.com/mail/u/0/&osid=1&service=mail",
+    "resources": [
+      {
+        "mime_type": "text/plain",
+        "type": "Image",
+        "url": "https://accounts.google.com/generate_204?3N88-A"
+      },
+      {
+        "mime_type": "image/svg+xml",
+        "type": "Image",
+        "url": "data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSIyNCIgaGVpZ2h0PSIyNCIgZmlsbD0iIzQ1NWE2NCIgdmlld0JveD0iMCAwIDI0IDI0Ij48cGF0aCBmaWxsPSJub25lIiBkPSJNMCAwaDI0djI0SDB6Ii8+PHBhdGggZD0ibTcgMTAgNSA1IDUtNXoiLz48L3N2Zz4="
+      },
+      {
+        "mime_type": "image/png",
+        "type": "Image",
+        "url": "https://ssl.gstatic.com/images/branding/googlelogo/2x/googlelogo_color_74x24dp.png"
+      }
+    ],
+    "scripts": [
+      {
+        "length": 67769,
+        "source_map_url": "data:application/json;charset=utf-8;base64,eyJ2ZXJzaW9uIjogMywic291cmNlcyI6WyIiXSwic291cmNlc0NvbnRlbnQiOlsiICJdLCJuYW1lcyI6WyJjbG9zdXJlRHluYW1pY0J1dHRvbiJdLCJtYXBwaW5ncyI6IkFBQUE7QUFBQTtBQUFBO0FBQUE7QUFBQTtBQUFBO0FBQUEifQ==",
+        "url": "https://accounts.google.com/v3/signin/identifier?continue=https://mail.google.com/mail/u/0/&dsh=S270357803:1797339760615401&emr=1&flowEntry=ServiceLogin&flowName=WebLiteSignIn&followup=https://mail.google.com/mail/u/0/&osid=1&service=mail"
+      }
+    ],
+    "scripts_truncated": false,
+    "secret_redactions": 0,
+    "storage_keys": null,
+    "watch_ms": 300,
+    "websockets": null
+  },
+  "summary": "Inspected https://accounts.google.com/v3/signin/identifier?continue=https://mail.google.com/mail/u/0/&dsh=S270357803:1797339760615401&emr=1&flowEntry=ServiceLogin&flowName=WebLiteSignIn&followup=https://mail.google.com/mail/u/0/&osid=1&service=mail: 1 script(s), 0 request outline(s), 1 frame origin(s).",
+  "confidence": "observed",
+  "authority": "earlier-record",
+  "environment": {
+    "clean_room": false,
+    "engine": "cdp",
+    "engine_version": "1.3",
+    "host": "windows-x86_64"
+  },
+  "limitations": [
+    {
+      "code": "passive_snapshot",
+      "message": "A passive observation of one moment in a live page; it shows what happened during the window, not everything the page can do."
+    },
+    {
+      "code": "values_not_kept",
+      "message": "Cookies, authorization headers and storage values are never kept; JSON bodies are reduced to outlines and declared secrets are redacted."
+    }
+  ],
+  "coverage": {
+    "status": "partial"
+  },
+  "locations": [
+    {
+      "kind": "url",
+      "value": "https://accounts.google.com/v3/signin/identifier?continue=https://mail.google.com/mail/u/0/&dsh=S270357803:1797339760615401&emr=1&flowEntry=ServiceLogin&flowName=WebLiteSignIn&followup=https://mail.google.com/mail/u/0/&osid=1&service=mail"
+    }
+  ],
+  "links": []
+}

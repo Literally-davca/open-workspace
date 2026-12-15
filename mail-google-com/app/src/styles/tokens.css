@@ -1,0 +1,110 @@
+/*
+ * Design tokens aligned with the captured mail interface
+ * Captured core palette: #ffffff, #1a73e8, #202124, #5f6368
+ * Captured typography: arial, sans-serif; scale 12px / 14px / 16px / 24px
+ * Captured spacing & radii: 4px, 8px, 16px, 24px, 32px, 40px, 48px
+ */
+:root {
+  /* Core brand & semantic tokens from capture */
+  --color-primary: #1a73e8;
+  --color-primary-hover: #1557b0;
+  --color-primary-soft: #e8f0fe;
+  --color-primary-pill: #d3e3fd;
+  --color-primary-on: #ffffff;
+
+  --color-text: #202124;
+  --color-text-secondary: #5f6368;
+  --color-text-muted: #70757a;
+
+  --color-surface: #ffffff;
+  --color-canvas: #f6f8fc;
+  --color-surface-subtle: #f1f3f4;
+  --color-surface-hover: #eaeef5;
+  --color-surface-unread: #ffffff;
+  --color-surface-read: #f2f6fc;
+  --color-surface-selected: #c2dbff;
+  --color-compose-btn: #c2e7ff;
+  --color-compose-btn-hover: #b2defc;
+  --color-compose-btn-text: #001d35;
+
+  --color-border: #dadce0;
+  --color-border-subtle: #e4e7ec;
+  --color-danger: #d93025;
+  --color-danger-soft: #fce8e6;
+  --color-warning: #f29900;
+  --color-star: #f4b400;
+  --color-success: #188038;
+  --color-success-soft: #e6f4ea;
+
+  /* Typography */
+  --font-sans: Arial, sans-serif;
+  --text-xs: 12px;
+  --text-sm: 14px;
+  --text-base: 16px;
+  --text-xl: 24px;
+
+  /* Spacing */
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 20px;
+  --space-6: 24px;
+  --space-8: 32px;
+  --space-10: 40px;
+  --space-12: 48px;
+
+  /* Radii */
+  --radius-sm: 4px;
+  --radius-md: 8px;
+  --radius-lg: 16px;
+  --radius-xl: 24px;
+  --radius-pill: 9999px;
+
+  /* Shadows */
+  --shadow-sm: 0 1px 2px rgba(60, 64, 67, 0.14), 0 1px 3px 1px rgba(60, 64, 67, 0.08);
+  --shadow-md: 0 2px 6px 2px rgba(60, 64, 67, 0.14), 0 1px 2px rgba(60, 64, 67, 0.22);
+  --shadow-lg: 0 8px 24px rgba(32, 33, 36, 0.22), 0 2px 6px rgba(32, 33, 36, 0.12);
+
+  /* Layout metrics */
+  --topbar-h: 64px;
+  --sidebar-w: 244px;
+  --sidebar-collapsed-w: 72px;
+  --companion-rail-w: 52px;
+  --companion-panel-w: 292px;
+}
+
+[data-theme='dark'] {
+  color-scheme: dark;
+  --color-primary: #8ab4f8;
+  --color-primary-hover: #aecbfa;
+  --color-primary-soft: rgba(138, 180, 248, 0.16);
+  --color-primary-pill: rgba(138, 180, 248, 0.24);
+  --color-primary-on: #111418;
+
+  --color-text: #e8eaed;
+  --color-text-secondary: #9aa0a6;
+  --color-text-muted: #80868b;
+
+  --color-surface: #1f2228;
+  --color-canvas: #14171c;
+  --color-surface-subtle: #2a2e37;
+  --color-surface-hover: #2d323c;
+  --color-surface-unread: #242933;
+  --color-surface-read: #1b1e24;
+  --color-surface-selected: #283c5c;
+  --color-compose-btn: #c2e7ff;
+  --color-compose-btn-hover: #a8dcff;
+  --color-compose-btn-text: #001d35;
+
+  --color-border: #3c4043;
+  --color-border-subtle: #2e3238;
+  --color-danger: #f28b82;
+  --color-danger-soft: rgba(242, 139, 130, 0.16);
+  --color-success: #81c995;
+  --color-success-soft: rgba(129, 201, 149, 0.16);
+
+  --shadow-sm: 0 1px 3px rgba(0, 0, 0, 0.4);
+  --shadow-md: 0 4px 12px rgba(0, 0, 0, 0.5);
+  --shadow-lg: 0 10px 28px rgba(0, 0, 0, 0.65);
+}

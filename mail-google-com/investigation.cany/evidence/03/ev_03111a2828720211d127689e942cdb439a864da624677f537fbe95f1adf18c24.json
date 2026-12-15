@@ -1,0 +1,112 @@
+{
+  "id": "ev_03111a2828720211d127689e942cdb439a864da624677f537fbe95f1adf18c24",
+  "subject": {
+    "kind": "website",
+    "name": "http://127.0.0.1:11243/"
+  },
+  "operation": "core_evidence_browse",
+  "params": {
+    "show": {
+      "fields": [
+        "step_id",
+        "kind",
+        "status",
+        "url",
+        "error",
+        "action"
+      ],
+      "kind": "rows",
+      "limit": 8,
+      "list": "steps"
+    },
+    "source": {
+      "evidence_id": "ev_deac5f2c41bfe2a5ceec8befdd4030de22a966b414a5cf8a1e1f0ba14297a251",
+      "kind": "saved"
+    }
+  },
+  "result": {
+    "coverage": {
+      "at_end": true,
+      "examined": 8,
+      "next_offset": null,
+      "status": "page",
+      "total": 8
+    },
+    "from_evidence": "ev_deac5f2c41bfe2a5ceec8befdd4030de22a966b414a5cf8a1e1f0ba14297a251",
+    "from_tool": "web_walkthrough_record",
+    "shown": {
+      "items": [
+        {
+          "action": "click",
+          "status": "ok",
+          "step_id": "open-compose",
+          "url": "http://127.0.0.1:11243/"
+        },
+        {
+          "action": "fill",
+          "status": "ok",
+          "step_id": "fill-recipient",
+          "url": "http://127.0.0.1:11243/"
+        },
+        {
+          "action": "fill",
+          "status": "ok",
+          "step_id": "fill-subject",
+          "url": "http://127.0.0.1:11243/"
+        },
+        {
+          "action": "fill",
+          "status": "ok",
+          "step_id": "fill-message",
+          "url": "http://127.0.0.1:11243/"
+        },
+        {
+          "action": "click",
+          "status": "ok",
+          "step_id": "send-local-message",
+          "url": "http://127.0.0.1:11243/"
+        },
+        {
+          "action": "wait",
+          "status": "ok",
+          "step_id": "verify-toast",
+          "url": "http://127.0.0.1:11243/"
+        },
+        {
+          "action": "click",
+          "status": "ok",
+          "step_id": "open-sent-folder",
+          "url": "http://127.0.0.1:11243/"
+        },
+        {
+          "action": "wait",
+          "status": "ok",
+          "step_id": "verify-sent-list",
+          "url": "http://127.0.0.1:11243/"
+        }
+      ],
+      "list": "steps",
+      "offset": 0,
+      "total": 8
+    }
+  },
+  "summary": "Part of web_walkthrough_record evidence (page).",
+  "confidence": "observed",
+  "authority": "our-run",
+  "environment": {
+    "clean_room": false,
+    "engine": "builtin",
+    "engine_version": "0.7.0",
+    "host": "windows-x86_64"
+  },
+  "limitations": [],
+  "coverage": {
+    "status": "complete",
+    "examined": 8,
+    "total": 8
+  },
+  "locations": [],
+  "links": [
+    "ev_deac5f2c41bfe2a5ceec8befdd4030de22a966b414a5cf8a1e1f0ba14297a251"
+  ]
+}

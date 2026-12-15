@@ -1,0 +1,1500 @@
+{
+  "id": "ev_d59740847111ab1c10e52013662fe1375c20d946d402f2040458c74aa068ab4c",
+  "subject": {
+    "kind": "website",
+    "name": "http://127.0.0.1:11243/"
+  },
+  "operation": "web_page_show",
+  "params": {
+    "endpoint": "http://127.0.0.1:11007",
+    "sensitive_value_declarations": 0
+  },
+  "result": {
+    "accessibility": {
+      "nodes": [
+        {
+          "name": "OpenMail Workspace — Otevřená náhrada za Gmail",
+          "role": "RootWebArea"
+        },
+        {
+          "name": null,
+          "role": "none"
+        },
+        {
+          "name": null,
+          "role": "none"
+        },
+        {
+          "name": "",
+          "role": "generic"
+        },
+        {
+          "name": null,
+          "role": "none"
+        },
+        {
+          "name": "",
+          "role": "banner"
+        },
+        {
+          "name": null,
+          "role": "none"
+        },
+        {
+          "name": "Navigace pošty a štítků",
+          "role": "complementary"
+        },
+        {
+          "name": "",
+          "role": "main"
+        },
+        {
+          "name": null,
+          "role": "none"
+        },
+        {
+          "name": null,
+          "role": "none"
+        },
+        {
+          "name": null,
+          "role": "none"
+        },
+        {
+          "name": null,
+          "role": "none"
+        },
+        {
+          "name": null,
+          "role": "none"
+        },
+        {
+          "name": null,
+          "role": "none"
+        },
+        {
+          "name": "",
+          "role": "contentinfo"
+        },
+        {
+          "name": null,
+          "role": "none"
+        },
+        {
+          "name": "Přepnout postranní menu",
+          "role": "button"
+        },
+        {
+          "name": "OpenMail Workspace domů",
+          "role": "button"
+        },
+        {
+          "name": "",
+          "role": "generic"
+        },
+        {
+          "name": null,
+          "role": "none"
+        },
+        {
+          "name": "",
+          "role": "generic"
+        },
+        {
+          "name": "Klávesové zkratky",
+          "role": "button"
+        },
+        {
+          "name": "Přepnout na tmavý režim",
+          "role": "button"
+        },
+        {
+          "name": "Nastavení pracovního prostoru",
+          "role": "button"
+        },
+        {
+          "name": "Účet David Novák",
+          "role": "button"
+        },
+        {
+          "name": "Nová zpráva",
+          "role": "button"
+        },
+        {
+          "name": "",
+          "role": "navigation"
+        },
+        {
+          "name": null,
+          "role": "none"
+        },
+        {
+          "name": null,
+          "role": "none"
+        },
+        {
+          "name": "ŠTÍTKY",
+          "role": "StaticText"
+        },
+        {
+          "name": "Vytvořit nový štítek",
+          "role": "button"
+        },
+        {
+          "name": null,
+          "role": "none"
+        },
+        {
+          "name": "Práce",
+          "role": "button"
+        },
+        {
+          "name": "Projekty",
+          "role": "button"
+        },
+        {
+          "name": "Finance",
+          "role": "button"
+        },
+        {
+          "name": "Osobní",
+          "role": "button"
+        },
+        {
+          "name": null,
+          "role": "none"
+        },
+        {
+          "name": null,
+          "role": "none"
+        },
+        {
+          "name": null,
+          "role": "none"
+        },
+        {
+          "name": "OPEN WORKSPACE",
+          "role": "StaticText"
+        },
+        {
+          "name": null,
+          "role": "none"
+        },
+        {
+          "name": "Kalendář",
+          "role": "button"
+        },
+        {
+          "name": "Úkoly",
+          "role": "button"
+        },
+        {
+          "name": "Kontakty",
+          "role": "button"
+        },
+        {
+          "name": "Poznámky",
+          "role": "button"
+        },
+        {
+          "name": null,
+          "role": "none"
+        },
+        {
+          "name": null,
+          "role": "none"
+        },
+        {
+          "name": null,
+          "role": "none"
+        },
+        {
+          "name": "",
+          "role": "generic"
+        },
+        {
+          "name": null,
+          "role": "none"
+        },
+        {
+          "name": null,
+          "role": "none"
+        },
+        {
+          "name": "",
+          "role": "generic"
+        },
+        {
+          "name": "Obnovit poštu",
+          "role": "button"
+        },
+        {
+          "name": null,
+          "role": "none"
+        },
+        {
+          "name": null,
+          "role": "none"
+        },
+        {
+          "name": "1–4 z 4",
+          "role": "StaticText"
+        },
+        {
+          "name": "",
+          "role": "generic"
+        },
+        {
+          "name": null,
+          "role": "none"
+        },
+        {
+          "name": "Seznam e-mailů",
+          "role": "region"
+        },
+        {
+          "name": null,
+          "role": "none"
+        },
+        {
+          "name": "Čeština",
+          "role": "StaticText"
+        },
+        {
+          "name": null,
+          "role": "none"
+        },
+        {
+          "name": "OpenMail",
+          "role": "StaticText"
+        },
+        {
+          "name": "",
+          "role": "list"
+        },
+        {
+          "name": "OpenMail",
+          "role": "image"
+        },
+        {
+          "name": null,
+          "role": "none"
+        },
+        {
+          "name": null,
+          "role": "none"
+        },
+        {
+          "name": "OpenMail",
+          "role": "StaticText"
+        },
+        {
+          "name": null,
+          "role": "none"
+        },
+        {
+          "name": "Open Workspace",
+          "role": "StaticText"
+        },
+        {
+          "name": "",
+          "role": "search"
+        },
+        {
+          "name": "DN",
+          "role": "StaticText"
+        },
+        {
+          "name": null,
+          "role": "none"
+        },
+        {
+          "name": "Nová zpráva",
+          "role": "StaticText"
+        },
+        {
+          "name": "Doručená pošta 3",
+          "role": "button"
+        },
+        {
+          "name": "S hvězdičkou 2",
+          "role": "button"
+        },
+        {
+          "name": "Odložené 1",
+          "role": "button"
+        },
+        {
+          "name": "Odeslané",
+          "role": "button"
+        },
+        {
+          "name": "Koncepty 1",
+          "role": "button"
+        },
+        {
+          "name": "Všechny zprávy",
+          "role": "button"
+        },
+        {
+          "name": "Spam 1",
+          "role": "button"
+        },
+        {
+          "name": "Koš",
+          "role": "button"
+        },
+        {
+          "name": "ŠTÍTKY",
+          "role": "InlineTextBox"
+        },
+        {
+          "name": null,
+          "role": "none"
+        },
+        {
+          "name": "Práce",
+          "role": "StaticText"
+        },
+        {
+          "name": null,
+          "role": "none"
+        },
+        {
+          "name": "Projekty",
+          "role": "StaticText"
+        },
+        {
+          "name": null,
+          "role": "none"
+        },
+        {
+          "name": "Finance",
+          "role": "StaticText"
+        },
+        {
+          "name": null,
+          "role": "none"
+        },
+        {
+          "name": "Osobní",
+          "role": "StaticText"
+        },
+        {
+          "name": "OPEN WORKSPACE",
+          "role": "InlineTextBox"
+        },
+        {
+          "name": null,
+          "role": "none"
+        },
+        {
+          "name": "Kalendář",
+          "role": "StaticText"
+        },
+        {
+          "name": null,
+          "role": "none"
+        },
+        {
+          "name": "Úkoly",
+          "role": "StaticText"
+        },
+        {
+          "name": null,
+          "role": "none"
+        },
+        {
+          "name": "Kontakty",
+          "role": "StaticText"
+        },
+        {
+          "name": null,
+          "role": "none"
+        },
+        {
+          "name": "Poznámky",
+          "role": "StaticText"
+        },
+        {
+          "name": "Využito ",
+          "role": "StaticText"
+        },
+        {
+          "name": "2,4",
+          "role": "StaticText"
+        },
+        {
+          "name": " GB z",
+          "role": "StaticText"
+        },
+        {
+          "name": " ",
+          "role": "StaticText"
+        },
+        {
+          "name": "15",
+          "role": "StaticText"
+        },
+        {
+          "name": " GB (",
+          "role": "StaticText"
+        },
+        {
+          "name": "16",
+          "role": "StaticText"
+        },
+        {
+          "name": " %)",
+          "role": "StaticText"
+        },
+        {
+          "name": "Vybrat vše",
+          "role": "LabelText"
+        },
+        {
+          "name": "Možnosti výběru",
+          "role": "button"
+        },
+        {
+          "name": "1–4 z 4",
+          "role": "InlineTextBox"
+        },
+        {
+          "name": "Rozložení podokna čtení",
+          "role": "button"
+        },
+        {
+          "name": "Kategorie doručené pošty",
+          "role": "tablist"
+        },
+        {
+          "name": "",
+          "role": "list"
+        },
+        {
+          "name": "Čeština",
+          "role": "InlineTextBox"
+        },
+        {
+          "name": "OpenMail",
+          "role": "InlineTextBox"
+        },
+        {
+          "name": "",
+          "role": "listitem"
+        },
+        {
+          "name": "",
+          "role": "listitem"
+        },
+        {
+          "name": "",
+          "role": "listitem"
+        },
+        {
+          "name": "OpenMail",
+          "role": "InlineTextBox"
+        },
+        {
+          "name": "Open Workspace",
+          "role": "InlineTextBox"
+        },
+        {
+          "name": "Hledat v poště a pracovním prostoru",
+          "role": "textbox"
+        },
+        {
+          "name": "Možnosti vyhledávání",
+          "role": "button"
+        },
+        {
+          "name": "DN",
+          "role": "InlineTextBox"
+        },
+        {
+          "name": "Nová zpráva",
+          "role": "InlineTextBox"
+        },
+        {
+          "name": null,
+          "role": "none"
+        },
+        {
+          "name": "Doručená pošta",
+          "role": "StaticText"
+        },
+        {
+          "name": null,
+          "role": "none"
+        },
+        {
+          "name": "3",
+          "role": "StaticText"
+        },
+        {
+          "name": null,
+          "role": "none"
+        },
+        {
+          "name": "S hvězdičkou",
+          "role": "StaticText"
+        },
+        {
+          "name": null,
+          "role": "none"
+        },
+        {
+          "name": "2",
+          "role": "StaticText"
+        },
+        {
+          "name": null,
+          "role": "none"
+        },
+        {
+          "name": "Odložené",
+          "role": "StaticText"
+        },
+        {
+          "name": null,
+          "role": "none"
+        },
+        {
+          "name": "1",
+          "role": "StaticText"
+        },
+        {
+          "name": null,
+          "role": "none"
+        },
+        {
+          "name": "Odeslané",
+          "role": "StaticText"
+        },
+        {
+          "name": null,
+          "role": "none"
+        },
+        {
+          "name": "Koncepty",
+          "role": "StaticText"
+        },
+        {
+          "name": null,
+          "role": "none"
+        },
+        {
+          "name": "1",
+          "role": "StaticText"
+        },
+        {
+          "name": null,
+          "role": "none"
+        },
+        {
+          "name": "Všechny zprávy",
+          "role": "StaticText"
+        },
+        {
+          "name": null,
+          "role": "none"
+        },
+        {
+          "name": "Spam",
+          "role": "StaticText"
+        },
+        {
+          "name": null,
+          "role": "none"
+        },
+        {
+          "name": "1",
+          "role": "StaticText"
+        },
+        {
+          "name": null,
+          "role": "none"
+        },
+        {
+          "name": "Koš",
+          "role": "StaticText"
+        },
+        {
+          "name": "Práce",
+          "role": "InlineTextBox"
+        },
+        {
+          "name": "Projekty",
+          "role": "InlineTextBox"
+        },
+        {
+          "name": "Finance",
+          "role": "InlineTextBox"
+        },
+        {
+          "name": "Osobní",
+          "role": "InlineTextBox"
+        },
+        {
+          "name": "Kalendář",
+          "role": "InlineTextBox"
+        },
+        {
+          "name": "Úkoly",
+          "role": "InlineTextBox"
+        },
+        {
+          "name": "Kontakty",
+          "role": "InlineTextBox"
+        },
+        {
+          "name": "Poznámky",
+          "role": "InlineTextBox"
+        },
+        {
+          "name": "Využito ",
+          "role": "InlineTextBox"
+        },
+        {
+          "name": "2,4",
+          "role": "InlineTextBox"
+        },
+        {
+          "name": " GB z",
+          "role": "InlineTextBox"
+        },
+        {
+          "name": " ",
+          "role": "InlineTextBox"
+        },
+        {
+          "name": "15",
+          "role": "InlineTextBox"
+        },
+        {
+          "name": " GB (",
+          "role": "InlineTextBox"
+        },
+        {
+          "name": "16",
+          "role": "InlineTextBox"
+        },
+        {
+          "name": " %)",
+          "role": "InlineTextBox"
+        },
+        {
+          "name": "Vybrat všechny zprávy",
+          "role": "checkbox"
+        },
+        {
+          "name": "Primární 3",
+          "role": "tab"
+        },
+        {
+          "name": "Sociální",
+          "role": "tab"
+        },
+        {
+          "name": "Promo akce",
+          "role": "tab"
+        },
+        {
+          "name": "Aktualizace",
+          "role": "tab"
+        },
+        {
+          "name": "",
+          "role": "listitem"
+        },
+        {
+          "name": "",
+          "role": "listitem"
+        },
+        {
+          "name": "",
+          "role": "listitem"
+        },
+        {
+          "name": "",
+          "role": "listitem"
+        },
+        {
+          "name": "Nápověda",
+          "role": "button"
+        },
+        {
+          "name": "Ochrana soukromí",
+          "role": "button"
+        },
+        {
+          "name": "Podmínky",
+          "role": "button"
+        },
+        {
+          "name": null,
+          "role": "none"
+        },
+        {
+          "name": "",
+          "role": "generic"
+        },
+        {
+          "name": "Doručená pošta",
+          "role": "InlineTextBox"
+        },
+        {
+          "name": "Doručená po",
+          "role": "InlineTextBox"
+        },
+        {
+          "name": "…",
+          "role": "InlineTextBox"
+        },
+        {
+          "name": "3",
+          "role": "InlineTextBox"
+        },
+        {
+          "name": "S hvězdičkou",
+          "role": "InlineTextBox"
+        },
+        {
+          "name": "2",
+          "role": "InlineTextBox"
+        },
+        {
+          "name": "Odložené",
+          "role": "InlineTextBox"
+        },
+        {
+          "name": "1",
+          "role": "InlineTextBox"
+        },
+        {
+          "name": "Odeslané",
+          "role": "InlineTextBox"
+        },
+        {
+          "name": "Koncepty",
+          "role": "InlineTextBox"
+        },
+        {
+          "name": "1",
+          "role": "InlineTextBox"
+        },
+        {
+          "name": "Všechny zprávy",
+          "role": "InlineTextBox"
+        },
+        {
+          "name": "Spam",
+          "role": "InlineTextBox"
+        },
+        {
+          "name": "1",
+          "role": "InlineTextBox"
+        },
+        {
+          "name": "Koš",
+          "role": "InlineTextBox"
+        },
+        {
+          "name": null,
+          "role": "none"
+        },
+        {
+          "name": "Primární",
+          "role": "StaticText"
+        },
+        {
+          "name": null,
+          "role": "none"
+        },
+        {
+          "name": "3",
+          "role": "StaticText"
+        },
+        {
+          "name": null,
+          "role": "none"
+        },
+        {
+          "name": "Sociální",
+          "role": "StaticText"
+        },
+        {
+          "name": null,
+          "role": "none"
+        },
+        {
+          "name": "Promo akce",
+          "role": "StaticText"
+        },
+        {
+          "name": null,
+          "role": "none"
+        },
+        {
+          "name": "Aktualizace",
+          "role": "StaticText"
+        },
+        {
+          "name": null,
+          "role": "none"
+        },
+        {
+          "name": "",
+          "role": "generic"
+        },
+        {
+          "name": "",
+          "role": "generic"
+        },
+        {
+          "name": null,
+          "role": "none"
+        },
+        {
+          "name": null,
+          "role": "none"
+        },
+        {
+          "name": "Přechod týmu na otevřený pracovní prostor — plán migrace",
+          "role": "StaticText"
+        },
+        {
+          "name": null,
+          "role": "none"
+        },
+        {
+          "name": "— ",
+          "role": "StaticText"
+        },
+        {
+          "name": "Super přehled! Přidal jsem ještě poznámku k vlastní doméně a DKIM podpisům. Klávesové zkratky jako \"c\" pro novou zprávu a \"/\" pro hledání nám ušetří hromadu času. Zítra v 10:00 můžeme projít prototyp.",
+          "role": "StaticText"
+        },
+        {
+          "name": null,
+          "role": "none"
+        },
+        {
+          "name": null,
+          "role": "none"
+        },
+        {
+          "name": "Práce",
+          "role": "StaticText"
+        },
+        {
+          "name": null,
+          "role": "none"
+        },
+        {
+          "name": "Projekty",
+          "role": "StaticText"
+        },
+        {
+          "name": "",
+          "role": "generic"
+        },
+        {
+          "name": null,
+          "role": "none"
+        },
+        {
+          "name": "",
+          "role": "generic"
+        },
+        {
+          "name": "",
+          "role": "generic"
+        },
+        {
+          "name": null,
+          "role": "none"
+        },
+        {
+          "name": null,
+          "role": "none"
+        },
+        {
+          "name": "Faktura č. 2026-0418 za hosting a doménu",
+          "role": "StaticText"
+        },
+        {
+          "name": null,
+          "role": "none"
+        },
+        {
+          "name": "— ",
+          "role": "StaticText"
+        },
+        {
+          "name": "Dobrý den, v příloze zasíláme vyúčtování za provoz mailserveru a zálohování za uplynulé období. Částka k úhradě: 690 Kč (včetně DPH) Datum splatnosti: 2026-12-19 Variabilní symbol: 20260418 Děkujeme, že využíváte otevřenou evropskou infrastrukturu.",
+          "role": "StaticText"
+        },
+        {
+          "name": null,
+          "role": "none"
+        },
+        {
+          "name": null,
+          "role": "none"
+        },
+        {
+          "name": "Finance",
+          "role": "StaticText"
+        },
+        {
+          "name": "",
+          "role": "generic"
+        },
+        {
+          "name": null,
+          "role": "none"
+        },
+        {
+          "name": "",
+          "role": "generic"
+        },
+        {
+          "name": "",
+          "role": "generic"
+        },
+        {
+          "name": null,
+          "role": "none"
+        },
+        {
+          "name": null,
+          "role": "none"
+        },
+        {
+          "name": "Re: Design sprint — nové ikony a klávesové zkratky",
+          "role": "StaticText"
+        },
+        {
+          "name": null,
+          "role": "none"
+        },
+        {
+          "name": "— ",
+          "role": "StaticText"
+        },
+        {
+          "name": "Ahoj Davide, nahrála jsem finální sadu barevných štítků a zkontrolovala kontrast pro světlý i tmavý režim. V mobilním zobrazení už nic nepřetéká do stran a spodní lišta umožňuje okamžitě přepnout mezi Poštou, Kalendářem a Úkoly. Dej vědět, jak se ti to zdá!",
+          "role": "StaticText"
+        },
+        {
+          "name": null,
+          "role": "none"
+        },
+        {
+          "name": null,
+          "role": "none"
+        },
+        {
+          "name": "Projekty",
+          "role": "StaticText"
+        },
+        {
+          "name": "",
+          "role": "generic"
+        },
+        {
+          "name": null,
+          "role": "none"
+        },
+        {
+          "name": "",
+          "role": "generic"
+        },
+        {
+          "name": "",
+          "role": "generic"
+        },
+        {
+          "name": null,
+          "role": "none"
+        },
+        {
+          "name": null,
+          "role": "none"
+        },
+        {
+          "name": "Víkendový výlet na Šumavu — odjezd v pátek?",
+          "role": "StaticText"
+        },
+        {
+          "name": null,
+          "role": "none"
+        },
+        {
+          "name": "— ",
+          "role": "StaticText"
+        },
+        {
+          "name": "Čau! Počasí na víkend vypadá parádně. Vyrážíme v pátek kolem 16:30 z Prahy, vezmu termosku a mapu tras kolem Modravy. Stíháš se přidat? Napiš, ať rezervujeme chatu pro všechny.",
+          "role": "StaticText"
+        },
+        {
+          "name": null,
+          "role": "none"
+        },
+        {
+          "name": null,
+          "role": "none"
+        },
+        {
+          "name": "Osobní",
+          "role": "StaticText"
+        },
+        {
+          "name": "",
+          "role": "generic"
+        },
+        {
+          "name": "Nápověda",
+          "role": "StaticText"
+        },
+        {
+          "name": "Ochrana soukromí",
+          "role": "StaticText"
+        },
+        {
+          "name": "Podmínky",
+          "role": "StaticText"
+        },
+        {
+          "name": "Primární",
+          "role": "InlineTextBox"
+        },
+        {
+          "name": "3",
+          "role": "InlineTextBox"
+        },
+        {
+          "name": "Sociální",
+          "role": "InlineTextBox"
+        },
+        {
+          "name": "Promo akce",
+          "role": "InlineTextBox"
+        },
+        {
+          "name": "Aktualizace",
+          "role": "InlineTextBox"
+        },
+        {
+          "name": "Vybrat konverzaci Přechod týmu na otevřený pracovní prostor — plán migrace",
+          "role": "checkbox"
+        },
+        {
+          "name": "Odebrat hvězdičku",
+          "role": "button"
+        },
+        {
+          "name": "Marek Procházka",
+          "role": "StaticText"
+        },
+        {
+          "name": "2",
+          "role": "StaticText"
+        },
+        {
+          "name": "Přechod týmu na otevřený pracovní prostor — plán migrace",
+          "role": "InlineTextBox"
+        },
+        {
+          "name": "— ",
+          "role": "InlineTextBox"
+        },
+        {
+          "name": "Super přehled! Přidal jsem ještě poznámku k vlastní doméně a DKIM podpisům. Klávesové zkratky jako \"c\" pro novou zprávu a \"/\" pro hledání nám ušetří hromadu času. Zítra v 10:00 můžeme projít prototyp.",
+          "role": "InlineTextBox"
+        },
+        {
+          "name": "Super přehled! Přidal jsem ještě poznámku k vlastní doméně a DKIM pod",
+          "role": "InlineTextBox"
+        },
+        {
+          "name": "…",
+          "role": "InlineTextBox"
+        },
+        {
+          "name": "Práce",
+          "role": "InlineTextBox"
+        },
+        {
+          "name": "Projekty",
+          "role": "InlineTextBox"
+        },
+        {
+          "name": "Obsahuje přílohu",
+          "role": "image"
+        },
+        {
+          "name": null,
+          "role": "none"
+        },
+        {
+          "name": "13:40",
+          "role": "StaticText"
+        },
+        {
+          "name": "Vybrat konverzaci Faktura č. 2026-0418 za hosting a doménu",
+          "role": "checkbox"
+        },
+        {
+          "name": "Přidat hvězdičku",
+          "role": "button"
+        },
+        {
+          "name": "Fakturace CloudNord",
+          "role": "StaticText"
+        },
+        {
+          "name": "Faktura č. 2026-0418 za hosting a doménu",
+          "role": "InlineTextBox"
+        },
+        {
+          "name": "— ",
+          "role": "InlineTextBox"
+        },
+        {
+          "name": "Dobrý den, v příloze zasíláme vyúčtování za provoz mailserveru a zálohování za uplynulé období. Částka k úhradě: 690 Kč (včetně DPH) Datum splatnosti: 2026-12-19 Variabilní symbol: 20260418 Děkujeme, že využíváte otevřenou evropskou infrastrukturu.",
+          "role": "InlineTextBox"
+        },
+        {
+          "name": "Dobrý den, v příloze zasíláme vyúčtování za provoz mailserveru a záloho",
+          "role": "InlineTextBox"
+        },
+        {
+          "name": "…",
+          "role": "InlineTextBox"
+        },
+        {
+          "name": "Finance",
+          "role": "InlineTextBox"
+        },
+        {
+          "name": "Obsahuje přílohu",
+          "role": "image"
+        },
+        {
+          "name": null,
+          "role": "none"
+        },
+        {
+          "name": "11:58",
+          "role": "StaticText"
+        },
+        {
+          "name": "Vybrat konverzaci Re: Design sprint — nové ikony a klávesové zkratky",
+          "role": "checkbox"
+        },
+        {
+          "name": "Odebrat hvězdičku",
+          "role": "button"
+        },
+        {
+          "name": "Tereza Králová",
+          "role": "StaticText"
+        },
+        {
+          "name": "Re: Design sprint — nové ikony a klávesové zkratky",
+          "role": "InlineTextBox"
+        },
+        {
+          "name": "— ",
+          "role": "InlineTextBox"
+        },
+        {
+          "name": "Ahoj Davide, nahrála jsem finální sadu barevných štítků a zkontrolovala kontrast pro světlý i tmavý režim. V mobilním zobrazení už nic nepřetéká do stran a spodní lišta umožňuje okamžitě přepnout mezi Poštou, Kalendářem a Úkoly. Dej vědět, jak se ti to zdá!",
+          "role": "InlineTextBox"
+        },
+        {
+          "name": "Ahoj Davide, nahrála jsem finální sadu barevných štítků a zkontrolovala k",
+          "role": "InlineTextBox"
+        },
+        {
+          "name": "…",
+          "role": "InlineTextBox"
+        },
+        {
+          "name": "Projekty",
+          "role": "InlineTextBox"
+        },
+        {
+          "name": "Obsahuje přílohu",
+          "role": "image"
+        },
+        {
+          "name": null,
+          "role": "none"
+        },
+        {
+          "name": "07:34",
+          "role": "StaticText"
+        },
+        {
+          "name": "Vybrat konverzaci Víkendový výlet na Šumavu — odjezd v pátek?",
+          "role": "checkbox"
+        },
+        {
+          "name": "Přidat hvězdičku",
+          "role": "button"
+        },
+        {
+          "name": "Jakub Horák",
+          "role": "StaticText"
+        },
+        {
+          "name": "Víkendový výlet na Šumavu — odjezd v pátek?",
+          "role": "InlineTextBox"
+        },
+        {
+          "name": "— ",
+          "role": "InlineTextBox"
+        },
+        {
+          "name": "Čau! Počasí na víkend vypadá parádně. Vyrážíme v pátek kolem 16:30 z Prahy, vezmu termosku a mapu tras kolem Modravy. Stíháš se přidat? Napiš, ať rezervujeme chatu pro všechny.",
+          "role": "InlineTextBox"
+        },
+        {
+          "name": "Čau! Počasí na víkend vypadá parádně. Vyrážíme v pátek kolem 16:30 z ",
+          "role": "InlineTextBox"
+        },
+        {
+          "name": "…",
+          "role": "InlineTextBox"
+        },
+        {
+          "name": "Osobní",
+          "role": "InlineTextBox"
+        },
+        {
+          "name": null,
+          "role": "none"
+        },
+        {
+          "name": "03:04",
+          "role": "StaticText"
+        },
+        {
+          "name": "Nápověda",
+          "role": "InlineTextBox"
+        },
+        {
+          "name": "Ochrana soukromí",
+          "role": "InlineTextBox"
+        },
+        {
+          "name": "Podmínky",
+          "role": "InlineTextBox"
+        },
+        {
+          "name": "Marek Procházka",
+          "role": "InlineTextBox"
+        },
+        {
+          "name": "2",
+          "role": "InlineTextBox"
+        },
+        {
+          "name": "13:40",
+          "role": "InlineTextBox"
+        },
+        {
+          "name": "Fakturace CloudNord",
+          "role": "InlineTextBox"
+        },
+        {
+          "name": "11:58",
+          "role": "InlineTextBox"
+        },
+        {
+          "name": "Tereza Králová",
+          "role": "InlineTextBox"
+        },
+        {
+          "name": "07:34",
+          "role": "InlineTextBox"
+        },
+        {
+          "name": "Jakub Horák",
+          "role": "InlineTextBox"
+        },
+        {
+          "name": "03:04",
+          "role": "InlineTextBox"
+        }
+      ]
+    },
+    "console": {
+      "count": 0,
+      "entries": [],
+      "has_text": true
+    },
+    "dialogs": [],
+    "dom": {
+      "attribute_names": [
+        "alt",
+        "aria-hidden",
+        "aria-label",
+        "aria-selected",
+        "charset",
+        "class",
+        "content",
+        "crossorigin",
+        "cx",
+        "cy",
+        "d",
+        "data-theme",
+        "fill",
+        "height",
+        "href",
+        "id",
+        "lang",
+        "name",
+        "placeholder",
+        "points",
+        "r",
+        "rel",
+        "required",
+        "role",
+        "rx",
+        "src",
+        "stroke",
+        "stroke-linecap",
+        "stroke-linejoin",
+        "stroke-width",
+        "style",
+        "tabindex",
+        "title",
+        "type",
+        "value",
+        "viewbox",
+        "width",
+        "x",
+        "x1",
+        "x2",
+        "xmlns",
+        "y",
+        "y1",
+        "y2"
+      ],
+      "elements_by_name": {
+        "aside": 2,
+        "body": 1,
+        "button": 82,
+        "circle": 16,
+        "div": 78,
+        "footer": 1,
+        "form": 1,
+        "h2": 1,
+        "head": 1,
+        "header": 1,
+        "html": 1,
+        "img": 1,
+        "input": 8,
+        "label": 1,
+        "li": 3,
+        "line": 25,
+        "link": 2,
+        "main": 1,
+        "meta": 3,
+        "nav": 3,
+        "option": 2,
+        "path": 141,
+        "polyline": 7,
+        "rect": 16,
+        "script": 1,
+        "section": 1,
+        "select": 1,
+        "span": 68,
+        "svg": 75,
+        "title": 1,
+        "ul": 1
+      },
+      "text_nodes": 99,
+      "total_nodes": 647,
+      "truncated": false
+    },
+    "dropped_events": 0,
+    "frame_origins": [
+      "http://127.0.0.1:11243"
+    ],
+    "network": {
+      "request_count": 0,
+      "requests": []
+    },
+    "origin": "http://127.0.0.1:11243/",
+    "resources": [
+      {
+        "mime_type": "text/javascript",
+        "type": "Script",
+        "url": "http://127.0.0.1:11243/assets/index-BqakdoWb.js"
+      },
+      {
+        "mime_type": "image/svg+xml",
+        "type": "Image",
+        "url": "data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSIxNiIgaGVpZ2h0PSIxNSIgdmlld0JveD0iMCAwIDI0IDI0Ij48cGF0aCBmaWxsPSJXaW5kb3dUZXh0IiBkPSJNMjAgM2gtMVYxaC0ydjJIN1YxSDV2Mkg0Yy0xLjEgMC0yIC45LTIgMnYxNmMwIDEuMS45IDIgMiAyaDE2YzEuMSAwIDItLjkgMi0yVjVjMC0xLjEtLjktMi0yLTJ6bTAgMThINFY4aDE2djEzeiIvPjxwYXRoIGZpbGw9Im5vbmUiIGQ9Ik0wIDBoMjR2MjRIMHoiLz48L3N2Zz4="
+      },
+      {
+        "mime_type": "image/svg+xml",
+        "type": "Image",
+        "url": "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%231a73e8'/%3E%3Cpath d='M7 11l9 6 9-6M7 11v10a2 2 0 002 2h14a2 2 0 002-2V11a2 2 0 00-2-2H9a2 2 0 00-2 2z' fill='none' stroke='%23ffffff' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E"
+      },
+      {
+        "mime_type": "text/css",
+        "type": "Stylesheet",
+        "url": "http://127.0.0.1:11243/assets/index-DIH9qSH3.css"
+      }
+    ],
+    "scripts": [
+      {
+        "length": 345083,
+        "source_map_url": null,
+        "url": "http://127.0.0.1:11243/assets/index-BqakdoWb.js"
+      }
+    ],
+    "scripts_truncated": false,
+    "secret_redactions": 0,
+    "storage_keys": null,
+    "watch_ms": 250,
+    "websockets": null
+  },
+  "summary": "Inspected http://127.0.0.1:11243/: 1 script(s), 0 request outline(s), 1 frame origin(s).",
+  "confidence": "observed",
+  "authority": "earlier-record",
+  "environment": {
+    "clean_room": false,
+    "engine": "cdp",
+    "engine_version": "1.3",
+    "host": "windows-x86_64"
+  },
+  "limitations": [
+    {
+      "code": "passive_snapshot",
+      "message": "A passive observation of one moment in a live page; it shows what happened during the window, not everything the page can do."
+    },
+    {
+      "code": "values_not_kept",
+      "message": "Cookies, authorization headers and storage values are never kept; JSON bodies are reduced to outlines and declared secrets are redacted."
+    }
+  ],
+  "coverage": {
+    "status": "partial"
+  },
+  "locations": [
+    {
+      "kind": "url",
+      "value": "http://127.0.0.1:11243/"
+    }
+  ],
+  "links": []
+}

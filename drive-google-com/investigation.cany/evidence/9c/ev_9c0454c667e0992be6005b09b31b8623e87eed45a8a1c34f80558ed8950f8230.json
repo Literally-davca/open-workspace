@@ -1,0 +1,186 @@
+{
+  "id": "ev_9c0454c667e0992be6005b09b31b8623e87eed45a8a1c34f80558ed8950f8230",
+  "subject": {
+    "kind": "website",
+    "name": "https://accounts.google.com/v3/signin/identifier?continue=https://drive.google.com/drive/u/0/my-drive&followup=https://drive.google.com/drive/u/0/my-drive&osid=1&passive=1209600&service=wise&flowName=WebLiteSignIn&flowEntry=ServiceLogin&dsh=S-365432978:1797334936391550"
+  },
+  "operation": "web_page_watch",
+  "params": {
+    "endpoint": "http://127.0.0.1:37197",
+    "sensitive_value_declarations": 0
+  },
+  "result": {
+    "accessibility": null,
+    "console": {
+      "count": 3,
+      "entries": [
+        {
+          "level": "verbose",
+          "source": "recommendation"
+        },
+        {
+          "level": "warning",
+          "source": "rendering"
+        },
+        {
+          "level": "warning",
+          "source": "rendering"
+        }
+      ],
+      "has_text": false
+    },
+    "dialogs": [],
+    "dom": {
+      "attribute_names": [
+        "action",
+        "alt",
+        "aria-hidden",
+        "aria-label",
+        "aria-live",
+        "autocapitalize",
+        "autocomplete",
+        "autofocus",
+        "c-wiz",
+        "class",
+        "content",
+        "data-allow-sign-up-types",
+        "data-href",
+        "data-language-selector-select",
+        "data-locale",
+        "data-node-index",
+        "data-p",
+        "data-view-id",
+        "dir",
+        "height",
+        "href",
+        "id",
+        "jsdata",
+        "jsmodel",
+        "jsname",
+        "jsrenderer",
+        "jsshadow",
+        "jsslot",
+        "lang",
+        "method",
+        "name",
+        "nonce",
+        "novalidate",
+        "program-data",
+        "rel",
+        "selected",
+        "spellcheck",
+        "src",
+        "style",
+        "tabindex",
+        "target",
+        "type",
+        "value",
+        "width"
+      ],
+      "elements_by_name": {
+        "a": 6,
+        "base": 1,
+        "body": 2,
+        "button": 1,
+        "c-data": 3,
+        "c-wiz": 3,
+        "div": 32,
+        "footer": 1,
+        "form": 2,
+        "h1": 1,
+        "head": 2,
+        "html": 2,
+        "iframe": 1,
+        "img": 1,
+        "input": 8,
+        "label": 1,
+        "li": 3,
+        "link": 1,
+        "meta": 4,
+        "noscript": 1,
+        "option": 83,
+        "p": 4,
+        "script": 7,
+        "section": 1,
+        "select": 1,
+        "span": 6,
+        "style": 1,
+        "title": 1,
+        "ul": 1
+      },
+      "text_nodes": 104,
+      "total_nodes": 289,
+      "truncated": false
+    },
+    "dropped_events": 0,
+    "frame_origins": [
+      "https://accounts.google.com"
+    ],
+    "network": {
+      "request_count": 0,
+      "requests": []
+    },
+    "origin": "https://accounts.google.com/v3/signin/identifier?continue=https://drive.google.com/drive/u/0/my-drive&followup=https://drive.google.com/drive/u/0/my-drive&osid=1&passive=1209600&service=wise&flowName=WebLiteSignIn&flowEntry=ServiceLogin&dsh=S-365432978:1797334936391550",
+    "resources": [
+      {
+        "mime_type": "text/plain",
+        "type": "Image",
+        "url": "https://accounts.google.com/generate_204?A1X4Tw"
+      },
+      {
+        "mime_type": "image/svg+xml",
+        "type": "Image",
+        "url": "data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSIyNCIgaGVpZ2h0PSIyNCIgZmlsbD0iIzQ1NWE2NCIgdmlld0JveD0iMCAwIDI0IDI0Ij48cGF0aCBmaWxsPSJub25lIiBkPSJNMCAwaDI0djI0SDB6Ii8+PHBhdGggZD0ibTcgMTAgNSA1IDUtNXoiLz48L3N2Zz4="
+      },
+      {
+        "mime_type": "image/png",
+        "type": "Image",
+        "url": "https://ssl.gstatic.com/images/branding/googlelogo/2x/googlelogo_color_74x24dp.png"
+      }
+    ],
+    "scripts": [
+      {
+        "length": 67769,
+        "source_map_url": "data:application/json;charset=utf-8;base64,eyJ2ZXJzaW9uIjogMywic291cmNlcyI6WyIiXSwic291cmNlc0NvbnRlbnQiOlsiICJdLCJuYW1lcyI6WyJjbG9zdXJlRHluYW1pY0J1dHRvbiJdLCJtYXBwaW5ncyI6IkFBQUE7QUFBQTtBQUFBO0FBQUE7QUFBQTtBQUFBO0FBQUEifQ==",
+        "url": "https://accounts.google.com/v3/signin/identifier?continue=https://drive.google.com/drive/u/0/my-drive&followup=https://drive.google.com/drive/u/0/my-drive&osid=1&passive=1209600&service=wise&flowName=WebLiteSignIn&flowEntry=ServiceLogin&dsh=S-365432978:1797334936391550"
+      }
+    ],
+    "scripts_truncated": false,
+    "secret_redactions": 0,
+    "storage_keys": null,
+    "watch_ms": 10000,
+    "websockets": {
+      "connections": [],
+      "frames": []
+    }
+  },
+  "summary": "Watched https://accounts.google.com/v3/signin/identifier?continue=https://drive.google.com/drive/u/0/my-drive&followup=https://drive.google.com/drive/u/0/my-drive&osid=1&passive=1209600&service=wise&flowName=WebLiteSignIn&flowEntry=ServiceLogin&dsh=S-365432978:1797334936391550 for 10000ms: 0 request outline(s), 3 console entr(y/ies).",
+  "confidence": "observed",
+  "authority": "earlier-record",
+  "environment": {
+    "clean_room": false,
+    "engine": "cdp",
+    "engine_version": "1.3",
+    "host": "windows-x86_64"
+  },
+  "limitations": [
+    {
+      "code": "passive_snapshot",
+      "message": "A passive observation of one moment in a live page; it shows what happened during the window, not everything the page can do."
+    },
+    {
+      "code": "values_not_kept",
+      "message": "Cookies, authorization headers and storage values are never kept; JSON bodies are reduced to outlines and declared secrets are redacted."
+    }
+  ],
+  "coverage": {
+    "status": "partial"
+  },
+  "locations": [
+    {
+      "kind": "url",
+      "value": "https://accounts.google.com/v3/signin/identifier?continue=https://drive.google.com/drive/u/0/my-drive&followup=https://drive.google.com/drive/u/0/my-drive&osid=1&passive=1209600&service=wise&flowName=WebLiteSignIn&flowEntry=ServiceLogin&dsh=S-365432978:1797334936391550"
+    }
+  ],
+  "links": []
+}

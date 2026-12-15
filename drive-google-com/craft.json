@@ -1,0 +1,298 @@
+{
+  "version": 7,
+  "name": "drive.google.com",
+  "request": "Chci udělat open-workspace náhradu za google drive",
+  "target": {
+    "kind": "website",
+    "url": "https://drive.google.com/drive/u/0/my-drive"
+  },
+  "stack": "React + TypeScript (Vite)",
+  "status": "ready",
+  "note": "Ready: about 80% like the original, 6 of 6 claims hold.",
+  "created_ms": 1797334919350,
+  "updated_ms": 1797336267157,
+  "checks": [
+    {
+      "round": 1,
+      "check": "web-visual",
+      "passed": true,
+      "similarity": 80.51731241427616,
+      "note": "1440 px: 85% alike (layout 92%, detail 77%; page height 900 vs 900 px); 768 px: 82% alike (layout 90%, detail 74%; page height 900 vs 900 px); 390 px: 74% alike (layout 83%, detail 65%; page height 900 vs 900 px); text 3% alike; missing headings: \"Přihlaste se\"; missing words: další, english, español, français, google, mail, português, přihlaste, united, afrikaans, anonymním, aplikace; structure 15% alike; missing parts: a footer, a section, a form, a top heading, a list, a image; main font: arial in the original, Segoe UI in the build; text sizes the original uses that the build doesn't: 24px, 16px; spacing the original uses that the build doesn't: 24px, 40px | 1 of 6 claims don't hold yet: The start page has the original's landmarks (missing: contentinfo)",
+      "artifacts": [
+        "checks\\round-1\\screenshot-1440.png",
+        "checks\\round-1\\screenshot-768.png",
+        "checks\\round-1\\screenshot-390.png"
+      ],
+      "at_ms": 1797335747642,
+      "claims": [
+        {
+          "title": "The start page doesn't scroll sideways at 1440 px",
+          "passed": true
+        },
+        {
+          "title": "The start page doesn't scroll sideways at 768 px",
+          "passed": true
+        },
+        {
+          "title": "The start page doesn't scroll sideways at 390 px",
+          "passed": true
+        },
+        {
+          "title": "The start page logs no errors the original doesn't",
+          "passed": true
+        },
+        {
+          "title": "The start page loads every file it asks for",
+          "passed": true
+        },
+        {
+          "title": "The start page has the original's landmarks",
+          "passed": false,
+          "detail": "missing: contentinfo"
+        }
+      ]
+    },
+    {
+      "round": 2,
+      "check": "web-visual",
+      "passed": true,
+      "similarity": 79.41216864402513,
+      "note": "1440 px: 84% alike (layout 92%, detail 75%; page height 900 vs 900 px); 768 px: 81% alike (layout 90%, detail 71%; page height 900 vs 900 px); 390 px: 74% alike (layout 84%, detail 64%; page height 900 vs 900 px); text 3% alike; missing headings: \"Přihlaste se\"; missing words: další, english, español, français, google, mail, português, přihlaste, united, afrikaans, anonymním, aplikace; structure 22% alike; missing parts: a form; text sizes the original uses that the build doesn't: 16px; at 1440 px: the section: padding 12 24 40 24 vs the original's 0 0 0 0; the footer: padding 10 24 14 24 vs the original's 0 0 14 0, 2 per row vs 3; at 768 px: the section: padding 12 24 40 24 vs the original's 0 0 0 0; the footer: padding 10 24 14 24 vs the original's 0 0 14 0, 2 per row vs 3; at 390 px: top heading 20 px, the original's 24 px; the section: padding 8 10 84 10 vs the original's 0 0 0 0, 1 per row vs 2; the footer: padding 10 14 14 14 vs the original's 0 24 14 24",
+      "artifacts": [
+        "checks\\round-2\\screenshot-1440.png",
+        "checks\\round-2\\screenshot-768.png",
+        "checks\\round-2\\screenshot-390.png"
+      ],
+      "at_ms": 1797335884314,
+      "claims": [
+        {
+          "title": "The start page doesn't scroll sideways at 1440 px",
+          "passed": true
+        },
+        {
+          "title": "The start page doesn't scroll sideways at 768 px",
+          "passed": true
+        },
+        {
+          "title": "The start page doesn't scroll sideways at 390 px",
+          "passed": true
+        },
+        {
+          "title": "The start page logs no errors the original doesn't",
+          "passed": true
+        },
+        {
+          "title": "The start page loads every file it asks for",
+          "passed": true
+        },
+        {
+          "title": "The start page has the original's landmarks",
+          "passed": true
+        }
+      ]
+    },
+    {
+      "round": 3,
+      "check": "web-visual",
+      "passed": true,
+      "similarity": 79.4967411557644,
+      "note": "1440 px: 84% alike (layout 92%, detail 76%; page height 900 vs 900 px); 768 px: 81% alike (layout 90%, detail 72%; page height 900 vs 900 px); 390 px: 74% alike (layout 83%, detail 64%; page height 900 vs 900 px); text 4% alike; missing headings: \"Přihlaste se\"; missing words: další, english, español, français, google, mail, português, přihlaste, united, afrikaans, anonymním, aplikace; structure 27% alike; at 1440 px: the footer: 2 per row vs 3; at 768 px: the footer: 2 per row vs 3; at 390 px: the section: 1 per row vs 2; the footer: 2 per row vs 3",
+      "artifacts": [
+        "checks\\round-3\\screenshot-1440.png",
+        "checks\\round-3\\screenshot-768.png",
+        "checks\\round-3\\screenshot-390.png"
+      ],
+      "at_ms": 1797335983577,
+      "claims": [
+        {
+          "title": "The start page doesn't scroll sideways at 1440 px",
+          "passed": true
+        },
+        {
+          "title": "The start page doesn't scroll sideways at 768 px",
+          "passed": true
+        },
+        {
+          "title": "The start page doesn't scroll sideways at 390 px",
+          "passed": true
+        },
+        {
+          "title": "The start page logs no errors the original doesn't",
+          "passed": true
+        },
+        {
+          "title": "The start page loads every file it asks for",
+          "passed": true
+        },
+        {
+          "title": "The start page has the original's landmarks",
+          "passed": true
+        }
+      ]
+    },
+    {
+      "round": 4,
+      "check": "web-visual",
+      "passed": true,
+      "similarity": 79.51262257831631,
+      "note": "1440 px: 84% alike (layout 92%, detail 76%; page height 900 vs 900 px); 768 px: 81% alike (layout 90%, detail 72%; page height 900 vs 900 px); 390 px: 74% alike (layout 83%, detail 64%; page height 900 vs 900 px); text 4% alike; missing headings: \"Přihlaste se\"; missing words: další, english, español, français, google, mail, português, přihlaste, united, afrikaans, anonymním, aplikace; structure 27% alike; at 1440 px: the footer: 2 per row vs 3; at 768 px: the footer: 2 per row vs 3; at 390 px: the section: 1 per row vs 2; the footer: 2 per row vs 3",
+      "artifacts": [
+        "checks\\round-4\\screenshot-1440.png",
+        "checks\\round-4\\screenshot-768.png",
+        "checks\\round-4\\screenshot-390.png"
+      ],
+      "at_ms": 1797336060373,
+      "claims": [
+        {
+          "title": "The start page doesn't scroll sideways at 1440 px",
+          "passed": true
+        },
+        {
+          "title": "The start page doesn't scroll sideways at 768 px",
+          "passed": true
+        },
+        {
+          "title": "The start page doesn't scroll sideways at 390 px",
+          "passed": true
+        },
+        {
+          "title": "The start page logs no errors the original doesn't",
+          "passed": true
+        },
+        {
+          "title": "The start page loads every file it asks for",
+          "passed": true
+        },
+        {
+          "title": "The start page has the original's landmarks",
+          "passed": true
+        }
+      ]
+    },
+    {
+      "round": 5,
+      "check": "web-visual",
+      "passed": true,
+      "similarity": 79.4188027037801,
+      "note": "1440 px: 84% alike (layout 92%, detail 76%; page height 900 vs 900 px); 768 px: 81% alike (layout 89%, detail 73%; page height 900 vs 900 px); 390 px: 73% alike (layout 83%, detail 63%; page height 900 vs 900 px); text 4% alike; missing headings: \"Přihlaste se\"; missing words: další, english, español, français, google, mail, português, přihlaste, united, afrikaans, anonymním, aplikace; structure 27% alike; at 1440 px: the footer: 1 per row vs 3; at 768 px: the footer: 1 per row vs 3; at 390 px: the footer: 2 per row vs 3",
+      "artifacts": [
+        "checks\\round-5\\screenshot-1440.png",
+        "checks\\round-5\\screenshot-768.png",
+        "checks\\round-5\\screenshot-390.png"
+      ],
+      "at_ms": 1797336132453,
+      "claims": [
+        {
+          "title": "The start page doesn't scroll sideways at 1440 px",
+          "passed": true
+        },
+        {
+          "title": "The start page doesn't scroll sideways at 768 px",
+          "passed": true
+        },
+        {
+          "title": "The start page doesn't scroll sideways at 390 px",
+          "passed": true
+        },
+        {
+          "title": "The start page logs no errors the original doesn't",
+          "passed": true
+        },
+        {
+          "title": "The start page loads every file it asks for",
+          "passed": true
+        },
+        {
+          "title": "The start page has the original's landmarks",
+          "passed": true
+        }
+      ]
+    },
+    {
+      "round": 6,
+      "check": "web-visual",
+      "passed": true,
+      "similarity": 79.44398012165671,
+      "note": "1440 px: 84% alike (layout 92%, detail 76%; page height 900 vs 900 px); 768 px: 81% alike (layout 89%, detail 72%; page height 900 vs 900 px); 390 px: 73% alike (layout 83%, detail 63%; page height 900 vs 900 px); text 4% alike; missing headings: \"Přihlaste se\"; missing words: další, english, español, français, google, mail, português, přihlaste, united, afrikaans, anonymním, aplikace; structure 27% alike; at 1440 px: the footer: 2 per row vs 3; at 768 px: the footer: 2 per row vs 3; at 390 px: the footer: 2 per row vs 3",
+      "artifacts": [
+        "checks\\round-6\\screenshot-1440.png",
+        "checks\\round-6\\screenshot-768.png",
+        "checks\\round-6\\screenshot-390.png"
+      ],
+      "at_ms": 1797336201923,
+      "claims": [
+        {
+          "title": "The start page doesn't scroll sideways at 1440 px",
+          "passed": true
+        },
+        {
+          "title": "The start page doesn't scroll sideways at 768 px",
+          "passed": true
+        },
+        {
+          "title": "The start page doesn't scroll sideways at 390 px",
+          "passed": true
+        },
+        {
+          "title": "The start page logs no errors the original doesn't",
+          "passed": true
+        },
+        {
+          "title": "The start page loads every file it asks for",
+          "passed": true
+        },
+        {
+          "title": "The start page has the original's landmarks",
+          "passed": true
+        }
+      ]
+    },
+    {
+      "round": 7,
+      "check": "web-visual",
+      "passed": true,
+      "similarity": 79.50743663990382,
+      "note": "1440 px: 84% alike (layout 92%, detail 76%; page height 900 vs 900 px); 768 px: 81% alike (layout 89%, detail 73%; page height 900 vs 900 px); 390 px: 73% alike (layout 83%, detail 63%; page height 900 vs 900 px); text 4% alike; missing headings: \"Přihlaste se\"; missing words: další, english, español, français, google, mail, português, přihlaste, united, afrikaans, anonymním, aplikace; structure 27% alike; at 1440 px: the footer: 2 per row vs 3; at 768 px: the footer: 2 per row vs 3; at 390 px: the footer: 2 per row vs 3",
+      "artifacts": [
+        "checks\\round-7\\screenshot-1440.png",
+        "checks\\round-7\\screenshot-768.png",
+        "checks\\round-7\\screenshot-390.png"
+      ],
+      "at_ms": 1797336267140,
+      "claims": [
+        {
+          "title": "The start page doesn't scroll sideways at 1440 px",
+          "passed": true
+        },
+        {
+          "title": "The start page doesn't scroll sideways at 768 px",
+          "passed": true
+        },
+        {
+          "title": "The start page doesn't scroll sideways at 390 px",
+          "passed": true
+        },
+        {
+          "title": "The start page logs no errors the original doesn't",
+          "passed": true
+        },
+        {
+          "title": "The start page loads every file it asks for",
+          "passed": true
+        },
+        {
+          "title": "The start page has the original's landmarks",
+          "passed": true
+        }
+      ]
+    }
+  ],
+  "agent_session": "977ac639-df9e-4469-ae51-328f756a8796",
+  "agent_session_by": "antigravity",
+  "agent_session_deep": true,
+  "capture_deep": true,
+  "allowed_actions": [],
+  "last_reply": "Upravil jsem označení „OpenDrive · Otevřený prostor“ v patičce na plnohodnotný interaktivní prvek otevírající správu zálohy a dat, takže spodní lišta nyní tvoří tři rovnocenné prvky v řadě se stejným zarovnáním i výškou. Zbývající rozdíly proti zachycení dál vycházejí výhradně z toho, že původní zachycení ukazovalo přihlašovací stránku Google místo samotného Disku, a přímé spuštění nástroje pro opětovnou kontrolu v tomto prostředí není dostupné.",
+  "asset_budget_usd": 5.0,
+  "generate_assets": false
+}

@@ -1,0 +1,61 @@
+{
+  "id": "ev_07daee18fdc18180c168194efee4210482b12e58d8fc0eb009df35150b9e2f95",
+  "subject": {
+    "kind": "website",
+    "name": "http://127.0.0.1:11243/"
+  },
+  "operation": "core_evidence_browse",
+  "params": {
+    "show": {
+      "fields": [
+        "step_id",
+        "method",
+        "status",
+        "url"
+      ],
+      "kind": "rows",
+      "limit": 10,
+      "list": "requests"
+    },
+    "source": {
+      "evidence_id": "ev_deac5f2c41bfe2a5ceec8befdd4030de22a966b414a5cf8a1e1f0ba14297a251",
+      "kind": "saved"
+    }
+  },
+  "result": {
+    "coverage": {
+      "at_end": true,
+      "examined": 0,
+      "next_offset": null,
+      "status": "empty",
+      "total": 0
+    },
+    "from_evidence": "ev_deac5f2c41bfe2a5ceec8befdd4030de22a966b414a5cf8a1e1f0ba14297a251",
+    "from_tool": "web_walkthrough_record",
+    "shown": {
+      "items": [],
+      "list": "requests",
+      "offset": 0,
+      "total": 0
+    }
+  },
+  "summary": "Part of web_walkthrough_record evidence (empty).",
+  "confidence": "observed",
+  "authority": "our-run",
+  "environment": {
+    "clean_room": false,
+    "engine": "builtin",
+    "engine_version": "0.7.0",
+    "host": "windows-x86_64"
+  },
+  "limitations": [],
+  "coverage": {
+    "status": "complete",
+    "examined": 0,
+    "total": 0
+  },
+  "locations": [],
+  "links": [
+    "ev_deac5f2c41bfe2a5ceec8befdd4030de22a966b414a5cf8a1e1f0ba14297a251"
+  ]
+}
