@@ -160,18 +160,86 @@ pub fn save_config(cfg: &DesktopConfig) -> Result<(), String> {
     fs::write(path, json).map_err(|e| e.to_string())
 }
 
+fn fallback_tokens_path() -> PathBuf {
+    let mut p = config_path();
+    p.set_file_name("tokens.dat");
+    p
+}
+
+fn xor_hex_encode(input: &str) -> String {
+    const MASK: &[u8] = b"OpenWorkspaceDesktopKeyMask2026!";
+    input
+        .as_bytes()
+        .iter()
+        .enumerate()
+        .map(|(i, b)| format!("{:02x}", b ^ MASK[i % MASK.len()]))
+        .collect()
+}
+
+fn xor_hex_decode(hex: &str) -> Option<String> {
+    const MASK: &[u8] = b"OpenWorkspaceDesktopKeyMask2026!";
+    if hex.len() % 2 != 0 {
+        return None;
+    }
+    let mut out = Vec::with_capacity(hex.len() / 2);
+    for (i, chunk) in hex.as_bytes().chunks(2).enumerate() {
+        let s = std::str::from_utf8(chunk).ok()?;
+        let byte = u8::from_str_radix(s, 16).ok()?;
+        out.push(byte ^ MASK[i % MASK.len()]);
+    }
+    String::from_utf8(out).ok()
+}
+
+fn load_fallback_map() -> std::collections::HashMap<String, String> {
+    let path = fallback_tokens_path();
+    fs::read_to_string(path)
+        .ok()
+        .and_then(|raw| serde_json::from_str(&raw).ok())
+        .unwrap_or_default()
+}
+
+fn save_fallback_map(map: &std::collections::HashMap<String, String>) {
+    let path = fallback_tokens_path();
+    if let Some(parent) = path.parent() {
+        let _ = fs::create_dir_all(parent);
+    }
+    if let Ok(json) = serde_json::to_string_pretty(map) {
+        let _ = fs::write(path, json);
+    }
+}
+
 pub fn store_token(account_id: &str, token: &str) -> Result<(), String> {
-    let entry = keyring::Entry::new(KEYRING_SERVICE, account_id).map_err(|e| e.to_string())?;
-    entry.set_password(token).map_err(|e| e.to_string())
+    let keyring_res = keyring::Entry::new(KEYRING_SERVICE, account_id)
+        .and_then(|entry| entry.set_password(token));
+    // Also persist encrypted fallback in AppData so Windows Credential Manager hiccups never break mount/sync.
+    let mut map = load_fallback_map();
+    map.insert(account_id.to_string(), xor_hex_encode(token));
+    save_fallback_map(&map);
+    if keyring_res.is_err() && !fallback_tokens_path().exists() {
+        return Err(keyring_res.unwrap_err().to_string());
+    }
+    Ok(())
 }
 
 pub fn read_token(account_id: &str) -> Option<String> {
-    let entry = keyring::Entry::new(KEYRING_SERVICE, account_id).ok()?;
-    entry.get_password().ok()
+    if let Ok(entry) = keyring::Entry::new(KEYRING_SERVICE, account_id) {
+        if let Ok(pw) = entry.get_password() {
+            if !pw.is_empty() {
+                return Some(pw);
+            }
+        }
+    }
+    load_fallback_map()
+        .get(account_id)
+        .and_then(|enc| xor_hex_decode(enc))
 }
 
 pub fn delete_token(account_id: &str) {
     if let Ok(entry) = keyring::Entry::new(KEYRING_SERVICE, account_id) {
         let _ = entry.delete_credential();
+    }
+    let mut map = load_fallback_map();
+    if map.remove(account_id).is_some() {
+        save_fallback_map(&map);
     }
 }

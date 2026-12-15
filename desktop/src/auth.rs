@@ -14,8 +14,10 @@ fn parse_query(query: &str) -> HashMap<String, String> {
     let mut map = HashMap::new();
     for pair in query.split('&') {
         if let Some((k, v)) = pair.split_once('=') {
-            let dk = urlencoding::decode(k).unwrap_or_else(|_| k.into()).into_owned();
-            let dv = urlencoding::decode(v).unwrap_or_else(|_| v.into()).into_owned();
+            let k_space = k.replace('+', " ");
+            let v_space = v.replace('+', " ");
+            let dk = urlencoding::decode(&k_space).unwrap_or_else(|_| k_space.into()).into_owned();
+            let dv = urlencoding::decode(&v_space).unwrap_or_else(|_| v_space.into()).into_owned();
             map.insert(dk, dv);
         }
     }

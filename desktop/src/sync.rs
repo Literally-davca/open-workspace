@@ -7,11 +7,19 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 #[derive(Debug, Clone)]
+pub struct SyncActivityEntry {
+    pub name: String,
+    pub size_label: String,
+    pub status: String,
+}
+
+#[derive(Debug, Clone)]
 pub struct SyncStatus {
     pub last_sync: String,
     pub synced_files: usize,
     pub conflicts: usize,
     pub detail: String,
+    pub recent_items: Vec<SyncActivityEntry>,
 }
 
 impl Default for SyncStatus {
@@ -21,7 +29,18 @@ impl Default for SyncStatus {
             synced_files: 0,
             conflicts: 0,
             detail: "Idle".to_string(),
+            recent_items: Vec::new(),
         }
+    }
+}
+
+fn fmt_size(bytes: u64) -> String {
+    if bytes < 1024 {
+        format!("{bytes} B")
+    } else if bytes < 1024 * 1024 {
+        format!("{:.1} KB", bytes as f64 / 1024.0)
+    } else {
+        format!("{:.1} MB", bytes as f64 / (1024.0 * 1024.0))
     }
 }
 
@@ -106,6 +125,7 @@ async fn sync_mirror(client: &Client, account: &AccountConfig) -> Result<SyncSta
     let payload: DriveListResponse = resp.json().await.map_err(|e| e.to_string())?;
     let mut synced = 0usize;
     let mut conflicts = 0usize;
+    let mut recent_items = Vec::new();
 
     for item in payload.items {
         if item.kind != "file" {
@@ -133,21 +153,36 @@ async fn sync_mirror(client: &Client, account: &AccountConfig) -> Result<SyncSta
             Err(_) => continue,
         };
 
+        let mut item_status = "Synced".to_string();
         if dest.exists() {
             if let Ok(local_bytes) = fs::read(&dest) {
                 if sha256_bytes(&local_bytes) == sha256_bytes(&remote_bytes) {
                     synced += 1;
+                    if recent_items.len() < 30 {
+                        recent_items.push(SyncActivityEntry {
+                            name: item.name,
+                            size_label: fmt_size(item.size.max(remote_bytes.len() as u64)),
+                            status: "Up to date".to_string(),
+                        });
+                    }
                     continue;
                 }
-                // Conflict policy: preserve both versions (never overwrite user edits silently)
                 let backup = conflict_path(&dest);
                 let _ = fs::write(&backup, &local_bytes);
                 conflicts += 1;
+                item_status = "Conflict preserved".to_string();
             }
         }
 
         if fs::write(&dest, &remote_bytes).is_ok() {
             synced += 1;
+            if recent_items.len() < 30 {
+                recent_items.push(SyncActivityEntry {
+                    name: item.name,
+                    size_label: fmt_size(item.size.max(remote_bytes.len() as u64)),
+                    status: item_status,
+                });
+            }
         }
     }
 
@@ -160,6 +195,7 @@ async fn sync_mirror(client: &Client, account: &AccountConfig) -> Result<SyncSta
         } else {
             format!("Up to date ({synced} files)")
         },
+        recent_items,
     })
 }
 
