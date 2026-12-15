@@ -10,10 +10,9 @@ permissions:
 
 jobs:
   checks:
-    # Update Mailflare copies .github/workflows into every installation
-    # repository; this keeps the checks from running (and using Actions
-    # minutes) there.
-    if: github.repository == 'coworkinc/mailflare'
+    # Update copies .github/workflows into every installation repository;
+    # this keeps the checks from running (and using Actions minutes) there.
+    if: github.repository == 'Literally-davca/open-workspace'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7

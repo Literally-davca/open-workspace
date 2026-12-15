@@ -43,7 +43,7 @@ export function readApps() {
 const sqlFiles = (dir) => readdirSync(join(root, "drizzle", dir)).filter((name) => name.endsWith(".sql")).sort();
 
 /** Statements of a migration file, the way every runner splits them. */
-export const splitStatements = (text) => text.split(BREAK).map((part) => part.trim()).filter(Boolean);
+export const splitStatements = (text) => text.split(BREAK).map((part) => part.trim()).filter((part) => part && part.split(/\r?\n/).some((line) => line.trim() && !line.trim().startsWith("--")));
 
 /* ---------- SQLite ---------- */
 

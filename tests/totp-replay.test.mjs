@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import { readdirSync, readFileSync, statSync } from "node:fs";
-import { join } from "node:path";
+import { join, relative } from "node:path";
 import test from "node:test";
+import { fileURLToPath } from "node:url";
 import { loadApp } from "./helpers/real-db.mjs";
 
 const { app, newDatabase } = await loadApp("totp-replay", `
@@ -14,6 +15,7 @@ const SECRET = "JBSWY3DPEHPK3PXP";
 const T0 = 1_800_000_030_000; // start of a 30 s step
 const seed = `INSERT INTO users (id, email, password_hash, name, role, totp_secret, totp_enabled, created_at) VALUES ('u1', 'u1@example.com', 'hash', 'U', 'user', '${SECRET}', 1, 1);`;
 const user = { id: "u1", totpSecret: SECRET, totpEnabled: true };
+const srcDir = fileURLToPath(new URL("../src", import.meta.url));
 const at = (t, ms) => t.mock.method(Date, "now", () => ms);
 const code = (ms) => app.totp(SECRET, ms);
 
@@ -82,6 +84,6 @@ test("no route verifies a TOTP code without recording its step", () => {
 			else if (/\.tsx?$/.test(name) && /\b(verifyTotp|matchTotpStep)\(/.test(readFileSync(path, "utf8"))) hits.push(path);
 		}
 	};
-	walk(new URL("../src", import.meta.url).pathname);
-	assert.deepEqual(hits.map((p) => p.split("/src/")[1]), ["lib/auth/mfa.ts", "lib/auth/totp.ts"]);
+	walk(srcDir);
+	assert.deepEqual(hits.map((p) => relative(srcDir, p).replaceAll("\\", "/")), ["lib/auth/mfa.ts", "lib/auth/totp.ts"]);
 });

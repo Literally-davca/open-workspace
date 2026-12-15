@@ -119,6 +119,10 @@ test("skipDns skips the zone lookup even when a Cloudflare token is configured",
 
 test("first-run setup domain plus register with skipDns records the domain as manually managed", async (t) => {
 	const f = await fixture(t);
+	f.database.db.exec(`
+		CREATE TABLE IF NOT EXISTS ep_workspace_modules (module_id TEXT PRIMARY KEY, enabled INTEGER NOT NULL DEFAULT 0, updated_at BIGINT NOT NULL);
+		INSERT OR REPLACE INTO ep_workspace_modules (module_id, enabled, updated_at) VALUES ('mail', 1, 1);
+	`);
 	const checked = await f.setupDomain({ hostname: "example.com", skipDns: true });
 	const checkedBody = await checked.json();
 	assert.equal(checked.status, 200, JSON.stringify(checkedBody));

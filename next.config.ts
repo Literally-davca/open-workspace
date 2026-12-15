@@ -1,4 +1,5 @@
 import type { NextConfig } from "next";
+
 import { getGuestCallHeaders, getSecurityHeaders, GUEST_CALL_PREFIX } from "./src/lib/security/headers";
 
 // This file ships in the Docker image next to headers.ts only, so it must not import anything else.
@@ -31,7 +32,7 @@ const nextConfig: NextConfig = {
 				? { "cloudflare:workers": "./server/runtime/cloudflare-workers-vercel.ts" }
 				: {},
 	},
-  allowedDevOrigins: ['mail.dev'],
+	allowedDevOrigins: ['mail.dev'],
 	// Page payloads hold no mail (pages fetch their own data), so one already fetched is reused and a click does not
 	// wait for the server again.
 	experimental: { serverActions: { bodySizeLimit: "100mb" }, staleTimes: { dynamic: 300, static: 300 } },
@@ -42,7 +43,7 @@ const nextConfig: NextConfig = {
     ignoreBuildErrors: true,
 	  },
 	// Native and server-only packages used by the self-hosted runtime; never bundle them.
-	serverExternalPackages: ["better-sqlite3", "nodemailer", "smtp-server", "ws"],
+	serverExternalPackages: ["better-sqlite3", "smtp-server", "ws"],
 	env: {
 		// Read by browser code: no WebSocket on Vercel, and large uploads go straight to object storage.
 		NEXT_PUBLIC_MAILFLARE_REALTIME: isVercel ? "poll" : "",

@@ -51,6 +51,8 @@ test("a recipient blocked by a reject rule is refused at RCPT TO and the others 
 		INSERT INTO users (id, email, password_hash, name, role, is_primary_admin, created_at) VALUES ('admin', 'owner@one.test', 'hash', 'Owner', 'admin', 1, 1);
 		INSERT INTO domains (id, user_id, hostname, zone_id, status, created_at) VALUES ('one', 'admin', 'one.test', 'z', 'active', 1);
 		INSERT INTO mailboxes (id, user_id, domain_id, local_part, created_at) VALUES ('me', 'admin', 'one', 'me', 1), ('blocked', 'admin', 'one', 'blocked', 1);
+		CREATE TABLE IF NOT EXISTS ep_workspace_modules (module_id TEXT PRIMARY KEY, enabled INTEGER NOT NULL DEFAULT 0, updated_at BIGINT NOT NULL);
+		INSERT OR REPLACE INTO ep_workspace_modules (module_id, enabled, updated_at) VALUES ('mail', 1, 1);
 		INSERT INTO routing_rules (id, user_id, domain_id, scope, pattern, action, match_field, match_operator, match_value, reject_reason, enabled, priority, created_at)
 			VALUES ('r', 'admin', 'one', 'domain', 'blocked@one.test', 'reject', 'recipient', 'exact', 'blocked@one.test', 'No mail for this address', 1, 10, 1);
 	`);

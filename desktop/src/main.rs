@@ -190,6 +190,30 @@ impl OpenWorkspaceDesktopApp {
         }
     }
 
+    fn open_external(banner: &Arc<Mutex<Option<Banner>>>, target: &str, action: &str) {
+        if let Err(error) = open::that(target) {
+            set_banner_shared(
+                banner,
+                theme::RED,
+                format!("Nepodařilo se {action}"),
+                Some(error.to_string()),
+            );
+        }
+    }
+
+    fn open_local_folder(banner: &Arc<Mutex<Option<Banner>>>, path: &str) {
+        if let Err(error) = std::fs::create_dir_all(path) {
+            set_banner_shared(
+                banner,
+                theme::RED,
+                "Složku se nepodařilo otevřít",
+                Some(error.to_string()),
+            );
+            return;
+        }
+        Self::open_external(banner, path, "otevřít složku");
+    }
+
     fn refresh_registry(&self) {
         if let Ok(mut map) = self.registry.lock() {
             *map = self
@@ -224,7 +248,7 @@ impl OpenWorkspaceDesktopApp {
             SyncMode::WebDavStream => {
                 let letter = acc.drive_letter_char();
                 if std::path::Path::new(&format!("{letter}:\\")).exists() {
-                    let _ = open::that(format!("{letter}:\\"));
+                    Self::open_external(&self.banner, &format!("{letter}:\\"), "otevřít disk v Průzkumníku");
                 } else {
                     // Mount in the background: `net use` can block for tens
                     // of seconds and must never freeze the window.
@@ -815,14 +839,18 @@ impl eframe::App for OpenWorkspaceDesktopApp {
 
         // ---- Top bar -----------------------------------------------------
         egui::TopBottomPanel::top("top_bar")
-            .exact_height(78.0)
+            .exact_height(if ctx.screen_rect().width() < 900.0 {
+                106.0
+            } else {
+                78.0
+            })
             .frame(
                 egui::Frame::none()
                     .fill(theme::BG_SHELL)
                     .inner_margin(Margin::symmetric(20.0, 12.0)),
             )
             .show(ctx, |ui| {
-                ui.horizontal_centered(|ui| {
+                ui.horizontal_wrapped(|ui| {
                     for c in [
                         theme::BLUE_SOLID,
                         theme::GREEN_SOLID,
@@ -850,7 +878,7 @@ impl eframe::App for OpenWorkspaceDesktopApp {
                             );
                         });
                     });
-                    ui.add_space(28.0);
+                    ui.add_space(if ctx.screen_rect().width() < 900.0 { 12.0 } else { 28.0 });
 
                     // Search opens Drive on the web; disabled without an
                     // account instead of being a dead control.
@@ -863,7 +891,11 @@ impl eframe::App for OpenWorkspaceDesktopApp {
                             ui.add_enabled_ui(search_enabled, |ui| {
                                 let edit = ui.add(
                                     egui::TextEdit::singleline(&mut self.search_query)
-                                        .desired_width(280.0)
+                                        .desired_width(if ctx.screen_rect().width() < 900.0 {
+                                            150.0
+                                        } else {
+                                            280.0
+                                        })
                                         .frame(false)
                                         .hint_text(if search_enabled {
                                             "Hledat na Disku…"
@@ -885,7 +917,7 @@ impl eframe::App for OpenWorkspaceDesktopApp {
                                                 urlencoding::encode(q)
                                             )
                                         };
-                                        let _ = open::that(url);
+                                        Self::open_external(&self.banner, &url, "otevřít Disk v prohlížeči");
                                     }
                                 }
                             });
@@ -1245,7 +1277,7 @@ impl OpenWorkspaceDesktopApp {
                         });
                         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                             if theme::text_button(ui, "Co je nového").clicked() {
-                                let _ = open::that(&info.download_url);
+                                Self::open_external(&self.banner, &info.download_url, "otevřít stránku vydání");
                             }
                             if theme::accent_button(ui, "Aktualizovat a restartovat", theme::GREEN_SOLID)
                                 .clicked()
@@ -1384,7 +1416,7 @@ impl OpenWorkspaceDesktopApp {
                                 if theme::primary_button(ui, &format!("Otevřít disk {letter}:"))
                                     .clicked()
                                 {
-                                    let _ = open::that(format!("{letter}:\\"));
+                                    Self::open_external(&self.banner, &format!("{letter}:\\"), "otevřít disk v Průzkumníku");
                                 }
                                 if theme::outline_button(ui, "Odpojit disk").clicked() {
                                     self.unmount_account(acc.clone(), ctx);
@@ -1401,12 +1433,15 @@ impl OpenWorkspaceDesktopApp {
                             }
                             if theme::outline_button(ui, "Otevřít složku").clicked() {
                                 let _ = std::fs::create_dir_all(&acc.local_dir);
-                                let _ = open::that(&acc.local_dir);
+                                Self::open_local_folder(&self.banner, &acc.local_dir);
                             }
                         }
                     }
                     if theme::outline_button(ui, "Otevřít Disk na webu").clicked() {
-                        let _ = open::that(format!("{}/drive", acc.server_base()));
+                        Self::open_external(&self.banner, 
+                            &format!("{}/drive", acc.server_base()),
+                            "otevřít Disk v prohlížeči",
+                        );
                     }
                     if theme::text_button(ui, "Aktivita").clicked() {
                         self.tab = Tab::Activity;
@@ -1454,7 +1489,7 @@ impl OpenWorkspaceDesktopApp {
                                 .rounding(Rounding::same(14.0))
                                 .min_size(Vec2::new(cols[i].available_width(), 42.0));
                                 if cols[i].add(btn).clicked() {
-                                    let _ = open::that(format!("{base}{path}"));
+                                    Self::open_external(&self.banner, &format!("{base}{path}"), "otevřít aplikaci v prohlížeči");
                                 }
                             }
                         });
@@ -1740,7 +1775,7 @@ impl OpenWorkspaceDesktopApp {
                         ui.label(RichText::new(&item.body).size(13.0).color(theme::TEXT_MUTED));
                         ui.add_space(6.0);
                         if theme::text_button(ui, "Otevřít v prohlížeči →").clicked() {
-                            let _ = open::that(&item.url);
+                            Self::open_external(&self.banner, &item.url, "otevřít oznámení v prohlížeči");
                         }
                     });
                     ui.add_space(10.0);
@@ -1808,7 +1843,7 @@ impl OpenWorkspaceDesktopApp {
                 );
                 ui.add(
                     egui::TextEdit::singleline(&mut self.new_server_url)
-                        .desired_width(340.0)
+                        .desired_width(if ctx.screen_rect().width() < 900.0 { 180.0 } else { 340.0 })
                         .hint_text("https://workspace.example.eu"),
                 );
                 let is_busy = *self.auth_busy.lock().unwrap_or_else(|e| e.into_inner());
@@ -1834,7 +1869,7 @@ impl OpenWorkspaceDesktopApp {
             if !url.is_empty() && !url.starts_with("https://") && !url.starts_with("http://") {
                 ui.add_space(6.0);
                 ui.label(
-                    RichText::new("Adresa musí začínat https://")
+                    RichText::new("Adresa musí začínat https:// nebo http://")
                         .size(12.5)
                         .color(theme::AMBER),
                 );
@@ -1859,6 +1894,8 @@ impl OpenWorkspaceDesktopApp {
         let mut changed = false;
         let mut mount_req: Option<AccountConfig> = None;
         let mut unmount_req: Option<AccountConfig> = None;
+        let mut external_req: Option<(String, &'static str)> = None;
+        let mut folder_req: Option<String> = None;
 
         for acc in &mut self.cfg.accounts {
             let status = self
@@ -1975,7 +2012,7 @@ impl OpenWorkspaceDesktopApp {
                         if mounted {
                             theme::status_pill(ui, &format!("Disk {letter}: je připojený"), theme::GREEN);
                             if theme::outline_button(ui, "Otevřít").clicked() {
-                                let _ = open::that(format!("{letter}:\\"));
+                                Self::open_external(&self.banner, &format!("{letter}:\\"), "otevřít disk v Průzkumníku");
                             }
                             if theme::outline_button(ui, "Odpojit").clicked() {
                                 unmount_req = Some(acc.clone());
@@ -2000,12 +2037,12 @@ impl OpenWorkspaceDesktopApp {
                         changed |= ui
                             .add(
                                 egui::TextEdit::singleline(&mut acc.local_dir)
-                                    .desired_width(360.0),
+                                    .desired_width(if ctx.screen_rect().width() < 900.0 { 180.0 } else { 360.0 }),
                             )
                             .changed();
                         if theme::outline_button(ui, "Otevřít složku").clicked() {
                             let _ = std::fs::create_dir_all(&acc.local_dir);
-                            let _ = open::that(&acc.local_dir);
+                            Self::open_local_folder(&self.banner, &acc.local_dir);
                         }
                     });
                 }
@@ -2229,7 +2266,7 @@ impl OpenWorkspaceDesktopApp {
                 }
                 if let Some(info) = &info {
                     if theme::text_button(ui, "Stránka vydání").clicked() {
-                        let _ = open::that(&info.download_url);
+                        Self::open_external(&self.banner, &info.download_url, "otevřít stránku vydání");
                     }
                 }
             });

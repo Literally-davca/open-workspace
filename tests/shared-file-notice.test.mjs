@@ -94,7 +94,7 @@ test("the sentence and expiry line appear only when enabled, with the administra
 	assert.match(on.htmlBlock, /Shared with you &lt;b&gt;\(expires in 14 days\)&lt;\/b&gt;/);
 	assert.match(on.html, /Expires in 14 days/);
 	assert.match(on.textBlock("Hi"), /^Hi\n\nShared with you/);
-	assert.match(sharedFileNotice(files, 30, undefined, { enabled: true }).intro, /^Files shared through Mailflare/);
+	assert.match(sharedFileNotice(files, 30, undefined, { enabled: true }).intro, /^Files shared through OpenWorkspace/);
 });
 
 test("the links style keeps a plain list and clamps the lifetime", () => {

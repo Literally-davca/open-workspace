@@ -36,7 +36,15 @@ await build({
 const { getAgentModel } = await import(pathToFileURL(join(bundleDirectory, "entry.mjs")).href);
 
 function createMockDb() {
+	const query = {
+		from() { return query; },
+		where() { return query; },
+		limit: async () => [],
+	};
 	return {
+		createDrizzle() {
+			return { select: () => query };
+		},
 		prepare() {
 			return {
 				bind() {

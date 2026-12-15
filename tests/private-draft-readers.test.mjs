@@ -34,6 +34,7 @@ const seed = `${sharedMailboxSeed("send_on_behalf")}
 const user = (id) => ({ id, email: `${id}@example.com`, role: "user" });
 async function setup(t, who) {
 	const fixture = await newDatabase(t, seed);
+	fixture.sqlite.exec("CREATE TABLE IF NOT EXISTS ep_workspace_modules (module_id TEXT PRIMARY KEY, enabled INTEGER NOT NULL DEFAULT 0, updated_at BIGINT NOT NULL); INSERT OR REPLACE INTO ep_workspace_modules (module_id, enabled, updated_at) VALUES ('mail', 1, 1);");
 	globalThis.prEnv = fixture.env;
 	globalThis.prUser = user(who);
 	return fixture;

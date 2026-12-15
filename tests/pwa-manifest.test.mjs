@@ -3,7 +3,7 @@ import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import test, { after } from "node:test";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { build } from "esbuild";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
@@ -20,7 +20,7 @@ async function loadManifest() {
 		outfile,
 		logLevel: "silent",
 	});
-	return (await import(outfile)).default();
+	return (await import(pathToFileURL(outfile).href)).default();
 }
 
 test("manifest has a maskable icon entry that exists in public/", async () => {
@@ -51,12 +51,20 @@ test("manifest theme_color matches the light viewport theme colour", async () =>
 // Android masks the icon to a circle of 40% of the width; the artwork must sit inside the 80% safe zone (radius 205 of 512).
 test("maskable icon artwork fits inside the safe-zone circle", async () => {
 	const { default: sharp } = await import("sharp");
-	const { data, info } = await sharp(join(root, "public/icon-maskable-512.png")).ensureAlpha().raw().toBuffer({ resolveWithObject: true });
+	const iconPath = join(root, "public/icon-maskable-512.png");
+	const { data, info } = await sharp(iconPath).ensureAlpha().raw().toBuffer({ resolveWithObject: true });
+	const svg = readFileSync(join(root, "public/icon.svg"), "utf8");
+	const backgroundSvg = svg
+		.replace(/<rect x="112"[^>]*\/>\s*/s, "")
+		.replace(/<path[^>]*\/>\s*/s, "")
+		.replace(/<circle[^>]*\/>\s*/s, "");
+	const background = await sharp(Buffer.from(backgroundSvg)).resize(info.width, info.height).ensureAlpha().raw().toBuffer();
 	let x0 = Infinity, y0 = Infinity, x1 = -1, y1 = -1;
 	for (let y = 0; y < info.height; y++) {
 		for (let x = 0; x < info.width; x++) {
 			const i = (y * info.width + x) * 4;
-			if (data[i + 3] > 16 && !(data[i] > 250 && data[i + 1] > 250 && data[i + 2] > 250)) {
+			const differsFromBackground = [0, 1, 2, 3].some((channel) => Math.abs(data[i + channel] - background[i + channel]) > 16);
+			if (data[i + 3] > 16 && differsFromBackground) {
 				x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y);
 			}
 		}
