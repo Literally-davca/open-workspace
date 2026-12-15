@@ -4,6 +4,7 @@ import { dirname, join } from "node:path";
 import test, { after } from "node:test";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { build } from "esbuild";
+import { ENABLE_ALL_MODULES_SQL } from "../../../tests/helpers/enable-modules.mjs";
 
 // D1 rejects a statement with more than 100 bound parameters. The message list is the
 // biggest offender: a page of up to 100 rows is looked up by id, thread key, address and so on.
@@ -53,6 +54,7 @@ async function fixture(t) {
 	const database = new SqliteDatabase(":memory:");
 	t.after(() => database.db.close());
 	await applyMigrations(database, join(root, "drizzle/migrations"));
+	database.db.exec(ENABLE_ALL_MODULES_SQL);
 	database.db.exec(`
 		INSERT INTO users (id, email, name, password_hash, role, created_at) VALUES ('owner', 'owner@example.com', 'Owner', 'x', 'admin', 0);
 		INSERT INTO domains (id, user_id, hostname, zone_id, created_at) VALUES ('domain', 'owner', 'example.com', 'zone', 0);

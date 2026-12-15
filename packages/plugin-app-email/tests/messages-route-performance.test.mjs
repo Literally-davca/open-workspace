@@ -5,6 +5,7 @@ import { setImmediate } from "node:timers/promises";
 import test, { after } from "node:test";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { build } from "esbuild";
+import { ENABLE_ALL_MODULES_SQL } from "../../../tests/helpers/enable-modules.mjs";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "../../..");
 const outDir = mkdtempSync(join(root, "tests", ".tmp-messages-route-"));
@@ -17,7 +18,7 @@ const mocks = {
 	"@/lib/cloudflare": "export function getEnv() { return globalThis.messagesRouteFixture.env; }",
 	"@/lib/auth/cookies": "export async function getCurrentUser() { return globalThis.messagesRouteFixture.user; }",
 	"@/lib/contacts/service": "export function getContactDisplayNameMap(env, userId, addresses) { return globalThis.messagesRouteFixture.contacts(userId, addresses); }",
-	"@/lib/plugins/host": "export async function decorateMessageList(env, event) { const counts = await globalThis.messagesRouteFixture.opens(event.messages.map((message) => message.id)); return new Map([...counts].map(([id, openCount]) => [id, { tracking: { openCount } }])); }",
+	"@/lib/plugins/host": "export async function scopeUnifiedMailboxes(env, user, mailboxIds) { return mailboxIds; } export async function decorateMessageList(env, event) { const counts = await globalThis.messagesRouteFixture.opens(event.messages.map((message) => message.id)); return new Map([...counts].map(([id, openCount]) => [id, { tracking: { openCount } }])); }",
 };
 await build({
 	entryPoints: {
@@ -51,6 +52,7 @@ async function fixture(t) {
 	const database = new SqliteDatabase(":memory:");
 	t.after(() => database.db.close());
 	await applyMigrations(database, join(root, "drizzle/migrations"));
+	database.db.exec(ENABLE_ALL_MODULES_SQL);
 	database.db.exec(`
 		INSERT INTO users (id, email, name, password_hash, role, created_at) VALUES
 			('owner', 'owner@example.com', 'Owner', 'x', 'admin', 0),

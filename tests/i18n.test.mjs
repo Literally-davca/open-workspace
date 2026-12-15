@@ -64,7 +64,7 @@ async function bundleI18n(outfile, extraLocale = false) {
 						he: { label: "Testlandic", dir: "rtl" },`),
 					loader: "ts",
 				}));
-				builder.onResolve({ filter: /^(next\/headers|next\/font\/google|@\/components\/providers|@\/lib\/cloudflare|\.\/home-server-utils)$/ }, (args) => ({ path: args.path, namespace: "stub" }));
+				builder.onResolve({ filter: /^(next\/headers|next\/font\/google|@\/components\/providers|@\/components\/workspace\/global-command-palette|@\/components\/workspace\/workspace-side-panel|@\/lib\/cloudflare|\.\/home-server-utils)$/ }, (args) => ({ path: args.path, namespace: "stub" }));
 				builder.onLoad({ filter: /.*/, namespace: "stub" }, ({ path }) => ({ contents: path === "next/headers"
 					? 'export async function cookies() { return { get(name) { return name === "mailflare-locale" && globalThis.testLocaleCookie !== undefined ? { value: globalThis.testLocaleCookie } : undefined; } }; }'
 					: path === "next/font/google"
@@ -73,7 +73,9 @@ async function bundleI18n(outfile, extraLocale = false) {
 							? 'export async function getHomeBranding() { return { appName: "Mailflare", hasCustomIcon: false, canCustomizeBranding: false }; }'
 							: path === "@/lib/cloudflare"
 								? "export function getEnv() { return { ASSETS: { fetch: globalThis.readTestAsset } }; }"
-							: 'export function Providers({ children }) { return children; }' }));
+							: path.includes("global-command-palette") ? 'export function GlobalCommandPalette() { return null; }'
+						: path.includes("workspace-side-panel") ? 'export function WorkspaceSidePanel() { return null; }'
+						: 'export function Providers({ children }) { return children; }' }));
 				builder.onLoad({ filter: /\.css$/ }, () => ({ contents: "", loader: "js" }));
 			},
 		}],
@@ -92,13 +94,20 @@ const placeholders = (text) => [...new Set([...text.matchAll(/\{(\w+)\}/g)].map(
 const pluralBases = new Set(Object.keys(en).filter((key) => key.endsWith(".other")).map(baseOf));
 const isPluralKey = (key) => categoryOf(key) && pluralBases.has(baseOf(key));
 
-test("every registered catalog has the English keys and nonempty messages and label", async () => {
+test("every registered catalog has only English keys, nonempty messages and a label", async () => {
+	// Catalogs are partial (new features land in English first) and translate() falls back
+	// per key, so a missing key is untranslated, not broken. An unknown key or a changed
+	// placeholder is broken.
 	for (const [code, { label }] of Object.entries(i18n.locales)) {
 		const catalog = await i18n.loadMessages(code);
 		assert.ok(label.trim().length > 0, code);
 		const plain = (keys) => keys.filter((key) => !isPluralKey(key)).sort();
-		assert.deepEqual(plain(Object.keys(catalog)), plain(Object.keys(en)), `${code}: keys differ from English`);
-		for (const base of pluralBases) assert.ok(typeof catalog[`${base}.other`] === "string", `${code}: ${base}.other is required`);
+		assert.deepEqual(plain(Object.keys(catalog)).filter((key) => !(key in en)), [], `${code}: keys not in English`);
+		for (const base of pluralBases) {
+			if (Object.keys(catalog).some((key) => isPluralKey(key) && baseOf(key) === base)) {
+				assert.ok(typeof catalog[`${base}.other`] === "string", `${code}: ${base}.other is required`);
+			}
+		}
 		for (const key of Object.keys(catalog)) {
 			if (isPluralKey(key)) assert.ok(`${baseOf(key)}.other` in catalog, `${code}: ${key} has no .other`);
 			const value = catalog[key];

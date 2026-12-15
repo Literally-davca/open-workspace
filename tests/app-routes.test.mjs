@@ -5,6 +5,7 @@ import { dirname, join } from "node:path";
 import test, { after } from "node:test";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { build } from "esbuild";
+import { ENABLE_ALL_MODULES_SQL } from "./helpers/enable-modules.mjs";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const directory = mkdtempSync(join(root, "node_modules", "mailflare-app-routes-"));
@@ -40,6 +41,7 @@ async function fixture(t, states = []) {
 	const database = new m.SqliteDatabase(":memory:");
 	t.after(() => database.db.close());
 	await m.applyMigrations(database, join(root, "drizzle/migrations"));
+	database.db.exec(ENABLE_ALL_MODULES_SQL);
 	database.db.prepare("INSERT INTO users (id, email, password_hash, name, role, is_primary_admin, created_at) VALUES ('u1', 'u1@one.test', 'hash', 'U One', 'admin', 1, 1)").run();
 	database.db.exec("INSERT INTO license_settings (id, instance_id, plan, state, features, updated_at) VALUES ('default', 'apps-test', 'team', 'active', '[]', 1)");
 	for (const [id, enabled] of states) database.db.prepare("INSERT INTO plugin_states (plugin_id, enabled, updated_at) VALUES (?, ?, 1)").run(id, enabled ? 1 : 0);
@@ -50,6 +52,9 @@ async function fixture(t, states = []) {
 	return { env, headers, get: (route, path) => route.GET(new Request(`https://mail.test${path}`, { headers })) };
 }
 
+// Plugin apps plus the workspace module apps, in menu order, with every module enabled by the fixture.
+const ALL_APPS = ["app-overview", "app-email", "app-calendar", "app-booking", "app-drive", "app-docs", "app-sheets", "app-slides", "app-contacts", "app-meet", "app-chat", "app-forms", "app-calls", "app-keep", "app-tasks", "app-pdfcraft", "app-figcraft", "app-photocraft", "app-vectorcraft", "app-designcraft", "app-launcher"];
+
 test("on a fresh installation every existing app answers as it did", async (t) => {
 	const { get } = await fixture(t);
 	assert.notEqual((await get(m.calendarRoute, "/api/calendar/events")).status, 404);
@@ -57,7 +62,7 @@ test("on a fresh installation every existing app answers as it did", async (t) =
 	assert.notEqual((await get(m.bookingRoute, "/api/booking")).status, 404);
 	assert.equal((await get(m.contactsRoute, "/api/contacts?mailboxId=none")).status, 404, "a missing mailbox, not a missing app");
 	const body = await (await get(m.appsRoute, "/api/apps")).json();
-	assert.deepEqual(body.apps.map((app) => app.id), ["app-email", "app-calendar", "app-booking", "app-drive", "app-contacts", "app-calls", "app-launcher"], "every app in the build is on");
+	assert.deepEqual(body.apps.map((app) => app.id), ALL_APPS, "every app in the build is on");
 });
 
 test("an app that is off answers 404 and leaves the menu; others are untouched", async (t) => {
@@ -66,14 +71,14 @@ test("an app that is off answers 404 and leaves the menu; others are untouched",
 	assert.equal(drive.status, 404);
 	assert.deepEqual(await drive.json(), { error: "This app is not available" });
 	assert.notEqual((await get(m.calendarRoute, "/api/calendar/events")).status, 404);
-	assert.deepEqual((await (await get(m.appsRoute, "/api/apps")).json()).apps.map((app) => app.id), ["app-email", "app-calendar", "app-booking", "app-contacts", "app-calls", "app-launcher"]);
+	assert.deepEqual((await (await get(m.appsRoute, "/api/apps")).json()).apps.map((app) => app.id), ALL_APPS.filter((id) => !["app-drive", "app-docs", "app-sheets", "app-slides"].includes(id)), "Drive and the editors it carries leave the menu");
 });
 
 test("Booking only uses Calendar: with Calendar off Booking stays on and the Calendar routes disappear", async (t) => {
 	const { get } = await fixture(t, [["app-calendar", false]]);
 	assert.equal((await get(m.calendarRoute, "/api/calendar/events")).status, 404);
 	assert.notEqual((await get(m.bookingRoute, "/api/booking")).status, 404, "Booking is still on");
-	assert.deepEqual((await (await get(m.appsRoute, "/api/apps")).json()).apps.map((app) => app.id), ["app-email", "app-booking", "app-drive", "app-contacts", "app-calls", "app-launcher"]);
+	assert.deepEqual((await (await get(m.appsRoute, "/api/apps")).json()).apps.map((app) => app.id), ALL_APPS.filter((id) => id !== "app-calendar"));
 });
 
 test("the admin can turn an app off and on; only the last app and things others need stay", async (t) => {
@@ -82,10 +87,12 @@ test("the admin can turn an app off and on; only the last app and things others 
 	await m.changePlugin(env, actor, "app-calendar", "disable");
 	await m.changePlugin(env, actor, "app-calendar", "enable");
 	await assert.rejects(m.changePlugin(env, actor, "email-resend", "disable"), /Connectors cannot be turned off/);
-	// Tracking needs the Email app.
-	await m.changePlugin(env, actor, "tracking", "enable");
+	// Notes and the unified inbox need the Email app; they start on, so switch them off first.
+	await m.changePlugin(env, actor, "email-notes", "disable");
+	await m.changePlugin(env, actor, "email-unified-inbox", "disable");
+	await m.changePlugin(env, actor, "email-notes", "enable");
 	await assert.rejects(m.changePlugin(env, actor, "app-email", "disable"), /needs this plugin/);
-	await m.changePlugin(env, actor, "tracking", "disable");
+	await m.changePlugin(env, actor, "email-notes", "disable");
 	// Email is an app like the others: it can go while another app stays on, but never the last one.
 	for (const id of ["app-drive", "app-contacts", "app-calendar", "app-booking", "app-calls"]) await m.changePlugin(env, actor, id, "disable");
 	await assert.rejects(m.changePlugin(env, actor, "app-email", "disable"), /at least one app/i);

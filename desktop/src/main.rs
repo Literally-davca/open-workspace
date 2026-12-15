@@ -1454,6 +1454,7 @@ impl OpenWorkspaceDesktopApp {
         // Apps + notifications summary, side by side when there is room.
         let primary = self.primary_account();
         let notif_count = self.notifications.lock().map(|v| v.len()).unwrap_or(0);
+        let banner = self.banner.clone();
         let render_apps = |ui: &mut egui::Ui, app: &mut Self| {
             theme::card().show(ui, |ui| {
                 theme::section_title(
@@ -1489,7 +1490,7 @@ impl OpenWorkspaceDesktopApp {
                                 .rounding(Rounding::same(14.0))
                                 .min_size(Vec2::new(cols[i].available_width(), 42.0));
                                 if cols[i].add(btn).clicked() {
-                                    Self::open_external(&self.banner, &format!("{base}{path}"), "otevřít aplikaci v prohlížeči");
+                                    Self::open_external(&banner, &format!("{base}{path}"), "otevřít aplikaci v prohlížeči");
                                 }
                             }
                         });
@@ -1894,8 +1895,6 @@ impl OpenWorkspaceDesktopApp {
         let mut changed = false;
         let mut mount_req: Option<AccountConfig> = None;
         let mut unmount_req: Option<AccountConfig> = None;
-        let mut external_req: Option<(String, &'static str)> = None;
-        let mut folder_req: Option<String> = None;
 
         for acc in &mut self.cfg.accounts {
             let status = self

@@ -5,6 +5,7 @@ import test, { after } from "node:test";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { gzipSync } from "node:zlib";
 import { build } from "esbuild";
+import { ENABLE_ALL_MODULES_SQL } from "./helpers/enable-modules.mjs";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const outDir = mkdtempSync(join(root, "tests", ".tmp-report-routing-"));
@@ -42,6 +43,7 @@ async function fixture(t, { enabled = true } = {}) {
 	const database = new SqliteDatabase(join(outDir, `${crypto.randomUUID()}.sqlite`));
 	t.after(() => database.db.close());
 	await applyMigrations(database, join(root, "drizzle/migrations"));
+	database.db.exec(ENABLE_ALL_MODULES_SQL);
 	const now = seconds(new Date());
 	database.db.prepare("INSERT INTO users (id, email, name, password_hash, created_at) VALUES ('u1', 'kevin@example.com', 'Kevin', 'x', ?)").run(now);
 	database.db.prepare("INSERT INTO domains (id, user_id, hostname, zone_id, status, created_at) VALUES ('d1', 'u1', 'example.com', 'zone', 'active', ?)").run(now);

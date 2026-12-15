@@ -39,7 +39,12 @@ async function receive(message: RelayMessage, env: RelayEnvironment): Promise<vo
 	const body = await new Response(message.raw).arrayBuffer();
 	const from = message.from;
 	const to = message.to;
-	const headerMap = JSON.stringify(Object.fromEntries(message.headers.entries()));
+	// Header values arrive decoded and may hold non-ASCII; HTTP headers cannot. Escape to
+	// pure ASCII JSON (JSON.parse on the server restores the exact values).
+	const headerMap = JSON.stringify(Object.fromEntries(message.headers.entries())).replace(
+		/[^ -~]/g,
+		(char) => `\\u${char.charCodeAt(0).toString(16).padStart(4, "0")}`,
+	);
 	const timestamp = String(Math.floor(Date.now() / 1000));
 	const signature = await sign(secret, body, from, to, headerMap, timestamp);
 	const response = await fetch(`${baseUrl}/api/inbound`, {
@@ -54,6 +59,12 @@ async function receive(message: RelayMessage, env: RelayEnvironment): Promise<vo
 		},
 		body,
 	});
+	if (response.status === 413) {
+		// Oversized mail will never fit, however often it retries: bounce it instead of
+		// leaving it in the sender's retry queue.
+		message.setReject("Message too large");
+		return;
+	}
 	if (!response.ok) throw new Error(`Mailflare returned HTTP ${response.status}`);
 
 	const decision = await response.json() as {

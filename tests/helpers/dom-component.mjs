@@ -16,6 +16,8 @@ export function installDom() {
 	for (const key of ["window", "document", "HTMLElement", "Element", "Node", "Event", "KeyboardEvent", "HTMLInputElement", "File", "FormData"]) {
 		globalThis[key] = key === "window" ? dom.window : dom.window[key];
 	}
+	globalThis.requestAnimationFrame = dom.window.requestAnimationFrame?.bind(dom.window) ?? ((callback) => setTimeout(() => callback(Date.now()), 16));
+	globalThis.cancelAnimationFrame = dom.window.cancelAnimationFrame?.bind(dom.window) ?? ((id) => clearTimeout(id));
 	globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 }
 

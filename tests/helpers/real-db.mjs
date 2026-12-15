@@ -3,6 +3,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { after } from "node:test";
 import { build } from "esbuild";
+import { ENABLE_ALL_MODULES_SQL } from "./enable-modules.mjs";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
 
@@ -49,6 +50,10 @@ export async function loadApp(name, exportLines, { mocks = {} } = {}) {
 		const database = new app.SqliteDatabase(":memory:");
 		t.after(() => database.db.close());
 		await app.applyMigrations(database, join(root, "drizzle", "migrations"));
+		database.db.exec(ENABLE_ALL_MODULES_SQL);
+		// Seeded mailboxes belong in unified views; the unified-inbox plugin would narrow a
+		// never-chosen scope to the primary mailbox only.
+		database.db.exec("INSERT INTO plugin_states (plugin_id, enabled, updated_at) VALUES ('email-unified-inbox', 0, 1)");
 		database.db.exec(seedSql);
 		return { env: { DB: database }, sqlite: database.db, db: app.getDb({ DB: database }) };
 	}

@@ -75,11 +75,20 @@ const isQuotedPrintable = (line: CardLine) =>
 /** Decodes =XX escapes into bytes, then text in the card's charset (UTF-8 when absent or unknown). */
 function decodeQuotedPrintable(value: string, charset: string | undefined): string {
 	const bytes: number[] = [];
-	for (let index = 0; index < value.length && bytes.length < PARSE_LINE_BYTES; index++) {
-		const char = value[index];
-		const hex = char === "=" ? value.slice(index + 1, index + 3) : "";
-		if (hex.length === 2 && /^[0-9a-fA-F]{2}$/.test(hex)) { bytes.push(Number.parseInt(hex, 16)); index += 2; }
-		else bytes.push(...encoder.encode(char));
+	// Plain runs between escapes are encoded in bulk; only =XX is handled per character.
+	let index = 0;
+	while (index < value.length && bytes.length < PARSE_LINE_BYTES) {
+		const escape = value.indexOf("=", index);
+		const runEnd = escape < 0 ? value.length : escape;
+		if (runEnd > index) {
+			const room = PARSE_LINE_BYTES - bytes.length;
+			bytes.push(...encoder.encode(value.slice(index, Math.min(runEnd, index + room))).subarray(0, room));
+			index = runEnd;
+			continue;
+		}
+		const hex = value.slice(index + 1, index + 3);
+		if (hex.length === 2 && /^[0-9a-fA-F]{2}$/.test(hex)) { bytes.push(Number.parseInt(hex, 16)); index += 3; }
+		else { bytes.push(0x3d); index += 1; }
 	}
 	try {
 		return new TextDecoder(charset?.trim() || "utf-8").decode(new Uint8Array(bytes));
@@ -104,6 +113,7 @@ function splitStructured(value: string): string[] {
 
 /** One pass, so an escaped backslash followed by "n" is not read as a line break. */
 function unescapeValue(value: string): string {
+	if (!value.includes("\\")) return value;
 	let out = "";
 	for (let index = 0; index < value.length; index++) {
 		const char = value[index];

@@ -87,3 +87,12 @@ src/plugins/generated-video.ts
 
 # The installation's own config: committed once as a starting point, then ignored so an update never replaces edits to it
 /mailflare.config.json
+
+# Craft Anything local tool state
+build-activity.log
+inbox/
+craft.json
+feed.json
+usage.json
+capture/
+investigation.cany/

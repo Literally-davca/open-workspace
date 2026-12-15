@@ -3,6 +3,7 @@ import { dirname, join } from "node:path";
 import { after } from "node:test";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { build } from "esbuild";
+import { ENABLE_ALL_MODULES_SQL } from "./helpers/enable-modules.mjs";
 
 export const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 
@@ -49,6 +50,10 @@ export async function seed(t, m, { delegatePermission = "read_only", migrations 
 	const database = new m.SqliteDatabase(":memory:");
 	t.after(() => database.db.close());
 	await m.applyMigrations(database, migrations);
+	database.db.exec(ENABLE_ALL_MODULES_SQL);
+	// These tests seed several mailboxes and expect them all in unified views; the unified-inbox
+	// plugin would narrow a never-chosen scope to the primary mailbox only.
+	database.db.exec("INSERT INTO plugin_states (plugin_id, enabled, updated_at) VALUES ('email-unified-inbox', 0, 1)");
 	database.db.exec(`
 		INSERT INTO users (id, email, password_hash, name, role, is_primary_admin, created_at) VALUES ('u', 'o@one.test', 'h', 'O', 'admin', 1, 1), ('r', 'r@one.test', 'h', 'R', 'user', 0, 1);
 		INSERT INTO domains (id, user_id, hostname, zone_id, status, created_at) VALUES ('d', 'u', 'one.test', 'z', 'active', 1);

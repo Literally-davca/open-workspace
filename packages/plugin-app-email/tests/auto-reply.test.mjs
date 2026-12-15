@@ -4,6 +4,7 @@ import { dirname, join } from "node:path";
 import test, { after, beforeEach } from "node:test";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { build } from "esbuild";
+import { ENABLE_ALL_MODULES_SQL } from "../../../tests/helpers/enable-modules.mjs";
 
 // The real sendMailboxAutoReply against a migrated in-memory database; only the
 // outbound send is stubbed and records each attempted message.
@@ -94,6 +95,7 @@ async function setup(t, { enabled = 1, subject = "Out of office", body = "Away u
 	const database = new SqliteDatabase(":memory:");
 	t.after(() => database.db.close());
 	await applyMigrations(database, join(root, "drizzle/migrations"));
+	database.db.exec(ENABLE_ALL_MODULES_SQL);
 	const db = database.db;
 	db.prepare("INSERT INTO users (id, email, password_hash, name, created_at) VALUES ('u1', 'owner@ex.com', 'x', 'Owner', 1700000000)").run();
 	db.prepare("INSERT INTO users (id, email, password_hash, name, created_at) VALUES ('u2', 'colleague@ex.com', 'x', 'Colleague', 1700000000)").run();

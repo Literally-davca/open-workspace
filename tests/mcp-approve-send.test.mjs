@@ -19,7 +19,7 @@ const { app, newDatabase } = await loadApp("mcp-approve-send", `export { createM
 const owner = { id: "owner", email: "owner@example.com", role: "user" };
 const seed = `
 	INSERT INTO users (id, email, password_hash, name, role, created_at) VALUES ('owner', 'owner@example.com', 'hash', 'Owner', 'user', 1);
-	INSERT INTO domains (id, user_id, hostname, zone_id, status, created_at) VALUES ('domain-1', 'owner', 'example.com', 'zone-1', 'active', 1);
+	INSERT INTO domains (id, user_id, hostname, zone_id, status, sending_provider, created_at) VALUES ('domain-1', 'owner', 'example.com', 'zone-1', 'active', 'cloudflare', 1);
 	INSERT INTO mailboxes (id, user_id, domain_id, local_part, created_at) VALUES ('mb-owner', 'owner', 'domain-1', 'owner', 1);
 	INSERT INTO api_keys (id, kind, user_id, name, prefix, key_hash, scopes, can_approve_own_sends, created_at) VALUES
 		('key-owner', 'mcp', 'owner', 'Agent', 'ep_owner', 'h', '["mcp:request-send"]', 1, 1),
@@ -36,6 +36,7 @@ const principal = (keyId = "key-owner", canApproveOwnSends = true) => ({ keyId, 
 async function setUp(t, seedSql = seed) {
 	const { env, sqlite } = await newDatabase(t, seedSql);
 	const deliveries = [];
+	env.EMAIL = { send: async () => ({ messageId: "test-message" }) };
 	env.OUTBOUND_QUEUE = { send: (message) => deliveries.push(message) };
 	const call = async (principalValue, approvalId) => {
 		const server = await app.createMailflareMcpHandler(env, principalValue, "https://mailflare.test", "");

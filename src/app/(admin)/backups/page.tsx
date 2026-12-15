@@ -395,11 +395,11 @@ export default function BackupsPage() {
           <DatabaseBackup className="h-5 w-5 text-neutral-500" />
           <h2 className="font-semibold text-neutral-900">{t("backups.history")}</h2>
         </div>
-        <div className="grid grid-cols-[1fr_110px_110px_170px_120px] gap-4 border-b border-neutral-100 bg-neutral-50 px-4 py-2 text-xs font-semibold uppercase tracking-wide text-neutral-500">
+        <div className="grid grid-cols-[1fr_96px_88px] gap-3 border-b sm:grid-cols-[1fr_110px_110px_170px_120px] sm:gap-4 border-neutral-100 bg-neutral-50 px-4 py-2 text-xs font-semibold uppercase tracking-wide text-neutral-500">
           <span>{t("backups.col.file")}</span>
           <span>{t("backups.col.status")}</span>
-          <span>{t("backups.col.size")}</span>
-          <span>{t("backups.col.created")}</span>
+          <span className="hidden sm:block">{t("backups.col.size")}</span>
+          <span className="hidden sm:block">{t("backups.col.created")}</span>
           <span>{t("backups.col.actions")}</span>
         </div>
         {backups.isLoading && <SkeletonRows count={5} />}
@@ -409,7 +409,7 @@ export default function BackupsPage() {
         {(backups.data?.backups ?? []).map((backup: BackupItem) => (
           <div
             key={backup.id}
-            className="grid grid-cols-[1fr_110px_110px_170px_120px] items-center gap-4 border-b border-neutral-100 px-4 py-3 last:border-b-0"
+            className="grid grid-cols-[1fr_96px_88px] items-center gap-3 border-b sm:grid-cols-[1fr_110px_110px_170px_120px] sm:gap-4 border-neutral-100 px-4 py-3 last:border-b-0"
           >
             <div className="min-w-0">
               <p className="truncate text-sm font-medium text-neutral-900">
@@ -423,10 +423,10 @@ export default function BackupsPage() {
             <Badge variant="outline" className={getStatusClass(backup.status)}>
               {t(`backups.status.${backup.status}` as TranslationKey)}
             </Badge>
-            <span className="text-sm text-neutral-600">
+            <span className="hidden text-sm text-neutral-600 sm:block">
               {formatBackupSize(backup.size)}
             </span>
-            <span className="text-sm text-neutral-600">
+            <span className="hidden text-sm text-neutral-600 sm:block">
               {formatBackupDate(backup.createdAt)}
             </span>
             <div className="flex gap-1">

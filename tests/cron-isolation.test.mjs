@@ -71,7 +71,8 @@ test("one failing job does not stop the others from running", async () => {
 	} finally { log.restore(); }
 });
 
-test("the Worker hands every job to waitUntil on its own", () => {
-	const worker = readFileSync(join(root, "worker.ts"), "utf8");
-	assert.match(worker, /for \(const job of jobs\) ctx\.waitUntil\(runScheduledJob\(job\)\)/);
+test("the Node scheduler hands every job to runScheduledJob on its own", () => {
+	const scheduler = readFileSync(join(root, "server/runtime/scheduler.ts"), "utf8");
+	assert.match(scheduler, /for \(const job of frequentJobs\(env, now\)\) \{\s*if \(!job\.everyFiveMinutes \|\| spacedDue\) void runScheduledJob\(job\);/);
+	assert.match(scheduler, /for \(const job of dailyJobs\(env, now\)\) void runScheduledJob\(job\);/);
 });

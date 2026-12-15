@@ -4,6 +4,7 @@ import { dirname, join } from "node:path";
 import test, { after } from "node:test";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { build } from "esbuild";
+import { ENABLE_ALL_MODULES_SQL } from "../../../tests/helpers/enable-modules.mjs";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "../../..");
 const directory = mkdtempSync(join(root, "node_modules", "mailflare-calls-"));
@@ -39,6 +40,7 @@ async function fixture(t, { appOn = true, provider = "jitsi", admin = true } = {
 	const database = new m.SqliteDatabase(":memory:");
 	t.after(() => database.db.close());
 	await m.applyMigrations(database, join(root, "drizzle/migrations"));
+	database.db.exec(ENABLE_ALL_MODULES_SQL);
 	database.db.prepare("INSERT INTO users (id, email, password_hash, name, role, is_primary_admin, created_at) VALUES ('u1', 'u1@one.test', 'hash', 'U One', ?, ?, 1)").run(admin ? "admin" : "user", admin ? 1 : 0);
 	database.db.exec("INSERT INTO license_settings (id, instance_id, plan, state, features, updated_at) VALUES ('default', 'video-test', 'team', 'active', '[]', 1)");
 	if (!appOn) database.db.exec("INSERT INTO plugin_states (plugin_id, enabled, updated_at) VALUES ('app-calls', 0, 1)");

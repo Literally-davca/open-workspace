@@ -41,7 +41,7 @@ const config = (fake, extra = {}) => ({ hostname: "smtp.test", port: 587, securi
 test("plugin lists the SMTP settings and warns about missing ones", () => {
 	assert.equal(plugin.id, "email-smtp");
 	const check = plugin.registers["setup.checks"][0];
-	assert.equal(check.run({ env: {} }).status, "warning");
+	assert.equal(check.run({ env: {} }).status, "missing");
 	assert.match(check.run({ env: { SMTP_HOST: "h" } }).message, /SMTP_USER, SMTP_PASSWORD/);
 	assert.equal(check.run({ env: { SMTP_HOST: "h", SMTP_USER: "u", SMTP_PASSWORD: "p" } }).status, "ok");
 });

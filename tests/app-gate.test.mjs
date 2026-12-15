@@ -56,10 +56,12 @@ test("an app is available when built, on, and everything it requires is availabl
 
 test("an account sees the apps that are on and that its own switches allow, in menu order", () => {
 	const ids = (account, states = new Map()) => visibleApps(catalog, built, states, account).map((app) => app.id);
-	assert.deepEqual(ids({}), ["app-email", "app-calendar", "app-booking"]);
-	assert.deepEqual(ids({ calendarEnabled: false }), ["app-email"]);
-	assert.deepEqual(ids({ calendarEnabled: true, driveEnabled: false }), ["app-email", "app-calendar", "app-booking"]);
-	assert.deepEqual(ids({}, new Map([["app-calendar", { enabled: false }]])), ["app-email"]);
+	// The workspace module apps are always listed here; getVisibleApps filters them by module.
+	const workspace = ["app-meet", "app-chat", "app-forms", "app-keep", "app-tasks", "app-pdfcraft", "app-figcraft", "app-photocraft", "app-vectorcraft", "app-designcraft"];
+	assert.deepEqual(ids({}), ["app-overview", "app-email", "app-calendar", "app-booking", ...workspace]);
+	assert.deepEqual(ids({ calendarEnabled: false }), ["app-overview", "app-email", ...workspace]);
+	assert.deepEqual(ids({ calendarEnabled: true, driveEnabled: false }), ["app-overview", "app-email", "app-calendar", "app-booking", ...workspace]);
+	assert.deepEqual(ids({}, new Map([["app-calendar", { enabled: false }]])), ["app-overview", "app-email", ...workspace]);
 });
 
 test("apps cannot claim the same address or a system route", () => {
@@ -74,7 +76,7 @@ test("apps cannot claim the same address or a system route", () => {
 test("the real catalog is valid", () => {
 	const real = JSON.parse(readFileSync(join(root, "src/plugins/catalog.json"), "utf8")).available;
 	assert.doesNotThrow(() => validateCatalog(real));
-	assert.deepEqual(real.filter((plugin) => plugin.kind === "app").map((plugin) => plugin.id).sort(), ["app-booking", "app-calendar", "app-calls", "app-contacts", "app-drive", "app-email", "app-launcher"]);
+	assert.deepEqual(real.filter((plugin) => plugin.kind === "app").map((plugin) => plugin.id).sort(), ["app-booking", "app-calendar", "app-calls", "app-contacts", "app-drive", "app-email", "app-launcher", "email-client"]);
 });
 
 test("core reaches an app's code only through the generated registry, and every route and screen has a thin entry", () => {

@@ -4,6 +4,7 @@ import { dirname, join } from "node:path";
 import test, { after } from "node:test";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { build } from "esbuild";
+import { ENABLE_ALL_MODULES_SQL } from "../../../tests/helpers/enable-modules.mjs";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "../../..");
 const directory = mkdtempSync(join(root, "node_modules", "mailflare-promotions-api-test-"));
@@ -43,6 +44,9 @@ async function fixture(t, modes) {
 	const database = new m.SqliteDatabase(":memory:");
 	t.after(() => database.db.close());
 	await m.applyMigrations(database, join(root, "drizzle/migrations"));
+	database.db.exec(ENABLE_ALL_MODULES_SQL);
+	// Both seeded mailboxes belong in unified views; see promotions-route-harness.
+	database.db.exec("INSERT INTO plugin_states (plugin_id, enabled, updated_at) VALUES ('email-unified-inbox', 0, 1)");
 	database.db.exec(`
 		INSERT INTO users (id, email, password_hash, name, role, is_primary_admin, created_at) VALUES ('u', 'o@one.test', 'h', 'O', 'admin', 1, 1);
 		INSERT INTO domains (id, user_id, hostname, zone_id, status, created_at) VALUES ('d', 'u', 'one.test', 'z', 'active', 1);
@@ -81,7 +85,8 @@ test("category=promotions lists only promotions of mailboxes that turned it on, 
 	assert.deepEqual(ids(await list(`${INBOX}&category=promotions`)), ["a-promo", "a-promo-read", "b-promo"]);
 	assert.deepEqual(ids(await list(`${INBOX}&category=promotions&mailboxId=b`)), ["b-promo"]);
 	assert.equal((await list("direction=inbound&category=promotions")).status, 400);
-	assert.equal((await list(`${INBOX}&category=social`)).status, 400);
+	assert.deepEqual(ids(await list(`${INBOX}&category=social`)), [], "Social is a category of its own now");
+	assert.equal((await list(`${INBOX}&category=nope`)).status, 400);
 	assert.equal((await list(`${INBOX}&category=promotions&folderId=f`)).status, 400);
 });
 
@@ -124,8 +129,11 @@ test("the promotions count is answered from a covering index", async (t) => {
 		return statement;
 	};
 	await m.counts.GET(new Request("https://mail.test/api/messages/counts"));
-	assert.equal(captured.length, 1);
-	const plan = database.db.prepare(`EXPLAIN QUERY PLAN ${captured[0].sql}`).all(...captured[0].values).map((row) => row.detail).join("\n");
+	// One query for Promotions, one for the remaining categories (Social/Updates/Primary).
+	assert.equal(captured.length, 2);
+	const promotions = captured.find((entry) => entry.values.includes("promotions"));
+	assert.ok(promotions, "a promotions count query ran");
+	const plan = database.db.prepare(`EXPLAIN QUERY PLAN ${promotions.sql}`).all(...promotions.values).map((row) => row.detail).join("\n");
 	assert.match(plan, /USING COVERING INDEX messages_category_count_idx/);
 });
 

@@ -17,8 +17,13 @@ for (const key of ["window", "document", "HTMLElement", "Element", "Node", "Even
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 
 const mock = new Map([
+  ["next/link", `
+import React from "react";
+export default function Link({children, href, ...props}) { return React.createElement("a", {href, ...props}, children); }
+`],
   ["next/navigation", `
 export function useRouter() { return { push() {}, replace() {} }; }
+export function usePathname() { return "/"; }
 `],
   ["@/components/language-provider", `
 export function useLanguage() { return { t(key) { return key; } }; }
@@ -33,9 +38,11 @@ export function useCompose() { return { showNotice() {}, openComposer() {} }; }
 export const AUTH_SESSION_CHANGED_EVENT = "auth-session-changed";
 export function authFetch(...args) { return globalThis.__reviewTestFetch(...args); }
 export function getAuthHeaders(headers) { return new Headers(headers); }
+export function getClientSessionToken() { return null; }
 `],
   ["@/lib/messages/detail-cache", `
 export function clearMessageDetailCache() {}
+export function patchCachedMessage() {}
 `],
   ["@/components/compose/utils", `
 export async function fetchDraft() { return globalThis.__reviewTestDraft(); }
@@ -81,6 +88,8 @@ export const Input = React.forwardRef(function Input({size,variant,containerClas
 export function Label({children,...props}){return React.createElement("label",props,children);}
 export function Select({children,containerClassName,...props}){return React.createElement("select",props,children);}
 export function Tooltip({children}){return children;}
+export async function confirmDestructive(){return true;}
+export async function alertDialog(){}
 `;
 
 await build({

@@ -115,7 +115,8 @@ test("a long hostile line parses in linear time", () => {
 test("a TEL line with 30k repeated parameters parses fast and keeps at most 20 values", () => {
 	const started = performance.now();
 	const contact = parse(`TEL${";a".repeat(30_000)}:+1 555 0100`);
-	assert.ok(performance.now() - started < 100, `took ${performance.now() - started} ms`);
+	// Generous bound: ~40 ms isolated on a slow VM, more under parallel test load; a quadratic join would take seconds.
+	assert.ok(performance.now() - started < 250, `took ${performance.now() - started} ms`);
 	assert.equal(contact.details.phones[0].value, "+1 555 0100");
 	assert.equal(contact.details.phones[0].type, Array.from({ length: 20 }, () => "a").join(", ").slice(0, 32));
 });
@@ -139,7 +140,8 @@ test("quoted-printable soft breaks join in one pass and stay bounded", () => {
 	const lines = ["BEGIN:VCARD", `NOTE;ENCODING=QUOTED-PRINTABLE:${chunkText}=`, ...Array.from({ length: 80 }, () => `${chunkText}=`), "END:VCARD"];
 	const started = performance.now();
 	const contact = parseVcard(lines.join("\n"));
-	assert.ok(performance.now() - started < 100, `took ${performance.now() - started} ms`);
+	// Generous bound: ~40 ms isolated on a slow VM, more under parallel test load; a quadratic join would take seconds.
+	assert.ok(performance.now() - started < 250, `took ${performance.now() - started} ms`);
 	assert.ok((contact.details.note ?? "").length > 0);
 });
 

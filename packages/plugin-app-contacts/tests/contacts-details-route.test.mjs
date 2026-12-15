@@ -4,6 +4,7 @@ import { dirname, join } from "node:path";
 import test, { after } from "node:test";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { build } from "esbuild";
+import { ENABLE_ALL_MODULES_SQL } from "../../../tests/helpers/enable-modules.mjs";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "../../..");
 const directory = mkdtempSync(join(root, "node_modules", "mailflare-contact-details-route-"));
@@ -31,6 +32,7 @@ async function fixture(t) {
 	const database = new SqliteDatabase(":memory:");
 	t.after(() => database.db.close());
 	await applyMigrations(database, join(root, "drizzle/migrations"));
+	database.db.exec(ENABLE_ALL_MODULES_SQL);
 	const sql = database.db;
 	const addUser = sql.prepare("INSERT INTO users (id, email, password_hash, name, role, created_at) VALUES (?, ?, 'hash', ?, 'admin', 1)");
 	for (const row of [["owner", "owner@one.test", "Owner"], ["manager", "manager@one.test", "Manager"], ["reader", "reader@one.test", "Reader"]]) addUser.run(...row);

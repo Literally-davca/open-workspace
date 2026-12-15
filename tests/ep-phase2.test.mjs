@@ -108,10 +108,25 @@ test("1-to-N distribution groups fan-out, deduplicate, prevent self-loop, and en
 });
 
 test("extended DNS audit produces structured Squarespace-ready checks for emptypockets.eu", async () => {
+	// A fake resolver: the audit must not depend on the live DNS of a real domain.
+	const txt = {
+		"emptypockets.eu": [["v=spf1 mx -all"]],
+		"_dmarc.emptypockets.eu": [["v=DMARC1; p=quarantine"]],
+		"_mta-sts.emptypockets.eu": [["v=STSv1; id=2026121401"]],
+		"_smtp._tls.emptypockets.eu": [["v=TLSRPTv1; rua=mailto:tls-rpt@emptypockets.eu"]],
+	};
 	const report = await runExtendedDnsAudit({
 		domain: "emptypockets.eu",
 		mailHost: "mail.emptypockets.eu",
 		workspaceHost: "workspace.emptypockets.eu",
+		resolver: {
+			resolveMx: async () => [{ priority: 10, exchange: "mail.emptypockets.eu" }],
+			resolve4: async () => ["203.0.113.10"],
+			reverse: async () => ["mail.emptypockets.eu"],
+			resolveTxt: async (name) => txt[name] ?? [],
+			resolveSrv: async () => [{ priority: 0, weight: 1, port: 443, name: "workspace.emptypockets.eu" }],
+			resolveCaa: async () => [{ critical: 0, issue: "letsencrypt.org" }],
+		},
 	});
 	assert.equal(report.domain, "emptypockets.eu");
 	const ids = report.checks.map((c) => c.id);

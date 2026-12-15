@@ -29,18 +29,20 @@ function toSquarespaceHost(fqdn: string, domain: string): string {
 	return cleanFqdn;
 }
 
-async function safeResolveTxt(name: string): Promise<string[]> {
+export type DnsResolver = Pick<typeof dns, "resolveMx" | "resolve4" | "reverse" | "resolveTxt" | "resolveSrv" | "resolveCaa">;
+
+async function safeResolveTxt(resolver: DnsResolver, name: string): Promise<string[]> {
 	try {
-		const rows = await dns.resolveTxt(name);
+		const rows = await resolver.resolveTxt(name);
 		return rows.map((parts) => parts.join(""));
 	} catch {
 		return [];
 	}
 }
 
-async function safeResolveSrv(name: string): Promise<string[]> {
+async function safeResolveSrv(resolver: DnsResolver, name: string): Promise<string[]> {
 	try {
-		const rows = await dns.resolveSrv(name);
+		const rows = await resolver.resolveSrv(name);
 		return rows.map((r) => `${r.priority} ${r.weight} ${r.port} ${r.name}`);
 	} catch {
 		return [];
@@ -51,7 +53,10 @@ export async function runExtendedDnsAudit(options: {
 	domain: string;
 	mailHost: string;
 	workspaceHost: string;
+	/** Injectable for tests; defaults to the system resolver. */
+	resolver?: DnsResolver;
 }): Promise<ExtendedDnsAuditReport> {
+	const resolver = options.resolver ?? dns;
 	const domain = options.domain.trim().toLowerCase();
 	const mailHost = options.mailHost.trim().toLowerCase();
 	const workspaceHost = options.workspaceHost.trim().toLowerCase();
@@ -60,7 +65,7 @@ export async function runExtendedDnsAudit(options: {
 	// 1. MX
 	let mxValues: string[] = [];
 	try {
-		const mx = await dns.resolveMx(domain);
+		const mx = await resolver.resolveMx(domain);
 		mxValues = mx.sort((a, b) => a.priority - b.priority).map((r) => `${r.priority} ${r.exchange}`);
 	} catch {
 		mxValues = [];
@@ -80,7 +85,7 @@ export async function runExtendedDnsAudit(options: {
 	// 2. A record for mailHost + PTR (reverse DNS)
 	let resolvedMailIps: string[] = [];
 	try {
-		resolvedMailIps = await dns.resolve4(mailHost);
+		resolvedMailIps = await resolver.resolve4(mailHost);
 	} catch {
 		resolvedMailIps = [];
 	}
@@ -98,7 +103,7 @@ export async function runExtendedDnsAudit(options: {
 	let ptrValues: string[] = [];
 	if (resolvedMailIps[0]) {
 		try {
-			ptrValues = await dns.reverse(resolvedMailIps[0]);
+			ptrValues = await resolver.reverse(resolvedMailIps[0]);
 		} catch {
 			ptrValues = [];
 		}
@@ -118,7 +123,7 @@ export async function runExtendedDnsAudit(options: {
 	});
 
 	// 3. SPF
-	const rootTxt = await safeResolveTxt(domain);
+	const rootTxt = await safeResolveTxt(resolver, domain);
 	const spfRecords = rootTxt.filter((t) => /^v=spf1\b/i.test(t));
 	const strictSpf = spfRecords.some((t) => /\s-all\b/i.test(t));
 	checks.push({
@@ -138,7 +143,7 @@ export async function runExtendedDnsAudit(options: {
 
 	// 4. DMARC
 	const dmarcHost = `_dmarc.${domain}`;
-	const dmarcRecords = (await safeResolveTxt(dmarcHost)).filter((t) => /^v=DMARC1\b/i.test(t));
+	const dmarcRecords = (await safeResolveTxt(resolver, dmarcHost)).filter((t) => /^v=DMARC1\b/i.test(t));
 	const strongDmarc = dmarcRecords.some((t) => /p=(quarantine|reject)/i.test(t));
 	checks.push({
 		id: "dmarc",
@@ -157,7 +162,7 @@ export async function runExtendedDnsAudit(options: {
 
 	// 5. MTA-STS & TLS-RPT
 	const mtaStsHost = `_mta-sts.${domain}`;
-	const mtaSts = (await safeResolveTxt(mtaStsHost)).filter((t) => /^v=STSv1\b/i.test(t));
+	const mtaSts = (await safeResolveTxt(resolver, mtaStsHost)).filter((t) => /^v=STSv1\b/i.test(t));
 	checks.push({
 		id: "mta_sts",
 		type: "TXT",
@@ -170,7 +175,7 @@ export async function runExtendedDnsAudit(options: {
 	});
 
 	const tlsRptHost = `_smtp._tls.${domain}`;
-	const tlsRpt = (await safeResolveTxt(tlsRptHost)).filter((t) => /^v=TLSRPTv1\b/i.test(t));
+	const tlsRpt = (await safeResolveTxt(resolver, tlsRptHost)).filter((t) => /^v=TLSRPTv1\b/i.test(t));
 	checks.push({
 		id: "tls_rpt",
 		type: "TXT",
@@ -185,7 +190,7 @@ export async function runExtendedDnsAudit(options: {
 	// 6. CAA
 	let caaValues: string[] = [];
 	try {
-		const caa = await dns.resolveCaa(domain);
+		const caa = await resolver.resolveCaa(domain);
 		caaValues = caa.map((r) => `${r.critical} ${r.issue ? `issue "${r.issue}"` : r.issuewild ? `issuewild "${r.issuewild}"` : ""}`.trim());
 	} catch {
 		caaValues = [];
@@ -210,7 +215,7 @@ export async function runExtendedDnsAudit(options: {
 	];
 
 	for (const spec of srvSpecs) {
-		const found = await safeResolveSrv(spec.name);
+		const found = await safeResolveSrv(resolver, spec.name);
 		checks.push({
 			id: spec.id,
 			type: "SRV",

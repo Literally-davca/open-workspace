@@ -118,6 +118,10 @@ const EXEMPT = {
 	"setup/prepare/route.ts": "first-run setup, refuses a database that already has tables",
 	"backups/recover/route.ts": "recovery after a failed restore, when no account may be left: proves a server secret and checks the origin",
 	"seed/route.ts": "development seeding, refuses outside a fresh dev database",
+	"email-client/refresh/route.ts": "stub that answers changed:false and does nothing",
+	"setup/mail/verify/route.ts": "first-run setup, proves the setup token",
+	"wopi/files/[id]/contents/route.ts": "Collabora WOPI PutFile, proves the signed WOPI access token; no session cookie",
+	"workspace/forms/[id]/submit/route.ts": "public form submission, designed to be posted unauthenticated (rate limited per client)",
 };
 const exemptReason = (relative) => Object.entries(EXEMPT).find(([prefix]) => relative === prefix || (prefix.endsWith("/") && relative.startsWith(prefix)))?.[1];
 // Handlers that read the session cookie themselves instead of through getCurrentUser must carry their own check.

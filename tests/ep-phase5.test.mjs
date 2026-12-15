@@ -19,7 +19,7 @@ import { parseCollabRoomPath } from "../server/runtime/collab-hub.ts";
 import { decryptDriveBytes, encryptDriveBytes, hasEncryptedDriveMagic, isEncryptedDrivePayload, shouldEncryptDriveForUser } from "../src/lib/drive/encryption.ts";
 
 test("Collabora WOPI tokens sign, verify, reject tampering, and sanitize file IDs", () => {
-	const env = { WOPI_SECRET: "test-wopi-secret-xyz" };
+	const env = { WOPI_SECRET: "unit-test-wopi-secret-at-least-32-chars" };
 	const { token } = createWopiToken(env, {
 		fileId: "doc_123",
 		filename: "smlouva.docx",
@@ -150,7 +150,7 @@ test("default workspace modules enable ONLY drive by default", () => {
 });
 
 test("Drive AES-256-GCM encryption round-trips, passes through plaintext, and enforces user policy", () => {
-	const env = { DRIVE_ENCRYPTION_KEY: "unit-test-drive-key" };
+	const env = { DRIVE_ENCRYPTION_KEY: "unit-test-drive-key-at-least-32-chars" };
 	const plain = new TextEncoder().encode("Top secret workspace document");
 	const enc = encryptDriveBytes(plain, env);
 	assert.equal(isEncryptedDrivePayload(enc), true);
@@ -184,8 +184,8 @@ test("P0 regressions: Drive dialog pointer-events cleanup, upload encryption + R
 
 	const sheetsSrc = fs.readFileSync(path.join(process.cwd(), "src/components/workspace/sheets-editor.tsx"), "utf8");
 	const docsSrc = fs.readFileSync(path.join(process.cwd(), "src/components/workspace/docs-editor.tsx"), "utf8");
-	assert.ok(sheetsSrc.includes("Unsaved changes") && sheetsSrc.includes("beforeunload") && sheetsSrc.includes("keepalive: true"), "Sheets editor must track dirty state, autosave, and guard unload");
-	assert.ok(docsSrc.includes("Unsaved changes") && docsSrc.includes("beforeunload") && docsSrc.includes("keepalive: true"), "Docs editor must flush pending autosave on exit");
+	assert.ok(sheetsSrc.includes("workspace.status.unsaved") && sheetsSrc.includes("beforeunload") && sheetsSrc.includes("keepalive: true"), "Sheets editor must track dirty state, autosave, and guard unload");
+	assert.ok(docsSrc.includes("workspace.status.unsaved") && docsSrc.includes("beforeunload") && docsSrc.includes("keepalive: true"), "Docs editor must flush pending autosave on exit");
 });
 
 test("P1 regressions: valid PPTX zip generator, Czech catalog flattening, PDF JSON convert, module gates, and Chat DM recipient", () => {
@@ -244,7 +244,8 @@ test("P2 & Branding regressions: Open Workspace rebrand, 404 routes, Chat mobile
 	assert.ok(chatPageSrc.includes("mobileMenuOpen") && chatPageSrc.includes("lg:pr-11"));
 
 	const drivePageSrc = fs.readFileSync(path.join(process.cwd(), "packages/plugin-app-drive/src/pages/(drive)/drive/page.tsx"), "utf8");
-	assert.ok(drivePageSrc.includes("/api/drive/starred") && drivePageSrc.includes("Versions &amp; activity"));
+	const driveDrawerSrc = fs.readFileSync(path.join(process.cwd(), "packages/plugin-app-drive/src/pages/(drive)/drive-details-drawer.tsx"), "utf8");
+	assert.ok(drivePageSrc.includes("/api/drive/starred") && driveDrawerSrc.includes("/versions"));
 });
 
 test("Office Suite Parity: Collabora/LiveKit same-origin proxy, multi-slide PPTX round-trip, and Docs/Sheets/Slides editors", () => {
@@ -275,9 +276,9 @@ test("Office Suite Parity: Collabora/LiveKit same-origin proxy, multi-slide PPTX
 	const globalsCss = fs.readFileSync(path.join(process.cwd(), "src/app/globals.css"), "utf8");
 	assert.ok(globalsCss.includes(".ep-doc-prose h1"), "globals.css must style Docs prose headings");
 	const docsSrc = fs.readFileSync(path.join(process.cwd(), "src/components/workspace/docs-editor.tsx"), "utf8");
-	assert.ok(docsSrc.includes("WorkspaceEditorHeader") && docsSrc.includes("Document outline") && docsSrc.includes("appliedKeyRef"));
+	assert.ok(docsSrc.includes("WorkspaceEditorHeader") && docsSrc.includes("docs.toggleOutline") && docsSrc.includes("appliedKeyRef"));
 	const sheetsSrc = fs.readFileSync(path.join(process.cwd(), "src/components/workspace/sheets-editor.tsx"), "utf8");
-	assert.ok(sheetsSrc.includes("WorkspaceEditorHeader") && sheetsSrc.includes("toggleDarkMode") && sheetsSrc.includes("Export as CSV"));
+	assert.ok(sheetsSrc.includes("WorkspaceEditorHeader") && sheetsSrc.includes("toggleDarkMode") && sheetsSrc.includes("forms.exportCsv"));
 	const slidesSrc = fs.readFileSync(path.join(process.cwd(), "src/components/workspace/slides-editor.tsx"), "utf8");
 	assert.ok(slidesSrc.includes("WorkspaceEditorHeader") && slidesSrc.includes("Present") && slidesSrc.includes("Collabora"));
 });

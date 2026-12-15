@@ -81,6 +81,13 @@ export const Trash2 = Icon;
 export const Tag = Icon;
 export const Inbox = Icon;
 export const Undo2 = Icon;
+export const ChevronDown = Icon;
+export const Check = Icon;
+export const Pencil = Icon;
+export const Info = Icon;
+export const LoaderCircle = Icon;
+export const MoreVerticalOutline = Icon;
+export const X = Icon;
 `;
 
 const rowActionsUtilsStub = `

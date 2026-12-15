@@ -4,6 +4,7 @@ import { dirname, join } from "node:path";
 import test, { after } from "node:test";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { build } from "esbuild";
+import { ENABLE_ALL_MODULES_SQL } from "../../../tests/helpers/enable-modules.mjs";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "../../..");
 const directory = mkdtempSync(join(root, "node_modules", "mailbox-settings-test-"));
@@ -43,6 +44,7 @@ async function fixture(t, plan = "team") {
 	const database = new SqliteDatabase(":memory:");
 	t.after(() => database.db.close());
 	await applyMigrations(database, join(root, "drizzle/migrations"));
+	database.db.exec(ENABLE_ALL_MODULES_SQL);
 	const sql = database.db;
 	const addUser = sql.prepare(`INSERT INTO users
 		(id, email, password_hash, name, role, is_primary_admin, can_manage_users, can_manage_mailboxes, created_by_user_id, deleted_at, created_at)
@@ -192,6 +194,8 @@ test("owners and shared mailbox grants keep their existing settings permissions"
 });
 
 test("administrative mailbox settings preserve the account license requirement", async t => {
+	process.env.EP_ENFORCE_COMMERCIAL_LICENSE = "true";
+	t.after(() => { delete process.env.EP_ENFORCE_COMMERCIAL_LICENSE; });
 	for (const plan of ["community", "pro"]) {
 		const f = await fixture(t, plan);
 		assert.equal((await f.read("primary", "m-sam")).status, plan === "pro" ? 200 : 404);

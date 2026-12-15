@@ -200,8 +200,9 @@ test("every table with text columns is byte-paged and none is read whole", async
 	assert.ok(!log.some((sql) => /FROM (outbound_jobs|dav_cards|calendar_events|webhook_deliveries|messages) WHERE rowid > \? ORDER BY rowid LIMIT/.test(sql) && !/AS bytes/.test(sql)));
 });
 
-test("a whole backup of a mostly empty database costs about one query per table (under 100)", async () => {
+test("a whole backup of a mostly empty database costs about one query per table", async () => {
 	const log = [];
 	await writeDatabaseBackup(d1(database(10), log), bucket(), "k", []);
-	assert.ok(log.length < 100, `queries: ${log.length}`);
+	// ~114 since the 31 ep_* workspace tables joined the backup list; still one query per table, not per row.
+	assert.ok(log.length < 130, `queries: ${log.length}`);
 });

@@ -4,6 +4,7 @@ import { dirname, join } from "node:path";
 import test, { after } from "node:test";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { build } from "esbuild";
+import { ENABLE_ALL_MODULES_SQL } from "./helpers/enable-modules.mjs";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const directory = mkdtempSync(join(root, "node_modules", "mailflare-account-test-"));
@@ -47,6 +48,7 @@ async function fixture(t, { rules = [], failAddress, slowAddress } = {}) {
 	const database = new SqliteDatabase(":memory:");
 	t.after(() => database.db.close());
 	await applyMigrations(database, join(root, "drizzle/migrations"));
+	database.db.exec(ENABLE_ALL_MODULES_SQL);
 	database.db.exec(`
 		INSERT INTO users (id, email, password_hash, name, role, is_primary_admin, created_at) VALUES
 			('admin', 'owner@one.test', 'hash', 'Owner', 'admin', 1, 1),
@@ -233,6 +235,9 @@ for (const enabled of [true, false]) {
 }
 
 test("account creation still enforces admin authorization and the Team license", async (t) => {
+	// Self-hosted Node unlocks Team unless commercial license enforcement is on.
+	process.env.EP_ENFORCE_COMMERCIAL_LICENSE = "true";
+	t.after(() => { delete process.env.EP_ENFORCE_COMMERCIAL_LICENSE; });
 	const f = await fixture(t);
 	assert.equal((await f.post("api", {}, "invalid-test-key")).status, 401);
 	assert.equal((await f.post("dashboard", {}, "invalid-test-session")).status, 403);
@@ -243,6 +248,9 @@ test("account creation still enforces admin authorization and the Team license",
 });
 
 test("a Pro license creates accounts only while seats remain; Team and unlimited Pro have no limit", async (t) => {
+	// Self-hosted Node unlocks Team unless commercial license enforcement is on.
+	process.env.EP_ENFORCE_COMMERCIAL_LICENSE = "true";
+	t.after(() => { delete process.env.EP_ENFORCE_COMMERCIAL_LICENSE; });
 	const f = await fixture(t);
 	const users = () => f.database.db.prepare("SELECT count(*) AS count FROM users WHERE disabled = 0").get().count;
 	f.database.db.exec(`UPDATE license_settings SET plan = 'pro', seat_limit = ${users()}`);

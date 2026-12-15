@@ -151,13 +151,13 @@ const appTables = (folder) =>
 		.map((directory) => join(directory, "migrations", folder))
 		.filter((directory) => existsSync(directory))
 		.flatMap((directory) => readdirSync(directory).filter((file) => file.endsWith(".sql") && !file.startsWith("0000_")).map((file) => join(directory, file)))
-		.flatMap((file) => [...readFileSync(file, "utf8").matchAll(/CREATE TABLE [`"]?(\w+)[`"]?/gi)].map((match) => match[1]));
+		.flatMap((file) => [...readFileSync(file, "utf8").matchAll(/CREATE TABLE (?:IF NOT EXISTS )?[`"]?(\w+)[`"]?/gi)].map((match) => match[1]));
 
 const migrationTables = (directory, folder) =>
 	new Set([
 		...readdirSync(join(root, directory))
 			.filter((name) => name.endsWith(".sql"))
-			.flatMap((name) => [...readFileSync(join(root, directory, name), "utf8").matchAll(/CREATE TABLE [`"]?(\w+)[`"]?/gi)].map((match) => match[1])),
+			.flatMap((name) => [...readFileSync(join(root, directory, name), "utf8").matchAll(/CREATE TABLE (?:IF NOT EXISTS )?[`"]?(\w+)[`"]?/gi)].map((match) => match[1])),
 		...appTables(folder),
 	]);
 

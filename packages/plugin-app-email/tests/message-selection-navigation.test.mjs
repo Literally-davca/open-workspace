@@ -128,6 +128,7 @@ export function useMessageNavigation() { return { onNavigate() {}, prefetch() {}
 export function MessageListRowActions() { return null; }
 export function SwipeableRow({ children }) { return children; }
 export function useTwoColumnReading() { return [globalThis.__testTwoColumnReading !== false, () => {}]; }
+export function useReadingPaneMode() { return [globalThis.__testTwoColumnReading !== false ? "right" : "off", () => {}]; }
 `;
 
 await build({

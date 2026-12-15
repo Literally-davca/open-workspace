@@ -4,6 +4,7 @@ import { dirname, join } from "node:path";
 import test, { after } from "node:test";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { build } from "esbuild";
+import { ENABLE_ALL_MODULES_SQL } from "./helpers/enable-modules.mjs";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const outDir = mkdtempSync(join(root, "tests", ".tmp-dav-reports-"));
@@ -68,6 +69,7 @@ async function fixture(t, { calendarEnabled = true } = {}) {
 		clearDavEnabledCache();
 	});
 	await applyMigrations(database, join(root, "drizzle/migrations"));
+	database.db.exec(ENABLE_ALL_MODULES_SQL);
 	const sql = database.db;
 	const insertUser = sql.prepare("INSERT INTO users (id, email, name, password_hash, role, calendar_enabled, time_zone, created_at) VALUES (?, ?, ?, 'x', 'user', ?, ?, 1)");
 	insertUser.run("u1", "u1@one.test", "User One", calendarEnabled ? 1 : 0, "Europe/Berlin");
@@ -465,8 +467,9 @@ test("a large first sync costs a handful of statements", async (t) => {
 	stats.queries = 0;
 	const text = await (await report(env, CAL, key, `<A:sync-collection ${NS}><A:sync-token/><A:sync-level>1</A:sync-level><A:prop><A:getetag/></A:prop></A:sync-collection>`, "0")).text();
 	assert.equal((text.match(/<D:getetag>/g) ?? []).length, 1500);
-	// One of them reads the app switches (plugin_states) that gate the calendar area.
-	assert.ok(stats.queries <= 13, `statements: ${stats.queries}`);
+	// Constant overhead, not per row: app switches (plugin_states) plus the workspace-module gate
+	// (ensure + read ep_workspace_modules) that now also guards the calendar area.
+	assert.ok(stats.queries <= 15, `statements: ${stats.queries}`);
 });
 
 test("auth comes before parsing; bodies are bounded; unknown reports are refused", async (t) => {

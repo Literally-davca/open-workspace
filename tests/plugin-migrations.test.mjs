@@ -83,7 +83,7 @@ function database() {
 /** Everything a set of tables consists of, to compare before and after. */
 function shape(sqlite, tables) {
 	const set = new Set(tables);
-	return sqlite.prepare("SELECT type, name, sql FROM sqlite_master WHERE sql IS NOT NULL AND (tbl_name IN (" + tables.map(() => "?").join(",") + ")) AND name NOT LIKE 'sqlite_%' ORDER BY type, name").all(...set).map((row) => `${row.type} ${row.name}: ${row.sql}`);
+	return sqlite.prepare("SELECT type, name, sql FROM sqlite_master WHERE sql IS NOT NULL AND (tbl_name IN (" + tables.map(() => "?").join(",") + ")) AND name NOT LIKE 'sqlite_%' ORDER BY type, name").all(...set).map((row) => `${row.type} ${row.name}: ${row.sql.replaceAll("\r\n", "\n")}`); // bundle SQL is CRLF (generated on Windows), baselines LF
 }
 const owned = (id) => apps.find((app) => app.id === id).tables;
 const ledger = (sqlite) => sqlite.prepare("SELECT plugin_id, name FROM plugin_migrations ORDER BY plugin_id, name").all();

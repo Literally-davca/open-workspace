@@ -12,13 +12,8 @@ test("the deliverability job is a daily job, not a frequent one", () => {
 	assert.ok(source.indexOf("runDeliverabilityDaily(env, now)") > source.indexOf("export function dailyJobs"));
 });
 
-test("the Worker runs the daily jobs only on the 02:00 UTC cron", () => {
-	const line = read("worker.ts").split("\n").find((entry) => entry.includes("dailyJobs(env, now)"));
-	assert.ok(line, "worker.ts calls dailyJobs");
-	assert.match(line, /controller\.cron === "0 2 \* \* \*"/);
-});
-
-test("the Node scheduler runs them after the hour and day guard", () => {
+test("the Node scheduler runs the daily jobs only in the 02:00 UTC hour, after the day guard", () => {
 	const source = read("server/runtime/scheduler.ts");
+	assert.match(source, /now\.getUTCHours\(\) !== 2 \|\| lastRunDay === day/);
 	assert.ok(source.indexOf("dailyJobs(env, now)") > source.indexOf("lastRunDay = day"));
 });

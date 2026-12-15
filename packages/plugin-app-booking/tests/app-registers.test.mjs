@@ -4,6 +4,7 @@ import { dirname, join } from "node:path";
 import test, { after } from "node:test";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { build } from "esbuild";
+import { ENABLE_ALL_MODULES_SQL } from "../../../tests/helpers/enable-modules.mjs";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "../../..");
 const directory = mkdtempSync(join(root, "node_modules", "mailflare-app-registers-"));
@@ -38,6 +39,7 @@ async function fixture(t, off = []) {
 	const database = new m.SqliteDatabase(":memory:");
 	t.after(() => database.db.close());
 	await m.applyMigrations(database, join(root, "drizzle/migrations"));
+	database.db.exec(ENABLE_ALL_MODULES_SQL);
 	database.db.exec("INSERT INTO users (id, email, password_hash, name, role, created_at) VALUES ('u1', 'u1@one.test', 'hash', 'U One', 'user', 1), ('u2', 'u2@one.test', 'hash', 'U Two', 'user', 1)");
 	for (const id of off) database.db.prepare("INSERT INTO plugin_states (plugin_id, enabled, updated_at) VALUES (?, 0, 1)").run(id);
 	const env = { DB: database, MAILFLARE_RUNTIME: "node" };

@@ -4,6 +4,7 @@ import { dirname, join } from "node:path";
 import test, { after } from "node:test";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { build } from "esbuild";
+import { ENABLE_ALL_MODULES_SQL } from "../../../tests/helpers/enable-modules.mjs";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "../../..");
 const outDir = mkdtempSync(join(root, "tests", ".tmp-promotions-backfill-"));
@@ -62,6 +63,7 @@ async function fixture(t, { mode = "show", status = "pending", updatedAt = sec()
 	const database = new SqliteDatabase(join(outDir, `${crypto.randomUUID()}.sqlite`));
 	t.after(() => database.db.close());
 	await applyMigrations(database, join(root, "drizzle/migrations"));
+	database.db.exec(ENABLE_ALL_MODULES_SQL);
 	database.db.exec(`
 		INSERT INTO users (id, email, name, password_hash, created_at) VALUES ('u', 'o@one.test', 'O', 'x', 1);
 		INSERT INTO domains (id, user_id, hostname, zone_id, created_at) VALUES ('d', 'u', 'one.test', 'z', 1);
@@ -130,18 +132,18 @@ test("only promotions are written, with their sender address; everything else st
 	assert.deepEqual(database.db.prepare("SELECT id, category, sender_address FROM messages WHERE category IS NULL ORDER BY id").all(), [{ id: "m002", category: null, sender_address: null }, { id: "m003", category: null, sender_address: null }]);
 });
 
-test("rows that are not candidates are never read or written: primary, already filed, outbound, no unsubscribe, too old, no raw object, other mailbox", async (t) => {
+test("rows that are not candidates are never read or written: primary, already filed, outbound, too old, no raw object, other mailbox; a row without unsubscribe is read for Social/Updates but plain mail stays unfiled", async (t) => {
 	const { database, env, add, files, settings } = await fixture(t);
 	add("primary", { category: "primary" });
 	add("already", { category: "promotions" });
 	add("sent", { direction: "outbound" });
-	add("no-unsub", { unsub: 0 });
+	add("no-unsub", { unsub: 0, raw: PLAIN, from: "a@x.test" });
 	add("old", { age: 91 * DAY });
 	add("no-raw", { raw: null, key: null });
 	add("other-box", { mailbox: "b" });
 	add("candidate", {});
 	await backfill.runPromotionsBackfill(env, at());
-	assert.deepEqual(files.calls.map((call) => call.key), ["raw/candidate"]);
+	assert.deepEqual(files.calls.map((call) => call.key).sort(), ["raw/candidate", "raw/no-unsub"]);
 	assert.deepEqual(database.db.prepare("SELECT id, category FROM messages WHERE category IS NOT NULL ORDER BY id").all().map((row) => [row.id, row.category]), [["already", "promotions"], ["candidate", "promotions"], ["primary", "primary"]]);
 	assert.equal(settings().backfill_status, "done");
 });

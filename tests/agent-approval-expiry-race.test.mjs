@@ -89,7 +89,7 @@ async function waitFor(condition, what, timeout = 4000) {
 /** A mailbox with one agent draft scheduled an hour out, so the send pipeline enqueues instead of calling a provider. */
 const seed = `
 	INSERT INTO users (id, email, password_hash, name, role, created_at) VALUES ('owner', 'owner@example.com', 'hash', 'Owner', 'user', 1);
-	INSERT INTO domains (id, user_id, hostname, zone_id, status, created_at) VALUES ('domain-1', 'owner', 'example.com', 'zone-1', 'active', 1);
+	INSERT INTO domains (id, user_id, hostname, zone_id, status, sending_provider, created_at) VALUES ('domain-1', 'owner', 'example.com', 'zone-1', 'active', 'cloudflare', 1);
 	INSERT INTO mailboxes (id, user_id, domain_id, local_part, created_at) VALUES ('mb-owner', 'owner', 'domain-1', 'owner', 1);
 	INSERT INTO messages (id, user_id, mailbox_id, direction, from_addr, to_addr, subject, text_body, status, created_at)
 		VALUES ('draft-1', 'owner', 'mb-owner', 'outbound', 'owner@example.com', 'friend@example.net', 'Hello', 'Body', 'draft', 1);
@@ -106,6 +106,7 @@ async function setUp(t) {
 	const queueGate = gate();
 	globalThis.__approvalGates.claim = null;
 	globalThis.__approvalGates.expire = null;
+	env.EMAIL = { send: async () => ({ messageId: "test-message" }) };
 	env.OUTBOUND_QUEUE = {
 		send: (message) => {
 			deliveries.push(message);

@@ -140,8 +140,10 @@ test("a schema mismatch on the final attempt is still dead-lettered, not retried
 	assert.ok(BUCKET.objects.has("dead/abc"));
 });
 
-test("the queue handler in worker.ts routes failed inbound mail through settleInboundFailure", () => {
-	const source = readFileSync(join(root, "worker.ts"), "utf8");
-	assert.match(source, /await settleInboundFailure\(/);
-	assert.doesNotMatch(source, /settleFailedInboundMessage\(/);
+test("the Node queue dead-letters exhausted jobs instead of dropping them", () => {
+	// The Cloudflare Worker queue handler is gone; the self-hosted queue keeps its own
+	// dead-letter state, and settleInboundFailure above remains the shared retry policy.
+	const source = readFileSync(join(root, "server/runtime/queue.ts"), "utf8");
+	assert.match(source, /UPDATE ep_job_queue SET status = 'dead'/);
+	assert.match(source, /moving job .* to dead-letter after/);
 });
