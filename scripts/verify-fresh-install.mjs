@@ -225,9 +225,10 @@ async function main() {
 		const xml = await discovery.text();
 		check("Collabora WOPI discovery via same-origin proxy", discovery.ok && xml.includes("wopi-discovery"), `HTTP ${discovery.status}`);
 		if (docId) {
-			const file = await json(await req(`/api/workspace/files/${docId}`));
-			check("collaboraUrl is same-origin", Boolean(file.collaboraUrl) && file.collaboraUrl.startsWith(BASE), file.collaboraUrl ? "present" : "missing");
-			if (file.collaboraUrl) {
+			const fileResponse = await json(await req(`/api/workspace/files/${docId}`));
+			const file = fileResponse.file;
+			check("collaboraUrl is same-origin", Boolean(file?.collaboraUrl) && file.collaboraUrl.startsWith(BASE), file?.collaboraUrl ? "present" : "missing");
+			if (file?.collaboraUrl) {
 				const cool = await fetch(file.collaboraUrl, { redirect: "manual" });
 				check("cool.html reachable through proxy", cool.status < 400, `HTTP ${cool.status}`);
 			}
