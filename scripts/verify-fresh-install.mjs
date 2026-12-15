@@ -241,7 +241,7 @@ async function main() {
 		});
 		check("set scanning level medium", put.ok, `HTTP ${put.status}`);
 		const statusRes = await json(await req("/api/admin/scanning"));
-		check("ClamAV reachable", statusRes.clamav?.available === true, JSON.stringify(statusRes.clamav ?? {}));
+		check("ClamAV reachable", statusRes.clamav?.ok === true, JSON.stringify(statusRes.clamav ?? {}));
 		// Standard EICAR antivirus test string (harmless).
 		const eicar = new TextEncoder().encode("X5O!P%@AP[4\\PZX54(P^)7CC)7}$EICAR-STANDARD-ANTIVIRUS-TEST-FILE!$H+H*");
 		const eicarId = await uploadToDrive("eicar.txt", eicar);
