@@ -89,6 +89,10 @@ jobs:
       - name: Start Compose stack (default env)
         env:
           FEATURE_COLLABORA: ${{ matrix.name == 'collabora' && '1' || '0' }}
+          # WOPI is fail-closed without a strong WOPI_SECRET; give the collabora job a
+          # test-only one (and a test encryption key) so collaboraUrl is issued.
+          WOPI_SECRET: ${{ matrix.name == 'collabora' && 'ci-wopi-secret-0123456789abcdef0123' || '' }}
+          DRIVE_ENCRYPTION_KEY: ${{ matrix.name == 'collabora' && 'ci-drive-encryption-key-0123456789ab' || '' }}
         run: |
           cat > docker-compose.ci.yml <<'YAML'
           services:
@@ -96,6 +100,8 @@ jobs:
               image: open-workspace:ci
               environment:
                 EP_SETUP_TOKEN: ci-verify-token
+                WOPI_SECRET: ${WOPI_SECRET}
+                DRIVE_ENCRYPTION_KEY: ${DRIVE_ENCRYPTION_KEY}
           YAML
           docker compose -f docker-compose.yml -f docker-compose.ci.yml ${{ matrix.profiles }} up -d
           docker compose -f docker-compose.yml -f docker-compose.ci.yml ${{ matrix.profiles }} ps

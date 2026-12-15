@@ -131,6 +131,18 @@ export function createNodeRuntime(): NodeRuntime {
 		APNS_TEAM_ID: optional("APNS_TEAM_ID"),
 		APNS_PRIVATE_KEY: optional("APNS_PRIVATE_KEY"),
 		APNS_RELAY_URL: optional("APNS_RELAY_URL"),
+		// Scanning module clamd sidecar (src/lib/scanning/clamav.ts reads env only, no process.env
+		// fallback — without these the Docker default CLAMAV_HOST never reached the app).
+		CLAMAV_HOST: optional("CLAMAV_HOST"),
+		CLAMAV_PORT: optional("CLAMAV_PORT"),
+		// Drive encryption / Collabora / LiveKit: readers fall back to process.env, but pass them
+		// through explicitly so the Node runtime env is the single source of truth.
+		DRIVE_ENCRYPTION_KEY: optional("DRIVE_ENCRYPTION_KEY"),
+		COLLABORA_PUBLIC_URL: optional("COLLABORA_PUBLIC_URL"),
+		LIVEKIT_URL: optional("LIVEKIT_URL"),
+		LIVEKIT_INTERNAL_URL: optional("LIVEKIT_INTERNAL_URL"),
+		LIVEKIT_API_KEY: optional("LIVEKIT_API_KEY"),
+		LIVEKIT_API_SECRET: optional("LIVEKIT_API_SECRET"),
 	} as unknown as CloudflareEnv;
 	const storageEnv = withDatabase(withStorage(env));
 	realtime.bindEnv(storageEnv);

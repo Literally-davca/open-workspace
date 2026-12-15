@@ -59,6 +59,18 @@ interface CloudflareEnv {
 	CLAMAV_HOST?: string;
 	/** clamd TCP port, default 3310. */
 	CLAMAV_PORT?: string;
+	/** Dedicated Drive encryption key (>=32 chars); unset/weak disables new encryption (fail closed). */
+	DRIVE_ENCRYPTION_KEY?: string;
+	/** WOPI token signing secret (>=32 chars); unset/weak disables Collabora (fail closed). */
+	WOPI_SECRET?: string;
+	/** Public Collabora origin override; normally derived same-origin. */
+	COLLABORA_PUBLIC_URL?: string;
+	/** Public LiveKit URL for browsers; empty uses the same-origin /livekit proxy. */
+	LIVEKIT_URL?: string;
+	/** Internal LiveKit URL reachable from the app container (signaling proxy target). */
+	LIVEKIT_INTERNAL_URL?: string;
+	LIVEKIT_API_KEY?: string;
+	LIVEKIT_API_SECRET?: string;
 	/** "off" disables the RDAP domain-age check in spam analysis. */
 	SPAM_DOMAIN_AGE_CHECK?: string;
 	AGENT_RATE_LIMIT?: RateLimit;

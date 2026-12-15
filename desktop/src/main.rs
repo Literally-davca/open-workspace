@@ -30,11 +30,18 @@ enum Tab {
     Settings,
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum BannerAction {
+    /// Mount failed with Windows error 67/53: offer WebClient help actions.
+    WebClientHelp,
+}
+
 #[derive(Clone)]
 struct Banner {
     color: Color32,
     title: String,
     body: Option<String>,
+    action: Option<BannerAction>,
 }
 
 struct OpenWorkspaceDesktopApp {
@@ -109,6 +116,7 @@ impl OpenWorkspaceDesktopApp {
             if acc.sync_mode == SyncMode::WebDavStream && !cfg.sync_paused {
                 spawn_mount(
                     rt.handle(),
+                    http.clone(),
                     acc.clone(),
                     false,
                     Arc::clone(&sync_statuses),
@@ -161,6 +169,7 @@ impl OpenWorkspaceDesktopApp {
                 color,
                 title: title.into(),
                 body,
+                action: None,
             });
         }
     }
@@ -226,6 +235,7 @@ impl OpenWorkspaceDesktopApp {
                     );
                     spawn_mount(
                         self.rt.handle(),
+                        self.http.clone(),
                         acc,
                         true,
                         Arc::clone(&self.sync_statuses),
@@ -253,6 +263,7 @@ impl OpenWorkspaceDesktopApp {
         self.set_banner(theme::BLUE, format!("Připojuji disk {letter}:…"), None);
         spawn_mount(
             self.rt.handle(),
+            self.http.clone(),
             acc,
             open_explorer,
             Arc::clone(&self.sync_statuses),
@@ -621,7 +632,23 @@ fn set_banner_shared(
             color,
             title: title.into(),
             body,
+            action: None,
         });
+    }
+}
+
+/// Opens the Windows Services console so the user can start WebClient.
+/// Never elevates or starts the service itself — that stays the user's call.
+fn open_services_msc() {
+    #[cfg(windows)]
+    {
+        let _ = std::process::Command::new("cmd")
+            .args(["/C", "start", "", "services.msc"])
+            .spawn();
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = open::that("services.msc");
     }
 }
 
@@ -647,6 +674,7 @@ fn spawn_listener(
 /// but a startup failure is still recorded in the account status).
 fn spawn_mount(
     rt: &tokio::runtime::Handle,
+    http: Client,
     account: AccountConfig,
     open_explorer: bool,
     statuses: Arc<Mutex<HashMap<String, SyncStatus>>>,
@@ -678,14 +706,42 @@ fn spawn_mount(
                 }
             }
             Ok(Err(err)) => {
-                if announce {
-                    set_banner_shared(
-                        &banner,
-                        theme::RED,
-                        "Disk se nepodařilo připojit",
-                        Some(err.clone()),
-                    );
+                // Error 67/53 usually means the Windows WebClient service is
+                // stopped, but it can also mean the server is unreachable.
+                // Probe the server over HTTPS so the banner can say which.
+                let webclient_suspect = err.contains("WebClient");
+                let mut detail = err.clone();
+                if webclient_suspect {
+                    let probe = http
+                        .get(format!("{}/webdav/", account.server_base()))
+                        .timeout(std::time::Duration::from_secs(8))
+                        .send()
+                        .await;
+                    match probe {
+                        Ok(resp) => {
+                            detail.push_str(&format!(
+                                " Diagnostika: server přes HTTPS odpovídá (HTTP {}), takže problém je na tomto počítači — nejčastěji neběží služba WebClient.",
+                                resp.status().as_u16()
+                            ));
+                        }
+                        Err(e) => {
+                            detail.push_str(&format!(
+                                " Diagnostika: server přes HTTPS neodpovídá ({e}), takže nejdřív zkontrolujte adresu serveru a připojení k síti; služba WebClient může být v pořádku."
+                            ));
+                        }
+                    }
                 }
+                if announce {
+                    if let Ok(mut b) = banner.lock() {
+                        *b = Some(Banner {
+                            color: theme::RED,
+                            title: "Disk se nepodařilo připojit".to_string(),
+                            body: Some(detail.clone()),
+                            action: webclient_suspect.then_some(BannerAction::WebClientHelp),
+                        });
+                    }
+                }
+                let err = detail;
                 if let Ok(mut map) = statuses.lock() {
                     map.insert(account.id.clone(), SyncStatus::error(err));
                 }
@@ -759,7 +815,7 @@ impl eframe::App for OpenWorkspaceDesktopApp {
 
         // ---- Top bar -----------------------------------------------------
         egui::TopBottomPanel::top("top_bar")
-            .exact_height(64.0)
+            .exact_height(78.0)
             .frame(
                 egui::Frame::none()
                     .fill(theme::BG_SHELL)
@@ -1075,26 +1131,57 @@ impl OpenWorkspaceDesktopApp {
             .rounding(Rounding::same(16.0))
             .inner_margin(Margin::symmetric(16.0, 12.0))
             .show(ui, |ui| {
-                ui.horizontal(|ui| {
+                // Reserve a fixed column for the buttons so long body text
+                // wraps inside its own column instead of running underneath
+                // "Zavřít" (the overlap in the reported screenshot).
+                let buttons_width = if banner.action.is_some() { 190.0 } else { 84.0 };
+                let text_width = (ui.available_width() - buttons_width - 28.0).max(180.0);
+                ui.horizontal_top(|ui| {
                     theme::state_dot(ui, banner.color);
-                    ui.vertical(|ui| {
-                        ui.label(
-                            RichText::new(&banner.title)
-                                .strong()
-                                .size(13.5)
-                                .color(theme::TEXT_PRIMARY),
-                        );
-                        if let Some(body) = &banner.body {
-                            ui.label(RichText::new(body).size(12.5).color(theme::TEXT_MUTED));
-                        }
-                    });
-                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        if theme::text_button(ui, "Zavřít").clicked() {
-                            if let Ok(mut b) = self.banner.lock() {
-                                *b = None;
+                    ui.allocate_ui_with_layout(
+                        Vec2::new(text_width, 0.0),
+                        egui::Layout::top_down(egui::Align::LEFT),
+                        |ui| {
+                            ui.label(
+                                RichText::new(&banner.title)
+                                    .strong()
+                                    .size(13.5)
+                                    .color(theme::TEXT_PRIMARY),
+                            );
+                            if let Some(body) = &banner.body {
+                                ui.label(
+                                    RichText::new(body).size(12.5).color(theme::TEXT_MUTED),
+                                );
                             }
-                        }
-                    });
+                        },
+                    );
+                    ui.allocate_ui_with_layout(
+                        Vec2::new(buttons_width, 0.0),
+                        egui::Layout::top_down(egui::Align::RIGHT),
+                        |ui| {
+                            if theme::text_button(ui, "Zavřít").clicked() {
+                                if let Ok(mut b) = self.banner.lock() {
+                                    *b = None;
+                                }
+                            }
+                            if banner.action == Some(BannerAction::WebClientHelp) {
+                                if theme::text_button(ui, "Otevřít services.msc").clicked() {
+                                    open_services_msc();
+                                }
+                                if theme::text_button(ui, "Kopírovat příkazy")
+                                    .on_hover_text(
+                                        "Zkopíruje příkazy pro spuštění služby WebClient;                                          spusťte je v PowerShellu jako správce.",
+                                    )
+                                    .clicked()
+                                {
+                                    ui.ctx().copy_text(
+                                        "sc.exe config WebClient start= auto\r\nnet start WebClient"
+                                            .to_string(),
+                                    );
+                                }
+                            }
+                        },
+                    );
                 });
             });
         ui.add_space(12.0);

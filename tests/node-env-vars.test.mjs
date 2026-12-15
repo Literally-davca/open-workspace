@@ -23,6 +23,14 @@ const forwarded = {
 	APNS_TEAM_ID: "team",
 	APNS_PRIVATE_KEY: "pem",
 	APNS_RELAY_URL: "https://relay.example.com",
+	CLAMAV_HOST: "open-workspace-clamav",
+	CLAMAV_PORT: "3310",
+	DRIVE_ENCRYPTION_KEY: "0123456789abcdef0123456789abcdef",
+	COLLABORA_PUBLIC_URL: "https://collabora.example.com",
+	LIVEKIT_URL: "wss://livekit.example.com",
+	LIVEKIT_INTERNAL_URL: "http://open-workspace-livekit:7880",
+	LIVEKIT_API_KEY: "devkey",
+	LIVEKIT_API_SECRET: "livekit-secret",
 };
 
 test("the Node runtime env carries the documented variables, including the signed-header hardening flag", (t) => {
