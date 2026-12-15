@@ -163,8 +163,113 @@ async fn sync_mirror(client: &Client, account: &AccountConfig) -> Result<SyncSta
     })
 }
 
-/// Opens or mounts the WebDAV share using the native OS mechanism.
-pub fn open_webdav_mount(server_url: &str) -> Result<(), String> {
-    let webdav_url = format!("{}/webdav/", server_url.trim_end_matches('/'));
-    open::that(&webdav_url).map_err(|e| e.to_string())
+/// Mounts the user's Open Workspace Drive as a native OS network drive via WebDAV.
+/// On Windows, runs `net use <letter>: <url> /user:<email> <token> /persistent:yes` and opens Explorer.
+pub fn mount_webdav_drive(account: &AccountConfig) -> Result<String, String> {
+    let token = read_token(&account.id)
+        .ok_or_else(|| "Missing credentials in OS Keychain — reconnect account first.".to_string())?;
+    let webdav_url = format!("{}/webdav/", account.server_url.trim_end_matches('/'));
+
+    #[cfg(target_os = "windows")]
+    {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x08000000;
+
+        let letter = account
+            .drive_letter
+            .trim()
+            .trim_end_matches(':')
+            .chars()
+            .next()
+            .unwrap_or('W')
+            .to_ascii_uppercase();
+        let drive = format!("{letter}:");
+
+        // Ensure any stale mapping on the same letter is cleared first (best-effort)
+        let _ = std::process::Command::new("net")
+            .args(["use", &drive, "/delete", "/yes"])
+            .creation_flags(CREATE_NO_WINDOW)
+            .output();
+
+        let output = std::process::Command::new("net")
+            .args([
+                "use",
+                &drive,
+                &webdav_url,
+                &format!("/user:{}", account.email),
+                &token,
+                "/persistent:yes",
+            ])
+            .creation_flags(CREATE_NO_WINDOW)
+            .output()
+            .map_err(|e| format!("Could not execute net use: {e}"))?;
+
+        if !output.status.success() {
+            let stderr = String::from_utf8_lossy(&output.stderr).trim().to_string();
+            let stdout = String::from_utf8_lossy(&output.stdout).trim().to_string();
+            let msg = if !stderr.is_empty() { stderr } else { stdout };
+            return Err(format!(
+                "Windows network drive mount failed ({msg}). Tip: ensure Windows 'WebClient' service is running (services.msc) and server uses HTTPS."
+            ));
+        }
+
+        let _ = open::that(format!("{drive}\\"));
+        return Ok(format!("Mounted as network drive {drive}\\ ({webdav_url})"));
+    }
+
+    #[cfg(target_os = "macos")]
+    {
+        let script = format!("mount volume \"{webdav_url}\"");
+        let output = std::process::Command::new("osascript")
+            .args(["-e", &script])
+            .output()
+            .map_err(|e| e.to_string())?;
+        if !output.status.success() {
+            return Err(String::from_utf8_lossy(&output.stderr).trim().to_string());
+        }
+        return Ok(format!("Mounted WebDAV volume ({webdav_url})"));
+    }
+
+    #[cfg(target_os = "linux")]
+    {
+        let dav_url = webdav_url
+            .replacen("https://", "davs://", 1)
+            .replacen("http://", "dav://", 1);
+        let _ = std::process::Command::new("gio").args(["mount", &dav_url]).spawn();
+        return Ok(format!("Requested gio WebDAV mount ({dav_url})"));
+    }
+}
+
+/// Unmounts the mapped Windows WebDAV network drive.
+pub fn unmount_webdav_drive(account: &AccountConfig) -> Result<String, String> {
+    #[cfg(target_os = "windows")]
+    {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x08000000;
+
+        let letter = account
+            .drive_letter
+            .trim()
+            .trim_end_matches(':')
+            .chars()
+            .next()
+            .unwrap_or('W')
+            .to_ascii_uppercase();
+        let drive = format!("{letter}:");
+        let output = std::process::Command::new("net")
+            .args(["use", &drive, "/delete", "/yes"])
+            .creation_flags(CREATE_NO_WINDOW)
+            .output()
+            .map_err(|e| e.to_string())?;
+        if output.status.success() {
+            return Ok(format!("Disconnected network drive {drive}"));
+        }
+        return Err(String::from_utf8_lossy(&output.stderr).trim().to_string());
+    }
+
+    #[cfg(not(target_os = "windows"))]
+    {
+        let _ = account;
+        Ok("Unmount is handled by your OS file manager.".to_string())
+    }
 }

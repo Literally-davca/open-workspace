@@ -2,6 +2,7 @@ import { and, eq, isNull } from "drizzle-orm";
 import { getDb } from "@/db";
 import { driveItems, users } from "@/db/schema";
 import { verifyPassword } from "@/lib/auth/password";
+import { getUserFromSession } from "@/lib/auth/session";
 import { driveObjectKey } from "@/lib/drive/utils";
 import { decryptDriveBytes, encryptDriveBytes, getDriveEncryptionPolicy, shouldEncryptDriveForUser } from "@/lib/drive/encryption";
 import { recordDriveVersion } from "@/lib/drive/versions";
@@ -54,8 +55,15 @@ async function authenticateBasic(env: CloudflareEnv, request: Request): Promise<
 		.where(eq(users.email, email))
 		.limit(1);
 	if (!user || user.disabled || user.deletedAt) return null;
-	if (!verifyPassword(password, user.passwordHash)) return null;
-	return { id: user.id, email: user.email };
+	if (verifyPassword(password, user.passwordHash)) {
+		return { id: user.id, email: user.email };
+	}
+	// Also accept revocable Desktop / session tokens (enables WebDAV mount for OIDC SSO & Passkey users).
+	const tokenUser = await getUserFromSession(env, password);
+	if (tokenUser && tokenUser.id === user.id && !tokenUser.disabled && !tokenUser.deletedAt) {
+		return { id: user.id, email: user.email };
+	}
+	return null;
 }
 
 function parseSegments(pathname: string): string[] {

@@ -22,22 +22,22 @@ jobs:
       matrix:
         include:
           - os: windows-latest
-            target: x86_64-pc-windows-msvc
-            artifact: open-workspace-desktop-windows-x86_64.zip
+            artifact_name: windows-installer
+            artifact_path: desktop/installer/dist/OpenWorkspaceDesktop-Setup-x86_64.exe
           - os: macos-latest
-            target: aarch64-apple-darwin
-            artifact: open-workspace-desktop-macos-arm64.tar.gz
+            artifact_name: macos-installer
+            artifact_path: OpenWorkspaceDesktop-arm64.dmg
           - os: ubuntu-24.04
-            target: x86_64-unknown-linux-gnu
-            artifact: open-workspace-desktop-linux-x86_64.tar.gz
+            artifact_name: linux-installer
+            artifact_path: open-workspace-desktop_0.1.0_amd64.deb
     steps:
       - uses: actions/checkout@v4
 
-      - name: Install Linux GUI/DBus deps
+      - name: Install Linux GUI, DBus & Tray deps
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update
-          sudo apt-get install -y libxcb-render0-dev libxcb-shape0-dev libxcb-xfixes0-dev libxkbcommon-dev libssl-dev libdbus-1-dev libgtk-3-dev
+          sudo apt-get install -y libxcb-render0-dev libxcb-shape0-dev libxcb-xfixes0-dev libxkbcommon-dev libssl-dev libdbus-1-dev libgtk-3-dev libayatana-appindicator3-dev
 
       - name: Build release binary
         working-directory: desktop
@@ -45,22 +45,67 @@ jobs:
           OPEN_WORKSPACE_BUILD_SHA: ${{ github.sha }}
         run: cargo build --release
 
-      - name: Package Windows binary
+      - name: Build Windows Installer (Inno Setup .exe)
         if: runner.os == 'Windows'
         shell: pwsh
         run: |
-          Compress-Archive -Path "desktop\target\release\open-workspace-desktop.exe" -DestinationPath "${{ matrix.artifact }}"
+          iscc "desktop\installer\windows.iss"
+          ls "desktop\installer\dist"
 
-      - name: Package macOS / Linux binary
-        if: runner.os != 'Windows'
+      - name: Build macOS Installer (.dmg)
+        if: runner.os == 'macOS'
         run: |
-          tar -czf "${{ matrix.artifact }}" -C desktop/target/release open-workspace-desktop
+          APP_DIR="Open Workspace Desktop.app"
+          mkdir -p "$APP_DIR/Contents/MacOS"
+          cp desktop/target/release/open-workspace-desktop "$APP_DIR/Contents/MacOS/open-workspace-desktop"
+          cat > "$APP_DIR/Contents/Info.plist" <<EOF
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0"><dict>
+            <key>CFBundleName</key><string>Open Workspace Desktop</string>
+            <key>CFBundleExecutable</key><string>open-workspace-desktop</string>
+            <key>CFBundleIdentifier</key><string>eu.emptypockets.open-workspace-desktop</string>
+            <key>CFBundleVersion</key><string>0.1.0</string>
+            <key>CFBundlePackageType</key><string>APPL</string>
+            <key>NSHighResolutionCapable</key><true/>
+          </dict></plist>
+          EOF
+          mkdir -p dmg-stage
+          cp -R "$APP_DIR" dmg-stage/
+          ln -s /Applications dmg-stage/Applications
+          hdiutil create -volname "Open Workspace Desktop" -srcfolder dmg-stage -ov -format UDZO "OpenWorkspaceDesktop-arm64.dmg"
 
-      - name: Upload artifact
+      - name: Build Linux Installer (.deb)
+        if: runner.os == 'Linux'
+        run: |
+          PKG="deb-pkg"
+          mkdir -p "$PKG/DEBIAN" "$PKG/usr/bin" "$PKG/usr/share/applications"
+          cp desktop/target/release/open-workspace-desktop "$PKG/usr/bin/open-workspace-desktop"
+          chmod 0755 "$PKG/usr/bin/open-workspace-desktop"
+          cat > "$PKG/DEBIAN/control" <<EOF
+          Package: open-workspace-desktop
+          Version: 0.1.0
+          Section: utils
+          Priority: optional
+          Architecture: amd64
+          Maintainer: Open Workspace <support@emptypockets.eu>
+          Description: Lightweight pure-Rust Drive sync client and notification center for Open Workspace
+          EOF
+          cat > "$PKG/usr/share/applications/open-workspace-desktop.desktop" <<EOF
+          [Desktop Entry]
+          Name=Open Workspace Desktop
+          Comment=Drive sync & Workspace notifications
+          Exec=/usr/bin/open-workspace-desktop
+          Type=Application
+          Categories=Network;Utility;
+          EOF
+          dpkg-deb --build "$PKG" "open-workspace-desktop_0.1.0_amd64.deb"
+
+      - name: Upload installer artifact
         uses: actions/upload-artifact@v4
         with:
-          name: ${{ matrix.artifact }}
-          path: ${{ matrix.artifact }}
+          name: ${{ matrix.artifact_name }}
+          path: ${{ matrix.artifact_path }}
           retention-days: 14
 
   publish:
@@ -71,11 +116,11 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Download all platform binaries
+      - name: Download all platform installers
         uses: actions/download-artifact@v4
         with:
           path: release-assets
-          pattern: open-workspace-desktop-*
+          pattern: "*-installer"
           merge-multiple: true
 
       - name: Generate desktop-latest.json & SHA256SUMS.txt
@@ -91,7 +136,7 @@ jobs:
             "release_url": "https://github.com/${GITHUB_REPOSITORY}/releases/tag/desktop-latest"
           }
           EOF
-          (cd release-assets && sha256sum open-workspace-desktop-* > SHA256SUMS.txt)
+          (cd release-assets && sha256sum OpenWorkspaceDesktop-* open-workspace-desktop_* > SHA256SUMS.txt)
           ls -lh release-assets
 
       - name: Create or update desktop-latest GitHub Release
@@ -101,7 +146,7 @@ jobs:
         run: |
           TAG="desktop-latest"
           VERSION=$(grep -m1 '^version' desktop/Cargo.toml | sed -E 's/.*"([^"]+)".*/\1/')
-          NOTES="Open Workspace Desktop v${VERSION} (${GITHUB_SHA:0:7}) — pure-Rust Drive sync & native OS notifications for Windows, macOS, and Linux."
+          NOTES="Open Workspace Desktop v${VERSION} (${GITHUB_SHA:0:7}) — native installers for Windows (.exe Setup), macOS (.dmg), and Linux (.deb) with System Tray, Network Drive WebDAV mount, and live OS notifications."
           if gh release view "$TAG" --repo "${{ github.repository }}" >/dev/null 2>&1; then
             gh release upload "$TAG" release-assets/* --clobber --repo "${{ github.repository }}"
             gh release edit "$TAG" --title "Open Workspace Desktop (latest)" --notes "$NOTES" --latest --repo "${{ github.repository }}"

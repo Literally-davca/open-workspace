@@ -46,9 +46,15 @@ pub struct AccountConfig {
     pub name: String,
     pub sync_mode: SyncMode,
     pub local_dir: String,
+    #[serde(default = "default_drive_letter")]
+    pub drive_letter: String,
     pub selected_folders: Vec<String>,
     pub notifications: NotificationPrefs,
     pub enabled: bool,
+}
+
+pub fn default_drive_letter() -> String {
+    "W".to_string()
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
