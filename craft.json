@@ -6,10 +6,10 @@
     "kind": "none"
   },
   "stack": "Next.js + TypeScript",
-  "status": "building",
-  "note": "The builder checked its work: 1 of 2 checks pass.",
+  "status": "ready",
+  "note": "Ready: you called it done. Everything so far is kept; a new message carries on from here.",
   "created_ms": 1797350588413,
-  "updated_ms": 1797362547735,
+  "updated_ms": 1797364526279,
   "checks": [
     {
       "round": 1,
@@ -110,6 +110,5 @@
     "delete_outside": "ask",
     "system": "ask",
     "other_tools": "allow"
-  },
-  "not_working_checks": 2
+  }
 }
