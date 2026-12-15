@@ -91,6 +91,7 @@ test("zip with executable inside is suspicious and unpacks in thorough mode", as
 test("clamd reply parsing and INSTREAM framing", () => {
 	assert.deepEqual(scanning.parseClamAvReply("stream: OK"), { status: "clean" });
 	assert.deepEqual(scanning.parseClamAvReply("stream: Eicar-Signature FOUND"), { status: "infected", signature: "Eicar-Signature" });
+	assert.deepEqual(scanning.parseClamAvReply("stream: Eicar-Test-Signature FOUND\0"), { status: "infected", signature: "Eicar-Test-Signature" });
 	assert.equal(scanning.parseClamAvReply("stream: ERROR").status, "unavailable");
 	const chunks = scanning.instreamChunks(enc("abc"), 2);
 	assert.equal(chunks.length, 3);

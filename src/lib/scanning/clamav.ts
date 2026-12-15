@@ -20,7 +20,7 @@ export function clamAvConfig(env: CloudflareEnv): ClamAvConfig | null {
 
 /** Parses a clamd INSTREAM/PING reply line. Exported for tests. */
 export function parseClamAvReply(reply: string): ClamAvResult {
-	const line = reply.trim();
+	const line = reply.replace(/\0+$/, "").trim();
 	if (/:\s*OK$/.test(line) || line === "PONG") return { status: "clean" };
 	const found = line.match(/:\s*(.+?)\s+FOUND$/);
 	if (found) return { status: "infected", signature: found[1] };
@@ -52,7 +52,7 @@ async function clamdCommand(config: ClamAvConfig, command: string, payload?: Uin
 		const timer = setTimeout(() => { socket.destroy(); reject(new Error(`clamd timed out after ${config.timeoutMs} ms`)); }, config.timeoutMs);
 		socket.on("error", (error) => { clearTimeout(timer); reject(error); });
 		socket.on("data", (chunk: Buffer) => received.push(chunk));
-		socket.on("end", () => { clearTimeout(timer); resolve(Buffer.concat(received).toString("utf8")); });
+		socket.on("end", () => { clearTimeout(timer); resolve(Buffer.concat(received).toString("utf8").replace(/\0+$/, "")); });
 		socket.on("connect", () => {
 			socket.write(`z${command}\0`);
 			if (payload) for (const chunk of instreamChunks(payload)) socket.write(chunk);
