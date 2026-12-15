@@ -8,7 +8,7 @@ mod updater;
 
 use config::{
     default_sync_dir, delete_token, load_config, save_config, store_token, AccountConfig,
-    DesktopConfig, NotificationPrefs, SyncMode,
+    DesktopConfig, NotificationPrefs, SyncMode, UpdateCheckInterval,
 };
 use eframe::egui;
 use notifications::DesktopNotificationItem;
@@ -36,6 +36,7 @@ struct OpenWorkspaceDesktopApp {
     status_banner: Arc<Mutex<Option<String>>>,
     sync_statuses: Arc<Mutex<HashMap<String, SyncStatus>>>,
     dnd_shared: Arc<Mutex<bool>>,
+    update_interval_shared: Arc<Mutex<UpdateCheckInterval>>,
     notifications: Arc<Mutex<Vec<DesktopNotificationItem>>>,
     pending_account: Arc<Mutex<Option<AccountConfig>>>,
     update_info: Arc<Mutex<Option<UpdateCheckResult>>>,
@@ -50,8 +51,20 @@ impl OpenWorkspaceDesktopApp {
             .expect("reqwest client");
         let cfg = load_config();
         let dnd_shared = Arc::new(Mutex::new(cfg.dnd));
+        let update_interval_shared = Arc::new(Mutex::new(cfg.update_interval));
         let notifications = Arc::new(Mutex::new(Vec::new()));
         let sync_statuses = Arc::new(Mutex::new(HashMap::new()));
+        let update_info = Arc::new(Mutex::new(None));
+
+        {
+            let http_c = http.clone();
+            let interval_c = Arc::clone(&update_interval_shared);
+            let dnd_c = Arc::clone(&dnd_shared);
+            let info_c = Arc::clone(&update_info);
+            rt.spawn(async move {
+                updater::run_update_scheduler(http_c, interval_c, dnd_c, info_c).await;
+            });
+        }
 
         for acc in &cfg.accounts {
             if acc.enabled {
@@ -74,9 +87,10 @@ impl OpenWorkspaceDesktopApp {
             status_banner: Arc::new(Mutex::new(None)),
             sync_statuses,
             dnd_shared,
+            update_interval_shared,
             notifications,
             pending_account: Arc::new(Mutex::new(None)),
-            update_info: Arc::new(Mutex::new(None)),
+            update_info,
         }
     }
 
@@ -378,9 +392,49 @@ impl eframe::App for OpenWorkspaceDesktopApp {
                         self.apply_autostart();
                         let _ = save_config(&self.cfg);
                     }
+                    ui.add_space(10.0);
+                    ui.separator();
+                    ui.add_space(6.0);
+                    ui.heading("Automatic Update Checks");
+                    ui.label(format!(
+                        "Current version: v{} · Schedule: {}",
+                        env!("CARGO_PKG_VERSION"),
+                        self.cfg.update_interval.label()
+                    ));
+                    ui.add_space(4.0);
+
+                    let mut interval_changed = false;
+                    ui.horizontal_wrapped(|ui| {
+                        interval_changed |= ui.radio_value(&mut self.cfg.update_interval, UpdateCheckInterval::Off, "Off (manual)").changed();
+                        interval_changed |= ui.radio_value(&mut self.cfg.update_interval, UpdateCheckInterval::OnStartup, "On startup").changed();
+                        interval_changed |= ui.radio_value(&mut self.cfg.update_interval, UpdateCheckInterval::Hourly, "Hourly").changed();
+                        interval_changed |= ui.radio_value(&mut self.cfg.update_interval, UpdateCheckInterval::Daily, "Daily").changed();
+                        interval_changed |= ui.radio_value(&mut self.cfg.update_interval, UpdateCheckInterval::Weekly, "Weekly").changed();
+                        let custom_h = self.cfg.custom_update_hours.clamp(1, 720);
+                        let is_custom = matches!(self.cfg.update_interval, UpdateCheckInterval::CustomHours(_));
+                        if ui.radio(is_custom, "Custom (hours)").clicked() {
+                            self.cfg.update_interval = UpdateCheckInterval::CustomHours(custom_h);
+                            interval_changed = true;
+                        }
+                    });
+                    if matches!(self.cfg.update_interval, UpdateCheckInterval::CustomHours(_)) {
+                        ui.horizontal(|ui| {
+                            ui.label("Check every (hours, 1–720):");
+                            if ui.add(egui::DragValue::new(&mut self.cfg.custom_update_hours).range(1..=720)).changed() {
+                                self.cfg.update_interval = UpdateCheckInterval::CustomHours(self.cfg.custom_update_hours.clamp(1, 720));
+                                interval_changed = true;
+                            }
+                        });
+                    }
+                    if interval_changed {
+                        if let Ok(mut iv) = self.update_interval_shared.lock() {
+                            *iv = self.cfg.update_interval;
+                        }
+                        let _ = save_config(&self.cfg);
+                    }
+
                     ui.add_space(8.0);
-                    ui.label(format!("Version: v{}", env!("CARGO_PKG_VERSION")));
-                    if ui.button("Check for updates (GitHub Releases)").clicked() {
+                    if ui.button("Check for updates now").clicked() {
                         let http_c = self.http.clone();
                         let info_c = Arc::clone(&self.update_info);
                         let banner_c = Arc::clone(&self.status_banner);

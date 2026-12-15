@@ -51,12 +51,55 @@ pub struct AccountConfig {
     pub enabled: bool,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum UpdateCheckInterval {
+    Off,
+    OnStartup,
+    Hourly,
+    Daily,
+    Weekly,
+    CustomHours(u64),
+}
+
+impl Default for UpdateCheckInterval {
+    fn default() -> Self {
+        Self::Daily
+    }
+}
+
+impl UpdateCheckInterval {
+    pub fn seconds(self) -> Option<u64> {
+        match self {
+            Self::Off | Self::OnStartup => None,
+            Self::Hourly => Some(3600),
+            Self::Daily => Some(86_400),
+            Self::Weekly => Some(7 * 86_400),
+            Self::CustomHours(h) => Some(h.clamp(1, 720) * 3600),
+        }
+    }
+
+    pub fn label(self) -> String {
+        match self {
+            Self::Off => "Manual only (Off)".to_string(),
+            Self::OnStartup => "On startup".to_string(),
+            Self::Hourly => "Every hour".to_string(),
+            Self::Daily => "Daily".to_string(),
+            Self::Weekly => "Weekly".to_string(),
+            Self::CustomHours(h) => format!("Every {h}h"),
+        }
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct DesktopConfig {
     pub accounts: Vec<AccountConfig>,
     pub dnd: bool,
     pub sync_paused: bool,
     pub autostart: bool,
+    #[serde(default)]
+    pub update_interval: UpdateCheckInterval,
+    #[serde(default)]
+    pub custom_update_hours: u64,
 }
 
 impl Default for DesktopConfig {
@@ -66,6 +109,8 @@ impl Default for DesktopConfig {
             dnd: false,
             sync_paused: false,
             autostart: false,
+            update_interval: UpdateCheckInterval::Daily,
+            custom_update_hours: 12,
         }
     }
 }

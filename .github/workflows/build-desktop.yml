@@ -41,6 +41,8 @@ jobs:
 
       - name: Build release binary
         working-directory: desktop
+        env:
+          OPEN_WORKSPACE_BUILD_SHA: ${{ github.sha }}
         run: cargo build --release
 
       - name: Package Windows binary
@@ -60,3 +62,53 @@ jobs:
           name: ${{ matrix.artifact }}
           path: ${{ matrix.artifact }}
           retention-days: 14
+
+  publish:
+    name: Publish desktop-latest Release
+    needs: build
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Download all platform binaries
+        uses: actions/download-artifact@v4
+        with:
+          path: release-assets
+          pattern: open-workspace-desktop-*
+          merge-multiple: true
+
+      - name: Generate desktop-latest.json & SHA256SUMS.txt
+        shell: bash
+        run: |
+          VERSION=$(grep -m1 '^version' desktop/Cargo.toml | sed -E 's/.*"([^"]+)".*/\1/')
+          BUILT_AT=$(date -u +"%Y-%m-%dT%H:%M:%SZ")
+          cat > release-assets/desktop-latest.json <<EOF
+          {
+            "version": "${VERSION}",
+            "commit": "${GITHUB_SHA}",
+            "built_at": "${BUILT_AT}",
+            "release_url": "https://github.com/${GITHUB_REPOSITORY}/releases/tag/desktop-latest"
+          }
+          EOF
+          (cd release-assets && sha256sum open-workspace-desktop-* > SHA256SUMS.txt)
+          ls -lh release-assets
+
+      - name: Create or update desktop-latest GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        shell: bash
+        run: |
+          TAG="desktop-latest"
+          VERSION=$(grep -m1 '^version' desktop/Cargo.toml | sed -E 's/.*"([^"]+)".*/\1/')
+          NOTES="Open Workspace Desktop v${VERSION} (${GITHUB_SHA:0:7}) — pure-Rust Drive sync & native OS notifications for Windows, macOS, and Linux."
+          if gh release view "$TAG" --repo "${{ github.repository }}" >/dev/null 2>&1; then
+            gh release upload "$TAG" release-assets/* --clobber --repo "${{ github.repository }}"
+            gh release edit "$TAG" --title "Open Workspace Desktop (latest)" --notes "$NOTES" --latest --repo "${{ github.repository }}"
+          else
+            gh release create "$TAG" release-assets/* \
+              --repo "${{ github.repository }}" \
+              --title "Open Workspace Desktop (latest)" \
+              --notes "$NOTES" \
+              --latest
+          fi
