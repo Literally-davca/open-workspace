@@ -55,6 +55,10 @@ interface CloudflareEnv {
 	SPAMHAUS_DQS_KEY?: string;
 	/** abuse.ch Auth-Key; enables URLhaus malware-host checks for links in incoming mail. */
 	ABUSECH_AUTH_KEY?: string;
+	/** clamd host for the scanning module (medium/thorough levels); unset degrades to heuristics. */
+	CLAMAV_HOST?: string;
+	/** clamd TCP port, default 3310. */
+	CLAMAV_PORT?: string;
 	/** "off" disables the RDAP domain-age check in spam analysis. */
 	SPAM_DOMAIN_AGE_CHECK?: string;
 	AGENT_RATE_LIMIT?: RateLimit;

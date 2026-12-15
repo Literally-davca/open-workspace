@@ -357,6 +357,8 @@ export function DriveNav({ onNavigate }: { onNavigate?: () => void }) {
 			</div>
 			{!compact && (
 				<div className="shrink-0 border-t border-neutral-200/70 px-4 py-3">
+					<Link href="/drive?view=storage" onClick={onNavigate} aria-current={view === "storage" ? "page" : undefined} className="mb-1 block rounded-lg px-1 py-1 hover:bg-neutral-200/60">
+						<span className="mb-1 block text-xs font-medium text-neutral-700">{t("drive.storage")}</span>
 					{storage && (
 						storage.limit ? (
 							<div className="mb-2">
@@ -367,6 +369,7 @@ export function DriveNav({ onNavigate }: { onNavigate?: () => void }) {
 							</div>
 						) : <p className="mb-2 text-xs text-neutral-600">{t("drive.storageUsed", { size: formatDriveSize(storage.used) })}</p>
 					)}
+					</Link>
 					<PoweredBy className="" />
 				</div>
 			)}

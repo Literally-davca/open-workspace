@@ -30,6 +30,7 @@ import { applyFolderLabel } from "@/lib/labels/service";
 import { normalizeMessageId } from "@/lib/email/thread-lookup";
 import type { SessionUser } from "@/lib/auth/types";
 import { analyzeSpam } from "@/lib/spam/engine";
+import { scanMailAttachments } from "@/lib/scanning/mail";
 import { ExternalSpamIntelligenceProvider } from "@/lib/spam/providers/external";
 import { getSpamIntelligenceConfig } from "@/lib/spam/settings";
 import type { ProviderVerdicts } from "@/lib/spam/types";
@@ -258,7 +259,8 @@ export async function processInboundMessage(
 		}).onConflictDoNothing().returning({ id: messages.id });
 		if (filedLabelId) await applyFolderLabel(db, decision.mailbox.mailboxId, threadId || messageId, filedLabelId);
 		if (!inserted.length) return;
-		await storeMessageAttachments(env, messageId, parsed.attachments);
+		const storedAttachments = await storeMessageAttachments(env, messageId, parsed.attachments);
+		await scanMailAttachments(env, { source: "mail-inbound", ownerId: decision.mailbox.userId, stored: storedAttachments, contents: parsed.attachments });
 		if (status !== "spam" && status !== "trash") {
 			try {
 				await registerInboundInvite(env, { userId: decision.mailbox.userId, mailboxId: decision.mailbox.mailboxId, messageId, senderAddress: fromAddr, attachments: parsed.attachments });

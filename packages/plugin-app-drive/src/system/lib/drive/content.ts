@@ -2,6 +2,7 @@ import { getInlineContentType } from "@mailflare/plugin-sdk/host/lib/http/conten
 import { driveContentDisposition, driveObjectKey } from "@mailflare/plugin-sdk/host/lib/drive/utils";
 import { decryptDriveBytes, hasEncryptedDriveMagic } from "@mailflare/plugin-sdk/host/lib/drive/encryption";
 import type { DriveRow } from "@mailflare/plugin-sdk/host/lib/drive/types";
+import { isQuarantined } from "@mailflare/plugin-sdk/host/lib/scanning/store";
 
 /** Parses a single `bytes=` range. Returns null when absent or unusable (multi-range is served whole), "invalid" when unsatisfiable. */
 export function parseByteRange(header: string | null, size: number): { start: number; end: number } | "invalid" | null {
@@ -24,6 +25,9 @@ export function parseByteRange(header: string | null, size: number): { start: nu
 /** Streams a stored file with support for resumable downloads and seeking (`Range` / `If-Range`). */
 export async function streamDriveFile(env: CloudflareEnv, request: Request, item: DriveRow, download: boolean): Promise<Response> {
 	if (item.kind !== "file") return new Response("Not a file", { status: 400 });
+	if (await isQuarantined(env, item.id)) {
+		return Response.json({ error: "This file is quarantined by the antivirus scan. An administrator can release it in Admin → Scanning." }, { status: 403 });
+	}
 	// The uploader chooses the type, so HTML, SVG and anything unparsable download as opaque bytes.
 	const inlineType = download ? null : getInlineContentType(item.contentType);
 	const etag = `"${item.id}-${item.updatedAt.getTime().toString(36)}-${item.size.toString(36)}"`;

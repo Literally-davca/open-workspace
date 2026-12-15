@@ -5,6 +5,8 @@ import { verifyPassword } from "@/lib/auth/password";
 import { getUserFromSession } from "@/lib/auth/session";
 import { driveObjectKey } from "@/lib/drive/utils";
 import { decryptDriveBytes, encryptDriveBytes, getDriveEncryptionPolicy, shouldEncryptDriveForUser } from "@/lib/drive/encryption";
+import { scanAndRecord } from "@/lib/scanning/service";
+import { isQuarantined } from "@/lib/scanning/store";
 import { recordDriveVersion } from "@/lib/drive/versions";
 import { newId } from "@/lib/ids";
 
@@ -181,6 +183,7 @@ export async function handleDriveWebDavRequest(request: Request, env: Cloudflare
 
 	if (request.method === "GET" || request.method === "HEAD") {
 		if (!currentItem || currentItem.kind !== "file") return new Response("Not Found", { status: 404 });
+		if (await isQuarantined(env, currentItem.id)) return new Response("Quarantined by the antivirus scan", { status: 403 });
 		const key = currentItem.r2Key ?? driveObjectKey(currentItem.ownerId, currentItem.id);
 		const obj = await env.BUCKET.get(key);
 		if (!obj) return new Response("Not Found", { status: 404 });
@@ -220,6 +223,12 @@ export async function handleDriveWebDavRequest(request: Request, env: Cloudflare
 		if (currentItem?.kind === "folder") return new Response("Method Not Allowed", { status: 405 });
 		const name = segments[segments.length - 1];
 		const rawBytes = new Uint8Array(await request.arrayBuffer());
+		let pendingItemId: string | null = null;
+		const scan = await scanAndRecord(env, {
+			source: "drive-upload", sourceId: currentItem?.id ?? (pendingItemId ??= newId("drv")), ownerId: user.id,
+			filename: name, bytes: rawBytes,
+		}).catch(() => null);
+		if (scan?.actionTaken === "block") return new Response("Blocked by the antivirus scan", { status: 403 });
 		const encPolicy = await getDriveEncryptionPolicy(env.DB);
 		const bytes = shouldEncryptDriveForUser(encPolicy, user.id) ? encryptDriveBytes(rawBytes, env) : rawBytes;
 		const contentType = request.headers.get("content-type") || currentItem?.contentType || "application/octet-stream";
@@ -242,7 +251,7 @@ export async function handleDriveWebDavRequest(request: Request, env: Cloudflare
 			return new Response(null, { status: 204 });
 		}
 
-		const id = newId("drv");
+		const id = pendingItemId ?? newId("drv");
 		const key = driveObjectKey(user.id, id);
 		await env.BUCKET.put(key, bytes, { httpMetadata: { contentType } });
 		await db.insert(driveItems).values({

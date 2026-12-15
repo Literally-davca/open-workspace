@@ -12,6 +12,7 @@ export const adminPageTitles: Record<string, TranslationKey> = {
 	"/plugins": "admin.nav.plugins",
 	"/system": "admin.nav.system",
 	"/spam-filter": "admin.nav.spamFilter",
+	"/scanning": "admin.nav.scanning",
 	"/api-keys": "admin.section.apiKeysTitle",
 	"/general": "admin.nav.general",
 	"/agent": "admin.nav.agent",

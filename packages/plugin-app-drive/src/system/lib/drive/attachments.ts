@@ -55,6 +55,7 @@ export async function listDriveAttachments(db: Db, user: Parameters<typeof listA
 			shared: false,
 			linkToken: null,
 			trashedAt: row.attachment.trashedAt?.toISOString() ?? null,
+			createdAt: row.date.toISOString(),
 			updatedAt: row.date.toISOString(),
 			source: { messageId: row.messageId, subject: row.subject ?? "", direction: row.direction, canDelete: !row.mailboxId || hasMailboxPermission(permissions.get(row.mailboxId) ?? "read_only", "send_on_behalf") },
 		}));

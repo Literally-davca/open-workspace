@@ -4,7 +4,8 @@ import { requireUser } from "@/lib/auth/cookies";
 import { getEnv } from "@/lib/cloudflare";
 import { readJsonBody } from "@/lib/http/request";
 import { newId } from "@/lib/ids";
-import { BUILTIN_TEMPLATES, type WorkspaceFileKind } from "@/lib/workspace/files";
+import { getRequestLocale } from "@/lib/i18n/server";
+import { BUILTIN_TEMPLATES, localizeBuiltinTemplate, type WorkspaceFileKind } from "@/lib/workspace/files";
 
 async function ensureTemplatesTable(db: D1Database) {
 	await db
@@ -63,7 +64,8 @@ export async function GET(request: Request) {
 				.bind(user.id)
 				.all<{ id: string; kind: WorkspaceFileKind; name: string; description: string; owner_id: string; is_shared: number; updated_at: number }>();
 
-	const builtins = BUILTIN_TEMPLATES.filter((t) => !kind || t.kind === kind).map((t) => ({
+	const locale = await getRequestLocale();
+	const builtins = BUILTIN_TEMPLATES.filter((t) => !kind || t.kind === kind).map((raw) => localizeBuiltinTemplate(raw, locale)).map((t) => ({
 		id: t.id,
 		kind: t.kind,
 		name: t.name,

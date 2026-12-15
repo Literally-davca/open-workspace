@@ -1,7 +1,9 @@
 use crate::config::{read_token, AccountConfig, NotificationPrefs};
 use chrono::Local;
+use eframe::egui;
 use futures_util::StreamExt;
 use serde::Deserialize;
+use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use tokio_tungstenite::tungstenite::client::IntoClientRequest;
@@ -15,6 +17,22 @@ pub struct DesktopNotificationItem {
     pub title: String,
     pub body: String,
     pub url: String,
+}
+
+/// Live view of which accounts exist and what they want to be notified
+/// about. Listeners consult this on every event, so changing preferences,
+/// disabling or removing an account takes effect immediately — previously
+/// each listener kept the snapshot from spawn time forever, removed
+/// accounts kept notifying, and re-adding an account stacked duplicates.
+pub type AccountRegistry = Arc<Mutex<HashMap<String, NotificationPrefs>>>;
+
+pub fn registry_from_accounts(accounts: &[AccountConfig]) -> AccountRegistry {
+    let map = accounts
+        .iter()
+        .filter(|a| a.enabled)
+        .map(|a| (a.id.clone(), a.notifications.clone()))
+        .collect();
+    Arc::new(Mutex::new(map))
 }
 
 #[derive(Debug, Deserialize)]
@@ -44,53 +62,109 @@ fn classify_event(ev: &RealtimeEvent, base_url: &str) -> Option<(String, String,
     let kind = ev.event_type.as_deref().unwrap_or("");
     let lower = kind.to_lowercase();
 
-    if lower.contains("mail") || lower.contains("message") || lower.contains("inbox") {
-        let title = ev.title.clone().or_else(|| ev.from.clone()).unwrap_or_else(|| "New email".to_string());
-        let body = ev.body.clone().or_else(|| ev.subject.clone()).unwrap_or_else(|| "You received a new message.".to_string());
-        let url = ev.url.clone().unwrap_or_else(|| format!("{base_url}/inbox"));
-        return Some(("mail".to_string(), title, body, url));
-    }
+    // Chat before mail: "chat.message" must not be classified as e-mail.
     if lower.contains("chat") {
-        let title = ev.title.clone().unwrap_or_else(|| "New Chat message".to_string());
-        let body = ev.body.clone().unwrap_or_else(|| "Someone posted in Workspace Chat.".to_string());
+        let title = ev
+            .title
+            .clone()
+            .unwrap_or_else(|| "Nová zpráva v Chatu".to_string());
+        let body = ev
+            .body
+            .clone()
+            .unwrap_or_else(|| "Někdo napsal do Workspace Chatu.".to_string());
         let url = ev.url.clone().unwrap_or_else(|| format!("{base_url}/chat"));
         return Some(("chat".to_string(), title, body, url));
     }
+    if lower.contains("mail") || lower.contains("message") || lower.contains("inbox") {
+        let title = ev
+            .title
+            .clone()
+            .or_else(|| ev.from.clone())
+            .unwrap_or_else(|| "Nový e-mail".to_string());
+        let body = ev
+            .body
+            .clone()
+            .or_else(|| ev.subject.clone())
+            .unwrap_or_else(|| "Přišla vám nová zpráva.".to_string());
+        let url = ev
+            .url
+            .clone()
+            .unwrap_or_else(|| format!("{base_url}/inbox"));
+        return Some(("mail".to_string(), title, body, url));
+    }
     if lower.contains("calendar") || lower.contains("task") {
-        let title = ev.title.clone().unwrap_or_else(|| "Workspace reminder".to_string());
-        let body = ev.body.clone().unwrap_or_else(|| "Upcoming event or task due.".to_string());
-        let url = ev.url.clone().unwrap_or_else(|| format!("{base_url}/calendar"));
+        let title = ev.title.clone().unwrap_or_else(|| "Připomínka".to_string());
+        let body = ev
+            .body
+            .clone()
+            .unwrap_or_else(|| "Blíží se událost nebo úkol.".to_string());
+        let url = ev
+            .url
+            .clone()
+            .unwrap_or_else(|| format!("{base_url}/calendar"));
         return Some(("calendar".to_string(), title, body, url));
     }
     if lower.contains("drive") || lower.contains("share") || lower.contains("comment") {
-        let title = ev.title.clone().unwrap_or_else(|| "Drive activity".to_string());
-        let body = ev.body.clone().unwrap_or_else(|| "A file was shared or updated.".to_string());
-        let url = ev.url.clone().unwrap_or_else(|| format!("{base_url}/drive"));
+        let title = ev
+            .title
+            .clone()
+            .unwrap_or_else(|| "Aktivita na Disku".to_string());
+        let body = ev
+            .body
+            .clone()
+            .unwrap_or_else(|| "Soubor byl sdílen nebo upraven.".to_string());
+        let url = ev
+            .url
+            .clone()
+            .unwrap_or_else(|| format!("{base_url}/drive"));
         return Some(("drive".to_string(), title, body, url));
     }
     if lower.contains("form") || lower.contains("meet") {
-        let title = ev.title.clone().unwrap_or_else(|| "Workspace alert".to_string());
-        let body = ev.body.clone().or_else(|| ev.room.clone()).unwrap_or_else(|| "New activity in Forms or Meet.".to_string());
-        let url = ev.url.clone().unwrap_or_else(|| format!("{base_url}/forms"));
+        let title = ev
+            .title
+            .clone()
+            .unwrap_or_else(|| "Nová aktivita".to_string());
+        let body = ev
+            .body
+            .clone()
+            .or_else(|| ev.room.clone())
+            .unwrap_or_else(|| "Nová aktivita ve Formulářích nebo Meet.".to_string());
+        let url = ev
+            .url
+            .clone()
+            .unwrap_or_else(|| format!("{base_url}/forms"));
         return Some(("forms".to_string(), title, body, url));
     }
     None
 }
 
-/// Maintains a lightweight WebSocket connection to `/api/realtime` for one account and dispatches native OS notifications.
+/// Maintains a WebSocket connection to `/api/realtime` for one account and
+/// dispatches native OS notifications. Exits when the account disappears
+/// from the registry (removed/disabled).
 pub async fn run_realtime_listener(
     account: AccountConfig,
+    registry: AccountRegistry,
     dnd: Arc<Mutex<bool>>,
     history: Arc<Mutex<Vec<DesktopNotificationItem>>>,
+    ctx: egui::Context,
 ) {
     let mut backoff_secs = 2u64;
-    let base = account.server_url.trim_end_matches('/').to_string();
+    let base = account.server_base().to_string();
     let ws_base = base
         .replacen("https://", "wss://", 1)
         .replacen("http://", "ws://", 1);
     let ws_url = format!("{ws_base}/api/realtime");
 
     loop {
+        // Account removed or disabled in the meantime: stop for good.
+        let still_wanted = registry
+            .lock()
+            .map(|map| map.contains_key(&account.id))
+            .unwrap_or(false);
+        if !still_wanted {
+            return;
+        }
+
         let Some(token) = read_token(&account.id) else {
             tokio::time::sleep(Duration::from_secs(30)).await;
             continue;
@@ -112,16 +186,29 @@ pub async fn run_realtime_listener(
             let (_, mut read) = ws_stream.split();
             while let Some(Ok(msg)) = read.next().await {
                 let Ok(text) = msg.into_text() else { continue };
-                let Ok(ev) = serde_json::from_str::<RealtimeEvent>(&text) else { continue };
-                let Some((category, title, body, url)) = classify_event(&ev, &base) else { continue };
-                if !should_notify(&account.notifications, &category) {
+                let Ok(ev) = serde_json::from_str::<RealtimeEvent>(&text) else {
+                    continue;
+                };
+                let Some((category, title, body, url)) = classify_event(&ev, &base) else {
+                    continue;
+                };
+
+                // Consult live preferences, not the spawn-time snapshot.
+                let prefs = registry
+                    .lock()
+                    .ok()
+                    .and_then(|map| map.get(&account.id).cloned());
+                let Some(prefs) = prefs else {
+                    return; // account removed/disabled
+                };
+                if !should_notify(&prefs, &category) {
                     continue;
                 }
 
                 let is_dnd = *dnd.lock().unwrap_or_else(|e| e.into_inner());
                 if !is_dnd {
                     let _ = notify_rust::Notification::new()
-                        .summary(&format!("OpenWorkspace · {title}"))
+                        .summary(&format!("Open Workspace · {title}"))
                         .body(&body)
                         .show();
                 }
@@ -140,6 +227,9 @@ pub async fn run_realtime_listener(
                     );
                     list.truncate(50);
                 }
+                // Without this the badge/list only refreshed on the next
+                // unrelated mouse move.
+                ctx.request_repaint();
             }
         }
 

@@ -1,23 +1,25 @@
 use eframe::egui::{self, Color32, Margin, RichText, Rounding, Stroke, Vec2};
 
-// Google Drive for Desktop Dark palette (from user reference screenshots)
-pub const BG_SHELL: Color32 = Color32::from_rgb(27, 27, 27);       // #1B1B1B outer shell & sidebar
-pub const BG_SURFACE: Color32 = Color32::from_rgb(19, 19, 20);     // #131314 main dark container (Activity / Notifications)
-pub const BG_CARD: Color32 = Color32::from_rgb(40, 42, 44);        // #282A2C Bento cards & search pill
-pub const BG_ELEVATED: Color32 = Color32::from_rgb(51, 53, 55);    // #333537 "Open Drive folder" pill
-pub const BORDER_SUBTLE: Color32 = Color32::from_rgb(68, 71, 70);  // #444746 subtle card/outline border
+// Material 3 dark palette, close to Google Drive for Desktop.
+pub const BG_SHELL: Color32 = Color32::from_rgb(19, 19, 20); // #131314 window background
+pub const BG_SURFACE: Color32 = Color32::from_rgb(30, 31, 32); // #1E1F20 main surface
+pub const BG_CARD: Color32 = Color32::from_rgb(40, 42, 44); // #282A2C cards
+pub const BG_ELEVATED: Color32 = Color32::from_rgb(51, 53, 55); // #333537 hover / raised
+pub const BORDER_SUBTLE: Color32 = Color32::from_rgb(68, 71, 70); // #444746
 pub const TEXT_PRIMARY: Color32 = Color32::from_rgb(227, 227, 227);
-pub const TEXT_MUTED: Color32 = Color32::from_rgb(160, 164, 168);
+pub const TEXT_MUTED: Color32 = Color32::from_rgb(168, 172, 176);
+pub const TEXT_FAINT: Color32 = Color32::from_rgb(128, 134, 139);
 
-pub const NAV_ACTIVE_BG: Color32 = Color32::from_rgb(0, 74, 119);  // #004A77 Google Drive active pill
+pub const NAV_ACTIVE_BG: Color32 = Color32::from_rgb(0, 74, 119); // #004A77
 pub const NAV_ACTIVE_FG: Color32 = Color32::from_rgb(194, 231, 255); // #C2E7FF
 
-pub const BLUE: Color32 = Color32::from_rgb(138, 180, 248);        // Google Dark Blue
+pub const BLUE: Color32 = Color32::from_rgb(138, 180, 248);
 pub const BLUE_SOLID: Color32 = Color32::from_rgb(26, 115, 232);
-pub const GREEN: Color32 = Color32::from_rgb(129, 201, 149);       // Google Dark Green
+pub const GREEN: Color32 = Color32::from_rgb(129, 201, 149);
 pub const GREEN_SOLID: Color32 = Color32::from_rgb(52, 168, 83);
-pub const AMBER: Color32 = Color32::from_rgb(253, 214, 99);        // Google Dark Amber
-pub const RED: Color32 = Color32::from_rgb(242, 139, 130);         // Google Dark Red
+pub const AMBER: Color32 = Color32::from_rgb(253, 214, 99);
+pub const RED: Color32 = Color32::from_rgb(242, 139, 130);
+pub const RED_SOLID: Color32 = Color32::from_rgb(217, 48, 37);
 pub const VIOLET: Color32 = Color32::from_rgb(192, 132, 252);
 pub const CYAN: Color32 = Color32::from_rgb(103, 232, 249);
 
@@ -28,75 +30,160 @@ pub fn apply_workspace_theme(ctx: &egui::Context) {
     visuals.faint_bg_color = BG_CARD;
     visuals.extreme_bg_color = BG_SURFACE;
     visuals.override_text_color = Some(TEXT_PRIMARY);
+    visuals.hyperlink_color = BLUE;
 
     visuals.selection.bg_fill = NAV_ACTIVE_BG;
-    visuals.selection.stroke = Stroke::new(1.0, BLUE);
+    visuals.selection.stroke = Stroke::new(1.0_f32, BLUE);
 
     visuals.widgets.noninteractive.bg_fill = BG_CARD;
-    visuals.widgets.noninteractive.bg_stroke = Stroke::new(1.0, BORDER_SUBTLE);
+    visuals.widgets.noninteractive.bg_stroke = Stroke::new(1.0_f32, BORDER_SUBTLE);
     visuals.widgets.noninteractive.rounding = Rounding::same(12.0);
 
-    visuals.widgets.inactive.bg_fill = BG_CARD;
+    visuals.widgets.inactive.bg_fill = BG_ELEVATED;
     visuals.widgets.inactive.weak_bg_fill = BG_CARD;
-    visuals.widgets.inactive.bg_stroke = Stroke::new(1.0, BORDER_SUBTLE);
-    visuals.widgets.inactive.rounding = Rounding::same(18.0);
-    visuals.widgets.inactive.fg_stroke = Stroke::new(1.0, TEXT_PRIMARY);
+    visuals.widgets.inactive.bg_stroke = Stroke::new(1.0_f32, BORDER_SUBTLE);
+    visuals.widgets.inactive.rounding = Rounding::same(20.0);
+    visuals.widgets.inactive.fg_stroke = Stroke::new(1.0_f32, TEXT_PRIMARY);
 
     visuals.widgets.hovered.bg_fill = BG_ELEVATED;
     visuals.widgets.hovered.weak_bg_fill = BG_ELEVATED;
-    visuals.widgets.hovered.bg_stroke = Stroke::new(1.0, BLUE);
-    visuals.widgets.hovered.rounding = Rounding::same(18.0);
+    visuals.widgets.hovered.bg_stroke = Stroke::new(1.0_f32, BLUE);
+    visuals.widgets.hovered.rounding = Rounding::same(20.0);
 
     visuals.widgets.active.bg_fill = NAV_ACTIVE_BG;
     visuals.widgets.active.weak_bg_fill = NAV_ACTIVE_BG;
-    visuals.widgets.active.rounding = Rounding::same(18.0);
+    visuals.widgets.active.rounding = Rounding::same(20.0);
+
+    visuals.widgets.open.bg_fill = BG_ELEVATED;
+    visuals.widgets.open.rounding = Rounding::same(12.0);
 
     let mut style = (*ctx.style()).clone();
     style.visuals = visuals;
     style.spacing.item_spacing = Vec2::new(10.0, 10.0);
-    style.spacing.button_padding = Vec2::new(14.0, 8.0);
-    style.spacing.interact_size.y = 32.0;
+    style.spacing.button_padding = Vec2::new(16.0, 9.0);
+    style.spacing.interact_size.y = 36.0;
+    style.spacing.scroll.bar_width = 8.0;
+    use egui::{FontFamily, FontId, TextStyle};
+    style.text_styles = [
+        (
+            TextStyle::Small,
+            FontId::new(11.5, FontFamily::Proportional),
+        ),
+        (TextStyle::Body, FontId::new(13.5, FontFamily::Proportional)),
+        (
+            TextStyle::Button,
+            FontId::new(13.5, FontFamily::Proportional),
+        ),
+        (
+            TextStyle::Heading,
+            FontId::new(22.0, FontFamily::Proportional),
+        ),
+        (
+            TextStyle::Monospace,
+            FontId::new(12.5, FontFamily::Monospace),
+        ),
+    ]
+    .into();
     ctx.set_style(style);
 }
 
-pub fn bento_card() -> egui::Frame {
+pub fn card() -> egui::Frame {
     egui::Frame::none()
         .fill(BG_CARD)
-        .rounding(Rounding::same(16.0))
+        .rounding(Rounding::same(20.0))
         .inner_margin(Margin::same(20.0))
 }
 
-pub fn dark_panel_card() -> egui::Frame {
+pub fn surface_card() -> egui::Frame {
     egui::Frame::none()
         .fill(BG_SURFACE)
-        .rounding(Rounding::same(16.0))
+        .rounding(Rounding::same(20.0))
         .inner_margin(Margin::same(24.0))
 }
 
-pub fn outline_pill_button(ui: &mut egui::Ui, label: &str) -> egui::Response {
-    let btn = egui::Button::new(RichText::new(label).color(TEXT_PRIMARY).size(13.0))
+pub fn primary_button(ui: &mut egui::Ui, label: &str) -> egui::Response {
+    accent_button(ui, label, BLUE_SOLID)
+}
+
+pub fn accent_button(ui: &mut egui::Ui, label: &str, color: Color32) -> egui::Response {
+    let btn = egui::Button::new(
+        RichText::new(label)
+            .color(Color32::WHITE)
+            .strong()
+            .size(13.5),
+    )
+    .fill(color)
+    .stroke(Stroke::NONE)
+    .rounding(Rounding::same(20.0));
+    ui.add(btn)
+}
+
+pub fn outline_button(ui: &mut egui::Ui, label: &str) -> egui::Response {
+    let btn = egui::Button::new(RichText::new(label).color(BLUE).size(13.5))
         .fill(Color32::TRANSPARENT)
-        .stroke(Stroke::new(1.0, BORDER_SUBTLE))
-        .rounding(Rounding::same(18.0));
+        .stroke(Stroke::new(1.0_f32, BORDER_SUBTLE))
+        .rounding(Rounding::same(20.0));
     ui.add(btn)
 }
 
-pub fn accent_pill_button(ui: &mut egui::Ui, label: &str, color: Color32) -> egui::Response {
-    let btn = egui::Button::new(RichText::new(label).color(Color32::WHITE).strong().size(13.0))
-        .fill(color)
+pub fn text_button(ui: &mut egui::Ui, label: &str) -> egui::Response {
+    let btn = egui::Button::new(RichText::new(label).color(BLUE).size(13.5))
+        .fill(Color32::TRANSPARENT)
         .stroke(Stroke::NONE)
-        .rounding(Rounding::same(18.0));
+        .rounding(Rounding::same(20.0));
     ui.add(btn)
 }
 
-pub fn pill_badge(ui: &mut egui::Ui, text: &str, color: Color32) {
-    let bg = Color32::from_rgba_unmultiplied(color.r(), color.g(), color.b(), 32);
+pub fn danger_button(ui: &mut egui::Ui, label: &str) -> egui::Response {
+    let btn = egui::Button::new(RichText::new(label).color(RED).size(13.5))
+        .fill(Color32::TRANSPARENT)
+        .stroke(Stroke::new(1.0_f32, BORDER_SUBTLE))
+        .rounding(Rounding::same(20.0));
+    ui.add(btn)
+}
+
+/// Small status pill, e.g. "● Připojeno".
+pub fn status_pill(ui: &mut egui::Ui, text: &str, color: Color32) {
+    let bg = Color32::from_rgba_unmultiplied(color.r(), color.g(), color.b(), 30);
     egui::Frame::none()
         .fill(bg)
-        .stroke(Stroke::new(1.0, Color32::from_rgba_unmultiplied(color.r(), color.g(), color.b(), 110)))
-        .rounding(Rounding::same(12.0))
-        .inner_margin(Margin::symmetric(10.0, 3.0))
+        .stroke(Stroke::new(
+            1.0_f32,
+            Color32::from_rgba_unmultiplied(color.r(), color.g(), color.b(), 110),
+        ))
+        .rounding(Rounding::same(14.0))
+        .inner_margin(Margin::symmetric(10.0, 4.0))
         .show(ui, |ui| {
-            ui.label(RichText::new(text).color(color).size(11.5).strong());
+            ui.horizontal(|ui| {
+                let (rect, _) = ui.allocate_exact_size(Vec2::splat(8.0), egui::Sense::hover());
+                ui.painter().circle_filled(rect.center(), 4.0, color);
+                ui.label(RichText::new(text).color(color).size(12.0).strong());
+            });
         });
+}
+
+pub fn state_dot(ui: &mut egui::Ui, color: Color32) {
+    let (rect, _) = ui.allocate_exact_size(Vec2::splat(10.0), egui::Sense::hover());
+    ui.painter().circle_filled(rect.center(), 5.0, color);
+}
+
+/// Centred empty-state block with a big muted glyph, title and hint.
+pub fn empty_state(ui: &mut egui::Ui, glyph: &str, title: &str, hint: &str) {
+    ui.vertical_centered(|ui| {
+        ui.add_space(40.0);
+        ui.label(RichText::new(glyph).size(38.0).color(TEXT_FAINT));
+        ui.add_space(8.0);
+        ui.label(RichText::new(title).size(16.0).strong().color(TEXT_PRIMARY));
+        ui.add_space(4.0);
+        ui.label(RichText::new(hint).size(13.0).color(TEXT_MUTED));
+        ui.add_space(40.0);
+    });
+}
+
+pub fn section_title(ui: &mut egui::Ui, title: &str, subtitle: Option<&str>) {
+    ui.label(RichText::new(title).size(17.0).strong().color(TEXT_PRIMARY));
+    if let Some(sub) = subtitle {
+        ui.add_space(2.0);
+        ui.label(RichText::new(sub).size(12.5).color(TEXT_MUTED));
+    }
 }

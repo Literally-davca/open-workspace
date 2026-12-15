@@ -45,7 +45,7 @@ async function getHandler(request: Request) {
 			.select({ item: driveItems, role: driveShares.role })
 			.from(driveShares)
 			.innerJoin(driveItems, eq(driveShares.itemId, driveItems.id))
-			.where(and(eq(driveShares.userId, user.id), isNull(driveItems.trashedAt), isNull(driveItems.uploadId), typeFilter))
+			.where(and(eq(driveShares.userId, user.id), isNull(driveItems.trashedAt), isNull(driveItems.uploadId), typeFilter, query ? containsLike(driveItems.name, query) : undefined))
 			.orderBy(desc(driveShares.createdAt));
 		const roles = new Map(rows.map((row) => [row.item.id, row.role as DriveRole]));
 		const visible = await withoutTrashedAncestors(db, rows.map((row) => row.item));
@@ -79,7 +79,13 @@ async function getHandler(request: Request) {
 			.from(driveItems)
 			.where(and(inArray(driveItems.id, starredIds), isNull(driveItems.trashedAt), isNull(driveItems.uploadId), typeFilter))
 			.orderBy(desc(driveItems.updatedAt));
-		return respond(await toDriveItemDtos(db, await withoutTrashedAncestors(db, rows), user.id), { role: "owner" });
+		const visible = await withoutTrashedAncestors(db, rows);
+		const roles = new Map<string, DriveRole>();
+		await Promise.all(visible.map(async (row) => {
+			const role = await getDriveRole(db, user.id, row);
+			if (role) roles.set(row.id, role);
+		}));
+		return respond(await toDriveItemDtos(db, visible.filter((row) => roles.has(row.id)), user.id, (row) => roles.get(row.id) ?? "view"), { role: "owner" });
 	}
 
 	if (view === "trash") {
@@ -112,7 +118,20 @@ async function getHandler(request: Request) {
 			// ep_shared_drives table may not exist yet.
 		}
 	}
-	return respond(await toDriveItemDtos(db, visibleRows, user.id), { role: "owner" });
+	if (!query) return respond(await toDriveItemDtos(db, visibleRows, user.id), { role: "owner" });
+	// Search covers items shared directly with the user too, not only their own Drive.
+	const sharedRows = await db
+		.select({ item: driveItems, role: driveShares.role })
+		.from(driveShares)
+		.innerJoin(driveItems, eq(driveShares.itemId, driveItems.id))
+		.where(and(eq(driveShares.userId, user.id), isNull(driveItems.trashedAt), isNull(driveItems.uploadId), containsLike(driveItems.name, query), typeFilter))
+		.orderBy(desc(driveItems.updatedAt))
+		.limit(200);
+	const ownIds = new Set(visibleRows.map((row) => row.id));
+	const sharedRoles = new Map(sharedRows.map((row) => [row.item.id, row.role as DriveRole]));
+	const sharedVisible = (await withoutTrashedAncestors(db, sharedRows.map((row) => row.item))).filter((row) => !ownIds.has(row.id));
+	const merged = [...visibleRows, ...sharedVisible].sort((a, b) => b.updatedAt.getTime() - a.updatedAt.getTime());
+	return respond(await toDriveItemDtos(db, merged, user.id, (row) => (row.ownerId === user.id ? "owner" : sharedRoles.get(row.id) ?? "view")), { role: "owner" });
 }
 
 async function trimToSharedRoot(db: Parameters<typeof getDriveRole>[0], userId: string, chain: Awaited<ReturnType<typeof getDriveChain>>) {

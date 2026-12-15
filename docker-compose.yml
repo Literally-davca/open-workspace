@@ -18,6 +18,8 @@ services:
       GOTENBERG_URL: "http://open-workspace-gotenberg:3000"
       NODE_OPTIONS: "${NODE_OPTIONS:---max-old-space-size=384}"
       DRIVE_ENCRYPTION_KEY: "${DRIVE_ENCRYPTION_KEY:-}"
+      CLAMAV_HOST: "${CLAMAV_HOST:-open-workspace-clamav}"
+      CLAMAV_PORT: "${CLAMAV_PORT:-3310}"
       FEATURE_REGISTRATION_LOCKED: "${FEATURE_REGISTRATION_LOCKED:-1}"
       FEATURE_COLLABORA: "${FEATURE_COLLABORA:-0}"
       COLLABORA_URL: "${COLLABORA_URL:-http://open-workspace-collabora:9980}"
@@ -78,18 +80,55 @@ services:
       password: "${COLLABORA_ADMIN_PASSWORD:-changeme}"
     mem_limit: 1024m
 
-  # Lightweight WebRTC SFU for Meet (~80 MB RAM)
+  # Lightweight WebRTC SFU for Meet (~80 MB RAM).
+  # Signaling goes through the app's same-origin /livekit proxy (LIVEKIT_INTERNAL_URL),
+  # but WebRTC media flows directly between browsers and this service, so the RTC
+  # ports must be published on the host: 7881/TCP (fallback) and 7882/UDP (primary).
+  # Behind NAT, forward both ports to this host as well.
   open-workspace-livekit:
     image: livekit/livekit-server:latest
     restart: unless-stopped
     command: ["--bind", "0.0.0.0"]
+    ports:
+      - "${LIVEKIT_RTC_TCP_PORT:-7881}:7881"
+      - "${LIVEKIT_RTC_UDP_PORT:-7882}:7882/udp"
     expose:
       - "7880"
-      - "7881"
     environment:
       LIVEKIT_KEYS: "${LIVEKIT_API_KEY:-devkey}: ${LIVEKIT_API_SECRET:-openworkspace_livekit_secret_change_me}"
+      # Advertise the host's external IP in ICE candidates so browsers outside
+      # the compose network can reach the published RTC ports.
+      LIVEKIT_CONFIG: |
+        rtc:
+          tcp_port: 7881
+          udp_port: 7882
+          use_external_ip: true
     mem_limit: 256m
+
+  # Optional ClamAV antivirus for the scanning module (medium/thorough levels).
+  # ~1 GB RAM while running; enable with: docker compose --profile scanning up -d
+  # Without it, scanning degrades to in-process heuristics and says so in admin.
+  open-workspace-clamav:
+    profiles: ["scanning"]
+    image: clamav/clamav:latest
+    restart: unless-stopped
+    expose:
+      - "3310"
+    environment:
+      CLAMD_CONF_StreamMaxLength: "100M"
+      CLAMD_CONF_MaxScanSize: "100M"
+      CLAMD_CONF_MaxFileSize: "100M"
+    volumes:
+      - workspace_clamav:/var/lib/clamav
+    healthcheck:
+      test: ["CMD-SHELL", "clamdscan --ping 3 || exit 1"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 120s
+    mem_limit: 1536m
 
 volumes:
   workspace_data:
   workspace_pgdata:
+  workspace_clamav:

@@ -1,15 +1,24 @@
 use crate::config::UpdateCheckInterval;
+use eframe::egui;
+use futures_util::StreamExt;
 use reqwest::Client;
 use serde::Deserialize;
+use sha2::{Digest, Sha256};
+use std::io::Write;
+use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+const RELEASE_DOWNLOAD_BASE: &str =
+    "https://github.com/Literally-davca/open-workspace/releases/download/desktop-latest";
 const MANIFEST_URL: &str =
     "https://github.com/Literally-davca/open-workspace/releases/download/desktop-latest/desktop-latest.json";
 const RELEASE_TAG_API: &str =
     "https://api.github.com/repos/Literally-davca/open-workspace/releases/tags/desktop-latest";
 const RELEASE_PAGE_URL: &str =
     "https://github.com/Literally-davca/open-workspace/releases/tag/desktop-latest";
+/// Raw Windows binary published by the desktop workflow for self-update.
+pub const WINDOWS_EXE_ASSET: &str = "OpenWorkspaceDesktop-x86_64.exe";
 
 #[derive(Debug, Deserialize)]
 struct DesktopManifest {
@@ -18,12 +27,31 @@ struct DesktopManifest {
     commit: String,
     #[serde(default)]
     release_url: String,
+    /// Direct download of the raw Windows .exe (self-update, no installer).
+    #[serde(default)]
+    windows_exe_url: String,
+    #[serde(default)]
+    windows_exe_sha256: String,
+    #[serde(default)]
+    windows_exe_size: u64,
 }
 
 #[derive(Debug, Deserialize)]
 struct GithubRelease {
     tag_name: String,
     html_url: String,
+    #[serde(default)]
+    assets: Vec<GithubAsset>,
+}
+
+#[derive(Debug, Deserialize)]
+struct GithubAsset {
+    name: String,
+    browser_download_url: String,
+    #[serde(default)]
+    size: u64,
+    #[serde(default)]
+    digest: Option<String>,
 }
 
 #[derive(Debug, Clone)]
@@ -31,18 +59,46 @@ pub struct UpdateCheckResult {
     pub current: String,
     pub latest: String,
     pub has_update: bool,
+    /// Release page (fallback / "what's new").
     pub download_url: String,
+    /// Raw exe for in-place self-update, when the release provides one.
+    pub exe_url: Option<String>,
+    pub exe_sha256: Option<String>,
+    pub exe_size: Option<u64>,
 }
 
 pub fn current_build_sha() -> &'static str {
     option_env!("OPEN_WORKSPACE_BUILD_SHA").unwrap_or("")
 }
 
+/// Numeric semver-ish comparison: "0.10.0" > "0.9.0", and an older release
+/// is never offered as an "update" (the old code used string inequality).
+fn version_newer(latest: &str, current: &str) -> bool {
+    fn parts(v: &str) -> Vec<u64> {
+        v.trim_start_matches('v')
+            .split(|c: char| !c.is_ascii_digit())
+            .filter(|s| !s.is_empty())
+            .map(|s| s.parse::<u64>().unwrap_or(0))
+            .collect()
+    }
+    let (a, b) = (parts(latest), parts(current));
+    for i in 0..a.len().max(b.len()) {
+        let (x, y) = (
+            a.get(i).copied().unwrap_or(0),
+            b.get(i).copied().unwrap_or(0),
+        );
+        if x != y {
+            return x > y;
+        }
+    }
+    false
+}
+
 pub async fn check_for_updates(client: &Client) -> Result<UpdateCheckResult, String> {
     let current = env!("CARGO_PKG_VERSION").to_string();
     let local_sha = current_build_sha();
 
-    // 1. Prefer lightweight desktop-latest.json published alongside the release binaries
+    // 1. Prefer the lightweight desktop-latest.json manifest.
     if let Ok(resp) = client
         .get(MANIFEST_URL)
         .header("User-Agent", "open-workspace-desktop")
@@ -56,56 +112,314 @@ pub async fn check_for_updates(client: &Client) -> Result<UpdateCheckResult, Str
                     && !manifest.commit.is_empty()
                     && !manifest.commit.starts_with(local_sha)
                     && !local_sha.starts_with(&manifest.commit);
-                let has_update = latest != current || sha_changed;
+                let has_update =
+                    version_newer(&latest, &current) || (latest == current && sha_changed);
                 let download_url = if manifest.release_url.is_empty() {
                     RELEASE_PAGE_URL.to_string()
                 } else {
                     manifest.release_url
                 };
                 let latest_display = if sha_changed && latest == current {
-                    format!("{latest} ({})", &manifest.commit[..manifest.commit.len().min(7)])
+                    format!(
+                        "{latest} ({})",
+                        &manifest.commit[..manifest.commit.len().min(7)]
+                    )
                 } else {
                     latest
+                };
+                // Older manifests have no exe fields: fall back to the
+                // well-known asset name; the checksum is then fetched from
+                // SHA256SUMS.txt during the update itself.
+                let exe_url = if manifest.windows_exe_url.is_empty() {
+                    Some(format!("{RELEASE_DOWNLOAD_BASE}/{WINDOWS_EXE_ASSET}"))
+                } else {
+                    Some(manifest.windows_exe_url)
                 };
                 return Ok(UpdateCheckResult {
                     current,
                     latest: latest_display,
                     has_update,
                     download_url,
+                    exe_url,
+                    exe_sha256: (!manifest.windows_exe_sha256.is_empty())
+                        .then_some(manifest.windows_exe_sha256),
+                    exe_size: (manifest.windows_exe_size > 0).then_some(manifest.windows_exe_size),
                 });
             }
         }
     }
 
-    // 2. Fallback to GitHub Releases API tag desktop-latest
+    // 2. Fallback to the GitHub Releases API.
     let resp = client
         .get(RELEASE_TAG_API)
         .header("User-Agent", "open-workspace-desktop")
         .send()
         .await
-        .map_err(|e| e.to_string())?;
+        .map_err(|e| format!("Nepodařilo se spojit s GitHubem: {e}"))?;
 
     if !resp.status().is_success() {
-        return Err(format!("GitHub Releases returned HTTP {}", resp.status()));
+        return Err(format!(
+            "Kontrola aktualizací selhala (GitHub vrátil HTTP {}).",
+            resp.status().as_u16()
+        ));
     }
-    let rel: GithubRelease = resp.json().await.map_err(|e| e.to_string())?;
+    let rel: GithubRelease = resp
+        .json()
+        .await
+        .map_err(|e| format!("Nečitelná odpověď GitHubu: {e}"))?;
     let latest = rel.tag_name.trim_start_matches('v').to_string();
-    let has_update = latest != current && latest != "desktop-latest";
+    // The rolling "desktop-latest" tag is not a version; without a manifest
+    // we cannot tell whether it is newer, so only offer it when the tag
+    // really looks like a newer version.
+    let has_update = latest != "desktop-latest" && version_newer(&latest, &current);
+    let exe_asset = rel.assets.iter().find(|a| a.name == WINDOWS_EXE_ASSET);
 
     Ok(UpdateCheckResult {
         current,
         latest,
         has_update,
         download_url: rel.html_url,
+        exe_url: exe_asset.map(|a| a.browser_download_url.clone()),
+        exe_sha256: exe_asset.and_then(|a| {
+            a.digest
+                .as_ref()
+                .and_then(|d| d.strip_prefix("sha256:").map(|s| s.to_string()))
+        }),
+        exe_size: exe_asset.map(|a| a.size).filter(|s| *s > 0),
     })
 }
 
-/// Periodically checks for Desktop updates according to the user's configured UpdateCheckInterval.
+/// Progress of a running self-update, shown in the UI.
+#[derive(Debug, Clone)]
+pub enum UpdateProgress {
+    Downloading { done: u64, total: Option<u64> },
+    Verifying,
+    Installing,
+    Restarting,
+    Failed(String),
+}
+
+impl UpdateProgress {
+    pub fn label(&self) -> String {
+        match self {
+            UpdateProgress::Downloading { done, total } => match total {
+                Some(total) if *total > 0 => format!(
+                    "Stahuji aktualizaci… {} %",
+                    (*done as f64 / *total as f64 * 100.0).round() as u64
+                ),
+                _ => format!("Stahuji aktualizaci… {:.1} MB", *done as f64 / 1_048_576.0),
+            },
+            UpdateProgress::Verifying => "Ověřuji stažený soubor…".to_string(),
+            UpdateProgress::Installing => "Instaluji aktualizaci…".to_string(),
+            UpdateProgress::Restarting => "Restartuji aplikaci…".to_string(),
+            UpdateProgress::Failed(msg) => msg.clone(),
+        }
+    }
+
+    pub fn fraction(&self) -> Option<f32> {
+        match self {
+            UpdateProgress::Downloading { done, total } => total
+                .filter(|t| *t > 0)
+                .map(|t| (*done as f32 / t as f32).clamp(0.0, 1.0)),
+            UpdateProgress::Verifying => Some(0.95),
+            UpdateProgress::Installing | UpdateProgress::Restarting => Some(1.0),
+            UpdateProgress::Failed(_) => None,
+        }
+    }
+}
+
+fn sibling_with_suffix(exe: &std::path::Path, suffix: &str) -> PathBuf {
+    let ext = exe.extension().and_then(|e| e.to_str()).unwrap_or("exe");
+    exe.with_extension(format!("{ext}.{suffix}"))
+}
+
+/// Fetches the expected SHA-256 for the exe asset from SHA256SUMS.txt
+/// published next to it. Returns None when unavailable.
+async fn fetch_expected_sha256(client: &Client) -> Option<String> {
+    let url = format!("{RELEASE_DOWNLOAD_BASE}/SHA256SUMS.txt");
+    let text = client
+        .get(&url)
+        .header("User-Agent", "open-workspace-desktop")
+        .send()
+        .await
+        .ok()?
+        .error_for_status()
+        .ok()?
+        .text()
+        .await
+        .ok()?;
+    parse_sha256sums(&text, WINDOWS_EXE_ASSET)
+}
+
+fn parse_sha256sums(text: &str, asset: &str) -> Option<String> {
+    for line in text.lines() {
+        let mut parts = line.split_whitespace();
+        let (Some(hash), Some(name)) = (parts.next(), parts.next()) else {
+            continue;
+        };
+        if name.trim_start_matches('*') == asset
+            && hash.len() == 64
+            && hash.chars().all(|c| c.is_ascii_hexdigit())
+        {
+            return Some(hash.to_lowercase());
+        }
+    }
+    None
+}
+
+/// Downloads the new binary, verifies it, swaps it in place of the running
+/// executable and spawns the new version. No installer involved.
+///
+/// On Windows a running .exe cannot be overwritten but *can* be renamed,
+/// so: current exe -> `<exe>.old`, downloaded `<exe>.new` -> exe name,
+/// spawn it with `--after-update` (so single-instance waits for us to exit
+/// instead of activating this dying window), then the caller exits.
+/// Any failure before the swap leaves the installation untouched; a failure
+/// during the swap rolls the old binary back. Configuration and accounts
+/// live in AppData and are not touched. `<exe>.old` is cleaned up on the
+/// next start (see platform::cleanup_update_leftovers).
+pub async fn download_and_install_update(
+    client: &Client,
+    info: &UpdateCheckResult,
+    progress: Arc<Mutex<Option<UpdateProgress>>>,
+    ctx: egui::Context,
+) -> Result<(), String> {
+    let set_progress = |p: UpdateProgress| {
+        if let Ok(mut slot) = progress.lock() {
+            *slot = Some(p);
+        }
+        ctx.request_repaint();
+    };
+
+    let exe_url = info.exe_url.clone().ok_or_else(|| {
+        "Tato verze zatím neobsahuje soubor pro automatickou aktualizaci. Stáhněte prosím instalátor ze stránky vydání.".to_string()
+    })?;
+    let current_exe = std::env::current_exe()
+        .map_err(|e| format!("Nepodařilo se zjistit umístění aplikace: {e}"))?;
+    let new_path = sibling_with_suffix(&current_exe, "new");
+    let old_path = sibling_with_suffix(&current_exe, "old");
+
+    // --- Download to <exe>.new (same directory => same volume, so the
+    // final rename is atomic and cannot half-copy). ---
+    set_progress(UpdateProgress::Downloading {
+        done: 0,
+        total: info.exe_size,
+    });
+    let resp = client
+        .get(&exe_url)
+        .header("User-Agent", "open-workspace-desktop")
+        .send()
+        .await
+        .map_err(|e| format!("Stažení aktualizace selhalo: {e}"))?;
+    if !resp.status().is_success() {
+        return Err(format!(
+            "Stažení aktualizace selhalo (server vrátil HTTP {}). Zkuste to prosím později.",
+            resp.status().as_u16()
+        ));
+    }
+    let total = resp.content_length().or(info.exe_size);
+    let mut stream = resp.bytes_stream();
+    let mut file = std::fs::File::create(&new_path).map_err(|e| {
+        format!(
+            "Nelze zapisovat do složky aplikace ({}): {e}. Pokud je aplikace nainstalovaná v Program Files, spusťte ji prosím jako správce, nebo použijte instalátor.",
+            current_exe.parent().map(|p| p.display().to_string()).unwrap_or_default()
+        )
+    })?;
+    let mut hasher = Sha256::new();
+    let mut done: u64 = 0;
+    let mut head = [0u8; 2];
+    let mut head_filled = 0usize;
+    while let Some(chunk) = stream.next().await {
+        let chunk = chunk.map_err(|e| {
+            let _ = std::fs::remove_file(&new_path);
+            format!("Stažení aktualizace bylo přerušeno: {e}")
+        })?;
+        if head_filled < 2 {
+            let take = (2 - head_filled).min(chunk.len());
+            head[head_filled..head_filled + take].copy_from_slice(&chunk[..take]);
+            head_filled += take;
+        }
+        hasher.update(&chunk);
+        file.write_all(&chunk).map_err(|e| {
+            let _ = std::fs::remove_file(&new_path);
+            format!("Zápis aktualizace na disk selhal: {e}")
+        })?;
+        done += chunk.len() as u64;
+        set_progress(UpdateProgress::Downloading { done, total });
+    }
+    file.sync_all().ok();
+    drop(file);
+
+    // --- Verify before touching the installed binary. ---
+    set_progress(UpdateProgress::Verifying);
+    let verify_failed = |msg: String| -> String {
+        let _ = std::fs::remove_file(&new_path);
+        msg
+    };
+    if done == 0 || head != *b"MZ" {
+        return Err(verify_failed(
+            "Stažený soubor není platná aplikace pro Windows. Aktualizace byla zrušena, vaše verze zůstává beze změny.".to_string(),
+        ));
+    }
+    if let Some(expected_size) = info.exe_size {
+        if done != expected_size {
+            return Err(verify_failed(format!(
+                "Stažený soubor má jinou velikost, než se čekalo ({done} místo {expected_size} B). Aktualizace byla zrušena."
+            )));
+        }
+    }
+    let actual_sha = format!("{:x}", hasher.finalize());
+    let expected_sha = match &info.exe_sha256 {
+        Some(s) => Some(s.to_lowercase()),
+        None => fetch_expected_sha256(client).await,
+    };
+    if let Some(expected) = expected_sha {
+        if actual_sha != expected {
+            return Err(verify_failed(
+                "Kontrolní součet staženého souboru nesouhlasí. Aktualizace byla zrušena, vaše verze zůstává beze změny.".to_string(),
+            ));
+        }
+    }
+
+    // --- Swap binaries, with rollback. ---
+    set_progress(UpdateProgress::Installing);
+    let _ = std::fs::remove_file(&old_path);
+    std::fs::rename(&current_exe, &old_path).map_err(|e| {
+        let _ = std::fs::remove_file(&new_path);
+        format!("Aktualizaci se nepodařilo nainstalovat (nelze přejmenovat běžící aplikaci): {e}")
+    })?;
+    if let Err(e) = std::fs::rename(&new_path, &current_exe) {
+        // Roll back: put the old binary back where it was.
+        let _ = std::fs::rename(&old_path, &current_exe);
+        let _ = std::fs::remove_file(&new_path);
+        return Err(format!(
+            "Aktualizaci se nepodařilo dokončit: {e}. Původní verze byla obnovena."
+        ));
+    }
+
+    // --- Spawn the new version and let the caller exit. ---
+    set_progress(UpdateProgress::Restarting);
+    // Release the single-instance mutex first so the new process can claim
+    // it immediately; --after-update additionally makes it wait for us.
+    crate::platform::release_single_instance();
+    match std::process::Command::new(&current_exe)
+        .arg("--after-update")
+        .spawn()
+    {
+        Ok(_) => Ok(()),
+        Err(e) => Err(format!(
+            "Nová verze je nainstalovaná, ale nepodařilo se ji spustit: {e}. Spusťte prosím aplikaci ručně."
+        )),
+    }
+}
+
+/// Periodically checks for updates according to the configured interval.
 pub async fn run_update_scheduler(
     client: Client,
     interval_shared: Arc<Mutex<UpdateCheckInterval>>,
     dnd_shared: Arc<Mutex<bool>>,
     update_info: Arc<Mutex<Option<UpdateCheckResult>>>,
+    ctx: egui::Context,
 ) {
     let mut ran_startup = false;
     let mut elapsed_secs = 0u64;
@@ -143,19 +457,48 @@ pub async fn run_update_scheduler(
                     let is_dnd = *dnd_shared.lock().unwrap_or_else(|e| e.into_inner());
                     if !is_dnd {
                         let _ = notify_rust::Notification::new()
-                            .summary("OpenWorkspace Desktop update available")
-                            .body(&format!("Version {} is ready to download.", res.latest))
+                            .summary("Open Workspace – je dostupná aktualizace")
+                            .body(&format!(
+                                "Verze {} je připravená. Nainstalujete ji jedním kliknutím v aplikaci.",
+                                res.latest
+                            ))
                             .show();
                     }
                 }
                 if let Ok(mut info) = update_info.lock() {
                     *info = Some(res);
                 }
+                // The banner must appear without waiting for a mouse move.
+                ctx.request_repaint();
             }
         }
 
-        // Sleep in 60s ticks so changing the interval in Settings takes effect promptly without busy-waiting
         tokio::time::sleep(Duration::from_secs(60)).await;
         elapsed_secs = elapsed_secs.saturating_add(60);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn version_comparison_is_numeric_and_directional() {
+        assert!(version_newer("0.10.0", "0.9.0"));
+        assert!(version_newer("v1.0.0", "0.9.9"));
+        assert!(!version_newer("0.9.0", "0.10.0"));
+        assert!(!version_newer("0.1.0", "0.1.0"));
+        assert!(!version_newer("desktop-latest", "0.1.0"));
+    }
+
+    #[test]
+    fn parses_sha256sums() {
+        let text = "abc  OpenWorkspaceDesktop-Setup-x86_64.exe\n\
+                    0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef  OpenWorkspaceDesktop-x86_64.exe\n";
+        assert_eq!(
+            parse_sha256sums(text, WINDOWS_EXE_ASSET).as_deref(),
+            Some("0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef")
+        );
+        assert_eq!(parse_sha256sums(text, "missing.exe"), None);
     }
 }

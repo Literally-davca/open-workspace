@@ -1,15 +1,17 @@
 # Open Workspace Desktop
 
-Lightweight pure-Rust desktop sync client and native OS notification center for **Open Workspace** (~10 MB RAM, no Chromium/WebView).
+Lightweight pure-Rust desktop sync client and native OS notification center for **Open Workspace** (~10 MB RAM, no Chromium/WebView). Primary target: Windows; UI is in Czech.
 
 ## Features
+- **Single instance:** launching the app again activates the already-running window instead of starting another copy (named mutex on Windows). Closing the window hides it to the system tray; left-clicking the tray icon (or double-clicking it, or "Otevřít Open Workspace" in its menu) restores and focuses it.
 - **Multi-account & multi-server** support (personal + work instances simultaneously).
-- **Browser-based sign-in** (`/auth/desktop-link`) — works with Authentik OIDC SSO, Passkeys, and passwords; stores revocable tokens in OS Keychain.
+- **Browser-based sign-in** (`/auth/desktop-link`) — works with Authentik OIDC SSO, Passkeys, and passwords; stores revocable tokens in the OS keychain (Windows Credential Manager).
 - **Selectable Drive sync mode per account:**
-  - **Mirror:** Offline bidirectional folder sync with SHA-256 change detection and safe conflict preservation (`file (conflict YYYY-MM-DD)`).
-  - **Stream (WebDAV):** Mounts `/webdav/` without consuming local disk space.
-- **Native OS notifications** over `/api/realtime` WebSocket (0 polling) for Mail, Chat, Calendar & Tasks, Drive, Forms, and Meet, with per-app toggles and Do Not Disturb.
-- **Autostart at login** & GitHub Releases update checker.
+  - **Network drive (WebDAV, recommended):** mounts `/webdav/` as a Windows drive letter via `net use`, files stream on open and use no local disk space. Mount failures are reported in plain language with the fix (e.g. starting the Windows WebClient service).
+  - **Offline folder (Mirror):** downloads files into a local folder with SHA-256 change detection and conflict copies that never overwrite local edits.
+- **Native OS notifications** over `/api/realtime` WebSocket (0 polling) for Mail, Chat, Calendar & Tasks, Drive, Forms, and Meet, with per-account/per-app toggles and Do Not Disturb. Preference changes apply immediately.
+- **Autostart at login.**
+- **Self-update without an installer:** when a new version is available, "Aktualizovat a restartovat" downloads the raw `OpenWorkspaceDesktop-x86_64.exe` asset from the `desktop-latest` GitHub Release, verifies its size and SHA-256 (from `desktop-latest.json` / `SHA256SUMS.txt`), renames the running exe to `.old`, moves the new binary into place, and restarts. Configuration and accounts (in AppData) are preserved; the `.old` file is cleaned up on the next start. If anything fails before the swap, the installed version is left untouched.
 
 ## Build locally
 ```bash

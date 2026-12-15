@@ -4,7 +4,8 @@ import { requireUser } from "@/lib/auth/cookies";
 import { getEnv } from "@/lib/cloudflare";
 import { readJsonBody } from "@/lib/http/request";
 import { newId } from "@/lib/ids";
-import { ensureFormsTables, FORM_TEMPLATES, type FormField } from "@/lib/workspace/forms";
+import { getRequestLocale } from "@/lib/i18n/server";
+import { ensureFormsTables, FORM_TEMPLATES, localizeFormTemplate, type FormField } from "@/lib/workspace/forms";
 import { isWorkspaceModuleEnabled } from "@/lib/workspace/modules";
 
 const fieldSchema = z.object({
@@ -13,6 +14,8 @@ const fieldSchema = z.object({
 	label: z.string().trim().min(1).max(300),
 	required: z.boolean().default(false),
 	options: z.array(z.string().trim().min(1).max(200)).max(50).optional(),
+	scaleMinLabel: z.string().trim().max(100).optional(),
+	scaleMaxLabel: z.string().trim().max(100).optional(),
 });
 
 const createFormSchema = z.object({
@@ -97,8 +100,9 @@ export async function POST(request: Request) {
 		return NextResponse.json({ error: "Invalid form payload" }, { status: 400 });
 	}
 
-	const tpl = FORM_TEMPLATES.find((t) => t.id === parsed.data.templateId) ?? FORM_TEMPLATES[0]!;
-	const title = parsed.data.title || (tpl.id === "blank" ? "Untitled form" : tpl.name);
+	const locale = await getRequestLocale();
+	const tpl = localizeFormTemplate(FORM_TEMPLATES.find((t) => t.id === parsed.data.templateId) ?? FORM_TEMPLATES[0]!, locale);
+	const title = parsed.data.title || (tpl.id === "blank" ? (locale === "cs" ? "Formulář bez názvu" : "Untitled form") : tpl.name);
 	const description = parsed.data.description ?? (tpl.id === "blank" ? "" : tpl.description);
 	const fields = parsed.data.fields && parsed.data.fields.length > 0 ? parsed.data.fields : tpl.fields;
 	const themeColor = parsed.data.themeColor || "#7c3aed";

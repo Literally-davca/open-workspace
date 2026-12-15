@@ -73,6 +73,27 @@ With Compose, set the same build arg under `build:` in `docker-compose.yml`.
 
 Plugins live in their own repositories: `docker build` downloads the official ones and any other listed in `mailflare.config.json` (tag `v<version>`) and installs them in the image. The prebuilt image has only the official plugins. See [Releasing a plugin](releasing-a-plugin.md#docker). To build without reaching GitHub, pass `--build-arg MAILFLARE_PLUGIN_REPOSITORY_BASE=<mirror>`.
 
+## Meet video calls (LiveKit)
+
+The compose stack includes a LiveKit server for the Meet module (`/meet`). No extra
+configuration is needed for the default setup:
+
+- The app talks to LiveKit server-side via `LIVEKIT_INTERNAL_URL`
+  (`http://open-workspace-livekit:7880` inside the compose network).
+- Browsers signal through the app's same-origin WebSocket proxy (`APP_URL/livekit/*`),
+  so `LIVEKIT_URL` stays empty. Set it only when using an external LiveKit deployment
+  that browsers can reach directly (`wss://…`).
+- WebRTC **media** does not go through the proxy: browsers connect directly to
+  LiveKit's RTC ports. Compose publishes **7881/TCP** (fallback) and **7882/UDP**
+  (primary) on the host — forward both through your NAT/firewall as well, and make
+  sure the host can resolve its external IP (LiveKit uses STUN at startup;
+  `use_external_ip` in the compose `LIVEKIT_CONFIG`).
+- Change `LIVEKIT_API_SECRET` (at least 32 characters) before going to production;
+  the same value is passed to both services.
+
+If participants can join a room but see/hear nobody, the RTC ports are almost
+certainly unreachable from their network.
+
 ## Receiving mail
 
 Use one or both.

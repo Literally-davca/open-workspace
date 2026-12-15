@@ -113,6 +113,7 @@ import {
 	PlugsConnectedIcon,
 	PlusIcon,
 	PresentationIcon,
+	PrinterIcon,
 	ProhibitIcon,
 	PulseIcon,
 	QuestionIcon,
@@ -301,6 +302,7 @@ export const Pencil = createIcon(PencilIcon, "Pencil");
 export const Play = createIcon(PlayIcon, "Play");
 export const Plus = createIcon(PlusIcon, "Plus");
 export const Presentation = createIcon(PresentationIcon, "Presentation");
+export const Printer = createIcon(PrinterIcon, "Printer");
 export const Quote = createIcon(QuotesIcon, "Quote");
 export const RefreshCw = createIcon(ArrowsClockwiseIcon, "RefreshCw");
 export const Refresh01 = createIcon(ArrowClockwiseIcon, "Refresh01");

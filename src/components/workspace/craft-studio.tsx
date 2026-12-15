@@ -3,6 +3,8 @@
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Users } from "@/components/icons";
+import { useLanguage } from "@/components/language-provider";
+import type { TranslationKey } from "@/lib/i18n/types";
 import { WorkspaceEditorHeader, type EditorMenuGroup } from "@/components/workspace/editor-header";
 import { WORKSPACE_APP_ICONS } from "@/lib/apps/workspace-icons";
 import { authFetch } from "@/lib/auth/client";
@@ -24,13 +26,14 @@ type FileMeta = {
 };
 
 export function CraftStudio({ appId, fileId }: { appId: CraftAppId; fileId?: string }) {
+	const { t } = useLanguage();
 	const app = CRAFT_APPS[appId];
 	const iframeRef = useRef<HTMLIFrameElement | null>(null);
 	const wsRef = useRef<WebSocket | null>(null);
 
 	const [bundleInstalled, setBundleInstalled] = useState<boolean | null>(null);
 	const [meta, setMeta] = useState<FileMeta | null>(null);
-	const [title, setTitle] = useState(fileId ? `Untitled.${app.defaultExt}` : app.name);
+	const [title, setTitle] = useState(fileId ? `${t("keep.untitled")}.${app.defaultExt}` : app.name);
 	const [peers, setPeers] = useState<CollabPeer[]>([]);
 	const [collabStatus, setCollabStatus] = useState<"connecting" | "live" | "offline">("offline");
 	const [lastEvent, setLastEvent] = useState<string | null>(null);
@@ -94,9 +97,9 @@ export function CraftStudio({ appId, fileId }: { appId: CraftAppId; fileId?: str
 						{ source: "ep-workspace-host", type: "collab-sync", payload: msg.payload },
 						window.location.origin,
 					);
-					if (msg.from) setLastEvent(`Synced from ${msg.from.name}`);
+					if (msg.from) setLastEvent(t("workspace.craft.syncedFrom", { name: msg.from.name }));
 				} else if (msg.type === "saved" && msg.from) {
-					setLastEvent(`Saved by ${msg.from.name}`);
+					setLastEvent(t("workspace.craft.savedBy", { name: msg.from.name }));
 				}
 			} catch {
 				// ignore malformed frame
@@ -107,7 +110,7 @@ export function CraftStudio({ appId, fileId }: { appId: CraftAppId; fileId?: str
 			ws.close();
 			wsRef.current = null;
 		};
-	}, [appId, fileId]);
+	}, [appId, fileId, t]);
 
 	// 4. Bridge messages from Craft WASM iframe (ready -> stream Drive file bytes into WASM)
 	const pushFileToWasm = useCallback(async () => {
@@ -141,14 +144,14 @@ export function CraftStudio({ appId, fileId }: { appId: CraftAppId; fileId?: str
 			if (data.type === "ready" && fileId) {
 				void pushFileToWasm();
 			} else if (data.type === "file-loaded") {
-				setLastEvent("Loaded from Drive");
+				setLastEvent(t("workspace.craft.loadedFromDrive"));
 			} else if (data.type === "save-shortcut") {
-				setLastEvent("Use File → Save inside Craft or export to Drive");
+				setLastEvent(t("workspace.craft.saveHint"));
 			}
 		};
 		window.addEventListener("message", onMessage);
 		return () => window.removeEventListener("message", onMessage);
-	}, [fileId, pushFileToWasm]);
+	}, [fileId, pushFileToWasm, t]);
 
 	async function renameTitle() {
 		if (!fileId || !meta?.canWrite || !title.trim()) return;
@@ -174,26 +177,26 @@ export function CraftStudio({ appId, fileId }: { appId: CraftAppId; fileId?: str
 	const menus = useMemo<EditorMenuGroup[]>(
 		() => [
 			{
-				label: "File",
+				label: t("workspace.menu.file"),
 				items: [
 					...(fileId
 						? [
 								{
-									label: "Download from Drive",
+									label: t("workspace.craft.downloadFromDrive"),
 									onClick: () => window.open(`/api/drive/items/${encodeURIComponent(fileId)}/download`, "_blank"),
 								},
 							]
 						: []),
-					{ label: "Reload WASM engine", onClick: () => setIframeKey((k) => k + 1) },
+					{ label: t("workspace.craft.reloadEngine"), onClick: () => setIframeKey((k) => k + 1) },
 				],
 			},
 			{
-				label: "View",
+				label: t("workspace.menu.view"),
 				items: [
 					...(fileId && app.nativeFallbackPath
 						? [
 								{
-									label: "Switch to lightweight native editor",
+									label: t("workspace.craft.switchNative"),
 									onClick: () => {
 										window.location.href = app.nativeFallbackPath!(fileId);
 									},
@@ -201,7 +204,7 @@ export function CraftStudio({ appId, fileId }: { appId: CraftAppId; fileId?: str
 							]
 						: []),
 					{
-						label: "Open Drive",
+						label: t("workspace.palette.openDriveAction"),
 						onClick: () => {
 							window.location.href = "/drive";
 						},
@@ -209,7 +212,7 @@ export function CraftStudio({ appId, fileId }: { appId: CraftAppId; fileId?: str
 				],
 			},
 		],
-		[app, fileId],
+		[app, fileId, t],
 	);
 
 	return (
@@ -218,7 +221,7 @@ export function CraftStudio({ appId, fileId }: { appId: CraftAppId; fileId?: str
 				<WorkspaceEditorHeader
 					fileId={fileId}
 					backHref={`/craft/${appId}`}
-					backTitle={`Back to ${app.name}`}
+					backTitle={t("workspace.craft.backTo", { app: app.name })}
 					icon={appIcon}
 					title={title}
 					onTitleChange={setTitle}
@@ -228,7 +231,7 @@ export function CraftStudio({ appId, fileId }: { appId: CraftAppId; fileId?: str
 					statusNode={
 						<span className="inline-flex items-center gap-1.5">
 							<span className={`h-2 w-2 rounded-full ${collabStatus === "live" ? "bg-emerald-500" : "bg-amber-500"}`} />
-							{collabStatus === "live" ? `Live · ${Math.max(1, peers.length)} online` : "Offline"}
+							{collabStatus === "live" ? t("workspace.craft.liveOnline", { count: Math.max(1, peers.length) }) : t("workspace.craft.offline")}
 							{lastEvent ? ` · ${lastEvent}` : ""}
 						</span>
 					}
@@ -252,7 +255,7 @@ export function CraftStudio({ appId, fileId }: { appId: CraftAppId; fileId?: str
 									href={app.nativeFallbackPath(fileId)}
 									className="hidden whitespace-nowrap rounded-full border border-line px-3 py-1.5 text-xs font-medium text-fg-body hover:bg-surface-muted md:inline-flex"
 								>
-									Native editor
+									{t("slides.nativeEditor")}
 								</Link>
 							)}
 						</div>
@@ -265,12 +268,12 @@ export function CraftStudio({ appId, fileId }: { appId: CraftAppId; fileId?: str
 						<span className="text-sm font-semibold text-fg">{app.name}</span>
 						<span className="rounded-full bg-surface-muted px-2 py-0.5 text-[10px] font-medium text-fg-muted">WebAssembly</span>
 						<span className="hidden items-center gap-1 text-xs text-fg-muted sm:inline-flex">
-							<Users size={12} /> {Math.max(1, peers.length)} online
+							<Users size={12} /> {t("workspace.craft.online", { count: Math.max(1, peers.length) })}
 						</span>
 					</div>
 					<div className="flex items-center gap-2">
 						<Link href="/drive" className="rounded-full border border-line px-3 py-1 text-xs font-medium text-fg-body hover:bg-surface-muted">
-							Drive
+							{t("drive.title")}
 						</Link>
 					</div>
 				</header>
@@ -279,7 +282,7 @@ export function CraftStudio({ appId, fileId }: { appId: CraftAppId; fileId?: str
 			<main className="min-h-0 flex-1 lg:pr-12">
 				{bundleInstalled === null ? (
 					<div className="flex h-full items-center justify-center text-sm text-fg-muted">
-						Checking {app.name} WebAssembly bundle…
+						{t("workspace.craft.checkingBundle", { app: app.name })}
 					</div>
 				) : bundleInstalled ? (
 					<iframe
@@ -299,11 +302,11 @@ export function CraftStudio({ appId, fileId }: { appId: CraftAppId; fileId?: str
 							>
 								{app.name[0]}
 							</div>
-							<h2 className="text-lg font-semibold text-fg">{app.name} WASM bundle is not installed yet</h2>
-							<p className="mt-2 text-sm text-fg-muted">{app.tagline}</p>
+							<h2 className="text-lg font-semibold text-fg">{t("workspace.craft.bundleMissing", { app: app.name })}</h2>
+							<p className="mt-2 text-sm text-fg-muted">{t(`workspace.craft.tagline.${appId}` as TranslationKey)}</p>
 							<p className="mt-3 text-xs leading-relaxed text-fg-muted">
-								Run the <code className="rounded bg-surface-muted px-1.5 py-0.5 font-mono">Build Craft WASM Bundles</code> GitHub Actions workflow once to compile{" "}
-								<code className="font-mono">{app.repo}</code> to WebAssembly and publish the <code className="font-mono">craft-wasm-latest</code> release. The next Docker build automatically includes it with 0 MB server RAM overhead.
+								{t("workspace.craft.bundleHintBefore")} <code className="rounded bg-surface-muted px-1.5 py-0.5 font-mono">Build Craft WASM Bundles</code> {t("workspace.craft.bundleHintMiddle")}{" "}
+								<code className="font-mono">{app.repo}</code> {t("workspace.craft.bundleHintAfter")} <code className="font-mono">craft-wasm-latest</code>. {t("workspace.craft.bundleHintEnd")}
 							</p>
 							<div className="mt-6 flex flex-wrap items-center justify-center gap-3">
 								{fileId && app.nativeFallbackPath && (
@@ -311,14 +314,14 @@ export function CraftStudio({ appId, fileId }: { appId: CraftAppId; fileId?: str
 										href={app.nativeFallbackPath(fileId)}
 										className="rounded-full bg-blue-600 px-4 py-2 text-xs font-semibold text-white hover:bg-blue-700"
 									>
-										Open in Native Editor
+										{t("workspace.craft.openNative")}
 									</Link>
 								)}
 								<Link
 									href="/drive"
 									className="rounded-full border border-line px-4 py-2 text-xs font-medium text-fg-body hover:bg-surface-muted"
 								>
-									Back to Drive
+									{t("workspace.moduleDisabled.backToDrive")}
 								</Link>
 							</div>
 						</div>

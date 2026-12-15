@@ -3,6 +3,7 @@
 mod auth;
 mod config;
 mod notifications;
+mod platform;
 mod sync;
 mod theme;
 mod tray;
@@ -13,13 +14,13 @@ use config::{
     AccountConfig, DesktopConfig, NotificationPrefs, SyncMode, UpdateCheckInterval,
 };
 use eframe::egui::{self, Color32, Margin, RichText, Rounding, Stroke, Vec2};
-use notifications::DesktopNotificationItem;
+use notifications::{AccountRegistry, DesktopNotificationItem};
 use reqwest::Client;
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
-use sync::SyncStatus;
+use sync::{SyncHealth, SyncStatus};
 use tray::{build_app_rgba_icon, TrayAction, TrayController};
-use updater::UpdateCheckResult;
+use updater::{UpdateCheckResult, UpdateProgress};
 
 #[derive(PartialEq, Eq, Clone, Copy)]
 enum Tab {
@@ -27,6 +28,13 @@ enum Tab {
     Activity,
     Notifications,
     Settings,
+}
+
+#[derive(Clone)]
+struct Banner {
+    color: Color32,
+    title: String,
+    body: Option<String>,
 }
 
 struct OpenWorkspaceDesktopApp {
@@ -37,13 +45,20 @@ struct OpenWorkspaceDesktopApp {
     search_query: String,
     new_server_url: String,
     auth_busy: Arc<Mutex<bool>>,
-    status_banner: Arc<Mutex<Option<(Color32, String)>>>,
+    banner: Arc<Mutex<Option<Banner>>>,
     sync_statuses: Arc<Mutex<HashMap<String, SyncStatus>>>,
+    sync_in_flight: Arc<Mutex<bool>>,
+    registry: AccountRegistry,
     dnd_shared: Arc<Mutex<bool>>,
     update_interval_shared: Arc<Mutex<UpdateCheckInterval>>,
     notifications: Arc<Mutex<Vec<DesktopNotificationItem>>>,
+    notifications_seen: usize,
     pending_account: Arc<Mutex<Option<AccountConfig>>>,
     update_info: Arc<Mutex<Option<UpdateCheckResult>>>,
+    update_progress: Arc<Mutex<Option<UpdateProgress>>>,
+    update_busy: Arc<Mutex<bool>>,
+    exit_after_update: Arc<Mutex<bool>>,
+    confirm_remove_id: Option<String>,
     tray: Option<TrayController>,
     allow_exit: bool,
 }
@@ -63,9 +78,10 @@ impl OpenWorkspaceDesktopApp {
         let notifications = Arc::new(Mutex::new(Vec::new()));
         let sync_statuses = Arc::new(Mutex::new(HashMap::new()));
         let update_info = Arc::new(Mutex::new(None));
-        let status_banner: Arc<Mutex<Option<(Color32, String)>>> = Arc::new(Mutex::new(None));
+        let banner: Arc<Mutex<Option<Banner>>> = Arc::new(Mutex::new(None));
+        let registry = notifications::registry_from_accounts(&cfg.accounts);
 
-        // Background update scheduler
+        // Background update scheduler.
         {
             let http_c = http.clone();
             let interval_c = Arc::clone(&update_interval_shared);
@@ -73,54 +89,42 @@ impl OpenWorkspaceDesktopApp {
             let info_c = Arc::clone(&update_info);
             let ctx_c = cc.egui_ctx.clone();
             rt.spawn(async move {
-                updater::run_update_scheduler(http_c, interval_c, dnd_c, info_c).await;
-                ctx_c.request_repaint();
+                updater::run_update_scheduler(http_c, interval_c, dnd_c, info_c, ctx_c).await;
             });
         }
 
-        // Realtime WebSocket notifications + Auto-mount Network Drive on startup
+        // Realtime notifications + auto-mount (without popping Explorer).
         for acc in &cfg.accounts {
             if !acc.enabled {
                 continue;
             }
-            let acc_clone = acc.clone();
-            let dnd_c = Arc::clone(&dnd_shared);
-            let notif_c = Arc::clone(&notifications);
-            rt.spawn(async move {
-                notifications::run_realtime_listener(acc_clone, dnd_c, notif_c).await;
-            });
-
+            spawn_listener(
+                rt.handle(),
+                acc.clone(),
+                &registry,
+                &dnd_shared,
+                &notifications,
+                cc.egui_ctx.clone(),
+            );
             if acc.sync_mode == SyncMode::WebDavStream && !cfg.sync_paused {
-                let acc_mount = acc.clone();
-                let acc_id = acc.id.clone();
-                let statuses_c = Arc::clone(&sync_statuses);
-                let ctx_c = cc.egui_ctx.clone();
-                rt.spawn(async move {
-                    let res = tokio::task::spawn_blocking(move || sync::mount_webdav_drive(&acc_mount)).await;
-                    if let Ok(mount_res) = res {
-                        let detail = match mount_res {
-                            Ok(msg) => msg,
-                            Err(err) => err,
-                        };
-                        if let Ok(mut map) = statuses_c.lock() {
-                            map.insert(
-                                acc_id,
-                                SyncStatus {
-                                    last_sync: chrono::Local::now().format("%H:%M").to_string(),
-                                    detail,
-                                    ..Default::default()
-                                },
-                            );
-                        }
-                        ctx_c.request_repaint();
-                    }
-                });
+                spawn_mount(
+                    rt.handle(),
+                    acc.clone(),
+                    false,
+                    Arc::clone(&sync_statuses),
+                    Arc::clone(&banner),
+                    cc.egui_ctx.clone(),
+                    false,
+                );
             }
         }
 
         let tray = TrayController::try_new(cc.egui_ctx.clone());
+        if let Some(tray) = &tray {
+            tray.sync_state(cfg.sync_paused, cfg.dnd);
+        }
 
-        Self {
+        let app = Self {
             rt,
             http,
             cfg,
@@ -128,116 +132,292 @@ impl OpenWorkspaceDesktopApp {
             search_query: String::new(),
             new_server_url: "https://workspace.emptypockets.eu".to_string(),
             auth_busy: Arc::new(Mutex::new(false)),
-            status_banner,
+            banner,
             sync_statuses,
+            sync_in_flight: Arc::new(Mutex::new(false)),
+            registry,
             dnd_shared,
             update_interval_shared,
             notifications,
+            notifications_seen: 0,
             pending_account: Arc::new(Mutex::new(None)),
             update_info,
+            update_progress: Arc::new(Mutex::new(None)),
+            update_busy: Arc::new(Mutex::new(false)),
+            exit_after_update: Arc::new(Mutex::new(false)),
+            confirm_remove_id: None,
             tray,
             allow_exit: false,
-        }
-    }
-
-    fn set_banner(&self, color: Color32, msg: impl Into<String>) {
-        if let Ok(mut b) = self.status_banner.lock() {
-            *b = Some((color, msg.into()));
-        }
-    }
-
-    fn open_primary_drive_folder(&self) {
-        let Some(acc) = self.cfg.accounts.first() else {
-            self.set_banner(theme::AMBER, "Connect an account in Settings first.");
-            return;
         };
-        match acc.sync_mode {
-            SyncMode::WebDavStream => {
-                let letter = acc.drive_letter.trim().trim_end_matches(':');
-                let drive_root = format!("{letter}:\\");
-                if std::path::Path::new(&drive_root).exists() {
-                    let _ = open::that(&drive_root);
-                } else {
-                    match sync::mount_webdav_drive(acc) {
-                        Ok(msg) => self.set_banner(theme::GREEN, msg),
-                        Err(err) => self.set_banner(theme::RED, err),
-                    }
-                }
-            }
-            SyncMode::Mirror => {
-                let _ = std::fs::create_dir_all(&acc.local_dir);
-                let _ = open::that(&acc.local_dir);
-            }
-        }
+        // Re-assert the autostart registration: the exe may have moved
+        // (self-update, reinstall) since the toggle was last touched.
+        app.apply_autostart();
+        app
     }
 
-    fn trigger_sync_all(&self, ctx: &egui::Context) {
-        if self.cfg.sync_paused {
-            self.set_banner(theme::AMBER, "Sync is paused. Click Resume in the top bar.");
-            return;
-        }
-        for acc in &self.cfg.accounts {
-            let acc_c = acc.clone();
-            let http_c = self.http.clone();
-            let map_c = Arc::clone(&self.sync_statuses);
-            let ctx_c = ctx.clone();
-            self.rt.spawn(async move {
-                let res = sync::sync_account_once(&http_c, &acc_c).await;
-                if let Ok(mut map) = map_c.lock() {
-                    match res {
-                        Ok(st) => {
-                            map.insert(acc_c.id.clone(), st);
-                        }
-                        Err(err) => {
-                            map.insert(
-                                acc_c.id.clone(),
-                                SyncStatus {
-                                    detail: err,
-                                    ..Default::default()
-                                },
-                            );
-                        }
-                    }
-                }
-                ctx_c.request_repaint();
+    fn set_banner(&self, color: Color32, title: impl Into<String>, body: Option<String>) {
+        if let Ok(mut b) = self.banner.lock() {
+            *b = Some(Banner {
+                color,
+                title: title.into(),
+                body,
             });
         }
     }
 
+    fn save_cfg(&self) {
+        if let Err(e) = save_config(&self.cfg) {
+            self.set_banner(
+                theme::RED,
+                "Nastavení se nepodařilo uložit",
+                Some(format!(
+                    "Změny platí jen do ukončení aplikace. Podrobnosti: {e}"
+                )),
+            );
+        }
+        self.refresh_registry();
+        if let Some(tray) = &self.tray {
+            tray.sync_state(self.cfg.sync_paused, self.cfg.dnd);
+        }
+    }
+
+    fn refresh_registry(&self) {
+        if let Ok(mut map) = self.registry.lock() {
+            *map = self
+                .cfg
+                .accounts
+                .iter()
+                .filter(|a| a.enabled)
+                .map(|a| (a.id.clone(), a.notifications.clone()))
+                .collect();
+        }
+    }
+
+    fn primary_account(&self) -> Option<AccountConfig> {
+        self.cfg
+            .accounts
+            .iter()
+            .find(|a| a.enabled)
+            .cloned()
+            .or_else(|| self.cfg.accounts.first().cloned())
+    }
+
+    fn open_primary_drive_folder(&self, ctx: &egui::Context) {
+        let Some(acc) = self.primary_account() else {
+            self.set_banner(
+                theme::AMBER,
+                "Nejdřív připojte účet",
+                Some("Bez účtu není co otevřít. Připojení najdete v Nastavení.".to_string()),
+            );
+            return;
+        };
+        match acc.sync_mode {
+            SyncMode::WebDavStream => {
+                let letter = acc.drive_letter_char();
+                if std::path::Path::new(&format!("{letter}:\\")).exists() {
+                    let _ = open::that(format!("{letter}:\\"));
+                } else {
+                    // Mount in the background: `net use` can block for tens
+                    // of seconds and must never freeze the window.
+                    self.set_banner(
+                        theme::BLUE,
+                        format!("Připojuji disk {letter}:…"),
+                        Some("Může to chvíli trvat.".to_string()),
+                    );
+                    spawn_mount(
+                        self.rt.handle(),
+                        acc,
+                        true,
+                        Arc::clone(&self.sync_statuses),
+                        Arc::clone(&self.banner),
+                        ctx.clone(),
+                        true,
+                    );
+                }
+            }
+            SyncMode::Mirror => {
+                let _ = std::fs::create_dir_all(&acc.local_dir);
+                if open::that(&acc.local_dir).is_err() {
+                    self.set_banner(
+                        theme::RED,
+                        "Složku se nepodařilo otevřít",
+                        Some(acc.local_dir.clone()),
+                    );
+                }
+            }
+        }
+    }
+
+    fn mount_account(&self, acc: AccountConfig, ctx: &egui::Context, open_explorer: bool) {
+        let letter = acc.drive_letter_char();
+        self.set_banner(theme::BLUE, format!("Připojuji disk {letter}:…"), None);
+        spawn_mount(
+            self.rt.handle(),
+            acc,
+            open_explorer,
+            Arc::clone(&self.sync_statuses),
+            Arc::clone(&self.banner),
+            ctx.clone(),
+            true,
+        );
+    }
+
+    fn unmount_account(&self, acc: AccountConfig, ctx: &egui::Context) {
+        let letter = acc.drive_letter_char();
+        let statuses = Arc::clone(&self.sync_statuses);
+        let banner = Arc::clone(&self.banner);
+        let ctx_c = ctx.clone();
+        self.rt.spawn(async move {
+            let acc_c = acc.clone();
+            let res = tokio::task::spawn_blocking(move || sync::unmount_webdav_drive(&acc_c)).await;
+            match res {
+                Ok(Ok(msg)) => {
+                    set_banner_shared(&banner, theme::AMBER, msg, None);
+                    if let Ok(mut map) = statuses.lock() {
+                        map.insert(
+                            acc.id.clone(),
+                            SyncStatus {
+                                detail: format!("Disk {letter}: je odpojený."),
+                                health: SyncHealth::Paused,
+                                ..Default::default()
+                            },
+                        );
+                    }
+                }
+                Ok(Err(err)) => {
+                    set_banner_shared(&banner, theme::RED, "Odpojení se nezdařilo", Some(err))
+                }
+                Err(_) => set_banner_shared(
+                    &banner,
+                    theme::RED,
+                    "Odpojení se nezdařilo",
+                    Some("Neočekávaná chyba.".to_string()),
+                ),
+            }
+            ctx_c.request_repaint();
+        });
+    }
+
+    fn trigger_sync_all(&self, ctx: &egui::Context) {
+        if self.cfg.sync_paused {
+            self.set_banner(
+                theme::AMBER,
+                "Synchronizace je pozastavená",
+                Some("Obnovíte ji tlačítkem „Obnovit\" nahoře nebo v nabídce u hodin.".to_string()),
+            );
+            return;
+        }
+        // Guard against overlapping syncs racing on the same files.
+        {
+            let mut in_flight = self
+                .sync_in_flight
+                .lock()
+                .unwrap_or_else(|e| e.into_inner());
+            if *in_flight {
+                return;
+            }
+            *in_flight = true;
+        }
+        let accounts: Vec<AccountConfig> = self
+            .cfg
+            .accounts
+            .iter()
+            .filter(|a| a.enabled)
+            .cloned()
+            .collect();
+        if accounts.is_empty() {
+            if let Ok(mut f) = self.sync_in_flight.lock() {
+                *f = false;
+            }
+            self.set_banner(
+                theme::AMBER,
+                "Není připojený žádný účet",
+                Some("Připojte účet v Nastavení.".to_string()),
+            );
+            return;
+        }
+        for acc in &accounts {
+            if let Ok(mut map) = self.sync_statuses.lock() {
+                let previous = map.get(&acc.id).cloned().unwrap_or_default();
+                map.insert(
+                    acc.id.clone(),
+                    SyncStatus {
+                        last_sync: previous.last_sync,
+                        recent_items: previous.recent_items,
+                        ..SyncStatus::working("Synchronizuji…")
+                    },
+                );
+            }
+        }
+        let http = self.http.clone();
+        let statuses = Arc::clone(&self.sync_statuses);
+        let in_flight = Arc::clone(&self.sync_in_flight);
+        let ctx_c = ctx.clone();
+        self.rt.spawn(async move {
+            for acc in accounts {
+                let res = sync::sync_account_once(&http, &acc).await;
+                if let Ok(mut map) = statuses.lock() {
+                    match res {
+                        Ok(st) => {
+                            map.insert(acc.id.clone(), st);
+                        }
+                        Err(err) => {
+                            map.insert(acc.id.clone(), SyncStatus::error(err));
+                        }
+                    }
+                }
+                ctx_c.request_repaint();
+            }
+            if let Ok(mut f) = in_flight.lock() {
+                *f = false;
+            }
+            ctx_c.request_repaint();
+        });
+    }
+
     fn start_browser_login(&self, ctx: &egui::Context) {
-        let server = self.new_server_url.trim().to_string();
+        let server = self.new_server_url.trim().trim_end_matches('/').to_string();
+        {
+            let mut busy = self.auth_busy.lock().unwrap_or_else(|e| e.into_inner());
+            if *busy {
+                return;
+            }
+            *busy = true;
+        }
+        self.set_banner(
+            theme::BLUE,
+            "Čekám na přihlášení v prohlížeči…",
+            Some(
+                "Dokončete přihlášení (SSO, passkey nebo heslo) v otevřené kartě prohlížeče. \
+                 Pokud se karta neotevřela, zkontrolujte adresu serveru."
+                    .to_string(),
+            ),
+        );
+
         let busy = Arc::clone(&self.auth_busy);
-        let banner = Arc::clone(&self.status_banner);
+        let banner = Arc::clone(&self.banner);
         let pending = Arc::clone(&self.pending_account);
+        let registry = Arc::clone(&self.registry);
         let dnd_c = Arc::clone(&self.dnd_shared);
         let notif_c = Arc::clone(&self.notifications);
         let ctx_c = ctx.clone();
-
-        if let Ok(mut b) = busy.lock() {
-            if *b {
-                return;
-            }
-            *b = true;
-        }
-        if let Ok(mut s) = banner.lock() {
-            *s = Some((
-                theme::BLUE,
-                "Opened browser for sign-in (Authentik SSO / Passkey / password)…".to_string(),
-            ));
-        }
+        let rt_handle = self.rt.handle().clone();
 
         self.rt.spawn(async move {
             match auth::run_browser_login(&server).await {
                 Ok(res) => {
                     let id = format!("acc_{}", res.email.replace('@', "_"));
                     if let Err(e) = store_token(&id, &res.token) {
-                        if let Ok(mut s) = banner.lock() {
-                            *s = Some((theme::RED, format!("Keychain error: {e}")));
-                        }
+                        set_banner_shared(
+                            &banner,
+                            theme::RED,
+                            "Přihlašovací údaje se nepodařilo uložit",
+                            Some(format!("Zabezpečené úložiště Windows hlásí: {e}")),
+                        );
                     } else {
                         let account = AccountConfig {
                             id,
-                            server_url: server.trim_end_matches('/').to_string(),
+                            server_url: server.clone(),
                             email: res.email.clone(),
                             name: res.name,
                             sync_mode: SyncMode::WebDavStream,
@@ -247,22 +427,32 @@ impl OpenWorkspaceDesktopApp {
                             notifications: NotificationPrefs::default(),
                             enabled: true,
                         };
-                        let listener_acc = account.clone();
-                        tokio::spawn(async move {
-                            notifications::run_realtime_listener(listener_acc, dnd_c, notif_c).await;
-                        });
+                        // Register before spawning so the listener does not
+                        // immediately exit as "account removed".
+                        if let Ok(mut map) = registry.lock() {
+                            map.insert(account.id.clone(), account.notifications.clone());
+                        }
+                        spawn_listener(
+                            &rt_handle,
+                            account.clone(),
+                            &registry,
+                            &dnd_c,
+                            &notif_c,
+                            ctx_c.clone(),
+                        );
                         if let Ok(mut p) = pending.lock() {
                             *p = Some(account);
                         }
-                        if let Ok(mut s) = banner.lock() {
-                            *s = Some((theme::GREEN, format!("Connected {}!", res.email)));
-                        }
+                        set_banner_shared(
+                            &banner,
+                            theme::GREEN,
+                            format!("Účet {} je připojený", res.email),
+                            None,
+                        );
                     }
                 }
                 Err(err) => {
-                    if let Ok(mut s) = banner.lock() {
-                        *s = Some((theme::RED, format!("Sign-in failed: {err}")));
-                    }
+                    set_banner_shared(&banner, theme::RED, "Přihlášení se nezdařilo", Some(err));
                 }
             }
             if let Ok(mut b) = busy.lock() {
@@ -272,13 +462,71 @@ impl OpenWorkspaceDesktopApp {
         });
     }
 
+    fn start_self_update(&self, ctx: &egui::Context) {
+        let Some(info) = self.update_info.lock().ok().and_then(|i| i.clone()) else {
+            return;
+        };
+        {
+            let mut busy = self.update_busy.lock().unwrap_or_else(|e| e.into_inner());
+            if *busy {
+                return; // no double-clicking an update
+            }
+            *busy = true;
+        }
+        if let Ok(mut p) = self.update_progress.lock() {
+            *p = Some(UpdateProgress::Downloading {
+                done: 0,
+                total: info.exe_size,
+            });
+        }
+        let http = self.http.clone();
+        let progress = Arc::clone(&self.update_progress);
+        let busy = Arc::clone(&self.update_busy);
+        let exit = Arc::clone(&self.exit_after_update);
+        let banner = Arc::clone(&self.banner);
+        let ctx_c = ctx.clone();
+        self.rt.spawn(async move {
+            match updater::download_and_install_update(
+                &http,
+                &info,
+                Arc::clone(&progress),
+                ctx_c.clone(),
+            )
+            .await
+            {
+                Ok(()) => {
+                    // New version is running; ask the UI to exit cleanly.
+                    if let Ok(mut e) = exit.lock() {
+                        *e = true;
+                    }
+                }
+                Err(err) => {
+                    if let Ok(mut p) = progress.lock() {
+                        *p = Some(UpdateProgress::Failed(err.clone()));
+                    }
+                    set_banner_shared(&banner, theme::RED, "Aktualizace se nezdařila", Some(err));
+                    if let Ok(mut b) = busy.lock() {
+                        *b = false;
+                    }
+                }
+            }
+            ctx_c.request_repaint();
+        });
+    }
+
     fn apply_autostart(&self) {
         if let Ok(exe) = std::env::current_exe() {
             if let Some(exe_str) = exe.to_str() {
                 #[cfg(target_os = "macos")]
-                let auto = auto_launch::AutoLaunch::new("OpenWorkspaceDesktop", exe_str, false, &[] as &[&str]);
+                let auto = auto_launch::AutoLaunch::new(
+                    "OpenWorkspaceDesktop",
+                    exe_str,
+                    false,
+                    &[] as &[&str],
+                );
                 #[cfg(not(target_os = "macos"))]
-                let auto = auto_launch::AutoLaunch::new("OpenWorkspaceDesktop", exe_str, &[] as &[&str]);
+                let auto =
+                    auto_launch::AutoLaunch::new("OpenWorkspaceDesktop", exe_str, &[] as &[&str]);
                 if self.cfg.autostart {
                     let _ = auto.enable();
                 } else {
@@ -296,7 +544,12 @@ impl OpenWorkspaceDesktopApp {
         for action in actions {
             match action {
                 TrayAction::ShowWindow => {
+                    // The window was already shown via Win32 by the tray
+                    // handler (frames don't run while hidden); re-assert
+                    // through egui so its internal state matches, and make
+                    // sure a minimised window is restored, not just focused.
                     ctx.send_viewport_cmd(egui::ViewportCommand::Visible(true));
+                    ctx.send_viewport_cmd(egui::ViewportCommand::Minimized(false));
                     ctx.send_viewport_cmd(egui::ViewportCommand::Focus);
                 }
                 TrayAction::SyncNow => {
@@ -304,91 +557,285 @@ impl OpenWorkspaceDesktopApp {
                 }
                 TrayAction::TogglePause => {
                     self.cfg.sync_paused = !self.cfg.sync_paused;
-                    let _ = save_config(&self.cfg);
+                    self.save_cfg();
                 }
                 TrayAction::ToggleDnd => {
                     self.cfg.dnd = !self.cfg.dnd;
                     if let Ok(mut d) = self.dnd_shared.lock() {
                         *d = self.cfg.dnd;
                     }
-                    let _ = save_config(&self.cfg);
+                    self.save_cfg();
                 }
                 TrayAction::Quit => {
                     self.allow_exit = true;
+                    ctx.send_viewport_cmd(egui::ViewportCommand::Visible(true));
                     ctx.send_viewport_cmd(egui::ViewportCommand::Close);
                 }
             }
         }
     }
+
+    /// Overall state for the header/sidebar/tray tooltip.
+    fn overall_state(&self) -> (Color32, &'static str) {
+        if self.cfg.accounts.is_empty() {
+            return (theme::AMBER, "Nepřipojeno");
+        }
+        if self.cfg.sync_paused {
+            return (theme::AMBER, "Pozastaveno");
+        }
+        if *self
+            .sync_in_flight
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+        {
+            return (theme::BLUE, "Synchronizuji…");
+        }
+        let statuses = self.sync_statuses.lock().ok();
+        let mut any_ok = false;
+        if let Some(map) = statuses.as_ref() {
+            for acc in self.cfg.accounts.iter().filter(|a| a.enabled) {
+                match map.get(&acc.id).map(|s| s.health) {
+                    Some(SyncHealth::Error) => return (theme::RED, "Vyžaduje pozornost"),
+                    Some(SyncHealth::Working) => return (theme::BLUE, "Synchronizuji…"),
+                    Some(SyncHealth::Ok) => any_ok = true,
+                    _ => {}
+                }
+            }
+        }
+        if any_ok {
+            (theme::GREEN, "Vše je aktuální")
+        } else {
+            (theme::TEXT_MUTED, "Připojeno")
+        }
+    }
+}
+
+fn set_banner_shared(
+    banner: &Arc<Mutex<Option<Banner>>>,
+    color: Color32,
+    title: impl Into<String>,
+    body: Option<String>,
+) {
+    if let Ok(mut b) = banner.lock() {
+        *b = Some(Banner {
+            color,
+            title: title.into(),
+            body,
+        });
+    }
+}
+
+fn spawn_listener(
+    rt: &tokio::runtime::Handle,
+    account: AccountConfig,
+    registry: &AccountRegistry,
+    dnd: &Arc<Mutex<bool>>,
+    history: &Arc<Mutex<Vec<DesktopNotificationItem>>>,
+    ctx: egui::Context,
+) {
+    let registry = Arc::clone(registry);
+    let dnd = Arc::clone(dnd);
+    let history = Arc::clone(history);
+    rt.spawn(async move {
+        notifications::run_realtime_listener(account, registry, dnd, history, ctx).await;
+    });
+}
+
+/// Mounts a WebDAV drive off the UI thread and reports the result.
+/// `announce` controls whether success/failure also becomes a banner
+/// (silent for the automatic mount at startup, loud for manual actions —
+/// but a startup failure is still recorded in the account status).
+fn spawn_mount(
+    rt: &tokio::runtime::Handle,
+    account: AccountConfig,
+    open_explorer: bool,
+    statuses: Arc<Mutex<HashMap<String, SyncStatus>>>,
+    banner: Arc<Mutex<Option<Banner>>>,
+    ctx: egui::Context,
+    announce: bool,
+) {
+    let rt = rt.clone();
+    rt.spawn(async move {
+        let acc_c = account.clone();
+        let res =
+            tokio::task::spawn_blocking(move || sync::mount_webdav_drive(&acc_c, open_explorer))
+                .await;
+        match res {
+            Ok(Ok(msg)) => {
+                if announce {
+                    set_banner_shared(&banner, theme::GREEN, msg.clone(), None);
+                }
+                if let Ok(mut map) = statuses.lock() {
+                    map.insert(
+                        account.id.clone(),
+                        SyncStatus {
+                            last_sync: chrono::Local::now().format("%H:%M").to_string(),
+                            detail: msg,
+                            health: SyncHealth::Ok,
+                            ..Default::default()
+                        },
+                    );
+                }
+            }
+            Ok(Err(err)) => {
+                if announce {
+                    set_banner_shared(
+                        &banner,
+                        theme::RED,
+                        "Disk se nepodařilo připojit",
+                        Some(err.clone()),
+                    );
+                }
+                if let Ok(mut map) = statuses.lock() {
+                    map.insert(account.id.clone(), SyncStatus::error(err));
+                }
+            }
+            Err(_) => {
+                if let Ok(mut map) = statuses.lock() {
+                    map.insert(
+                        account.id.clone(),
+                        SyncStatus::error(
+                            "Připojení disku skončilo neočekávanou chybou.".to_string(),
+                        ),
+                    );
+                }
+            }
+        }
+        ctx.request_repaint();
+    });
 }
 
 impl eframe::App for OpenWorkspaceDesktopApp {
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
         self.handle_tray_events(ctx);
 
-        // Minimize to System Tray instead of quitting when clicking X
-        if ctx.input(|i| i.viewport().close_requested()) && !self.allow_exit && self.tray.is_some() {
-            ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
-            ctx.send_viewport_cmd(egui::ViewportCommand::Visible(false));
+        // Self-update finished and the new version is already running.
+        if *self
+            .exit_after_update
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+        {
+            self.allow_exit = true;
+            ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+            return;
         }
 
-        // Absorb newly connected account from browser login
-        if let Ok(mut p) = self.pending_account.lock() {
-            if let Some(acc) = p.take() {
-                let acc_for_mount = acc.clone();
-                self.cfg.accounts.retain(|a| a.id != acc.id);
-                self.cfg.accounts.push(acc);
-                let _ = save_config(&self.cfg);
-                if acc_for_mount.sync_mode == SyncMode::WebDavStream {
-                    match sync::mount_webdav_drive(&acc_for_mount) {
-                        Ok(msg) => self.set_banner(theme::GREEN, msg),
-                        Err(err) => self.set_banner(theme::AMBER, err),
-                    }
-                }
+        // Closing the window hides it to the tray instead of quitting
+        // (only when a tray icon actually exists).
+        if ctx.input(|i| i.viewport().close_requested()) && !self.allow_exit && self.tray.is_some()
+        {
+            ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
+            ctx.send_viewport_cmd(egui::ViewportCommand::Visible(false));
+            return;
+        }
+
+        // Absorb a newly connected account from the browser login.
+        let pending = self.pending_account.lock().ok().and_then(|mut p| p.take());
+        if let Some(acc) = pending {
+            let acc_for_mount = acc.clone();
+            self.cfg.accounts.retain(|a| a.id != acc.id);
+            self.cfg.accounts.push(acc);
+            self.save_cfg();
+            self.tab = Tab::Home;
+            if acc_for_mount.sync_mode == SyncMode::WebDavStream {
+                self.mount_account(acc_for_mount, ctx, false);
+            } else {
                 self.trigger_sync_all(ctx);
             }
         }
 
-        let unread_count = self.notifications.lock().map(|v| v.len()).unwrap_or(0);
-        let primary_account = self.cfg.accounts.first().cloned();
+        let notification_count = self.notifications.lock().map(|v| v.len()).unwrap_or(0);
+        if self.tab == Tab::Notifications {
+            self.notifications_seen = notification_count;
+        }
+        let unread = notification_count.saturating_sub(self.notifications_seen);
+        let primary_account = self.primary_account();
+        let (state_color, state_label) = self.overall_state();
+        if let Some(tray) = &self.tray {
+            tray.set_tooltip(&format!(
+                "Open Workspace — {state_label}\nKliknutím otevřete aplikaci, pravým tlačítkem zobrazíte nabídku."
+            ));
+        }
 
-        // 1. TOP BAR (Google Drive for Desktop style: Brand + Search pill + Pause + Settings + Avatar)
-        egui::TopBottomPanel::top("drive_top_bar")
+        // ---- Top bar -----------------------------------------------------
+        egui::TopBottomPanel::top("top_bar")
             .exact_height(64.0)
-            .frame(egui::Frame::none().fill(theme::BG_SHELL).inner_margin(Margin::symmetric(20.0, 12.0)))
+            .frame(
+                egui::Frame::none()
+                    .fill(theme::BG_SHELL)
+                    .inner_margin(Margin::symmetric(20.0, 12.0)),
+            )
             .show(ctx, |ui| {
                 ui.horizontal_centered(|ui| {
-                    // 4-color Drive brand
-                    for c in [theme::BLUE_SOLID, theme::GREEN_SOLID, theme::AMBER, theme::RED] {
-                        let (rect, _) = ui.allocate_exact_size(Vec2::splat(7.0), egui::Sense::hover());
+                    for c in [
+                        theme::BLUE_SOLID,
+                        theme::GREEN_SOLID,
+                        theme::AMBER,
+                        theme::RED,
+                    ] {
+                        let (rect, _) =
+                            ui.allocate_exact_size(Vec2::splat(7.0), egui::Sense::hover());
                         ui.painter().circle_filled(rect.center(), 3.5, c);
                     }
-                    ui.add_space(4.0);
-                    ui.label(RichText::new("OpenDrive").size(20.0).color(theme::TEXT_PRIMARY));
-                    ui.add_space(40.0);
+                    ui.add_space(6.0);
+                    ui.vertical(|ui| {
+                        ui.label(
+                            RichText::new("Open Workspace")
+                                .size(17.0)
+                                .strong()
+                                .color(theme::TEXT_PRIMARY),
+                        );
+                        ui.horizontal(|ui| {
+                            theme::state_dot(ui, state_color);
+                            ui.label(
+                                RichText::new(state_label)
+                                    .size(11.5)
+                                    .color(theme::TEXT_MUTED),
+                            );
+                        });
+                    });
+                    ui.add_space(28.0);
 
-                    // Rounded Search pill
+                    // Search opens Drive on the web; disabled without an
+                    // account instead of being a dead control.
+                    let search_enabled = primary_account.is_some();
                     egui::Frame::none()
                         .fill(theme::BG_CARD)
                         .rounding(Rounding::same(22.0))
                         .inner_margin(Margin::symmetric(14.0, 6.0))
                         .show(ui, |ui| {
-                            let search_edit = ui.add(
-                                egui::TextEdit::singleline(&mut self.search_query)
-                                    .desired_width(320.0)
-                                    .frame(false)
-                                    .hint_text("Search in OpenDrive"),
-                            );
-                            if search_edit.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)) {
-                                if let Some(acc) = &primary_account {
-                                    let q = urlencoding::encode(self.search_query.trim());
-                                    let _ = open::that(format!("{}/drive?q={q}", acc.server_url));
+                            ui.add_enabled_ui(search_enabled, |ui| {
+                                let edit = ui.add(
+                                    egui::TextEdit::singleline(&mut self.search_query)
+                                        .desired_width(280.0)
+                                        .frame(false)
+                                        .hint_text(if search_enabled {
+                                            "Hledat na Disku…"
+                                        } else {
+                                            "Hledání je dostupné po připojení účtu"
+                                        }),
+                                );
+                                let submitted = edit.lost_focus()
+                                    && ui.input(|i| i.key_pressed(egui::Key::Enter));
+                                if submitted {
+                                    if let Some(acc) = &primary_account {
+                                        let q = self.search_query.trim();
+                                        let url = if q.is_empty() {
+                                            format!("{}/drive", acc.server_base())
+                                        } else {
+                                            format!(
+                                                "{}/drive?q={}",
+                                                acc.server_base(),
+                                                urlencoding::encode(q)
+                                            )
+                                        };
+                                        let _ = open::that(url);
+                                    }
                                 }
-                            }
+                            });
                         });
 
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        // Account Avatar Circle -> opens Settings/Accounts
                         let initials = primary_account
                             .as_ref()
                             .map(|a| {
@@ -401,639 +848,1325 @@ impl eframe::App for OpenWorkspaceDesktopApp {
                             })
                             .filter(|s| !s.is_empty())
                             .unwrap_or_else(|| "?".to_string());
-                        let avatar_btn = egui::Button::new(RichText::new(initials).color(Color32::WHITE).strong().size(12.5))
-                            .fill(theme::BLUE_SOLID)
-                            .stroke(Stroke::NONE)
-                            .rounding(Rounding::same(16.0))
-                            .min_size(Vec2::splat(32.0));
-                        if ui.add(avatar_btn).on_hover_text("Accounts & Settings").clicked() {
-                            self.tab = Tab::Settings;
-                        }
-
-                        // Settings gear button
-                        let settings_active = self.tab == Tab::Settings;
-                        let gear_btn = egui::Button::new(
-                            RichText::new("Settings")
-                                .color(if settings_active { theme::NAV_ACTIVE_FG } else { theme::TEXT_PRIMARY })
+                        let avatar = egui::Button::new(
+                            RichText::new(initials)
+                                .color(Color32::WHITE)
+                                .strong()
                                 .size(12.5),
                         )
-                        .fill(if settings_active { theme::NAV_ACTIVE_BG } else { theme::BG_CARD })
+                        .fill(theme::BLUE_SOLID)
                         .stroke(Stroke::NONE)
-                        .rounding(Rounding::same(16.0));
-                        if ui.add(gear_btn).clicked() {
+                        .rounding(Rounding::same(18.0))
+                        .min_size(Vec2::splat(36.0));
+                        let hover = primary_account
+                            .as_ref()
+                            .map(|a| format!("{} ({})\nNastavení a účty", a.name, a.email))
+                            .unwrap_or_else(|| "Nastavení a účty".to_string());
+                        if ui.add(avatar).on_hover_text(hover).clicked() {
                             self.tab = Tab::Settings;
                         }
 
-                        // Pause / Resume button
-                        let pause_label = if self.cfg.sync_paused { "Resume" } else { "Pause" };
+                        let settings_active = self.tab == Tab::Settings;
+                        let settings_btn = egui::Button::new(
+                            RichText::new("⚙  Nastavení")
+                                .color(if settings_active {
+                                    theme::NAV_ACTIVE_FG
+                                } else {
+                                    theme::TEXT_PRIMARY
+                                })
+                                .size(13.0),
+                        )
+                        .fill(if settings_active {
+                            theme::NAV_ACTIVE_BG
+                        } else {
+                            theme::BG_CARD
+                        })
+                        .stroke(Stroke::NONE)
+                        .rounding(Rounding::same(18.0));
+                        if ui.add(settings_btn).clicked() {
+                            self.tab = Tab::Settings;
+                        }
+
+                        let pause_label = if self.cfg.sync_paused {
+                            "▶  Obnovit"
+                        } else {
+                            "⏸  Pozastavit"
+                        };
                         let pause_btn = egui::Button::new(
                             RichText::new(pause_label)
-                                .color(if self.cfg.sync_paused { theme::AMBER } else { theme::TEXT_PRIMARY })
-                                .size(12.5),
+                                .color(if self.cfg.sync_paused {
+                                    theme::AMBER
+                                } else {
+                                    theme::TEXT_PRIMARY
+                                })
+                                .size(13.0),
                         )
                         .fill(theme::BG_CARD)
                         .stroke(Stroke::NONE)
-                        .rounding(Rounding::same(16.0));
-                        if ui.add(pause_btn).clicked() {
+                        .rounding(Rounding::same(18.0));
+                        if ui
+                            .add(pause_btn)
+                            .on_hover_text(if self.cfg.sync_paused {
+                                "Obnovit synchronizaci a připojování disků"
+                            } else {
+                                "Dočasně pozastavit synchronizaci"
+                            })
+                            .clicked()
+                        {
                             self.cfg.sync_paused = !self.cfg.sync_paused;
-                            let _ = save_config(&self.cfg);
+                            self.save_cfg();
+                            if !self.cfg.sync_paused {
+                                self.trigger_sync_all(ctx);
+                            }
                         }
                     });
                 });
             });
 
-        // 2. LEFT SIDEBAR (Google Drive for Desktop: "Open Drive folder" + Home / Activity / Notifications)
-        egui::SidePanel::left("drive_left_nav")
+        // ---- Left navigation ---------------------------------------------
+        egui::SidePanel::left("left_nav")
             .resizable(false)
-            .exact_width(230.0)
-            .frame(egui::Frame::none().fill(theme::BG_SHELL).inner_margin(Margin::symmetric(16.0, 8.0)))
+            .exact_width(232.0)
+            .frame(
+                egui::Frame::none()
+                    .fill(theme::BG_SHELL)
+                    .inner_margin(Margin::symmetric(14.0, 10.0)),
+            )
             .show(ctx, |ui| {
-                // Elevated "Open Drive folder" button
+                let open_label = match primary_account.as_ref().map(|a| a.sync_mode) {
+                    Some(SyncMode::WebDavStream) => {
+                        let letter = primary_account
+                            .as_ref()
+                            .map(|a| a.drive_letter_char())
+                            .unwrap_or('W');
+                        format!("📁  Otevřít disk {letter}:")
+                    }
+                    Some(SyncMode::Mirror) => "📁  Otevřít složku Disku".to_string(),
+                    None => "📁  Otevřít Disk".to_string(),
+                };
                 let open_btn = egui::Button::new(
-                    RichText::new("  Open Drive folder")
+                    RichText::new(open_label)
                         .color(theme::TEXT_PRIMARY)
                         .size(14.0)
                         .strong(),
                 )
                 .fill(theme::BG_ELEVATED)
-                .stroke(Stroke::new(1.0, theme::BORDER_SUBTLE))
+                .stroke(Stroke::new(1.0_f32, theme::BORDER_SUBTLE))
                 .rounding(Rounding::same(16.0))
                 .min_size(Vec2::new(ui.available_width(), 48.0));
                 if ui.add(open_btn).clicked() {
-                    self.open_primary_drive_folder();
+                    self.open_primary_drive_folder(ctx);
                 }
 
-                ui.add_space(16.0);
-
-                for (tab_id, label) in [
-                    (Tab::Home, "Home"),
-                    (Tab::Activity, "Sync activity"),
-                    (Tab::Notifications, "Notifications"),
+                ui.add_space(18.0);
+                for (tab_id, icon, label) in [
+                    (Tab::Home, "🏠", "Přehled"),
+                    (Tab::Activity, "🔄", "Aktivita synchronizace"),
+                    (Tab::Notifications, "🔔", "Oznámení"),
+                    (Tab::Settings, "⚙", "Nastavení"),
                 ] {
                     let active = self.tab == tab_id;
-                    let text = if tab_id == Tab::Notifications && unread_count > 0 {
-                        format!("{label}  ({unread_count})")
+                    let text = if tab_id == Tab::Notifications && unread > 0 {
+                        format!("{icon}  {label}  ({unread})")
                     } else {
-                        label.to_string()
+                        format!("{icon}  {label}")
                     };
                     let btn = egui::Button::new(
                         RichText::new(text)
-                            .color(if active { theme::NAV_ACTIVE_FG } else { theme::TEXT_PRIMARY })
+                            .color(if active {
+                                theme::NAV_ACTIVE_FG
+                            } else {
+                                theme::TEXT_PRIMARY
+                            })
                             .size(13.5),
                     )
-                    .fill(if active { theme::NAV_ACTIVE_BG } else { Color32::TRANSPARENT })
+                    .fill(if active {
+                        theme::NAV_ACTIVE_BG
+                    } else {
+                        Color32::TRANSPARENT
+                    })
                     .stroke(Stroke::NONE)
-                    .rounding(Rounding::same(18.0))
-                    .min_size(Vec2::new(ui.available_width(), 38.0));
+                    .rounding(Rounding::same(20.0))
+                    .min_size(Vec2::new(ui.available_width(), 40.0));
                     if ui.add(btn).clicked() {
                         self.tab = tab_id;
                     }
                 }
+
+                // Account summary pinned to the bottom of the sidebar.
+                ui.with_layout(egui::Layout::bottom_up(egui::Align::LEFT), |ui| {
+                    if let Some(acc) = &primary_account {
+                        ui.label(
+                            RichText::new(&acc.server_url)
+                                .size(11.0)
+                                .color(theme::TEXT_FAINT),
+                        );
+                        ui.label(
+                            RichText::new(&acc.email)
+                                .size(12.0)
+                                .color(theme::TEXT_MUTED),
+                        );
+                        ui.horizontal(|ui| {
+                            theme::state_dot(ui, state_color);
+                            ui.label(
+                                RichText::new(&acc.name)
+                                    .size(13.0)
+                                    .strong()
+                                    .color(theme::TEXT_PRIMARY),
+                            );
+                        });
+                        ui.separator();
+                    }
+                    ui.label(
+                        RichText::new(format!("Verze {}", env!("CARGO_PKG_VERSION")))
+                            .size(11.0)
+                            .color(theme::TEXT_FAINT),
+                    );
+                });
             });
 
-        // 3. CENTRAL PANEL
+        // ---- Central panel -----------------------------------------------
         egui::CentralPanel::default()
-            .frame(egui::Frame::none().fill(theme::BG_SHELL).inner_margin(Margin {
-                left: 6.0,
-                right: 20.0,
-                top: 8.0,
-                bottom: 20.0,
-            }))
+            .frame(
+                egui::Frame::none()
+                    .fill(theme::BG_SHELL)
+                    .inner_margin(Margin {
+                        left: 4.0,
+                        right: 20.0,
+                        top: 8.0,
+                        bottom: 20.0,
+                    }),
+            )
             .show(ctx, |ui| {
-                // Dismissible status banner
-                let banner_snapshot = self.status_banner.lock().ok().and_then(|b| b.clone());
-                if let Some((color, msg)) = banner_snapshot {
-                    egui::Frame::none()
-                        .fill(Color32::from_rgba_unmultiplied(color.r(), color.g(), color.b(), 28))
-                        .stroke(Stroke::new(1.0, Color32::from_rgba_unmultiplied(color.r(), color.g(), color.b(), 120)))
-                        .rounding(Rounding::same(12.0))
-                        .inner_margin(Margin::symmetric(14.0, 10.0))
-                        .show(ui, |ui| {
-                            ui.horizontal(|ui| {
-                                ui.label(RichText::new(&msg).color(theme::TEXT_PRIMARY).size(12.5));
-                                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                                    if ui.small_button("Dismiss").clicked() {
-                                        if let Ok(mut b) = self.status_banner.lock() {
-                                            *b = None;
-                                        }
-                                    }
-                                });
-                            });
-                        });
-                    ui.add_space(10.0);
-                }
-
-                // Update banner
-                let update_snapshot = self.update_info.lock().ok().and_then(|u| u.clone());
-                if let Some(u) = update_snapshot {
-                    if u.has_update {
-                        egui::Frame::none()
-                            .fill(Color32::from_rgba_unmultiplied(52, 168, 83, 28))
-                            .stroke(Stroke::new(1.0, theme::GREEN_SOLID))
-                            .rounding(Rounding::same(12.0))
-                            .inner_margin(Margin::symmetric(14.0, 10.0))
-                            .show(ui, |ui| {
-                                ui.horizontal(|ui| {
-                                    ui.label(RichText::new(format!("Update v{} available!", u.latest)).color(theme::GREEN).strong());
-                                    if theme::accent_pill_button(ui, "Download installer", theme::GREEN_SOLID).clicked() {
-                                        let _ = open::that(&u.download_url);
-                                    }
-                                });
-                            });
-                        ui.add_space(10.0);
-                    }
-                }
-
-                egui::ScrollArea::vertical().show(ui, |ui| match self.tab {
-                    Tab::Home => self.render_home(ui, ctx, primary_account.as_ref()),
-                    Tab::Activity => self.render_activity(ui, ctx),
-                    Tab::Notifications => self.render_notifications(ui),
-                    Tab::Settings => self.render_settings(ui, ctx),
-                });
+                self.render_banner(ui);
+                self.render_update_banner(ui, ctx);
+                egui::ScrollArea::vertical()
+                    .auto_shrink([false, false])
+                    .show(ui, |ui| match self.tab {
+                        Tab::Home => self.render_home(ui, ctx),
+                        Tab::Activity => self.render_activity(ui, ctx),
+                        Tab::Notifications => self.render_notifications(ui),
+                        Tab::Settings => self.render_settings(ui, ctx),
+                    });
             });
     }
 }
 
 impl OpenWorkspaceDesktopApp {
-    fn render_home(&mut self, ui: &mut egui::Ui, ctx: &egui::Context, primary: Option<&AccountConfig>) {
-        if primary.is_none() {
-            theme::bento_card().show(ui, |ui| {
-                ui.label(RichText::new("Connect OpenWorkspace").size(20.0).strong());
-                ui.add_space(6.0);
-                ui.label(
-                    RichText::new("Sign in with Authentik SSO, Passkey, or password to mount Drive as a network drive (W:) and receive live notifications.")
-                        .color(theme::TEXT_MUTED),
-                );
-                ui.add_space(12.0);
-                if theme::accent_pill_button(ui, "Connect your account", theme::BLUE_SOLID).clicked() {
-                    self.tab = Tab::Settings;
-                }
+    fn render_banner(&mut self, ui: &mut egui::Ui) {
+        let snapshot = self.banner.lock().ok().and_then(|b| b.clone());
+        let Some(banner) = snapshot else { return };
+        egui::Frame::none()
+            .fill(Color32::from_rgba_unmultiplied(
+                banner.color.r(),
+                banner.color.g(),
+                banner.color.b(),
+                26,
+            ))
+            .stroke(Stroke::new(
+                1.0_f32,
+                Color32::from_rgba_unmultiplied(
+                    banner.color.r(),
+                    banner.color.g(),
+                    banner.color.b(),
+                    130,
+                ),
+            ))
+            .rounding(Rounding::same(16.0))
+            .inner_margin(Margin::symmetric(16.0, 12.0))
+            .show(ui, |ui| {
+                ui.horizontal(|ui| {
+                    theme::state_dot(ui, banner.color);
+                    ui.vertical(|ui| {
+                        ui.label(
+                            RichText::new(&banner.title)
+                                .strong()
+                                .size(13.5)
+                                .color(theme::TEXT_PRIMARY),
+                        );
+                        if let Some(body) = &banner.body {
+                            ui.label(RichText::new(body).size(12.5).color(theme::TEXT_MUTED));
+                        }
+                    });
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        if theme::text_button(ui, "Zavřít").clicked() {
+                            if let Ok(mut b) = self.banner.lock() {
+                                *b = None;
+                            }
+                        }
+                    });
+                });
             });
+        ui.add_space(12.0);
+    }
+
+    fn render_update_banner(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
+        let progress = self.update_progress.lock().ok().and_then(|p| p.clone());
+        let info = self.update_info.lock().ok().and_then(|i| i.clone());
+        let busy = *self.update_busy.lock().unwrap_or_else(|e| e.into_inner());
+
+        let show_progress = busy || matches!(progress, Some(UpdateProgress::Failed(_)));
+        if !show_progress && !info.as_ref().map(|i| i.has_update).unwrap_or(false) {
             return;
         }
-        let acc = primary.unwrap();
-        let status_opt = self.sync_statuses.lock().ok().and_then(|m| m.get(&acc.id).cloned());
-        let notif_count = self.notifications.lock().map(|v| v.len()).unwrap_or(0);
 
-        ui.columns(2, |cols| {
-            // LEFT COLUMN: Sync status + Workspace Apps + Shared with me
-            cols[0].vertical(|ui| {
-                // Card 1: Sync Status
-                theme::bento_card().show(ui, |ui| {
+        egui::Frame::none()
+            .fill(Color32::from_rgba_unmultiplied(52, 168, 83, 26))
+            .stroke(Stroke::new(1.0_f32, theme::GREEN_SOLID))
+            .rounding(Rounding::same(16.0))
+            .inner_margin(Margin::symmetric(16.0, 12.0))
+            .show(ui, |ui| {
+                if busy {
+                    let label = progress
+                        .as_ref()
+                        .map(|p| p.label())
+                        .unwrap_or_else(|| "Aktualizuji…".to_string());
+                    ui.label(RichText::new(label).strong().color(theme::TEXT_PRIMARY));
+                    ui.add_space(6.0);
+                    let fraction = progress.as_ref().and_then(|p| p.fraction());
+                    match fraction {
+                        Some(f) => {
+                            ui.add(egui::ProgressBar::new(f).desired_width(ui.available_width()));
+                        }
+                        None => {
+                            ui.add(egui::Spinner::new());
+                        }
+                    }
+                    ui.label(
+                        RichText::new("Aplikace se po dokončení sama restartuje. Vaše účty a nastavení zůstanou zachované.")
+                            .size(12.0)
+                            .color(theme::TEXT_MUTED),
+                    );
+                } else if let Some(info) = &info {
                     ui.horizontal(|ui| {
-                        ui.label(RichText::new("Sync status").size(18.0).strong());
+                        ui.vertical(|ui| {
+                            ui.label(
+                                RichText::new(format!(
+                                    "Je dostupná nová verze {} (máte {})",
+                                    info.latest, info.current
+                                ))
+                                .strong()
+                                .color(theme::TEXT_PRIMARY),
+                            );
+                            ui.label(
+                                RichText::new(
+                                    "Aktualizace proběhne přímo v aplikaci, bez instalátoru, a aplikace se sama restartuje.",
+                                )
+                                .size(12.0)
+                                .color(theme::TEXT_MUTED),
+                            );
+                        });
                         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                            if self.cfg.sync_paused {
-                                theme::pill_badge(ui, "Paused", theme::AMBER);
-                            } else {
-                                theme::pill_badge(ui, "Up to date", theme::GREEN);
+                            if theme::text_button(ui, "Co je nového").clicked() {
+                                let _ = open::that(&info.download_url);
+                            }
+                            if theme::accent_button(ui, "Aktualizovat a restartovat", theme::GREEN_SOLID)
+                                .clicked()
+                            {
+                                self.start_self_update(ctx);
                             }
                         });
                     });
+                }
+            });
+        ui.add_space(12.0);
+    }
+}
+
+impl OpenWorkspaceDesktopApp {
+    fn account_status(&self, acc: &AccountConfig) -> SyncStatus {
+        self.sync_statuses
+            .lock()
+            .ok()
+            .and_then(|m| m.get(&acc.id).cloned())
+            .unwrap_or_default()
+    }
+
+    fn health_pill(&self, ui: &mut egui::Ui, acc: &AccountConfig, status: &SyncStatus) {
+        if !acc.enabled {
+            theme::status_pill(ui, "Pozastavený účet", theme::TEXT_MUTED);
+        } else if self.cfg.sync_paused {
+            theme::status_pill(ui, "Synchronizace pozastavena", theme::AMBER);
+        } else {
+            match status.health {
+                SyncHealth::Ok => theme::status_pill(ui, "Vše je aktuální", theme::GREEN),
+                SyncHealth::Working => theme::status_pill(ui, "Synchronizuji…", theme::BLUE),
+                SyncHealth::Error => theme::status_pill(ui, "Vyžaduje pozornost", theme::RED),
+                SyncHealth::Paused => theme::status_pill(ui, "Pozastaveno", theme::AMBER),
+                SyncHealth::Unknown => theme::status_pill(ui, "Připojeno", theme::TEXT_MUTED),
+            }
+        }
+    }
+
+    fn render_home(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
+        if self.cfg.accounts.is_empty() {
+            theme::surface_card().show(ui, |ui| {
+                ui.vertical_centered(|ui| {
+                    ui.add_space(24.0);
+                    ui.horizontal(|ui| {
+                        ui.add_space((ui.available_width() - 64.0) / 2.0);
+                        for c in [theme::BLUE_SOLID, theme::GREEN_SOLID, theme::AMBER, theme::RED] {
+                            let (rect, _) =
+                                ui.allocate_exact_size(Vec2::splat(14.0), egui::Sense::hover());
+                            ui.painter().circle_filled(rect.center(), 7.0, c);
+                        }
+                    });
+                    ui.add_space(12.0);
+                    ui.label(
+                        RichText::new("Vítejte v Open Workspace")
+                            .size(24.0)
+                            .strong()
+                            .color(theme::TEXT_PRIMARY),
+                    );
                     ui.add_space(6.0);
                     ui.label(
                         RichText::new(
-                            status_opt
-                                .as_ref()
-                                .map(|s| s.detail.as_str())
-                                .unwrap_or("Your files are up to date"),
+                            "Připojte svůj účet a Disk se vám objeví jako síťový disk ve Windows.\n\
+                             Zároveň budete dostávat oznámení o nových e-mailech, zprávách a událostech.",
                         )
                         .size(13.5)
-                        .color(theme::TEXT_PRIMARY),
-                    );
-                    ui.label(
-                        RichText::new(match acc.sync_mode {
-                            SyncMode::WebDavStream => format!("Network drive {}: · {}", acc.drive_letter, acc.server_url),
-                            SyncMode::Mirror => format!("Offline folder · {}", acc.local_dir),
-                        })
-                        .size(12.0)
                         .color(theme::TEXT_MUTED),
                     );
-                    ui.add_space(10.0);
-                    ui.horizontal(|ui| {
-                        if acc.sync_mode == SyncMode::WebDavStream {
-                            if theme::outline_pill_button(ui, &format!("Mount {}:", acc.drive_letter)).clicked() {
-                                match sync::mount_webdav_drive(acc) {
-                                    Ok(msg) => self.set_banner(theme::GREEN, msg),
-                                    Err(err) => self.set_banner(theme::RED, err),
-                                }
-                            }
-                        } else if theme::outline_pill_button(ui, "Sync now").clicked() {
-                            self.trigger_sync_all(ctx);
-                        }
-                        if theme::outline_pill_button(ui, "View activity").clicked() {
-                            self.tab = Tab::Activity;
-                        }
-                    });
-                });
-
-                ui.add_space(14.0);
-
-                // Card 2: Workspace Apps
-                theme::bento_card().show(ui, |ui| {
-                    ui.label(RichText::new("OpenWorkspace Apps").size(18.0).strong());
-                    ui.add_space(4.0);
-                    ui.label(
-                        RichText::new("Open your self-hosted tools in one click")
-                            .size(12.5)
-                            .color(theme::TEXT_MUTED),
-                    );
-                    ui.add_space(10.0);
-                    let base = acc.server_url.trim_end_matches('/');
-                    ui.horizontal_wrapped(|ui| {
-                        for (label, path, color) in [
-                            ("OpenMail", "/inbox", theme::RED),
-                            ("OpenDocs", "/docs", theme::BLUE_SOLID),
-                            ("OpenSheets", "/sheets", theme::GREEN_SOLID),
-                            ("OpenSlides", "/slides", theme::AMBER),
-                            ("OpenKeep", "/keep", theme::AMBER),
-                            ("OpenChat", "/chat", theme::CYAN),
-                            ("OpenMeet", "/meet", theme::GREEN_SOLID),
-                            ("OpenForms", "/forms", theme::VIOLET),
-                        ] {
-                            let btn = egui::Button::new(RichText::new(label).color(Color32::WHITE).strong().size(12.0))
-                                .fill(color)
-                                .stroke(Stroke::NONE)
-                                .rounding(Rounding::same(16.0));
-                            if ui.add(btn).clicked() {
-                                let _ = open::that(format!("{base}{path}"));
-                            }
-                        }
-                    });
-                });
-
-                ui.add_space(14.0);
-
-                // Card 3: Shared with me
-                theme::bento_card().show(ui, |ui| {
-                    ui.label(RichText::new("Shared with you").size(18.0).strong());
-                    ui.add_space(4.0);
-                    ui.label(
-                        RichText::new("Keep track of files and Shared Drives colleagues share with you.")
-                            .size(12.5)
-                            .color(theme::TEXT_MUTED),
-                    );
-                    ui.add_space(10.0);
-                    if theme::outline_pill_button(ui, "View all").clicked() {
-                        let _ = open::that(format!("{}/drive", acc.server_url.trim_end_matches('/')));
+                    ui.add_space(18.0);
+                    if theme::primary_button(ui, "Připojit účet").clicked() {
+                        self.tab = Tab::Settings;
                     }
+                    ui.add_space(24.0);
                 });
             });
+            return;
+        }
 
-            // RIGHT COLUMN: Notifications summary + Quick links
-            cols[1].vertical(|ui| {
-                theme::bento_card().show(ui, |ui| {
-                    if notif_count == 0 {
-                        ui.label(RichText::new("You're all caught up.").size(18.0).strong());
-                        ui.add_space(4.0);
+        let accounts = self.cfg.accounts.clone();
+        let narrow = ui.available_width() < 860.0;
+
+        // Account cards: one per account, state visible at a glance.
+        for acc in &accounts {
+            let status = self.account_status(acc);
+            theme::card().show(ui, |ui| {
+                ui.horizontal(|ui| {
+                    ui.vertical(|ui| {
                         ui.label(
-                            RichText::new("Notifications from Mail, Chat, Calendar, Tasks, Drive, and Forms appear here.")
-                                .size(12.5)
+                            RichText::new(if acc.name.is_empty() {
+                                &acc.email
+                            } else {
+                                &acc.name
+                            })
+                            .size(17.0)
+                            .strong()
+                            .color(theme::TEXT_PRIMARY),
+                        );
+                        ui.label(
+                            RichText::new(format!("{} · {}", acc.email, acc.server_url))
+                                .size(12.0)
                                 .color(theme::TEXT_MUTED),
                         );
-                    } else {
-                        ui.label(RichText::new(format!("{notif_count} new notifications")).size(18.0).strong());
-                        ui.add_space(6.0);
-                        if let Ok(list) = self.notifications.lock() {
-                            for item in list.iter().take(3) {
-                                ui.label(RichText::new(format!("• [{}] {}", item.category, item.title)).size(12.5));
+                    });
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        self.health_pill(ui, acc, &status);
+                    });
+                });
+                ui.add_space(8.0);
+                ui.label(
+                    RichText::new(&status.detail)
+                        .size(13.5)
+                        .color(theme::TEXT_PRIMARY),
+                );
+                ui.label(
+                    RichText::new(match acc.sync_mode {
+                        SyncMode::WebDavStream => format!(
+                            "Síťový disk {}: · naposledy ověřeno {}",
+                            acc.drive_letter_char(),
+                            status.last_sync
+                        ),
+                        SyncMode::Mirror => format!(
+                            "Offline složka {} · naposledy synchronizováno {}",
+                            acc.local_dir, status.last_sync
+                        ),
+                    })
+                    .size(12.0)
+                    .color(theme::TEXT_MUTED),
+                );
+                ui.add_space(12.0);
+                ui.horizontal_wrapped(|ui| {
+                    match acc.sync_mode {
+                        SyncMode::WebDavStream => {
+                            let letter = acc.drive_letter_char();
+                            let mounted = std::path::Path::new(&format!("{letter}:\\")).exists();
+                            if mounted {
+                                if theme::primary_button(ui, &format!("Otevřít disk {letter}:"))
+                                    .clicked()
+                                {
+                                    let _ = open::that(format!("{letter}:\\"));
+                                }
+                                if theme::outline_button(ui, "Odpojit disk").clicked() {
+                                    self.unmount_account(acc.clone(), ctx);
+                                }
+                            } else if theme::primary_button(ui, &format!("Připojit disk {letter}:"))
+                                .clicked()
+                            {
+                                self.mount_account(acc.clone(), ctx, true);
                             }
                         }
-                        ui.add_space(8.0);
-                        if theme::outline_pill_button(ui, "Open notifications").clicked() {
-                            self.tab = Tab::Notifications;
+                        SyncMode::Mirror => {
+                            if theme::primary_button(ui, "Synchronizovat nyní").clicked() {
+                                self.trigger_sync_all(ctx);
+                            }
+                            if theme::outline_button(ui, "Otevřít složku").clicked() {
+                                let _ = std::fs::create_dir_all(&acc.local_dir);
+                                let _ = open::that(&acc.local_dir);
+                            }
                         }
+                    }
+                    if theme::outline_button(ui, "Otevřít Disk na webu").clicked() {
+                        let _ = open::that(format!("{}/drive", acc.server_base()));
+                    }
+                    if theme::text_button(ui, "Aktivita").clicked() {
+                        self.tab = Tab::Activity;
                     }
                 });
+            });
+            ui.add_space(14.0);
+        }
 
-                ui.add_space(18.0);
-                ui.label(RichText::new("Quick links").size(15.0).strong());
-                ui.add_space(8.0);
-
-                if theme::outline_pill_button(ui, "+ Add account or change sync mode").clicked() {
-                    self.tab = Tab::Settings;
-                }
-                if theme::outline_pill_button(ui, "Open Drive on the web").clicked() {
-                    let _ = open::that(format!("{}/drive", acc.server_url.trim_end_matches('/')));
-                }
-                if acc.sync_mode == SyncMode::WebDavStream {
-                    if theme::outline_pill_button(ui, &format!("Unmount Network Drive ({}:)", acc.drive_letter)).clicked() {
-                        match sync::unmount_webdav_drive(acc) {
-                            Ok(msg) => self.set_banner(theme::AMBER, msg),
-                            Err(err) => self.set_banner(theme::RED, err),
-                        }
+        // Apps + notifications summary, side by side when there is room.
+        let primary = self.primary_account();
+        let notif_count = self.notifications.lock().map(|v| v.len()).unwrap_or(0);
+        let render_apps = |ui: &mut egui::Ui, app: &mut Self| {
+            theme::card().show(ui, |ui| {
+                theme::section_title(
+                    ui,
+                    "Aplikace Workspace",
+                    Some("Otevřou se v prohlížeči, přihlášené vaším účtem."),
+                );
+                ui.add_space(12.0);
+                if let Some(acc) = &primary {
+                    let base = acc.server_base().to_string();
+                    let apps: [(&str, &str, Color32); 8] = [
+                        ("✉  Pošta", "/inbox", theme::RED),
+                        ("📄  Dokumenty", "/docs", theme::BLUE_SOLID),
+                        ("📊  Tabulky", "/sheets", theme::GREEN_SOLID),
+                        ("📽  Prezentace", "/slides", theme::AMBER),
+                        ("🗒  Poznámky", "/keep", theme::AMBER),
+                        ("💬  Chat", "/chat", theme::CYAN),
+                        ("🎥  Meet", "/meet", theme::GREEN_SOLID),
+                        ("📝  Formuláře", "/forms", theme::VIOLET),
+                    ];
+                    // Two-column grid of app tiles.
+                    for pair in apps.chunks(2) {
+                        ui.columns(2, |cols| {
+                            for (i, (label, path, color)) in pair.iter().enumerate() {
+                                let btn = egui::Button::new(
+                                    RichText::new(*label)
+                                        .color(Color32::WHITE)
+                                        .strong()
+                                        .size(13.0),
+                                )
+                                .fill(*color)
+                                .stroke(Stroke::NONE)
+                                .rounding(Rounding::same(14.0))
+                                .min_size(Vec2::new(cols[i].available_width(), 42.0));
+                                if cols[i].add(btn).clicked() {
+                                    let _ = open::that(format!("{base}{path}"));
+                                }
+                            }
+                        });
+                        ui.add_space(8.0);
                     }
                 }
-                if theme::outline_pill_button(ui, "Check for Desktop updates").clicked() {
-                    self.tab = Tab::Settings;
+            });
+            let _ = app;
+        };
+        let render_notif_summary = |ui: &mut egui::Ui, app: &mut Self| {
+            theme::card().show(ui, |ui| {
+                if notif_count == 0 {
+                    theme::section_title(ui, "Oznámení", None);
+                    theme::empty_state(
+                        ui,
+                        "🔔",
+                        "Vše je vyřízené",
+                        "Nová oznámení z Pošty, Chatu, Kalendáře a Disku se objeví tady.",
+                    );
+                } else {
+                    theme::section_title(
+                        ui,
+                        &format!("Oznámení ({notif_count})"),
+                        Some("Nejnovější oznámení ze všech účtů."),
+                    );
+                    ui.add_space(10.0);
+                    if let Ok(list) = app.notifications.lock() {
+                        for item in list.iter().take(4) {
+                            ui.horizontal(|ui| {
+                                theme::status_pill(
+                                    ui,
+                                    category_label(&item.category),
+                                    category_color(&item.category),
+                                );
+                                ui.label(
+                                    RichText::new(&item.title)
+                                        .size(13.0)
+                                        .color(theme::TEXT_PRIMARY),
+                                );
+                            });
+                            ui.add_space(4.0);
+                        }
+                    }
+                    ui.add_space(6.0);
+                    if theme::outline_button(ui, "Zobrazit všechna oznámení").clicked() {
+                        app.tab = Tab::Notifications;
+                    }
                 }
             });
-        });
+        };
+
+        if narrow {
+            render_apps(ui, self);
+            ui.add_space(14.0);
+            render_notif_summary(ui, self);
+        } else {
+            ui.columns(2, |cols| {
+                render_apps(&mut cols[0], self);
+                render_notif_summary(&mut cols[1], self);
+            });
+        }
     }
 
     fn render_activity(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
-        theme::dark_panel_card().show(ui, |ui| {
-            ui.set_min_height(460.0);
+        let (state_color, state_label) = self.overall_state();
+        theme::surface_card().show(ui, |ui| {
             ui.horizontal(|ui| {
-                ui.label(
-                    RichText::new(if self.cfg.sync_paused { "Sync paused" } else { "Up to date" })
-                        .size(22.0)
-                        .strong()
-                        .color(if self.cfg.sync_paused { theme::AMBER } else { theme::GREEN }),
-                );
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    if theme::outline_pill_button(ui, "Sync now").clicked() {
-                        self.trigger_sync_all(ctx);
-                    }
-                });
-            });
-
-            let statuses = self.sync_statuses.lock().ok();
-            let last_sync = statuses
-                .as_ref()
-                .and_then(|m| m.values().next())
-                .map(|s| s.last_sync.clone())
-                .unwrap_or_else(|| "Ready".to_string());
-            ui.label(RichText::new(format!("Last checked: {last_sync}")).size(12.5).color(theme::TEXT_MUTED));
-            ui.add_space(16.0);
-
-            // Table header: Name | File size | Status
-            ui.columns(3, |cols| {
-                cols[0].label(RichText::new("Name").size(12.0).color(theme::TEXT_MUTED));
-                cols[1].label(RichText::new("File size").size(12.0).color(theme::TEXT_MUTED));
-                cols[2].label(RichText::new("Status").size(12.0).color(theme::TEXT_MUTED));
-            });
-            ui.separator();
-
-            let mut all_items = Vec::new();
-            if let Some(map) = statuses.as_ref() {
-                for st in map.values() {
-                    all_items.extend(st.recent_items.clone());
-                }
-            }
-
-            if all_items.is_empty() {
-                ui.add_space(90.0);
-                ui.vertical_centered(|ui| {
-                    ui.label(RichText::new("No recent file transfers").size(15.0).strong());
+                ui.vertical(|ui| {
+                    ui.horizontal(|ui| {
+                        theme::state_dot(ui, state_color);
+                        ui.label(
+                            RichText::new(state_label)
+                                .size(20.0)
+                                .strong()
+                                .color(theme::TEXT_PRIMARY),
+                        );
+                    });
+                    let last = self
+                        .cfg
+                        .accounts
+                        .iter()
+                        .map(|a| self.account_status(a).last_sync)
+                        .max()
+                        .unwrap_or_else(|| "zatím nikdy".to_string());
                     ui.label(
-                        RichText::new("Activities involving your files and folders will appear here.")
+                        RichText::new(format!("Naposledy ověřeno: {last}"))
                             .size(12.5)
                             .color(theme::TEXT_MUTED),
                     );
                 });
-            } else {
-                for item in all_items {
-                    ui.columns(3, |cols| {
-                        cols[0].label(RichText::new(&item.name).size(13.0));
-                        cols[1].label(RichText::new(&item.size_label).size(12.5).color(theme::TEXT_MUTED));
-                        cols[2].label(RichText::new(&item.status).size(12.5).color(theme::GREEN));
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    let syncing = *self
+                        .sync_in_flight
+                        .lock()
+                        .unwrap_or_else(|e| e.into_inner());
+                    ui.add_enabled_ui(!syncing && !self.cfg.accounts.is_empty(), |ui| {
+                        if theme::primary_button(
+                            ui,
+                            if syncing {
+                                "Synchronizuji…"
+                            } else {
+                                "Synchronizovat nyní"
+                            },
+                        )
+                        .clicked()
+                        {
+                            self.trigger_sync_all(ctx);
+                        }
                     });
-                    ui.add_space(4.0);
+                });
+            });
+            ui.add_space(16.0);
+
+            if self.cfg.accounts.is_empty() {
+                theme::empty_state(
+                    ui,
+                    "🔄",
+                    "Zatím žádná aktivita",
+                    "Po připojení účtu tady uvidíte průběh synchronizace souborů.",
+                );
+                return;
+            }
+
+            let mut any_items = false;
+            for acc in self.cfg.accounts.clone() {
+                let status = self.account_status(&acc);
+                ui.horizontal(|ui| {
+                    ui.label(
+                        RichText::new(&acc.email)
+                            .size(14.0)
+                            .strong()
+                            .color(theme::TEXT_PRIMARY),
+                    );
+                    self.health_pill(ui, &acc, &status);
+                });
+                ui.label(
+                    RichText::new(&status.detail)
+                        .size(12.5)
+                        .color(theme::TEXT_MUTED),
+                );
+                if status.synced_files > 0 || status.conflicts > 0 {
+                    ui.label(
+                        RichText::new(format!(
+                            "Synchronizováno souborů: {} · konfliktních kopií: {}",
+                            status.synced_files, status.conflicts
+                        ))
+                        .size(12.0)
+                        .color(theme::TEXT_FAINT),
+                    );
                 }
+                ui.add_space(8.0);
+                if !status.recent_items.is_empty() {
+                    any_items = true;
+                    ui.columns(3, |cols| {
+                        cols[0].label(RichText::new("Soubor").size(11.5).color(theme::TEXT_FAINT));
+                        cols[1].label(
+                            RichText::new("Velikost")
+                                .size(11.5)
+                                .color(theme::TEXT_FAINT),
+                        );
+                        cols[2].label(RichText::new("Stav").size(11.5).color(theme::TEXT_FAINT));
+                    });
+                    ui.separator();
+                    for item in &status.recent_items {
+                        ui.columns(3, |cols| {
+                            cols[0].label(
+                                RichText::new(&item.name)
+                                    .size(13.0)
+                                    .color(theme::TEXT_PRIMARY),
+                            );
+                            cols[1].label(
+                                RichText::new(&item.size_label)
+                                    .size(12.5)
+                                    .color(theme::TEXT_MUTED),
+                            );
+                            let color = if item.status.contains("Konflikt") {
+                                theme::AMBER
+                            } else {
+                                theme::GREEN
+                            };
+                            cols[2].label(RichText::new(&item.status).size(12.5).color(color));
+                        });
+                        ui.add_space(2.0);
+                    }
+                }
+                ui.add_space(14.0);
+            }
+            if !any_items {
+                theme::empty_state(
+                    ui,
+                    "📂",
+                    "Žádné nedávné přenosy souborů",
+                    "Jakmile se soubory začnou synchronizovat, objeví se tady.",
+                );
             }
         });
     }
 
     fn render_notifications(&mut self, ui: &mut egui::Ui) {
-        theme::dark_panel_card().show(ui, |ui| {
-            ui.set_min_height(460.0);
+        theme::surface_card().show(ui, |ui| {
             ui.horizontal(|ui| {
-                ui.label(RichText::new("Notifications").size(22.0).strong());
+                ui.vertical(|ui| {
+                    ui.label(
+                        RichText::new("Oznámení")
+                            .size(20.0)
+                            .strong()
+                            .color(theme::TEXT_PRIMARY),
+                    );
+                    ui.label(
+                        RichText::new(if self.cfg.dnd {
+                            "Režim Nerušit je zapnutý – oznámení se zobrazují jen tady, ne jako vyskakovací okna."
+                        } else {
+                            "Oznámení z Pošty, Chatu, Kalendáře, Úkolů, Disku a Formulářů."
+                        })
+                        .size(12.5)
+                        .color(theme::TEXT_MUTED),
+                    );
+                });
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    if theme::outline_pill_button(ui, "Clear all").clicked() {
-                        if let Ok(mut list) = self.notifications.lock() {
-                            list.clear();
+                    let count = self.notifications.lock().map(|v| v.len()).unwrap_or(0);
+                    ui.add_enabled_ui(count > 0, |ui| {
+                        if theme::outline_button(ui, "Smazat vše").clicked() {
+                            if let Ok(mut list) = self.notifications.lock() {
+                                list.clear();
+                            }
+                            self.notifications_seen = 0;
                         }
-                    }
-                    if ui.checkbox(&mut self.cfg.dnd, "Do Not Disturb").changed() {
+                    });
+                    let mut dnd = self.cfg.dnd;
+                    if ui.checkbox(&mut dnd, "Nerušit").changed() {
+                        self.cfg.dnd = dnd;
                         if let Ok(mut d) = self.dnd_shared.lock() {
-                            *d = self.cfg.dnd;
+                            *d = dnd;
                         }
-                        let _ = save_config(&self.cfg);
+                        self.save_cfg();
                     }
                 });
             });
             ui.add_space(14.0);
 
-            if let Ok(list) = self.notifications.lock() {
-                if list.is_empty() {
-                    ui.add_space(110.0);
-                    ui.vertical_centered(|ui| {
-                        ui.label(RichText::new("You're all caught up.").size(16.0).strong());
-                        ui.add_space(4.0);
-                        ui.label(
-                            RichText::new("Items that need your attention from Mail, Chat, Drive, Calendar, Tasks, and Forms appear here.")
-                                .size(12.5)
-                                .color(theme::TEXT_MUTED),
-                        );
-                    });
-                } else {
-                    for item in list.iter() {
-                        let badge_color = match item.category.as_str() {
-                            "mail" => theme::RED,
-                            "chat" => theme::CYAN,
-                            "drive" => theme::GREEN,
-                            "calendar" | "tasks" => theme::BLUE,
-                            _ => theme::VIOLET,
-                        };
-                        theme::bento_card().show(ui, |ui| {
-                            ui.horizontal(|ui| {
-                                theme::pill_badge(ui, &item.category.to_uppercase(), badge_color);
-                                ui.label(RichText::new(&item.title).strong().size(14.0));
-                                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                                    ui.label(RichText::new(&item.time).size(11.5).color(theme::TEXT_MUTED));
-                                });
-                            });
-                            ui.add_space(4.0);
-                            ui.label(&item.body);
-                            ui.add_space(4.0);
-                            if ui.link("Open in browser").clicked() {
-                                let _ = open::that(&item.url);
-                            }
+            let items = self
+                .notifications
+                .lock()
+                .map(|v| v.clone())
+                .unwrap_or_default();
+            if items.is_empty() {
+                theme::empty_state(
+                    ui,
+                    "🔔",
+                    "Vše je vyřízené",
+                    "Až vám přijde e-mail, zpráva nebo připomínka, uvidíte ji tady.",
+                );
+            } else {
+                for item in &items {
+                    theme::card().show(ui, |ui| {
+                        ui.horizontal(|ui| {
+                            theme::status_pill(
+                                ui,
+                                category_label(&item.category),
+                                category_color(&item.category),
+                            );
+                            ui.label(
+                                RichText::new(&item.title)
+                                    .strong()
+                                    .size(14.0)
+                                    .color(theme::TEXT_PRIMARY),
+                            );
+                            ui.with_layout(
+                                egui::Layout::right_to_left(egui::Align::Center),
+                                |ui| {
+                                    ui.label(
+                                        RichText::new(format!(
+                                            "{} · {}",
+                                            item.time, item.account_email
+                                        ))
+                                        .size(11.5)
+                                        .color(theme::TEXT_FAINT),
+                                    );
+                                },
+                            );
                         });
-                        ui.add_space(8.0);
-                    }
+                        ui.add_space(4.0);
+                        ui.label(RichText::new(&item.body).size(13.0).color(theme::TEXT_MUTED));
+                        ui.add_space(6.0);
+                        if theme::text_button(ui, "Otevřít v prohlížeči →").clicked() {
+                            let _ = open::that(&item.url);
+                        }
+                    });
+                    ui.add_space(10.0);
                 }
             }
         });
     }
+}
 
+fn category_label(category: &str) -> &'static str {
+    match category {
+        "mail" => "Pošta",
+        "chat" => "Chat",
+        "calendar" => "Kalendář",
+        "tasks" => "Úkoly",
+        "drive" => "Disk",
+        "forms" => "Formuláře",
+        "meet" => "Meet",
+        _ => "Workspace",
+    }
+}
+
+fn category_color(category: &str) -> Color32 {
+    match category {
+        "mail" => theme::RED,
+        "chat" => theme::CYAN,
+        "drive" => theme::GREEN,
+        "calendar" | "tasks" => theme::BLUE,
+        _ => theme::VIOLET,
+    }
+}
+
+impl OpenWorkspaceDesktopApp {
     fn render_settings(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
-        ui.label(RichText::new("Settings & Accounts").size(22.0).strong());
-        ui.add_space(12.0);
+        ui.label(
+            RichText::new("Nastavení a účty")
+                .size(22.0)
+                .strong()
+                .color(theme::TEXT_PRIMARY),
+        );
+        ui.add_space(4.0);
+        ui.label(
+            RichText::new("Účty, způsob připojení Disku, oznámení a aktualizace.")
+                .size(13.0)
+                .color(theme::TEXT_MUTED),
+        );
+        ui.add_space(16.0);
 
-        // Add account card
-        theme::bento_card().show(ui, |ui| {
-            ui.label(RichText::new("Connect OpenWorkspace Account").size(15.0).strong());
-            ui.label(
-                RichText::new("Supports Authentik SSO, Passkeys, and passwords. Stores token in OS Keychain + encrypted fallback.")
-                    .size(12.0)
-                    .color(theme::TEXT_MUTED),
+        // --- Connect a new account ---
+        theme::card().show(ui, |ui| {
+            theme::section_title(
+                ui,
+                "Připojit účet",
+                Some(
+                    "Přihlášení proběhne v prohlížeči (SSO, passkey nebo heslo). \
+                     Přístupový token se uloží do zabezpečeného úložiště Windows.",
+                ),
             );
-            ui.add_space(8.0);
+            ui.add_space(12.0);
             ui.horizontal(|ui| {
-                ui.add(egui::TextEdit::singleline(&mut self.new_server_url).desired_width(340.0));
+                ui.label(
+                    RichText::new("Adresa serveru")
+                        .color(theme::TEXT_MUTED)
+                        .size(13.0),
+                );
+                ui.add(
+                    egui::TextEdit::singleline(&mut self.new_server_url)
+                        .desired_width(340.0)
+                        .hint_text("https://workspace.example.eu"),
+                );
                 let is_busy = *self.auth_busy.lock().unwrap_or_else(|e| e.into_inner());
                 ui.add_enabled_ui(!is_busy, |ui| {
-                    if theme::accent_pill_button(ui, "Sign in via Browser", theme::BLUE_SOLID).clicked() {
+                    if theme::primary_button(
+                        ui,
+                        if is_busy {
+                            "Čekám na přihlášení…"
+                        } else {
+                            "Přihlásit se v prohlížeči"
+                        },
+                    )
+                    .clicked()
+                    {
                         self.start_browser_login(ctx);
                     }
                 });
+                if is_busy {
+                    ui.add(egui::Spinner::new());
+                }
             });
+            let url = self.new_server_url.trim();
+            if !url.is_empty() && !url.starts_with("https://") && !url.starts_with("http://") {
+                ui.add_space(6.0);
+                ui.label(
+                    RichText::new("Adresa musí začínat https://")
+                        .size(12.5)
+                        .color(theme::AMBER),
+                );
+            }
         });
-        ui.add_space(12.0);
+        ui.add_space(14.0);
 
+        if self.cfg.accounts.is_empty() {
+            theme::surface_card().show(ui, |ui| {
+                theme::empty_state(
+                    ui,
+                    "👤",
+                    "Zatím není připojený žádný účet",
+                    "Po připojení se tady objeví nastavení Disku a oznámení pro každý účet.",
+                );
+            });
+            ui.add_space(14.0);
+        }
+
+        // --- Existing accounts ---
         let mut remove_id: Option<String> = None;
         let mut changed = false;
         let mut mount_req: Option<AccountConfig> = None;
+        let mut unmount_req: Option<AccountConfig> = None;
 
         for acc in &mut self.cfg.accounts {
-            theme::bento_card().show(ui, |ui| {
+            let status = self
+                .sync_statuses
+                .lock()
+                .ok()
+                .and_then(|m| m.get(&acc.id).cloned())
+                .unwrap_or_default();
+            theme::card().show(ui, |ui| {
                 ui.horizontal(|ui| {
-                    ui.label(RichText::new(&acc.name).size(15.0).strong());
-                    ui.label(RichText::new(&acc.email).color(theme::TEXT_MUTED));
+                    ui.vertical(|ui| {
+                        ui.label(
+                            RichText::new(if acc.name.is_empty() { &acc.email } else { &acc.name })
+                                .size(16.0)
+                                .strong()
+                                .color(theme::TEXT_PRIMARY),
+                        );
+                        ui.label(
+                            RichText::new(format!("{} · {}", acc.email, acc.server_url))
+                                .size(12.0)
+                                .color(theme::TEXT_MUTED),
+                        );
+                    });
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        if theme::outline_pill_button(ui, "Remove").clicked() {
-                            remove_id = Some(acc.id.clone());
+                        if self.confirm_remove_id.as_deref() == Some(acc.id.as_str()) {
+                            if theme::text_button(ui, "Zrušit").clicked() {
+                                self.confirm_remove_id = None;
+                            }
+                            if theme::accent_button(ui, "Opravdu odebrat", theme::RED_SOLID)
+                                .clicked()
+                            {
+                                remove_id = Some(acc.id.clone());
+                                self.confirm_remove_id = None;
+                            }
+                        } else if theme::danger_button(ui, "Odebrat účet").clicked() {
+                            self.confirm_remove_id = Some(acc.id.clone());
                         }
                     });
                 });
-                ui.add_space(6.0);
-                ui.horizontal(|ui| {
-                    ui.label("Drive mode:");
-                    changed |= ui.radio_value(&mut acc.sync_mode, SyncMode::WebDavStream, "Network Drive (WebDAV)").changed();
-                    changed |= ui.radio_value(&mut acc.sync_mode, SyncMode::Mirror, "Offline Folder (Mirror)").changed();
+                if self.confirm_remove_id.as_deref() == Some(acc.id.as_str()) {
+                    ui.add_space(6.0);
+                    ui.label(
+                        RichText::new(
+                            "Účet se odpojí, síťový disk se odpojí a uložený token se smaže. \
+                             Soubory na serveru zůstanou nedotčené.",
+                        )
+                        .size(12.5)
+                        .color(theme::AMBER),
+                    );
+                }
+                ui.add_space(10.0);
+
+                let mut enabled = acc.enabled;
+                if ui
+                    .checkbox(&mut enabled, "Účet je aktivní (synchronizace a oznámení)")
+                    .changed()
+                {
+                    acc.enabled = enabled;
+                    changed = true;
+                }
+                ui.add_space(8.0);
+
+                ui.label(
+                    RichText::new("Jak má být Disk dostupný?")
+                        .strong()
+                        .size(13.5)
+                        .color(theme::TEXT_PRIMARY),
+                );
+                ui.add_space(4.0);
+                ui.horizontal_wrapped(|ui| {
+                    changed |= ui
+                        .radio_value(
+                            &mut acc.sync_mode,
+                            SyncMode::WebDavStream,
+                            "Síťový disk (doporučeno)",
+                        )
+                        .on_hover_text(
+                            "Soubory se zobrazí jako disk ve Windows a stahují se až při otevření. \
+                             Nezabírá místo na disku, vyžaduje připojení k serveru.",
+                        )
+                        .changed();
+                    changed |= ui
+                        .radio_value(
+                            &mut acc.sync_mode,
+                            SyncMode::Mirror,
+                            "Offline složka",
+                        )
+                        .on_hover_text(
+                            "Soubory se stáhnou do složky v počítači a budou dostupné i bez připojení.",
+                        )
+                        .changed();
                 });
 
                 if acc.sync_mode == SyncMode::WebDavStream {
+                    let letter = acc.drive_letter_char();
+                    let mounted = std::path::Path::new(&format!("{letter}:\\")).exists();
+                    ui.add_space(8.0);
                     ui.horizontal(|ui| {
-                        ui.label("Drive letter:");
-                        changed |= ui.add(egui::TextEdit::singleline(&mut acc.drive_letter).desired_width(36.0)).changed();
-                        if theme::accent_pill_button(ui, "Mount now", theme::BLUE_SOLID).clicked() {
-                            mount_req = Some(acc.clone());
+                        ui.label(RichText::new("Písmeno disku").color(theme::TEXT_MUTED));
+                        let resp = ui.add(
+                            egui::TextEdit::singleline(&mut acc.drive_letter)
+                                .desired_width(36.0)
+                                .char_limit(1),
+                        );
+                        if resp.changed() {
+                            // Normalise immediately so the UI never shows
+                            // a value that would silently fall back.
+                            let normalised = acc.drive_letter_char().to_string();
+                            if acc.drive_letter != normalised {
+                                acc.drive_letter = normalised;
+                            }
+                            changed = true;
+                        }
+                        if mounted {
+                            theme::status_pill(ui, &format!("Disk {letter}: je připojený"), theme::GREEN);
+                            if theme::outline_button(ui, "Otevřít").clicked() {
+                                let _ = open::that(format!("{letter}:\\"));
+                            }
+                            if theme::outline_button(ui, "Odpojit").clicked() {
+                                unmount_req = Some(acc.clone());
+                            }
+                        } else {
+                            theme::status_pill(ui, &format!("Disk {letter}: není připojený"), theme::AMBER);
+                            if theme::primary_button(ui, &format!("Připojit disk {letter}:"))
+                                .clicked()
+                            {
+                                mount_req = Some(acc.clone());
+                            }
                         }
                     });
+                    if status.health == SyncHealth::Error {
+                        ui.add_space(6.0);
+                        ui.label(RichText::new(&status.detail).size(12.5).color(theme::RED));
+                    }
                 } else {
+                    ui.add_space(8.0);
                     ui.horizontal(|ui| {
-                        ui.label("Local folder:");
-                        changed |= ui.add(egui::TextEdit::singleline(&mut acc.local_dir).desired_width(340.0)).changed();
+                        ui.label(RichText::new("Složka v počítači").color(theme::TEXT_MUTED));
+                        changed |= ui
+                            .add(
+                                egui::TextEdit::singleline(&mut acc.local_dir)
+                                    .desired_width(360.0),
+                            )
+                            .changed();
+                        if theme::outline_button(ui, "Otevřít složku").clicked() {
+                            let _ = std::fs::create_dir_all(&acc.local_dir);
+                            let _ = open::that(&acc.local_dir);
+                        }
                     });
                 }
 
+                ui.add_space(12.0);
+                ui.label(
+                    RichText::new("Oznámení z tohoto účtu")
+                        .strong()
+                        .size(13.5)
+                        .color(theme::TEXT_PRIMARY),
+                );
                 ui.add_space(4.0);
                 ui.horizontal_wrapped(|ui| {
-                    ui.label("Notify:");
-                    changed |= ui.checkbox(&mut acc.notifications.mail, "Mail").changed();
+                    changed |= ui.checkbox(&mut acc.notifications.mail, "Pošta").changed();
                     changed |= ui.checkbox(&mut acc.notifications.chat, "Chat").changed();
-                    changed |= ui.checkbox(&mut acc.notifications.calendar_tasks, "Calendar & Tasks").changed();
-                    changed |= ui.checkbox(&mut acc.notifications.drive, "Drive").changed();
-                    changed |= ui.checkbox(&mut acc.notifications.forms_meet, "Forms & Meet").changed();
+                    changed |= ui
+                        .checkbox(&mut acc.notifications.calendar_tasks, "Kalendář a úkoly")
+                        .changed();
+                    changed |= ui.checkbox(&mut acc.notifications.drive, "Disk").changed();
+                    changed |= ui
+                        .checkbox(&mut acc.notifications.forms_meet, "Formuláře a Meet")
+                        .changed();
                 });
             });
-            ui.add_space(10.0);
+            ui.add_space(14.0);
         }
 
         if let Some(acc) = mount_req {
-            match sync::mount_webdav_drive(&acc) {
-                Ok(msg) => self.set_banner(theme::GREEN, msg),
-                Err(err) => self.set_banner(theme::RED, err),
-            }
+            self.mount_account(acc, ctx, true);
+        }
+        if let Some(acc) = unmount_req {
+            self.unmount_account(acc, ctx);
         }
         if let Some(id) = remove_id {
+            if let Some(acc) = self.cfg.accounts.iter().find(|a| a.id == id).cloned() {
+                if acc.sync_mode == SyncMode::WebDavStream {
+                    self.unmount_account(acc, ctx);
+                }
+            }
             delete_token(&id);
             self.cfg.accounts.retain(|a| a.id != id);
+            if let Ok(mut map) = self.sync_statuses.lock() {
+                map.remove(&id);
+            }
             changed = true;
+            self.set_banner(theme::AMBER, "Účet byl odebrán", None);
         }
         if changed {
-            let _ = save_config(&self.cfg);
+            self.save_cfg();
         }
 
-        // Startup & Update schedule
-        theme::bento_card().show(ui, |ui| {
-            ui.label(RichText::new("Startup & Automatic Updates").size(15.0).strong());
-            ui.add_space(6.0);
-            if ui.checkbox(&mut self.cfg.autostart, "Start OpenWorkspace Desktop at login").changed() {
+        // --- General: DND, pause, autostart ---
+        theme::card().show(ui, |ui| {
+            theme::section_title(ui, "Obecné", None);
+            ui.add_space(10.0);
+            let mut dnd = self.cfg.dnd;
+            if ui
+                .checkbox(&mut dnd, "Nerušit – nezobrazovat vyskakovací oznámení")
+                .changed()
+            {
+                self.cfg.dnd = dnd;
+                if let Ok(mut d) = self.dnd_shared.lock() {
+                    *d = dnd;
+                }
+                self.save_cfg();
+            }
+            let mut paused = self.cfg.sync_paused;
+            if ui
+                .checkbox(&mut paused, "Pozastavit synchronizaci")
+                .changed()
+            {
+                self.cfg.sync_paused = paused;
+                self.save_cfg();
+                if !paused {
+                    self.trigger_sync_all(ctx);
+                }
+            }
+            let mut autostart = self.cfg.autostart;
+            if ui
+                .checkbox(&mut autostart, "Spouštět aplikaci po přihlášení do Windows")
+                .changed()
+            {
+                self.cfg.autostart = autostart;
                 self.apply_autostart();
-                let _ = save_config(&self.cfg);
+                self.save_cfg();
             }
             ui.add_space(6.0);
             ui.label(
-                RichText::new(format!(
-                    "Version v{} · Update check: {}",
-                    env!("CARGO_PKG_VERSION"),
-                    self.cfg.update_interval.label()
-                ))
+                RichText::new(
+                    "Zavřením okna se aplikace schová do systémové lišty u hodin a dál běží na pozadí. \
+                     Úplně ji ukončíte pravým kliknutím na ikonu u hodin → Ukončit.",
+                )
                 .size(12.5)
                 .color(theme::TEXT_MUTED),
             );
+        });
+        ui.add_space(14.0);
+
+        // --- Updates ---
+        theme::card().show(ui, |ui| {
+            theme::section_title(
+                ui,
+                "Aktualizace",
+                Some("Nová verze se nainstaluje přímo v aplikaci, bez instalátoru, a aplikace se sama restartuje."),
+            );
+            ui.add_space(10.0);
+            ui.label(
+                RichText::new(format!(
+                    "Aktuální verze {} · kontrola {}",
+                    env!("CARGO_PKG_VERSION"),
+                    self.cfg.update_interval.label()
+                ))
+                .size(13.0)
+                .color(theme::TEXT_MUTED),
+            );
+            ui.add_space(8.0);
             let mut iv_changed = false;
             ui.horizontal_wrapped(|ui| {
-                iv_changed |= ui.radio_value(&mut self.cfg.update_interval, UpdateCheckInterval::Off, "Off").changed();
-                iv_changed |= ui.radio_value(&mut self.cfg.update_interval, UpdateCheckInterval::OnStartup, "On startup").changed();
-                iv_changed |= ui.radio_value(&mut self.cfg.update_interval, UpdateCheckInterval::Hourly, "Hourly").changed();
-                iv_changed |= ui.radio_value(&mut self.cfg.update_interval, UpdateCheckInterval::Daily, "Daily").changed();
-                iv_changed |= ui.radio_value(&mut self.cfg.update_interval, UpdateCheckInterval::Weekly, "Weekly").changed();
+                iv_changed |= ui
+                    .radio_value(&mut self.cfg.update_interval, UpdateCheckInterval::Off, "Jen ručně")
+                    .changed();
+                iv_changed |= ui
+                    .radio_value(
+                        &mut self.cfg.update_interval,
+                        UpdateCheckInterval::OnStartup,
+                        "Při spuštění",
+                    )
+                    .changed();
+                iv_changed |= ui
+                    .radio_value(&mut self.cfg.update_interval, UpdateCheckInterval::Hourly, "Každou hodinu")
+                    .changed();
+                iv_changed |= ui
+                    .radio_value(&mut self.cfg.update_interval, UpdateCheckInterval::Daily, "Denně")
+                    .changed();
+                iv_changed |= ui
+                    .radio_value(&mut self.cfg.update_interval, UpdateCheckInterval::Weekly, "Týdně")
+                    .changed();
                 let custom_h = self.cfg.custom_update_hours.clamp(1, 720);
                 let is_custom = matches!(self.cfg.update_interval, UpdateCheckInterval::CustomHours(_));
-                if ui.radio(is_custom, "Custom (hours)").clicked() {
+                if ui.radio(is_custom, "Vlastní interval").clicked() {
                     self.cfg.update_interval = UpdateCheckInterval::CustomHours(custom_h);
                     iv_changed = true;
                 }
             });
             if matches!(self.cfg.update_interval, UpdateCheckInterval::CustomHours(_)) {
                 ui.horizontal(|ui| {
-                    ui.label("Hours (1–720):");
-                    if ui.add(egui::DragValue::new(&mut self.cfg.custom_update_hours).range(1..=720)).changed() {
-                        self.cfg.update_interval = UpdateCheckInterval::CustomHours(self.cfg.custom_update_hours.clamp(1, 720));
+                    ui.label(RichText::new("Kontrolovat každých").color(theme::TEXT_MUTED));
+                    if ui
+                        .add(egui::DragValue::new(&mut self.cfg.custom_update_hours).range(1..=720))
+                        .changed()
+                    {
+                        self.cfg.update_interval = UpdateCheckInterval::CustomHours(
+                            self.cfg.custom_update_hours.clamp(1, 720),
+                        );
                         iv_changed = true;
                     }
+                    ui.label(RichText::new("hodin").color(theme::TEXT_MUTED));
                 });
             }
             if iv_changed {
                 if let Ok(mut iv) = self.update_interval_shared.lock() {
                     *iv = self.cfg.update_interval;
                 }
-                let _ = save_config(&self.cfg);
+                self.save_cfg();
             }
-            ui.add_space(8.0);
-            if theme::outline_pill_button(ui, "Check for updates now").clicked() {
-                let http_c = self.http.clone();
-                let info_c = Arc::clone(&self.update_info);
-                let banner_c = Arc::clone(&self.status_banner);
-                let ctx_c = ctx.clone();
-                self.rt.spawn(async move {
-                    match updater::check_for_updates(&http_c).await {
-                        Ok(res) => {
-                            if !res.has_update {
-                                if let Ok(mut b) = banner_c.lock() {
-                                    *b = Some((theme::GREEN, format!("You are up to date (v{}).", res.current)));
+            ui.add_space(12.0);
+
+            let info = self.update_info.lock().ok().and_then(|i| i.clone());
+            let busy = *self.update_busy.lock().unwrap_or_else(|e| e.into_inner());
+            ui.horizontal_wrapped(|ui| {
+                if info.as_ref().map(|i| i.has_update).unwrap_or(false) {
+                    ui.add_enabled_ui(!busy, |ui| {
+                        if theme::accent_button(ui, "Aktualizovat a restartovat", theme::GREEN_SOLID)
+                            .clicked()
+                        {
+                            self.start_self_update(ctx);
+                        }
+                    });
+                }
+                if theme::outline_button(ui, "Zkontrolovat aktualizace").clicked() {
+                    let http_c = self.http.clone();
+                    let info_c = Arc::clone(&self.update_info);
+                    let banner_c = Arc::clone(&self.banner);
+                    let ctx_c = ctx.clone();
+                    self.rt.spawn(async move {
+                        match updater::check_for_updates(&http_c).await {
+                            Ok(res) => {
+                                if res.has_update {
+                                    set_banner_shared(
+                                        &banner_c,
+                                        theme::GREEN,
+                                        format!("Je dostupná nová verze {}", res.latest),
+                                        Some(
+                                            "Nainstalujete ji tlačítkem „Aktualizovat a restartovat\"."
+                                                .to_string(),
+                                        ),
+                                    );
+                                } else {
+                                    set_banner_shared(
+                                        &banner_c,
+                                        theme::GREEN,
+                                        format!("Máte aktuální verzi ({})", res.current),
+                                        None,
+                                    );
+                                }
+                                if let Ok(mut i) = info_c.lock() {
+                                    *i = Some(res);
                                 }
                             }
-                            if let Ok(mut i) = info_c.lock() {
-                                *i = Some(res);
+                            Err(err) => {
+                                set_banner_shared(
+                                    &banner_c,
+                                    theme::RED,
+                                    "Kontrola aktualizací selhala",
+                                    Some(err),
+                                );
                             }
                         }
-                        Err(err) => {
-                            if let Ok(mut b) = banner_c.lock() {
-                                *b = Some((theme::RED, format!("Update check failed: {err}")));
-                            }
-                        }
+                        ctx_c.request_repaint();
+                    });
+                }
+                if let Some(info) = &info {
+                    if theme::text_button(ui, "Stránka vydání").clicked() {
+                        let _ = open::that(&info.download_url);
                     }
-                    ctx_c.request_repaint();
-                });
-            }
+                }
+            });
         });
     }
 }
 
 fn main() -> eframe::Result<()> {
+    // Single instance: a second launch must not open another copy (users
+    // ended up with 3+ running instances); it activates the existing
+    // window instead and exits.
+    match platform::acquire_instance_or_activate() {
+        platform::InstanceGuard::Primary => {}
+        platform::InstanceGuard::Secondary => return Ok(()),
+    }
+    platform::cleanup_update_leftovers();
+
     let (icon_rgba, icon_w, icon_h) = build_app_rgba_icon();
     let options = eframe::NativeOptions {
         renderer: eframe::Renderer::Wgpu,
         viewport: egui::ViewportBuilder::default()
-            .with_inner_size([960.0, 640.0])
-            .with_min_inner_size([720.0, 480.0])
+            .with_title(platform::WINDOW_TITLE)
+            .with_inner_size([1040.0, 700.0])
+            .with_min_inner_size([760.0, 520.0])
             .with_icon(Arc::new(egui::IconData {
                 rgba: icon_rgba,
                 width: icon_w,
@@ -1042,7 +2175,7 @@ fn main() -> eframe::Result<()> {
         ..Default::default()
     };
     eframe::run_native(
-        "OpenWorkspace Drive",
+        platform::WINDOW_TITLE,
         options,
         Box::new(|cc| Ok(Box::new(OpenWorkspaceDesktopApp::new(cc)))),
     )

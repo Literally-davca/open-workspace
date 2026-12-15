@@ -4,12 +4,22 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
 import { Check, Copy, Plus, Trash2 } from "@/components/icons";
+import { useLanguage } from "@/components/language-provider";
 import { WorkspaceAppControls } from "@/components/workspace/workspace-app-controls";
+import type { TranslationKey } from "@/lib/i18n/types";
 import { WORKSPACE_APP_ICONS } from "@/lib/apps/workspace-icons";
 import { authFetch } from "@/lib/auth/client";
 import { FORM_TEMPLATES, type WorkspaceForm } from "@/lib/workspace/forms";
 
+/** Display names for the built-in form templates (ids from FORM_TEMPLATES). */
+const TEMPLATE_KEYS: Record<string, { name: TranslationKey; description: TranslationKey }> = {
+	blank: { name: "forms.template.blank.name", description: "forms.template.blank.description" },
+	feedback: { name: "forms.template.feedback.name", description: "forms.template.feedback.description" },
+	rsvp: { name: "forms.template.rsvp.name", description: "forms.template.rsvp.description" },
+};
+
 export default function FormsHubPage() {
+	const { t } = useLanguage();
 	const router = useRouter();
 	const [forms, setForms] = useState<WorkspaceForm[]>([]);
 	const [loading, setLoading] = useState(true);
@@ -26,11 +36,11 @@ export default function FormsHubPage() {
 			const data = (await res.json()) as { forms?: WorkspaceForm[] };
 			setForms(data.forms ?? []);
 		} catch (err) {
-			setError(err instanceof Error ? err.message : "Could not load forms");
+			setError(err instanceof Error ? err.message : t("forms.errorLoad"));
 		} finally {
 			setLoading(false);
 		}
-	}, []);
+	}, [t]);
 
 	useEffect(() => {
 		void load();
@@ -47,7 +57,7 @@ export default function FormsHubPage() {
 			});
 			const data = (await res.json()) as { form?: WorkspaceForm; error?: string };
 			if (!res.ok || !data.form) {
-				setError(data.error || "Could not create form");
+				setError(data.error || t("forms.errorCreate"));
 				return;
 			}
 			router.push(`/forms/${data.form.id}`);
@@ -57,7 +67,7 @@ export default function FormsHubPage() {
 	}
 
 	async function deleteForm(id: string, title: string) {
-		if (!window.confirm(`Delete form "${title}" and all its responses?`)) return;
+		if (!window.confirm(t("forms.deleteConfirm", { title }))) return;
 		const res = await authFetch(`/api/workspace/forms/${encodeURIComponent(id)}`, { method: "DELETE" });
 		if (res.ok) {
 			setForms((prev) => prev.filter((f) => f.id !== id));
@@ -76,14 +86,14 @@ export default function FormsHubPage() {
 			<header className="sticky top-0 z-20 flex h-16 items-center justify-between gap-4 border-b border-line bg-surface px-4 sm:px-6">
 				<Link href="/forms" className="flex items-center gap-2.5">
 					<img src={WORKSPACE_APP_ICONS.forms} alt="" className="h-9 w-9" />
-					<span className="text-xl font-medium tracking-tight">OpenForms</span>
+					<span className="text-xl font-medium tracking-tight">{t("apps.forms")}</span>
 				</Link>
 				<div className="flex items-center gap-2">
 					<Link
 						href="/drive"
 						className="hidden whitespace-nowrap rounded-full border border-line px-3.5 py-1.5 text-xs font-medium text-fg-body hover:bg-surface-muted sm:inline-flex"
 					>
-						Drive
+						{t("drive.title")}
 					</Link>
 					<WorkspaceAppControls />
 				</div>
@@ -92,7 +102,7 @@ export default function FormsHubPage() {
 			{/* Start a new form (Google Forms template gallery) */}
 			<section className="border-b border-line bg-surface-subtle px-4 py-8 sm:px-6">
 				<div className="mx-auto max-w-5xl">
-					<h2 className="mb-4 text-sm font-medium text-fg-muted">Start a new form</h2>
+					<h2 className="mb-4 text-sm font-medium text-fg-muted">{t("forms.startNew")}</h2>
 					<div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
 						{FORM_TEMPLATES.map((tpl) => (
 							<button
@@ -105,8 +115,8 @@ export default function FormsHubPage() {
 								<div className="mb-3 flex h-10 w-10 items-center justify-center rounded-xl bg-violet-600/10 text-violet-600 dark:bg-violet-400/15 dark:text-violet-300">
 									<Plus size={20} />
 								</div>
-								<p className="text-sm font-semibold text-fg">{creating === tpl.id ? "Creating…" : tpl.name}</p>
-								<p className="mt-1 text-xs text-fg-muted">{tpl.description}</p>
+								<p className="text-sm font-semibold text-fg">{creating === tpl.id ? t("workspace.creating") : TEMPLATE_KEYS[tpl.id] ? t(TEMPLATE_KEYS[tpl.id]!.name) : tpl.name}</p>
+								<p className="mt-1 text-xs text-fg-muted">{TEMPLATE_KEYS[tpl.id] ? t(TEMPLATE_KEYS[tpl.id]!.description) : tpl.description}</p>
 							</button>
 						))}
 					</div>
@@ -115,18 +125,18 @@ export default function FormsHubPage() {
 
 			{/* Recent forms */}
 			<main className="mx-auto max-w-5xl px-4 py-8 sm:px-6">
-				<h2 className="mb-4 text-sm font-medium text-fg-muted">Your forms</h2>
+				<h2 className="mb-4 text-sm font-medium text-fg-muted">{t("forms.yourForms")}</h2>
 				{error && (
 					<div role="alert" className="mb-4 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700 dark:border-red-900/50 dark:bg-red-950/30 dark:text-red-300">
 						{error}
 					</div>
 				)}
 				{loading ? (
-					<p className="text-sm text-fg-muted">Loading forms…</p>
+					<p className="text-sm text-fg-muted">{t("forms.loadingForms")}</p>
 				) : forms.length === 0 ? (
 					<div className="rounded-2xl border border-dashed border-line bg-surface p-10 text-center">
-						<p className="text-sm font-medium text-fg">No forms yet</p>
-						<p className="mt-1 text-xs text-fg-muted">Create a blank form or choose a template above to start collecting responses.</p>
+						<p className="text-sm font-medium text-fg">{t("forms.emptyTitle")}</p>
+						<p className="mt-1 text-xs text-fg-muted">{t("forms.emptyHint")}</p>
 					</div>
 				) : (
 					<div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
@@ -139,12 +149,12 @@ export default function FormsHubPage() {
 										{form.description && <p className="mt-1 line-clamp-2 text-xs text-fg-muted">{form.description}</p>}
 									</Link>
 									<div className="mt-3 flex items-center gap-2 text-[11px] text-fg-muted">
-										<span>{form.fields.length} {form.fields.length === 1 ? "question" : "questions"}</span>
+										<span>{t("forms.questionsCount", { count: form.fields.length })}</span>
 										<span>·</span>
-										<span>{form.responseCount ?? 0} {(form.responseCount ?? 0) === 1 ? "response" : "responses"}</span>
+										<span>{t("forms.responsesCount", { count: form.responseCount ?? 0 })}</span>
 										<span>·</span>
 										<span className={form.acceptingResponses ? "text-emerald-600" : "text-amber-600"}>
-											{form.acceptingResponses ? "Open" : "Closed"}
+											{form.acceptingResponses ? t("forms.open") : t("forms.closed")}
 										</span>
 									</div>
 								</div>
@@ -154,7 +164,7 @@ export default function FormsHubPage() {
 											href={`/forms/${form.id}`}
 											className="rounded-lg px-2.5 py-1 text-xs font-medium text-fg hover:bg-surface-muted"
 										>
-											Edit
+											{t("common.edit")}
 										</Link>
 										<button
 											type="button"
@@ -162,13 +172,13 @@ export default function FormsHubPage() {
 											className="inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-xs font-medium text-fg-body hover:bg-surface-muted"
 										>
 											{copiedId === form.id ? <Check size={12} className="text-emerald-500" /> : <Copy size={12} />}
-											{copiedId === form.id ? "Copied" : "Link"}
+											{copiedId === form.id ? t("common.copied") : t("forms.link")}
 										</button>
 									</div>
 									<button
 										type="button"
 										onClick={() => void deleteForm(form.id, form.title)}
-										aria-label={`Delete ${form.title}`}
+										aria-label={t("forms.deleteNamed", { title: form.title })}
 										className="rounded-lg p-1.5 text-fg-muted hover:bg-red-500/10 hover:text-red-600"
 									>
 										<Trash2 size={14} />

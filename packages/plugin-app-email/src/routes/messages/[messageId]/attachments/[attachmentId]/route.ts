@@ -5,6 +5,7 @@ import { getInlineContentType } from "@mailflare/plugin-sdk/host/lib/http/conten
 import type { AttachmentRouteParams } from "./types";
 import { getAttachmentContentDisposition } from "@mailflare/plugin-sdk/host/app/api/messages/[messageId]/attachments/[attachmentId]/utils";
 import { appGate } from "@mailflare/plugin-sdk/host/lib/apps/gate";
+import { isQuarantined } from "@mailflare/plugin-sdk/host/lib/scanning/store";
 
 async function getHandler(request: Request, { params }: AttachmentRouteParams) {
 	const env = getEnv();
@@ -16,6 +17,10 @@ async function getHandler(request: Request, { params }: AttachmentRouteParams) {
 	if (!result) return new Response("Not found", { status: 404 });
 
 	const { attachment, object } = result;
+	if (await isQuarantined(env, attachment.id)) {
+		await object.body.cancel().catch(() => undefined);
+		return Response.json({ error: "This attachment is quarantined by the antivirus scan. An administrator can release it in Admin → Scanning." }, { status: 403 });
+	}
 	const url = new URL(request.url);
 	const previewRequested = url.searchParams.get("preview") === "1";
 	const downloadRequested = url.searchParams.get("download") === "1";

@@ -57,6 +57,7 @@ const sections: { id?: string; labelKey?: TranslationKey; links: AdminNavLink[] 
       { href: "/routing", labelKey: "admin.nav.routing", icon: Route, permission: "domains" },
       { href: "/webhooks", labelKey: "admin.nav.webhooks", icon: Webhook, permission: "primary" },
       { href: "/spam-filter", labelKey: "admin.nav.spamFilter", icon: ShieldCheck, permission: "primary" },
+      { href: "/scanning", labelKey: "admin.nav.scanning", icon: ShieldAlert, permission: "primary" },
     ],
   },
   {

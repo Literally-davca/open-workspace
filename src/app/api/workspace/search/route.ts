@@ -5,11 +5,12 @@ import { calendarEvents, contacts, driveItems, driveShares, messages } from "@/d
 import { requireUser } from "@/lib/auth/cookies";
 import { getEnv } from "@/lib/cloudflare";
 import { classifyDriveFile, workspaceFileUrl } from "@/lib/workspace/files";
+import { isWorkspaceModuleEnabled } from "@/lib/workspace/modules";
 import { parseWorkspaceSearchQuery, type DriveTypeFilter, type SearchScope } from "@/lib/workspace/search-query";
 
 export type WorkspaceSearchResult = {
 	id: string;
-	category: "mail" | "drive" | "calendar" | "contacts";
+	category: "mail" | "drive" | "calendar" | "contacts" | "keep" | "tasks" | "forms";
 	title: string;
 	subtitle: string;
 	href: string;
@@ -257,6 +258,117 @@ export async function GET(request: Request) {
 					}
 				} catch {
 					// Ignore if contacts table is unavailable.
+				}
+			})(),
+		);
+	}
+
+
+	// Keep / Tasks / Forms live in lazily-created raw-SQL tables (not drizzle
+	// schema) and are module-gated; a disabled module or missing table simply
+	// contributes no results.
+	if (scope === "all" || scope === "keep") {
+		tasks.push(
+			(async () => {
+				try {
+					if (!(await isWorkspaceModuleEnabled(env.DB, "keep"))) return;
+					const { results: rows } = await env.DB
+						.prepare(
+							`SELECT id, title, content, pinned, updated_at FROM ep_keep_notes
+							 WHERE user_id = ? AND trashed_at IS NULL AND archived = 0
+							 ORDER BY pinned DESC, updated_at DESC LIMIT 120`,
+						)
+						.bind(user.id)
+						.all<{ id: string; title: string; content: string; pinned: number; updated_at: number }>();
+					let count = 0;
+					for (const note of rows ?? []) {
+						if (count >= 10) break;
+						if (!matchesText([note.title, note.content], text)) continue;
+						results.push({
+							id: `keep:${note.id}`,
+							category: "keep",
+							title: note.title || "(Untitled note)",
+							subtitle: note.content.replace(/\s+/g, " ").trim().slice(0, 120) || "Keep note",
+							href: "/keep",
+							icon: "/icons/apps/keep.svg",
+							timestamp: new Date(Number(note.updated_at)).toISOString(),
+							badge: note.pinned ? "Pinned" : undefined,
+						});
+						count += 1;
+					}
+				} catch {
+					// Ignore if the Keep table is unavailable.
+				}
+			})(),
+		);
+	}
+
+	if (scope === "all" || scope === "tasks") {
+		tasks.push(
+			(async () => {
+				try {
+					if (!(await isWorkspaceModuleEnabled(env.DB, "tasks"))) return;
+					const { results: rows } = await env.DB
+						.prepare(
+							`SELECT id, title, notes, list_name, due_date, completed, updated_at FROM ep_tasks
+							 WHERE user_id = ?
+							 ORDER BY completed ASC, updated_at DESC LIMIT 120`,
+						)
+						.bind(user.id)
+						.all<{ id: string; title: string; notes: string; list_name: string; due_date: string | null; completed: number; updated_at: number }>();
+					let count = 0;
+					for (const task of rows ?? []) {
+						if (count >= 10) break;
+						if (!matchesText([task.title, task.notes, task.list_name], text)) continue;
+						results.push({
+							id: `task:${task.id}`,
+							category: "tasks",
+							title: task.title,
+							subtitle: [task.list_name, task.due_date ? `Due ${task.due_date.slice(0, 10)}` : ""].filter(Boolean).join(" · "),
+							href: "/tasks",
+							icon: "/icons/apps/tasks.svg",
+							timestamp: new Date(Number(task.updated_at)).toISOString(),
+							badge: task.completed ? "Done" : undefined,
+						});
+						count += 1;
+					}
+				} catch {
+					// Ignore if the Tasks table is unavailable.
+				}
+			})(),
+		);
+	}
+
+	if (scope === "all" || scope === "forms") {
+		tasks.push(
+			(async () => {
+				try {
+					if (!(await isWorkspaceModuleEnabled(env.DB, "forms"))) return;
+					const { results: rows } = await env.DB
+						.prepare(
+							`SELECT id, title, description, updated_at FROM ep_forms
+							 WHERE owner_id = ?
+							 ORDER BY updated_at DESC LIMIT 120`,
+						)
+						.bind(user.id)
+						.all<{ id: string; title: string; description: string; updated_at: number }>();
+					let count = 0;
+					for (const form of rows ?? []) {
+						if (count >= 10) break;
+						if (!matchesText([form.title, form.description], text)) continue;
+						results.push({
+							id: `form:${form.id}`,
+							category: "forms",
+							title: form.title,
+							subtitle: form.description || "Form",
+							href: `/forms/${form.id}`,
+							icon: "/icons/apps/forms.svg",
+							timestamp: new Date(Number(form.updated_at)).toISOString(),
+						});
+						count += 1;
+					}
+				} catch {
+					// Ignore if the Forms table is unavailable.
 				}
 			})(),
 		);

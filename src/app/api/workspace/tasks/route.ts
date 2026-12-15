@@ -6,6 +6,8 @@ import { readJsonBody } from "@/lib/http/request";
 import { newId } from "@/lib/ids";
 import { isWorkspaceModuleEnabled } from "@/lib/workspace/modules";
 
+const DEFAULT_LIST = "My Tasks";
+
 async function ensureTasksTable(db: D1Database) {
 	await db
 		.prepare(
@@ -17,12 +19,59 @@ async function ensureTasksTable(db: D1Database) {
 				notes TEXT NOT NULL DEFAULT '',
 				due_date TEXT,
 				completed INTEGER NOT NULL DEFAULT 0,
+				starred INTEGER NOT NULL DEFAULT 0,
+				subtasks TEXT,
 				source_url TEXT,
 				created_at BIGINT NOT NULL,
 				updated_at BIGINT NOT NULL
 			)`,
 		)
 		.run();
+	// Lists live in their own table so an empty list survives a reload; tasks
+	// still carry list_name, so lists that only exist on tasks keep working.
+	await db
+		.prepare(
+			`CREATE TABLE IF NOT EXISTS ep_task_lists (
+				id VARCHAR(64) PRIMARY KEY,
+				user_id VARCHAR(191) NOT NULL,
+				name VARCHAR(80) NOT NULL,
+				created_at BIGINT NOT NULL,
+				UNIQUE (user_id, name)
+			)`,
+		)
+		.run();
+	// Safe additive migrations for existing installations (same pattern as
+	// ep_keep_notes): adding a column that already exists errors, which is
+	// expected and ignored. `subtasks` is nullable JSON text without a
+	// default so the DDL stays valid on SQLite, Postgres and MySQL alike.
+	for (const ddl of [
+		`ALTER TABLE ep_tasks ADD COLUMN starred INTEGER NOT NULL DEFAULT 0`,
+		`ALTER TABLE ep_tasks ADD COLUMN subtasks TEXT`,
+	]) {
+		await db.prepare(ddl).run().catch(() => undefined);
+	}
+}
+
+const subtaskSchema = z.object({
+	id: z.string().min(1).max(64),
+	title: z.string().trim().min(1).max(300),
+	done: z.boolean(),
+});
+
+type Subtask = z.infer<typeof subtaskSchema>;
+
+function parseSubtasks(raw: string | null | undefined): Subtask[] {
+	if (!raw) return [];
+	try {
+		const parsed: unknown = JSON.parse(raw);
+		if (!Array.isArray(parsed)) return [];
+		return parsed.flatMap((item) => {
+			const result = subtaskSchema.safeParse(item);
+			return result.success ? [result.data] : [];
+		});
+	} catch {
+		return [];
+	}
 }
 
 const createTaskSchema = z.object({
@@ -30,76 +79,106 @@ const createTaskSchema = z.object({
 	notes: z.string().max(4000).optional(),
 	listName: z.string().trim().min(1).max(80).optional(),
 	dueDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().optional(),
+	starred: z.boolean().optional(),
+	subtasks: z.array(subtaskSchema).max(100).optional(),
 	sourceUrl: z.string().max(500).nullable().optional(),
+});
+
+// Creating a list is a POST without a task title: { createList: "Name" }.
+const createListSchema = z.object({
+	createList: z.string().trim().min(1).max(80),
 });
 
 const updateTaskSchema = z.object({
 	id: z.string().min(1),
 	title: z.string().trim().min(1).max(300).optional(),
 	notes: z.string().max(4000).optional(),
+	listName: z.string().trim().min(1).max(80).optional(),
 	dueDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().optional(),
 	completed: z.boolean().optional(),
+	starred: z.boolean().optional(),
+	subtasks: z.array(subtaskSchema).max(100).optional(),
 });
 
-export async function GET(request: Request) {
-	const env = getEnv();
-	if (!(await isWorkspaceModuleEnabled(env.DB, "tasks"))) {
-		return NextResponse.json({ error: "Tasks module is disabled" }, { status: 403 });
-	}
-	let user;
-	try {
-		user = await requireUser(env, request);
-	} catch {
-		return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-	}
-	await ensureTasksTable(env.DB);
-	const { results } = await env.DB
-		.prepare(
-			`SELECT id, list_name, title, notes, due_date, completed, source_url, created_at, updated_at
-			 FROM ep_tasks
-			 WHERE user_id = ?
-			 ORDER BY completed ASC, due_date ASC, updated_at DESC
-			 LIMIT 250`,
-		)
-		.bind(user.id)
-		.all<{
-			id: string;
-			list_name: string;
-			title: string;
-			notes: string;
-			due_date: string | null;
-			completed: number;
-			source_url: string | null;
-			created_at: number;
-			updated_at: number;
-		}>();
+type TaskRow = {
+	id: string;
+	list_name: string;
+	title: string;
+	notes: string;
+	due_date: string | null;
+	completed: number;
+	starred: number | null;
+	subtasks: string | null;
+	source_url: string | null;
+	created_at: number;
+	updated_at: number;
+};
 
-	const tasks = (results ?? []).map((r) => ({
+function serializeTask(r: TaskRow) {
+	return {
 		id: r.id,
 		listName: r.list_name,
 		title: r.title,
 		notes: r.notes,
 		dueDate: r.due_date,
 		completed: Boolean(r.completed),
+		starred: Boolean(r.starred),
+		subtasks: parseSubtasks(r.subtasks),
 		sourceUrl: r.source_url,
 		createdAt: Number(r.created_at),
 		updatedAt: Number(r.updated_at),
-	}));
+	};
+}
 
-	return NextResponse.json({ tasks }, { headers: { "Cache-Control": "no-store" } });
+async function requireTasksUser(request: Request) {
+	const env = getEnv();
+	if (!(await isWorkspaceModuleEnabled(env.DB, "tasks"))) {
+		return { env, user: null, error: NextResponse.json({ error: "Tasks module is disabled" }, { status: 403 }) };
+	}
+	try {
+		const user = await requireUser(env, request);
+		return { env, user, error: null };
+	} catch {
+		return { env, user: null, error: NextResponse.json({ error: "Unauthorized" }, { status: 401 }) };
+	}
+}
+
+export async function GET(request: Request) {
+	const auth = await requireTasksUser(request);
+	if (auth.error) return auth.error;
+	const { env } = auth;
+	const user = auth.user!;
+	await ensureTasksTable(env.DB);
+	const { results } = await env.DB
+		.prepare(
+			`SELECT id, list_name, title, notes, due_date, completed, starred, subtasks, source_url, created_at, updated_at
+			 FROM ep_tasks
+			 WHERE user_id = ?
+			 ORDER BY completed ASC, due_date ASC, updated_at DESC
+			 LIMIT 250`,
+		)
+		.bind(user.id)
+		.all<TaskRow>();
+
+	const tasks = (results ?? []).map(serializeTask);
+
+	const { results: listRows } = await env.DB
+		.prepare(`SELECT name FROM ep_task_lists WHERE user_id = ? ORDER BY created_at ASC LIMIT 100`)
+		.bind(user.id)
+		.all<{ name: string }>();
+	const lists = [DEFAULT_LIST];
+	for (const name of [...(listRows ?? []).map((r) => r.name), ...tasks.map((t) => t.listName)]) {
+		if (name && !lists.includes(name)) lists.push(name);
+	}
+
+	return NextResponse.json({ tasks, lists }, { headers: { "Cache-Control": "no-store" } });
 }
 
 export async function POST(request: Request) {
-	const env = getEnv();
-	if (!(await isWorkspaceModuleEnabled(env.DB, "tasks"))) {
-		return NextResponse.json({ error: "Tasks module is disabled" }, { status: 403 });
-	}
-	let user;
-	try {
-		user = await requireUser(env, request);
-	} catch {
-		return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-	}
+	const auth = await requireTasksUser(request);
+	if (auth.error) return auth.error;
+	const { env } = auth;
+	const user = auth.user!;
 	await ensureTasksTable(env.DB);
 
 	let rawBody: unknown;
@@ -108,6 +187,23 @@ export async function POST(request: Request) {
 	} catch {
 		return NextResponse.json({ error: "Invalid JSON body" }, { status: 400 });
 	}
+
+	const listParsed = createListSchema.safeParse(rawBody);
+	if (listParsed.success) {
+		const name = listParsed.data.createList;
+		const existing = await env.DB
+			.prepare(`SELECT id FROM ep_task_lists WHERE user_id = ? AND name = ? LIMIT 1`)
+			.bind(user.id, name)
+			.first<{ id: string }>();
+		if (!existing) {
+			await env.DB
+				.prepare(`INSERT INTO ep_task_lists (id, user_id, name, created_at) VALUES (?, ?, ?, ?)`)
+				.bind(newId("lst"), user.id, name, Date.now())
+				.run();
+		}
+		return NextResponse.json({ list: { name } }, { status: existing ? 200 : 201 });
+	}
+
 	const parsed = createTaskSchema.safeParse(rawBody);
 	if (!parsed.success) {
 		return NextResponse.json({ error: "Invalid task payload" }, { status: 400 });
@@ -115,11 +211,12 @@ export async function POST(request: Request) {
 
 	const id = newId("tsk");
 	const now = Date.now();
-	const listName = parsed.data.listName ?? "My Tasks";
+	const listName = parsed.data.listName ?? DEFAULT_LIST;
+	const subtasks = parsed.data.subtasks ?? [];
 	await env.DB
 		.prepare(
-			`INSERT INTO ep_tasks (id, user_id, list_name, title, notes, due_date, completed, source_url, created_at, updated_at)
-			 VALUES (?, ?, ?, ?, ?, ?, 0, ?, ?, ?)`,
+			`INSERT INTO ep_tasks (id, user_id, list_name, title, notes, due_date, completed, starred, subtasks, source_url, created_at, updated_at)
+			 VALUES (?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?)`,
 		)
 		.bind(
 			id,
@@ -128,6 +225,8 @@ export async function POST(request: Request) {
 			parsed.data.title,
 			parsed.data.notes ?? "",
 			parsed.data.dueDate ?? null,
+			parsed.data.starred ? 1 : 0,
+			JSON.stringify(subtasks),
 			parsed.data.sourceUrl ?? null,
 			now,
 			now,
@@ -143,6 +242,8 @@ export async function POST(request: Request) {
 				notes: parsed.data.notes ?? "",
 				dueDate: parsed.data.dueDate ?? null,
 				completed: false,
+				starred: Boolean(parsed.data.starred),
+				subtasks,
 				sourceUrl: parsed.data.sourceUrl ?? null,
 				createdAt: now,
 				updatedAt: now,
@@ -153,16 +254,10 @@ export async function POST(request: Request) {
 }
 
 export async function PUT(request: Request) {
-	const env = getEnv();
-	if (!(await isWorkspaceModuleEnabled(env.DB, "tasks"))) {
-		return NextResponse.json({ error: "Tasks module is disabled" }, { status: 403 });
-	}
-	let user;
-	try {
-		user = await requireUser(env, request);
-	} catch {
-		return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-	}
+	const auth = await requireTasksUser(request);
+	if (auth.error) return auth.error;
+	const { env } = auth;
+	const user = auth.user!;
 	await ensureTasksTable(env.DB);
 
 	let rawBody: unknown;
@@ -177,9 +272,12 @@ export async function PUT(request: Request) {
 	}
 
 	const existing = await env.DB
-		.prepare(`SELECT id, title, notes, due_date, completed FROM ep_tasks WHERE id = ? AND user_id = ? LIMIT 1`)
+		.prepare(
+			`SELECT id, list_name, title, notes, due_date, completed, starred, subtasks, source_url, created_at, updated_at
+			 FROM ep_tasks WHERE id = ? AND user_id = ? LIMIT 1`,
+		)
 		.bind(parsed.data.id, user.id)
-		.first<{ id: string; title: string; notes: string; due_date: string | null; completed: number }>();
+		.first<TaskRow>();
 	if (!existing) {
 		return NextResponse.json({ error: "Task not found" }, { status: 404 });
 	}
@@ -188,14 +286,17 @@ export async function PUT(request: Request) {
 	await env.DB
 		.prepare(
 			`UPDATE ep_tasks
-			 SET title = ?, notes = ?, due_date = ?, completed = ?, updated_at = ?
+			 SET title = ?, notes = ?, list_name = ?, due_date = ?, completed = ?, starred = ?, subtasks = ?, updated_at = ?
 			 WHERE id = ? AND user_id = ?`,
 		)
 		.bind(
 			parsed.data.title ?? existing.title,
 			parsed.data.notes !== undefined ? parsed.data.notes : existing.notes,
+			parsed.data.listName ?? existing.list_name,
 			parsed.data.dueDate !== undefined ? parsed.data.dueDate : existing.due_date,
 			parsed.data.completed !== undefined ? (parsed.data.completed ? 1 : 0) : existing.completed,
+			parsed.data.starred !== undefined ? (parsed.data.starred ? 1 : 0) : (existing.starred ?? 0),
+			parsed.data.subtasks !== undefined ? JSON.stringify(parsed.data.subtasks) : existing.subtasks,
 			now,
 			parsed.data.id,
 			user.id,
@@ -206,18 +307,32 @@ export async function PUT(request: Request) {
 }
 
 export async function DELETE(request: Request) {
-	const env = getEnv();
-	if (!(await isWorkspaceModuleEnabled(env.DB, "tasks"))) {
-		return NextResponse.json({ error: "Tasks module is disabled" }, { status: 403 });
-	}
-	let user;
-	try {
-		user = await requireUser(env, request);
-	} catch {
-		return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-	}
+	const auth = await requireTasksUser(request);
+	if (auth.error) return auth.error;
+	const { env } = auth;
+	const user = auth.user!;
 	await ensureTasksTable(env.DB);
-	const id = new URL(request.url).searchParams.get("id")?.trim();
+	const params = new URL(request.url).searchParams;
+
+	// ?list=Name removes an (empty) list; tasks in it are never deleted, so a
+	// list that still has tasks is refused instead of silently reappearing.
+	const listName = params.get("list")?.trim();
+	if (listName) {
+		if (listName === DEFAULT_LIST) {
+			return NextResponse.json({ error: "The default list cannot be deleted" }, { status: 400 });
+		}
+		const remaining = await env.DB
+			.prepare(`SELECT id FROM ep_tasks WHERE user_id = ? AND list_name = ? LIMIT 1`)
+			.bind(user.id, listName)
+			.first<{ id: string }>();
+		if (remaining) {
+			return NextResponse.json({ error: "List still has tasks" }, { status: 409 });
+		}
+		await env.DB.prepare(`DELETE FROM ep_task_lists WHERE user_id = ? AND name = ?`).bind(user.id, listName).run();
+		return NextResponse.json({ ok: true });
+	}
+
+	const id = params.get("id")?.trim();
 	if (!id) return NextResponse.json({ error: "id is required" }, { status: 400 });
 	await env.DB.prepare(`DELETE FROM ep_tasks WHERE id = ? AND user_id = ?`).bind(id, user.id).run();
 	return NextResponse.json({ ok: true });

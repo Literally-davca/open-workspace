@@ -5,7 +5,8 @@ import { confirmDestructive, alertDialog } from "@mailflare/plugin-sdk/host/comp
 import { useRouter } from "next/navigation";
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { MouseEvent } from "react";
-import { Archive, Calendar04, ChevronLeft, ChevronRight, ListFilter, Mail, MailOpen, Star, Trash2 } from "@mailflare/plugin-sdk/host/components/icons";
+import { Archive, Calendar04, ChevronDown, ChevronLeft, ChevronRight, ListFilter, Mail, MailOpen, Star, Trash2 } from "@mailflare/plugin-sdk/host/components/icons";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@mailflare/plugin-sdk/host/design-system";
 import { useLanguage } from "@mailflare/plugin-sdk/host/components/language-provider";
 import { Button } from "@mailflare/plugin-sdk/host/components/ui/button";
 import { Checkbox } from "@mailflare/plugin-sdk/host/components/ui/checkbox";
@@ -36,6 +37,7 @@ import { useMessageNavigation } from "./message-navigation";
 import { rememberOpenedUnreadMessage } from "./message-detail-navigation-utils";
 import { useConversationView } from "@mailflare/plugin-sdk/host/components/messages/use-conversation-view";
 import { useTwoColumnReading } from "@mailflare/plugin-sdk/host/components/messages/use-two-column-reading";
+import { useMessageListDensity, type MessageListDensity } from "@mailflare/plugin-sdk/host/components/messages/use-message-list-density";
 import { PluginListIndicators } from "../../plugins/list-indicators";
 import { MessageNotesPopover, NoteBadge } from "./message-notes-popover";
 import { LabelChips } from "../labels/label-chips";
@@ -128,7 +130,8 @@ function MessageListRowComponent({
 	todayKey,
 	promotionMode,
 	canMovePromotions = false,
-}: MessageListRowProps) {
+	density = "default",
+}: MessageListRowProps & { density?: MessageListDensity }) {
 	const { t } = useLanguage();
 	const [read, setRead] = useState(message.read);
 	const [threadUnread, setThreadUnread] = useState(message.threadUnread);
@@ -215,7 +218,7 @@ function MessageListRowComponent({
 		const compactRow = (
 			<div
 				role={swipeable ? undefined : "listitem"}
-				className={`group relative grid grid-cols-[20px_minmax(0,1fr)] gap-3 border-l-2 px-4 py-3 bg-(--row-bg) transition-colors ${active || opening
+				className={`group relative grid grid-cols-[20px_minmax(0,1fr)] gap-3 border-l-2 px-4 ${density === "comfortable" ? "py-4" : density === "compact" ? "py-2" : "py-3"} bg-(--row-bg) transition-colors ${active || opening
 					? "border-l-blue-600 [--row-bg:var(--color-blue-50)]"
 					: selected
 						? "border-l-transparent [--row-bg:var(--color-neutral-50)]"
@@ -263,7 +266,7 @@ function MessageListRowComponent({
 						</span>
 					</span>
 					<span
-						className={`mt-1 block truncate text-sm ${unread ? "font-semibold text-neutral-900" : "text-neutral-700"
+						className={`${density === "comfortable" ? "mt-1.5" : density === "compact" ? "mt-0.5" : "mt-1"} block truncate text-sm ${unread ? "font-semibold text-neutral-900" : "text-neutral-700"
 							}`}
 					>
 						<span className="inline-flex min-w-0 items-center gap-1">
@@ -271,7 +274,7 @@ function MessageListRowComponent({
 							<span className="truncate">{message.subject ?? t("list.noSubject")}</span>
 						</span>
 					</span>
-					<span className="mt-0.5 block truncate text-xs leading-5 text-neutral-500">
+					<span className={`${density === "comfortable" ? "mt-1 leading-5" : density === "compact" ? "mt-0 leading-4" : "mt-0.5 leading-5"} block truncate text-xs text-neutral-500`}>
 						{preview}
 					</span>
 				</Link>
@@ -312,7 +315,7 @@ function MessageListRowComponent({
 	}
 
 	const className =
-		`group relative grid min-h-10 w-full grid-cols-[24px_32px_minmax(160px,80px)_1fr_auto] items-center gap-3 px-6 text-left text-sm hover:z-10 hover:bg-[#f2f6fc] hover:shadow-sm has-[a:focus-visible]:ring-2 has-[a:focus-visible]:ring-inset has-[a:focus-visible]:ring-blue-600 ${active || selected || opening ? "bg-blue-50" : ""
+		`group relative grid ${density === "comfortable" ? "min-h-14 py-2" : density === "compact" ? "min-h-8" : "min-h-10"} w-full grid-cols-[24px_32px_minmax(160px,80px)_1fr_auto] items-center gap-3 px-6 text-left text-sm hover:z-10 hover:bg-[#f2f6fc] hover:shadow-sm has-[a:focus-visible]:ring-2 has-[a:focus-visible]:ring-inset has-[a:focus-visible]:ring-blue-600 ${active || selected || opening ? "bg-blue-50" : ""
 		} ${draggable ? "cursor-grab active:cursor-grabbing" : ""}`;
 	const content = (
 		<>
@@ -451,6 +454,7 @@ export function MessageFolderPage({
 	>([]);
 	const [internalUnreadOnly, setInternalUnreadOnly] = useState(false);
 	const [twoColumnReading, setTwoColumnReading] = useTwoColumnReading();
+	const [density] = useMessageListDensity();
 	const [inboxCategory, setInboxCategory] = useState<"primary" | "social" | "updates">("primary");
 	const [pendingBulkAction, setPendingBulkAction] = useState(false);
 	const [emptyingFolder, setEmptyingFolder] = useState(false);
@@ -663,6 +667,25 @@ export function MessageFolderPage({
 		});
 	}
 
+	// Quick select replaces the selection with the loaded rows matching the
+	// mode, like the captured mail toolbar. A grouped row counts as read only
+	// when its whole thread is read.
+	function quickSelect(mode: "all" | "none" | "read" | "unread" | "starred") {
+		const isRead = (message: Message) => message.read && !(message.threadUnread ?? 0);
+		const matching = mode === "none"
+			? []
+			: messages.filter((message) =>
+				mode === "all" ? true
+				: mode === "read" ? isRead(message)
+				: mode === "unread" ? !isRead(message)
+				: message.starred);
+		setSelectedMessages(matching.map((message) => ({
+			id: message.id,
+			read: isRead(message),
+			threadMessageIds: message.threadMessageIds,
+		})));
+	}
+
 	const permanentDeleteFolder = !config.folderId && supportsPermanentDelete(config.folder) ? config.folder : null;
 	async function emptyFolder() {
 		if (!permanentDeleteFolder || !selectedMailbox?.id) return;
@@ -779,6 +802,7 @@ export function MessageFolderPage({
 			opening={message.id === visibleOpeningMessageId}
 			onOpening={markMessageOpening}
 			compact={compact || isMobile}
+			density={density}
 			currentAccountName={currentAccountName}
 			onSelectedChange={updateSelectedMessage}
 			onMessageAction={handleMessageAction}
@@ -805,6 +829,26 @@ export function MessageFolderPage({
 							aria-label={t("list.selectAll")}
 						/>
 					</Tooltip>
+					<DropdownMenu>
+						<DropdownMenuTrigger asChild>
+							<button
+								type="button"
+								disabled={messages.length === 0}
+								aria-label={t("list.quickSelect")}
+								title={t("list.quickSelect")}
+								className="-ml-1 inline-flex h-7 w-6 shrink-0 items-center justify-center rounded-full text-neutral-500 transition-colors hover:bg-neutral-100 hover:text-neutral-800 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600 disabled:cursor-not-allowed disabled:opacity-50 dark:text-neutral-400 dark:hover:bg-neutral-800 dark:hover:text-neutral-100"
+							>
+								<ChevronDown aria-hidden="true" className="h-3.5 w-3.5" />
+							</button>
+						</DropdownMenuTrigger>
+						<DropdownMenuContent variant="raised" sideOffset={4} className="min-w-40">
+							<DropdownMenuItem onSelect={() => quickSelect("all")}>{t("list.quickSelectAll")}</DropdownMenuItem>
+							<DropdownMenuItem onSelect={() => quickSelect("none")}>{t("list.quickSelectNone")}</DropdownMenuItem>
+							<DropdownMenuItem onSelect={() => quickSelect("read")}>{t("list.quickSelectRead")}</DropdownMenuItem>
+							<DropdownMenuItem onSelect={() => quickSelect("unread")}>{t("list.quickSelectUnread")}</DropdownMenuItem>
+							<DropdownMenuItem onSelect={() => quickSelect("starred")}>{t("list.quickSelectStarred")}</DropdownMenuItem>
+						</DropdownMenuContent>
+					</DropdownMenu>
 					{/* {!compact && refreshButton} */}
 					{selectedIds.length > 0 && !compact ? (
 						<BulkMessageToolbar

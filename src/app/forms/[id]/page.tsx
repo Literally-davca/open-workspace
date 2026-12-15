@@ -4,29 +4,33 @@ import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
 import { ArrowDown, ArrowUp, Check, Copy, Download, Plus, Trash2 } from "@/components/icons";
+import { useLanguage } from "@/components/language-provider";
 import { WorkspaceAppControls } from "@/components/workspace/workspace-app-controls";
 import { WORKSPACE_APP_ICONS } from "@/lib/apps/workspace-icons";
 import { authFetch } from "@/lib/auth/client";
-import { responsesToCsv, type FormField, type FormFieldType, type FormResponseItem, type WorkspaceForm } from "@/lib/workspace/forms";
+import type { TranslationKey } from "@/lib/i18n/types";
+import { responsesToCsv, summarizeFieldResponses, type FormField, type FormFieldType, type FormResponseItem, type WorkspaceForm } from "@/lib/workspace/forms";
 
-const FIELD_TYPES: { value: FormFieldType; label: string }[] = [
-	{ value: "short_text", label: "Short answer" },
-	{ value: "paragraph", label: "Paragraph" },
-	{ value: "multiple_choice", label: "Multiple choice" },
-	{ value: "checkboxes", label: "Checkboxes" },
-	{ value: "dropdown", label: "Dropdown" },
-	{ value: "email", label: "Email" },
-	{ value: "rating", label: "Rating (1–5)" },
+const FIELD_TYPES: { value: FormFieldType; labelKey: TranslationKey }[] = [
+	{ value: "short_text", labelKey: "forms.type.shortText" },
+	{ value: "paragraph", labelKey: "forms.type.paragraph" },
+	{ value: "multiple_choice", labelKey: "forms.type.multipleChoice" },
+	{ value: "checkboxes", labelKey: "forms.type.checkboxes" },
+	{ value: "dropdown", labelKey: "forms.type.dropdown" },
+	{ value: "email", labelKey: "forms.type.email" },
+	{ value: "rating", labelKey: "forms.type.rating" },
 ];
 
 const THEME_COLORS = ["#7c3aed", "#2563eb", "#059669", "#d97706", "#dc2626", "#475569"];
 
 export default function FormBuilderPage() {
+	const { t, locale } = useLanguage();
 	const params = useParams<{ id: string }>();
 	const formId = params?.id ?? "";
 	const [form, setForm] = useState<WorkspaceForm | null>(null);
 	const [responses, setResponses] = useState<FormResponseItem[]>([]);
 	const [tab, setTab] = useState<"questions" | "responses">("questions");
+	const [responsesView, setResponsesView] = useState<"summary" | "table">("summary");
 	const [loading, setLoading] = useState(true);
 	const [saving, setSaving] = useState(false);
 	const [savedNotice, setSavedNotice] = useState<string | null>(null);
@@ -43,11 +47,11 @@ export default function FormBuilderPage() {
 			setForm(data.form);
 			setResponses(data.responses ?? []);
 		} catch (err) {
-			setError(err instanceof Error ? err.message : "Failed to load form");
+			setError(err instanceof Error ? err.message : t("forms.errorLoadForm"));
 		} finally {
 			setLoading(false);
 		}
-	}, [formId]);
+	}, [formId, t]);
 
 	useEffect(() => {
 		if (formId) void load();
@@ -63,18 +67,22 @@ export default function FormBuilderPage() {
 				method: "PUT",
 				headers: { "Content-Type": "application/json" },
 				body: JSON.stringify({
-					title: target.title.trim() || "Untitled form",
+					title: target.title.trim() || t("forms.untitledForm"),
 					description: target.description,
-					fields: target.fields,
+					fields: target.fields.map((f) => ({
+						...f,
+						scaleMinLabel: f.scaleMinLabel?.trim() || undefined,
+						scaleMaxLabel: f.scaleMaxLabel?.trim() || undefined,
+					})),
 					acceptingResponses: target.acceptingResponses,
 					themeColor: target.themeColor,
 				}),
 			});
-			if (!res.ok) throw new Error(`Save failed (HTTP ${res.status})`);
-			setSavedNotice("Saved");
+			if (!res.ok) throw new Error(t("forms.saveFailedHttp", { status: res.status }));
+			setSavedNotice(t("common.saved"));
 			setTimeout(() => setSavedNotice(null), 1800);
 		} catch (err) {
-			setError(err instanceof Error ? err.message : "Save failed");
+			setError(err instanceof Error ? err.message : t("forms.saveFailed"));
 		} finally {
 			setSaving(false);
 		}
@@ -85,10 +93,24 @@ export default function FormBuilderPage() {
 		const nextField: FormField = {
 			id: `q_${Date.now().toString(36)}`,
 			type: "short_text",
-			label: "Untitled question",
+			label: t("forms.untitledQuestion"),
 			required: false,
 		};
 		setForm({ ...form, fields: [...form.fields, nextField] });
+	}
+
+	function duplicateField(idx: number) {
+		if (!form) return;
+		const source = form.fields[idx];
+		if (!source) return;
+		const copy: FormField = {
+			...source,
+			id: `q_${Date.now().toString(36)}${Math.random().toString(36).slice(2, 7)}`,
+			options: source.options ? [...source.options] : undefined,
+		};
+		const next = [...form.fields];
+		next.splice(idx + 1, 0, copy);
+		setForm({ ...form, fields: next });
 	}
 
 	function updateField(idx: number, patch: Partial<FormField>) {
@@ -100,7 +122,7 @@ export default function FormBuilderPage() {
 				(merged.type === "multiple_choice" || merged.type === "checkboxes" || merged.type === "dropdown") &&
 				(!merged.options || merged.options.length === 0)
 			) {
-				merged.options = ["Option 1", "Option 2"];
+				merged.options = [t("forms.option", { number: 1 }), t("forms.option", { number: 2 })];
 			}
 			return merged;
 		});
@@ -141,11 +163,11 @@ export default function FormBuilderPage() {
 			<header className="sticky top-0 z-20 border-b border-line bg-surface px-4 py-2 sm:px-6">
 				<div className="flex flex-wrap items-center justify-between gap-3">
 					<div className="flex min-w-0 items-center gap-2.5">
-						<Link href="/forms" title="Back to Forms">
+						<Link href="/forms" title={t("forms.backToForms")}>
 							<img src={WORKSPACE_APP_ICONS.forms} alt="" className="h-8 w-8 shrink-0" />
 						</Link>
 						<input
-							value={form?.title ?? "Untitled form"}
+							value={form?.title ?? t("forms.untitledForm")}
 							onChange={(e) => form && setForm({ ...form, title: e.target.value })}
 							className="min-w-0 max-w-[260px] rounded px-2 py-1 text-base font-medium text-fg outline-none hover:bg-surface-muted focus:ring-2 focus:ring-violet-500"
 						/>
@@ -157,7 +179,7 @@ export default function FormBuilderPage() {
 							target="_blank"
 							className="whitespace-nowrap rounded-full border border-line px-3 py-1.5 text-xs font-medium text-fg-body hover:bg-surface-muted"
 						>
-							Preview
+							{t("drive.preview")}
 						</Link>
 						<button
 							type="button"
@@ -169,7 +191,7 @@ export default function FormBuilderPage() {
 							className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-full border border-line px-3 py-1.5 text-xs font-medium text-fg-body hover:bg-surface-muted"
 						>
 							{copied ? <Check size={13} className="text-emerald-500" /> : <Copy size={13} />}
-							{copied ? "Link copied" : "Copy link"}
+							{copied ? t("forms.linkCopied") : t("drive.copyLink")}
 						</button>
 						<button
 							type="button"
@@ -177,7 +199,7 @@ export default function FormBuilderPage() {
 							onClick={() => void saveForm()}
 							className="whitespace-nowrap rounded-full bg-violet-600 px-4 py-1.5 text-xs font-semibold text-white hover:bg-violet-700 disabled:opacity-50"
 						>
-							{saving ? "Saving…" : "Save"}
+							{saving ? t("workspace.status.saving") : t("common.save")}
 						</button>
 						<WorkspaceAppControls />
 					</div>
@@ -190,7 +212,7 @@ export default function FormBuilderPage() {
 						onClick={() => setTab("questions")}
 						className={`border-b-2 pb-1.5 text-xs font-semibold transition-colors ${tab === "questions" ? "border-violet-600 text-violet-600 dark:border-violet-400 dark:text-violet-300" : "border-transparent text-fg-muted hover:text-fg"}`}
 					>
-						Questions
+						{t("forms.questions")}
 					</button>
 					<button
 						type="button"
@@ -200,7 +222,7 @@ export default function FormBuilderPage() {
 						}}
 						className={`inline-flex items-center gap-1.5 border-b-2 pb-1.5 text-xs font-semibold transition-colors ${tab === "responses" ? "border-violet-600 text-violet-600 dark:border-violet-400 dark:text-violet-300" : "border-transparent text-fg-muted hover:text-fg"}`}
 					>
-						Responses
+						{t("forms.responses")}
 						<span className="rounded-full bg-surface-muted px-1.5 py-0.5 text-[10px] text-fg">{responses.length}</span>
 					</button>
 				</div>
@@ -213,7 +235,7 @@ export default function FormBuilderPage() {
 					</div>
 				)}
 				{loading || !form ? (
-					<p className="text-sm text-fg-muted">Loading form…</p>
+					<p className="text-sm text-fg-muted">{t("forms.loadingForm")}</p>
 				) : tab === "questions" ? (
 					<div className="space-y-4">
 						{/* Form Header Card */}
@@ -223,18 +245,18 @@ export default function FormBuilderPage() {
 								<input
 									value={form.title}
 									onChange={(e) => setForm({ ...form, title: e.target.value })}
-									placeholder="Form title"
+									placeholder={t("forms.titlePlaceholder")}
 									className="w-full border-b border-transparent bg-transparent pb-1 text-2xl font-semibold text-fg outline-none focus:border-violet-500"
 								/>
 								<textarea
 									rows={2}
 									value={form.description}
 									onChange={(e) => setForm({ ...form, description: e.target.value })}
-									placeholder="Form description (optional)"
+									placeholder={t("forms.descriptionPlaceholder")}
 									className="w-full resize-none bg-transparent text-sm text-fg-body outline-none placeholder:text-fg-muted"
 								/>
 								<div className="flex items-center gap-2 pt-1">
-									<span className="text-xs text-fg-muted">Theme:</span>
+									<span className="text-xs text-fg-muted">{t("forms.theme")}</span>
 									{THEME_COLORS.map((color) => (
 										<button
 											key={color}
@@ -255,7 +277,7 @@ export default function FormBuilderPage() {
 									<input
 										value={field.label}
 										onChange={(e) => updateField(idx, { label: e.target.value })}
-										placeholder="Question text"
+										placeholder={t("forms.questionPlaceholder")}
 										className="min-w-0 flex-1 rounded-lg border border-line bg-surface-subtle px-3 py-2 text-sm font-medium text-fg outline-none focus:border-violet-500"
 									/>
 									<select
@@ -264,7 +286,7 @@ export default function FormBuilderPage() {
 										className="rounded-lg border border-line bg-surface px-3 py-2 text-xs font-medium text-fg"
 									>
 										{FIELD_TYPES.map((ft) => (
-											<option key={ft.value} value={ft.value}>{ft.label}</option>
+											<option key={ft.value} value={ft.value}>{t(ft.labelKey)}</option>
 										))}
 									</select>
 								</div>
@@ -285,6 +307,7 @@ export default function FormBuilderPage() {
 												<button
 													type="button"
 													disabled={(field.options?.length ?? 0) <= 1}
+												aria-label={t("forms.deleteOption")}
 													onClick={() => updateField(idx, { options: (field.options ?? []).filter((_, i) => i !== optIdx) })}
 													className="rounded p-1 text-fg-muted hover:text-red-600 disabled:opacity-30"
 												>
@@ -294,11 +317,32 @@ export default function FormBuilderPage() {
 										))}
 										<button
 											type="button"
-											onClick={() => updateField(idx, { options: [...(field.options ?? []), `Option ${(field.options?.length ?? 0) + 1}`] })}
+											onClick={() => updateField(idx, { options: [...(field.options ?? []), t("forms.option", { number: (field.options?.length ?? 0) + 1 })] })}
 											className="text-xs font-medium text-violet-600 hover:underline dark:text-violet-300"
 										>
-											+ Add option
+											{t("forms.addOption")}
 										</button>
+									</div>
+								)}
+
+								{field.type === "rating" && (
+									<div className="mt-3 flex flex-wrap gap-2 pl-1">
+										<input
+											value={field.scaleMinLabel ?? ""}
+											maxLength={100}
+											onChange={(e) => updateField(idx, { scaleMinLabel: e.target.value })}
+											placeholder={t("forms.scaleMinLabelPlaceholder")}
+											aria-label={t("forms.scaleMinLabelPlaceholder")}
+											className="min-w-0 flex-1 basis-40 rounded-lg border border-line bg-surface-subtle px-2.5 py-1.5 text-xs text-fg outline-none focus:border-violet-500"
+										/>
+										<input
+											value={field.scaleMaxLabel ?? ""}
+											maxLength={100}
+											onChange={(e) => updateField(idx, { scaleMaxLabel: e.target.value })}
+											placeholder={t("forms.scaleMaxLabelPlaceholder")}
+											aria-label={t("forms.scaleMaxLabelPlaceholder")}
+											className="min-w-0 flex-1 basis-40 rounded-lg border border-line bg-surface-subtle px-2.5 py-1.5 text-xs text-fg outline-none focus:border-violet-500"
+										/>
 									</div>
 								)}
 
@@ -309,16 +353,19 @@ export default function FormBuilderPage() {
 											checked={field.required}
 											onChange={(e) => updateField(idx, { required: e.target.checked })}
 										/>
-										Required
+										{t("forms.required")}
 									</label>
 									<div className="flex items-center gap-1">
-										<button type="button" disabled={idx === 0} onClick={() => moveField(idx, -1)} className="rounded p-1 hover:bg-surface-muted disabled:opacity-30" title="Move up">
+										<button type="button" disabled={idx === 0} onClick={() => moveField(idx, -1)} className="rounded p-1 hover:bg-surface-muted disabled:opacity-30" title={t("forms.moveUp")}>
 											<ArrowUp size={14} />
 										</button>
-										<button type="button" disabled={idx >= form.fields.length - 1} onClick={() => moveField(idx, 1)} className="rounded p-1 hover:bg-surface-muted disabled:opacity-30" title="Move down">
+										<button type="button" disabled={idx >= form.fields.length - 1} onClick={() => moveField(idx, 1)} className="rounded p-1 hover:bg-surface-muted disabled:opacity-30" title={t("forms.moveDown")}>
 											<ArrowDown size={14} />
 										</button>
-										<button type="button" disabled={form.fields.length <= 1} onClick={() => deleteField(idx)} className="rounded p-1 hover:bg-red-500/10 hover:text-red-600 disabled:opacity-30" title="Delete question">
+										<button type="button" onClick={() => duplicateField(idx)} className="rounded p-1 hover:bg-surface-muted" title={t("forms.duplicateQuestion")} aria-label={t("forms.duplicateQuestion")}>
+											<Copy size={14} />
+										</button>
+										<button type="button" disabled={form.fields.length <= 1} onClick={() => deleteField(idx)} className="rounded p-1 hover:bg-red-500/10 hover:text-red-600 disabled:opacity-30" title={t("forms.deleteQuestion")} aria-label={t("forms.deleteQuestion")}>
 											<Trash2 size={14} />
 										</button>
 									</div>
@@ -331,15 +378,15 @@ export default function FormBuilderPage() {
 							onClick={addQuestion}
 							className="flex w-full items-center justify-center gap-2 rounded-2xl border border-dashed border-line bg-surface py-3.5 text-sm font-medium text-fg-body transition-colors hover:border-violet-500 hover:text-violet-600"
 						>
-							<Plus size={16} /> Add question
+							<Plus size={16} /> {t("forms.addQuestion")}
 						</button>
 					</div>
 				) : (
 					<div className="space-y-4">
 						<div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-line bg-surface p-5">
 							<div>
-								<h2 className="text-lg font-semibold text-fg">{responses.length} {responses.length === 1 ? "response" : "responses"}</h2>
-								<p className="text-xs text-fg-muted">Public link: <span className="font-mono">{publicUrl}</span></p>
+								<h2 className="text-lg font-semibold text-fg">{t("forms.responsesCount", { count: responses.length })}</h2>
+								<p className="text-xs text-fg-muted">{t("forms.publicLink")} <span className="font-mono">{publicUrl}</span></p>
 							</div>
 							<div className="flex items-center gap-3">
 								<label className="flex cursor-pointer items-center gap-2 text-xs font-medium text-fg">
@@ -352,7 +399,7 @@ export default function FormBuilderPage() {
 											void saveForm(updated);
 										}}
 									/>
-									Accepting responses
+									{t("forms.acceptingResponses")}
 								</label>
 								<button
 									type="button"
@@ -360,21 +407,93 @@ export default function FormBuilderPage() {
 									onClick={exportCsv}
 									className="inline-flex items-center gap-1.5 rounded-full border border-line px-3.5 py-1.5 text-xs font-medium text-fg hover:bg-surface-muted disabled:opacity-40"
 								>
-									<Download size={13} /> Export CSV
+									<Download size={13} /> {t("forms.exportCsv")}
 								</button>
 							</div>
 						</div>
 
+						{responses.length > 0 && (
+							<div className="flex items-center gap-1 self-start rounded-full border border-line bg-surface p-1" role="group" aria-label={t("forms.analytics.title")}>
+								<button
+									type="button"
+									aria-pressed={responsesView === "summary"}
+									onClick={() => setResponsesView("summary")}
+									className={`rounded-full px-3 py-1 text-xs font-medium ${responsesView === "summary" ? "bg-violet-600 text-white" : "text-fg-muted hover:text-fg"}`}
+								>
+									{t("forms.analytics.viewSummary")}
+								</button>
+								<button
+									type="button"
+									aria-pressed={responsesView === "table"}
+									onClick={() => setResponsesView("table")}
+									className={`rounded-full px-3 py-1 text-xs font-medium ${responsesView === "table" ? "bg-violet-600 text-white" : "text-fg-muted hover:text-fg"}`}
+								>
+									{t("forms.analytics.viewTable")}
+								</button>
+							</div>
+						)}
+
 						{responses.length === 0 ? (
 							<div className="rounded-2xl border border-line bg-surface p-8 text-center text-sm text-fg-muted">
-								Waiting for responses. Share the public link above to start collecting submissions.
+								{t("forms.analytics.waiting")}
+							</div>
+						) : responsesView === "summary" ? (
+							<div className="space-y-4">
+								<p className="text-xs text-fg-muted">{t("forms.analytics.title")}</p>
+								{form.fields.map((field) => {
+									const summary = summarizeFieldResponses(field, responses);
+									return (
+										<section key={field.id} className="rounded-2xl border border-line bg-surface p-5">
+											<div className="flex flex-wrap items-baseline justify-between gap-2">
+												<h3 className="min-w-0 break-words text-sm font-semibold text-fg">{field.label}</h3>
+												<span className="shrink-0 text-xs text-fg-muted">{t("forms.analytics.answered", { count: summary.answered })}</span>
+											</div>
+											{summary.answered === 0 ? (
+												<p className="mt-3 text-sm text-fg-muted">{summary.kind === "text" ? t("forms.analytics.noTextAnswers") : t("forms.analytics.noAnswers")}</p>
+											) : summary.kind === "text" ? (
+												<ul className="mt-3 space-y-2">
+													{summary.entries.map((entry, i) => (
+														<li key={i} className="flex items-start justify-between gap-3 rounded-lg bg-surface-subtle px-3 py-2 text-sm text-fg">
+															<span className="min-w-0 break-words">{entry.text}</span>
+															<span className="shrink-0 text-[11px] text-fg-muted">{new Date(entry.submittedAt).toLocaleDateString(locale)}</span>
+														</li>
+													))}
+												</ul>
+											) : (
+												<div className="mt-3 space-y-2.5">
+													{summary.kind === "rating" && summary.average !== null && (
+														<p className="text-sm text-fg-body">
+															{t("forms.analytics.average", { average: new Intl.NumberFormat(locale, { minimumFractionDigits: 1, maximumFractionDigits: 1 }).format(summary.average) })}
+														</p>
+													)}
+													{summary.rows.map((row) => (
+														<div key={String(row.value)}>
+															<div className="mb-1 flex items-baseline justify-between gap-3 text-xs">
+																<span className="min-w-0 break-words text-fg">
+																	{row.value}
+																	{summary.kind === "rating" && row.value === 1 && field.scaleMinLabel ? <span className="text-fg-muted"> · {field.scaleMinLabel}</span> : null}
+																	{summary.kind === "rating" && row.value === 5 && field.scaleMaxLabel ? <span className="text-fg-muted"> · {field.scaleMaxLabel}</span> : null}
+																</span>
+																<span className="shrink-0 text-fg-muted">{row.count} ({Math.round(row.percent)} %)</span>
+															</div>
+															<div className="h-2.5 overflow-hidden rounded-full bg-surface-muted" role="img" aria-label={`${row.value}: ${row.count} (${Math.round(row.percent)} %)`}>
+																<div className="h-full rounded-full bg-violet-600 dark:bg-violet-400" style={{ width: `${row.percent}%` }} />
+															</div>
+														</div>
+													))}
+													{field.type === "checkboxes" && <p className="text-[11px] text-fg-muted">{t("forms.analytics.checkboxesHint")}</p>}
+												</div>
+											)}
+										</section>
+									);
+								})}
 							</div>
 						) : (
 							<div className="overflow-x-auto rounded-2xl border border-line bg-surface">
 								<table className="w-full border-collapse text-left text-xs">
 									<thead>
 										<tr className="border-b border-line bg-surface-subtle text-fg-muted">
-											<th className="px-4 py-2.5 font-semibold">Submitted</th>
+											<th className="px-4 py-2.5 font-semibold">{t("forms.submitted")}</th>
 											{form.fields.map((f) => (
 												<th key={f.id} className="px-4 py-2.5 font-semibold">{f.label}</th>
 											))}
@@ -383,7 +502,7 @@ export default function FormBuilderPage() {
 									<tbody className="divide-y divide-line">
 										{responses.map((r) => (
 											<tr key={r.id}>
-												<td className="whitespace-nowrap px-4 py-2.5 text-fg-muted">{new Date(r.submittedAt).toLocaleString()}</td>
+												<td className="whitespace-nowrap px-4 py-2.5 text-fg-muted">{new Date(r.submittedAt).toLocaleString(locale)}</td>
 												{form.fields.map((f) => {
 													const v = r.answers[f.id];
 													return (

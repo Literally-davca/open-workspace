@@ -5,7 +5,7 @@ import { confirmDestructive } from "@mailflare/plugin-sdk/host/components/ui/con
 import toast from "react-hot-toast";
 import * as DropdownMenu from "@radix-ui/react-dropdown-menu";
 import clsx from "clsx";
-import { Folder, FolderInput, FolderPlus, HardDrive, RotateCcw, Trash2, X } from "@mailflare/plugin-sdk/host/components/icons";
+import { Folder, FolderInput, FolderPlus, HardDrive, RotateCcw, Star, Trash2, X } from "@mailflare/plugin-sdk/host/components/icons";
 import { useLanguage } from "@mailflare/plugin-sdk/host/components/language-provider";
 import { Button } from "@mailflare/plugin-sdk/host/components/ui/button";
 import { authFetch } from "@mailflare/plugin-sdk/host/lib/auth/client";
@@ -24,6 +24,22 @@ export async function bulk(body: Record<string, unknown>, fallback: string): Pro
 		toast.error(error instanceof Error && error.message ? error.message : fallback);
 		return null;
 	}
+}
+
+/** A toast with an Undo button, for actions that can be taken back (moving to trash). */
+export function showUndoToast(message: string, undoLabel: string, onUndo: () => void) {
+	toast((toastItem) => (
+		<span className="flex items-center gap-3 text-sm">
+			{message}
+			<button
+				type="button"
+				onClick={() => { toast.dismiss(toastItem.id); onUndo(); }}
+				className="shrink-0 font-medium text-blue-600 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600 dark:text-blue-400"
+			>
+				{undoLabel}
+			</button>
+		</span>
+	), { duration: 8000 });
 }
 
 export async function attachmentAction(action: "trash" | "restore" | "delete", ids: string[], fallback: string): Promise<number | null> {
@@ -58,7 +74,7 @@ function buildRows(folders: FolderNode[], moving: Set<string>): FolderRow[] {
 	return rows;
 }
 
-export function DriveBulkActions({ selected, trashView, onDone }: { selected: DriveItemDto[]; trashView: boolean; onDone: () => void }) {
+export function DriveBulkActions({ selected, trashView, starredIds, onBulkStar, onDone }: { selected: DriveItemDto[]; trashView: boolean; starredIds: Set<string>; onBulkStar: (ids: string[], star: boolean) => Promise<void>; onDone: () => void }) {
 	const { t } = useLanguage();
 	const [folders, setFolders] = useState<FolderNode[] | null>(null);
 	const [name, setName] = useState("");
@@ -129,11 +145,31 @@ export function DriveBulkActions({ selected, trashView, onDone }: { selected: Dr
 	}
 
 	const buttonClass = "h-9 gap-2 rounded-full px-3 text-sm";
+	const starrableIds = driveItems.map((item) => item.id);
+	const allStarred = starrableIds.length > 0 && starrableIds.every((id) => starredIds.has(id));
+
+	async function trashWithUndo() {
+		setBusy(true);
+		const done = await act("trash");
+		setBusy(false);
+		if (done === null) return;
+		onDone();
+		showUndoToast(t("drive.bulkTrashed", { count: done }), t("drive.undo"), () => {
+			void act("restore").then((restored) => {
+				if (restored !== null) { toast.success(t("drive.bulkRestored", { count: restored })); onDone(); }
+			});
+		});
+	}
 	return (
 		<div className="flex flex-wrap items-center justify-end gap-1 text-sm">
 			{!trashView && canTrash && (
 				<>
-					<Button type="button" variant="ghost" className={buttonClass} disabled={busy} onClick={() => void run(() => act("trash"), (done) => t("drive.bulkTrashed", { count: done }))}><Trash2 size={16} />{t("drive.moveToTrash")}</Button>
+					<Button type="button" variant="ghost" className={buttonClass} disabled={busy} onClick={() => void trashWithUndo()}><Trash2 size={16} />{t("drive.moveToTrash")}</Button>
+						{starrableIds.length > 0 && (
+							<Button type="button" variant="ghost" className={buttonClass} disabled={busy} onClick={() => void onBulkStar(starrableIds, !allStarred)}>
+								<Star size={16} className={allStarred ? "fill-amber-400 text-amber-500" : ""} />{allStarred ? t("drive.removeStar") : t("drive.addStar")}
+							</Button>
+						)}
 					{attachmentIds.length === 0 && ownsAll && <DropdownMenu.Root onOpenChange={(open) => void loadFolders(open)}>
 						<DropdownMenu.Trigger asChild>
 							<Button type="button" variant="ghost" className={buttonClass} disabled={busy}><FolderInput size={16} />{t("drive.moveToFolder")}</Button>

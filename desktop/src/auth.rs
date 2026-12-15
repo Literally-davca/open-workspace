@@ -1,5 +1,5 @@
 use std::collections::HashMap;
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::Duration;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpListener;
 
@@ -28,26 +28,81 @@ fn parse_query(query: &str) -> HashMap<String, String> {
     map
 }
 
-/// Runs a browser-based login flow against `<server_url>/auth/desktop-link` using an ephemeral loopback port.
-/// Works seamlessly with Authentik OIDC SSO, Passkeys, and password accounts.
+/// 128 bits of OS randomness, hex-encoded. The previous nonce was just the
+/// current timestamp in nanoseconds, i.e. guessable by any local process
+/// that wanted to race the real browser callback.
+fn random_nonce() -> String {
+    let mut buf = [0u8; 16];
+    #[cfg(target_os = "windows")]
+    {
+        #[link(name = "bcrypt")]
+        extern "system" {
+            fn BCryptGenRandom(
+                algorithm: isize,
+                buffer: *mut u8,
+                buffer_len: u32,
+                flags: u32,
+            ) -> i32;
+        }
+        const BCRYPT_USE_SYSTEM_PREFERRED_RNG: u32 = 0x0000_0002;
+        let status = unsafe {
+            BCryptGenRandom(
+                0,
+                buf.as_mut_ptr(),
+                buf.len() as u32,
+                BCRYPT_USE_SYSTEM_PREFERRED_RNG,
+            )
+        };
+        if status != 0 {
+            fill_fallback_random(&mut buf);
+        }
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        use std::io::Read;
+        let filled = std::fs::File::open("/dev/urandom")
+            .and_then(|mut f| f.read_exact(&mut buf))
+            .is_ok();
+        if !filled {
+            fill_fallback_random(&mut buf);
+        }
+    }
+    buf.iter().map(|b| format!("{b:02x}")).collect()
+}
+
+fn fill_fallback_random(buf: &mut [u8]) {
+    // Last resort only (OS RNG unavailable): mix time, pid and addresses.
+    use std::collections::hash_map::DefaultHasher;
+    use std::hash::{Hash, Hasher};
+    let mut seed = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_nanos() as u64)
+        .unwrap_or(0)
+        ^ (std::process::id() as u64) << 32;
+    for chunk in buf.chunks_mut(8) {
+        let mut hasher = DefaultHasher::new();
+        seed.hash(&mut hasher);
+        seed = hasher.finish();
+        chunk.copy_from_slice(&seed.to_le_bytes()[..chunk.len()]);
+    }
+}
+
+const CALLBACK_OK_HTML: &str = "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nConnection: close\r\n\r\n<!doctype html><html lang='cs'><head><meta charset='utf-8'><title>Open Workspace</title></head><body style='font-family:system-ui;background:#131314;color:#e3e3e3;display:flex;align-items:center;justify-content:center;height:100vh;margin:0;text-align:center'><div><h2>✓ Připojeno k Open Workspace</h2><p>Tuto kartu můžete zavřít a vrátit se do aplikace.</p></div></body></html>";
+
+/// Runs a browser-based login flow against `<server_url>/auth/desktop-link`
+/// using an ephemeral loopback port. Works with Authentik OIDC SSO,
+/// Passkeys, and password accounts.
 pub async fn run_browser_login(server_url: &str) -> Result<BrowserAuthResult, String> {
     let base = server_url.trim().trim_end_matches('/');
     if !base.starts_with("http://") && !base.starts_with("https://") {
-        return Err("Server URL must start with http:// or https://".to_string());
+        return Err("Adresa serveru musí začínat https:// (nebo http://).".to_string());
     }
 
     let listener = TcpListener::bind("127.0.0.1:0")
         .await
-        .map_err(|e| format!("Could not open local callback listener: {e}"))?;
-    let port = listener
-        .local_addr()
-        .map_err(|e| e.to_string())?
-        .port();
-
-    let nonce = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|d| format!("ow_{}", d.as_nanos()))
-        .unwrap_or_else(|_| "ow_nonce".to_string());
+        .map_err(|e| format!("Nepodařilo se otevřít lokální port pro přihlášení: {e}"))?;
+    let port = listener.local_addr().map_err(|e| e.to_string())?.port();
+    let nonce = random_nonce();
 
     let device_name = std::env::var("COMPUTERNAME")
         .or_else(|_| std::env::var("HOSTNAME"))
@@ -59,35 +114,69 @@ pub async fn run_browser_login(server_url: &str) -> Result<BrowserAuthResult, St
         urlencoding::encode(&device_name),
     );
 
-    open::that(&auth_url).map_err(|e| format!("Could not open system browser: {e}"))?;
+    open::that(&auth_url).map_err(|e| format!("Nepodařilo se otevřít prohlížeč: {e}"))?;
 
-    let accept_res = tokio::time::timeout(std::time::Duration::from_secs(180), listener.accept())
-        .await
-        .map_err(|_| "Sign-in timed out after 3 minutes.".to_string())?
-        .map_err(|e| format!("Callback accept failed: {e}"))?;
+    // Accept connections until the real callback arrives. Browsers also open
+    // speculative/preconnect sockets and request /favicon.ico; the previous
+    // implementation took the very first connection, so any of those (or a
+    // request split across TCP segments, or longer than one 8 KiB read)
+    // broke sign-in.
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(180);
+    loop {
+        let remaining = deadline.saturating_duration_since(tokio::time::Instant::now());
+        if remaining.is_zero() {
+            return Err("Přihlášení vypršelo po 3 minutách. Zkuste to prosím znovu.".to_string());
+        }
+        let (mut stream, _) = tokio::time::timeout(remaining, listener.accept())
+            .await
+            .map_err(|_| "Přihlášení vypršelo po 3 minutách. Zkuste to prosím znovu.".to_string())?
+            .map_err(|e| format!("Chyba lokálního přihlašovacího portu: {e}"))?;
 
-    let (mut stream, _) = accept_res;
-    let mut buf = vec![0u8; 8192];
-    let n = stream.read(&mut buf).await.map_err(|e| e.to_string())?;
-    let req_text = String::from_utf8_lossy(&buf[..n]);
-    let first_line = req_text.lines().next().unwrap_or("");
-    let path_and_query = first_line.split_whitespace().nth(1).unwrap_or("");
-    let query = path_and_query.split_once('?').map(|(_, q)| q).unwrap_or("");
-    let params = parse_query(query);
+        // Read the full request head (until CRLF CRLF), with a sane cap.
+        let mut buf = Vec::with_capacity(4096);
+        let mut chunk = [0u8; 4096];
+        let read_deadline = tokio::time::Instant::now() + Duration::from_secs(10);
+        loop {
+            if buf.windows(4).any(|w| w == b"\r\n\r\n") || buf.len() > 64 * 1024 {
+                break;
+            }
+            let remaining = read_deadline.saturating_duration_since(tokio::time::Instant::now());
+            if remaining.is_zero() {
+                break;
+            }
+            match tokio::time::timeout(remaining, stream.read(&mut chunk)).await {
+                Ok(Ok(0)) | Err(_) => break,
+                Ok(Ok(n)) => buf.extend_from_slice(&chunk[..n]),
+                Ok(Err(_)) => break,
+            }
+        }
 
-    let html_ok = "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nConnection: close\r\n\r\n<!doctype html><html><body style='font-family:system-ui;background:#131314;color:#e3e3e3;display:flex;align-items:center;justify-content:center;height:100vh;margin:0'><div><h2>Connected to OpenWorkspace Desktop</h2><p>You can close this tab now.</p></div></body></html>";
-    let _ = stream.write_all(html_ok.as_bytes()).await;
+        let req_text = String::from_utf8_lossy(&buf);
+        let first_line = req_text.lines().next().unwrap_or("");
+        let path_and_query = first_line.split_whitespace().nth(1).unwrap_or("");
+        let query = path_and_query.split_once('?').map(|(_, q)| q).unwrap_or("");
+        let params = parse_query(query);
 
-    if params.get("state").map(String::as_str) != Some(nonce.as_str()) {
-        return Err("Invalid OAuth state nonce in desktop callback.".to_string());
+        let _ = stream.write_all(CALLBACK_OK_HTML.as_bytes()).await;
+        let _ = stream.shutdown().await;
+
+        if params.get("state").map(String::as_str) != Some(nonce.as_str()) {
+            // Not our callback (favicon, preconnect, …): keep waiting.
+            continue;
+        }
+        let token = params
+            .get("token")
+            .filter(|s| !s.is_empty())
+            .cloned()
+            .ok_or_else(|| {
+                "Server nevrátil přihlašovací token. Zkuste to prosím znovu.".to_string()
+            })?;
+        let email = params
+            .get("email")
+            .cloned()
+            .unwrap_or_else(|| "user".to_string());
+        let name = params.get("name").cloned().unwrap_or_else(|| email.clone());
+
+        return Ok(BrowserAuthResult { token, email, name });
     }
-    let token = params
-        .get("token")
-        .filter(|s| !s.is_empty())
-        .cloned()
-        .ok_or_else(|| "Missing token in desktop callback.".to_string())?;
-    let email = params.get("email").cloned().unwrap_or_else(|| "user".to_string());
-    let name = params.get("name").cloned().unwrap_or_else(|| email.clone());
-
-    Ok(BrowserAuthResult { token, email, name })
 }

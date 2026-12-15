@@ -28,6 +28,8 @@ export function visibleApps(catalog: Catalog, built: ReadonlySet<string>, states
 		);
 	}
 	apps.push(
+		// The unified overview is not a module: it aggregates whichever modules are on.
+		{ id: "app-overview", href: "/overview", labelKey: "apps.overview", icon: WORKSPACE_APP_ICONS.overview, menu: true, order: 5 },
 		{ id: "app-meet", href: "/meet", labelKey: "apps.meet", icon: WORKSPACE_APP_ICONS.meet, menu: true, order: 52 },
 		{ id: "app-chat", href: "/chat", labelKey: "apps.chat", icon: WORKSPACE_APP_ICONS.chat, menu: true, order: 54 },
 		{ id: "app-forms", href: "/forms", labelKey: "apps.forms", icon: WORKSPACE_APP_ICONS.forms, menu: true, order: 56 },

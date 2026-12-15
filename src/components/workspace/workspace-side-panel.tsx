@@ -4,6 +4,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { ArrowDown, ArrowUp, ChevronLeft, ChevronRight, Plus, Search, Trash2, X } from "@/components/icons";
+import { useLanguage } from "@/components/language-provider";
 import { WORKSPACE_APP_ICONS } from "@/lib/apps/workspace-icons";
 import { authFetch } from "@/lib/auth/client";
 import { useVisibleApps } from "@/plugins/use-visible-apps";
@@ -56,6 +57,7 @@ function loadRailPrefs(): RailPrefs {
 }
 
 export function WorkspaceSidePanel() {
+	const { t, locale } = useLanguage();
 	const pathname = usePathname() ?? "/";
 	const visibleApps = useVisibleApps();
 	const enabledIds = useMemo(() => (visibleApps ? new Set(visibleApps.map((a) => a.id)) : null), [visibleApps]);
@@ -71,6 +73,7 @@ export function WorkspaceSidePanel() {
 	const [contacts, setContacts] = useState<DirectoryEntry[]>([]);
 	const [contactQuery, setContactQuery] = useState("");
 	const [loading, setLoading] = useState(false);
+	const [activeTaskCount, setActiveTaskCount] = useState<number | null>(null);
 
 	const [noteTitle, setNoteTitle] = useState("");
 	const [noteContent, setNoteContent] = useState("");
@@ -131,7 +134,11 @@ export function WorkspaceSidePanel() {
 				if (res.ok) setNotes(((await res.json()) as { notes?: KeepNote[] }).notes ?? []);
 			} else if (active === "tasks") {
 				const res = await authFetch("/api/workspace/tasks", { redirectOnUnauthorized: false });
-				if (res.ok) setTasks(((await res.json()) as { tasks?: WorkspaceTask[] }).tasks ?? []);
+				if (res.ok) {
+					const list = ((await res.json()) as { tasks?: WorkspaceTask[] }).tasks ?? [];
+					setTasks(list);
+					setActiveTaskCount(list.filter((task) => !task.completed).length);
+				}
 			} else if (active === "calendar") {
 				const res = await authFetch("/api/workspace/mini-calendar", { redirectOnUnauthorized: false });
 				if (res.ok) setEvents(((await res.json()) as { events?: MiniEvent[] }).events ?? []);
@@ -147,6 +154,27 @@ export function WorkspaceSidePanel() {
 	useEffect(() => {
 		if (tab) void loadTab(tab, tab === "contacts" ? contactQuery : "");
 	}, [tab, contactQuery, loadTab]);
+
+	// Active-task badge on the rail; the tasks API 403s when the module is
+	// disabled, in which case no badge is shown.
+	useEffect(() => {
+		if (hidden || !enabledIds?.has(RAIL_META.tasks.appId)) return;
+		let cancelled = false;
+		void authFetch("/api/workspace/tasks", { redirectOnUnauthorized: false })
+			.then(async (res) => {
+				if (cancelled) return;
+				if (!res.ok) {
+					setActiveTaskCount(null);
+					return;
+				}
+				const list = ((await res.json()) as { tasks?: WorkspaceTask[] }).tasks ?? [];
+				if (!cancelled) setActiveTaskCount(list.filter((task) => !task.completed).length);
+			})
+			.catch(() => undefined);
+		return () => {
+			cancelled = true;
+		};
+	}, [enabledIds, hidden, pathname]);
 
 	if (hidden) return null;
 
@@ -220,6 +248,33 @@ export function WorkspaceSidePanel() {
 		await loadTab("tasks");
 	}
 
+	const inDocsEditor = /^\/docs\/.+/.test(pathname);
+
+	function insertNoteIntoDoc(note: KeepNote) {
+		// Keep module gate: this panel only lists Keep when the module is on.
+		// Event name mirrors INSERT_KEEP_NOTE_EVENT in docs-editor.tsx (not
+		// imported, to keep TipTap out of the panel bundle).
+		window.dispatchEvent(new CustomEvent("ep:insert-keep-note", { detail: { title: note.title, content: note.content } }));
+		setTab(null);
+	}
+
+	function taskBadge(id: RailAppId) {
+		if (id !== "tasks" || !activeTaskCount) return null;
+		return (
+			<span
+				aria-hidden="true"
+				className="absolute -right-0.5 -top-0.5 grid h-4 min-w-4 place-items-center rounded-full bg-blue-600 px-1 text-[9px] font-bold leading-none text-white ring-2 ring-canvas dark:bg-blue-500"
+			>
+				{activeTaskCount > 99 ? "99+" : activeTaskCount}
+			</span>
+		);
+	}
+
+	function railAriaLabel(id: RailAppId) {
+		const base = t("workspace.panel.toggle", { app: RAIL_META[id].label });
+		return id === "tasks" && activeTaskCount ? `${base} · ${t("workspace.panel.activeTasks", { count: activeTaskCount })}` : base;
+	}
+
 	return (
 		<>
 			{/* Desktop & mobile show-panel tab when hidden */}
@@ -227,23 +282,23 @@ export function WorkspaceSidePanel() {
 				<button
 					type="button"
 					onClick={() => toggleRailHidden(false)}
-					title="Show side panel"
-					aria-label="Show side panel"
+					title={t("workspace.panel.show")}
+					aria-label={t("workspace.panel.show")}
 					className={`fixed right-0 z-20 flex h-10 w-6 items-center justify-center rounded-l-full border border-r-0 border-[var(--ep-border-subtle)] bg-surface/95 text-fg-muted shadow-md transition-all hover:w-8 hover:text-fg ${hasBottomActionBar ? "bottom-20 lg:bottom-4" : "bottom-4"}`}
 				>
 					<ChevronLeft size={15} />
 				</button>
 			) : (
 				<aside
-					aria-label="Workspace companion panel"
+					aria-label={t("workspace.panel.companion")}
 					className="fixed right-0 top-0 bottom-0 z-20 hidden w-12 flex-col items-center justify-between border-l border-[var(--ep-border-subtle)] bg-canvas/95 py-3 backdrop-blur-xs lg:flex"
 				>
 					<div className="flex flex-col items-center gap-2 pt-14">
 						<button
 							type="button"
 							onClick={() => window.dispatchEvent(new KeyboardEvent("keydown", { key: "k", ctrlKey: true, bubbles: true }))}
-							title="Search Workspace (Ctrl+K)"
-							aria-label="Search Workspace"
+							title={t("workspace.panel.searchShortcut")}
+							aria-label={t("workspace.panel.search")}
 							className="flex h-9 w-9 items-center justify-center rounded-full text-fg-muted transition-[transform,background-color,color] duration-150 ease-[var(--ep-ease-out)] hover:bg-surface-muted hover:text-fg active:scale-[0.95]"
 						>
 							<Search size={16} />
@@ -260,13 +315,14 @@ export function WorkspaceSidePanel() {
 										setTab((cur) => (cur === id ? null : id));
 									}}
 									title={meta.label}
-									aria-label={`Toggle ${meta.label} side panel`}
+									aria-label={railAriaLabel(id)}
 									aria-pressed={tab === id}
-									className={`flex h-9 w-9 items-center justify-center rounded-full transition-[transform,background-color,box-shadow] duration-150 ease-[var(--ep-ease-out)] active:scale-[0.95] ${
+									className={`relative flex h-9 w-9 items-center justify-center rounded-full transition-[transform,background-color,box-shadow] duration-150 ease-[var(--ep-ease-out)] active:scale-[0.95] ${
 										tab === id ? meta.activeRing : "hover:bg-surface-muted"
 									}`}
 								>
 									<img src={meta.icon} alt={meta.label} className="h-5 w-5" />
+									{taskBadge(id)}
 								</button>
 							);
 						})}
@@ -280,8 +336,8 @@ export function WorkspaceSidePanel() {
 										setTab(null);
 										setCustomizing((v) => !v);
 									}}
-									title="Customize side panel"
-									aria-label="Customize side panel"
+									title={t("workspace.panel.customize")}
+									aria-label={t("workspace.panel.customize")}
 									aria-expanded={customizing}
 									className={`flex h-9 w-9 items-center justify-center rounded-full text-fg-muted transition-[transform,background-color,color] duration-150 ease-[var(--ep-ease-out)] hover:bg-surface-muted hover:text-fg active:scale-[0.95] ${
 										customizing ? "bg-surface-muted text-fg" : ""
@@ -296,8 +352,8 @@ export function WorkspaceSidePanel() {
 					<button
 						type="button"
 						onClick={() => toggleRailHidden(true)}
-						title="Hide side panel"
-						aria-label="Hide side panel"
+						title={t("workspace.panel.hide")}
+						aria-label={t("workspace.panel.hide")}
 						className="flex h-9 w-9 items-center justify-center rounded-full text-fg-muted transition-colors hover:bg-surface-muted hover:text-fg"
 					>
 						<ChevronRight size={16} />
@@ -308,7 +364,7 @@ export function WorkspaceSidePanel() {
 			{/* Mobile / tablet floating companion pill (z-20, under all popups; lifts above bottom input bars on /chat, /meet, /compose) */}
 			{!railHidden && shownRailApps.length > 0 && (
 				<div
-					aria-label="Workspace companion panel mobile"
+					aria-label={t("workspace.panel.companionMobile")}
 					className={`fixed right-3 z-20 flex items-center gap-1 rounded-full border border-[var(--ep-border-subtle)] bg-surface/95 px-2 py-1.5 shadow-lg backdrop-blur-xs lg:hidden ${hasBottomActionBar ? "bottom-20" : "bottom-4"}`}
 				>
 					{shownRailApps.map((id) => {
@@ -318,20 +374,21 @@ export function WorkspaceSidePanel() {
 								key={id}
 								type="button"
 								onClick={() => setTab((cur) => (cur === id ? null : id))}
-								aria-label={`Toggle ${meta.label} side panel`}
+								aria-label={railAriaLabel(id)}
 								aria-pressed={tab === id}
-								className={`flex h-9 w-9 items-center justify-center rounded-full transition-colors ${
+								className={`relative flex h-9 w-9 items-center justify-center rounded-full transition-colors ${
 									tab === id ? meta.activeRing : "hover:bg-surface-muted"
 								}`}
 							>
 								<img src={meta.icon} alt={meta.label} className="h-5 w-5" />
+								{taskBadge(id)}
 							</button>
 						);
 					})}
 					<button
 						type="button"
 						onClick={() => toggleRailHidden(true)}
-						aria-label="Hide side panel"
+						aria-label={t("workspace.panel.hide")}
 						className="flex h-8 w-8 items-center justify-center rounded-full text-fg-muted hover:bg-surface-muted"
 					>
 						<ChevronRight size={15} />
@@ -342,15 +399,15 @@ export function WorkspaceSidePanel() {
 			{/* Customize side panel popover (z-30, under dialogs/dropdowns) */}
 			{customizing && !railHidden && (
 				<section
-					aria-label="Customize side panel"
+					aria-label={t("workspace.panel.customize")}
 					className="ep-popover-in fixed right-14 top-28 z-30 w-64 rounded-2xl border border-[var(--ep-border-strong)] bg-surface p-4 shadow-xl"
 				>
 					<div className="mb-3 flex items-center justify-between">
-						<h3 className="text-xs font-semibold uppercase tracking-wide text-fg-muted">Side panel apps</h3>
+						<h3 className="text-xs font-semibold uppercase tracking-wide text-fg-muted">{t("workspace.panel.apps")}</h3>
 						<button
 							type="button"
 							onClick={() => setCustomizing(false)}
-							aria-label="Close customization"
+							aria-label={t("workspace.panel.closeCustomize")}
 							className="rounded-full p-1 text-fg-muted hover:bg-surface-muted hover:text-fg"
 						>
 							<X size={14} />
@@ -376,7 +433,7 @@ export function WorkspaceSidePanel() {
 											type="button"
 											disabled={idx === 0}
 											onClick={() => moveApp(id, -1)}
-											aria-label={`Move ${meta.label} up`}
+											aria-label={t("workspace.panel.moveUp", { app: meta.label })}
 											className="rounded p-1 text-fg-muted hover:bg-surface-strong disabled:opacity-30"
 										>
 											<ArrowUp size={12} />
@@ -385,7 +442,7 @@ export function WorkspaceSidePanel() {
 											type="button"
 											disabled={idx === adminEnabledRailApps.length - 1}
 											onClick={() => moveApp(id, 1)}
-											aria-label={`Move ${meta.label} down`}
+											aria-label={t("workspace.panel.moveDown", { app: meta.label })}
 											className="rounded p-1 text-fg-muted hover:bg-surface-strong disabled:opacity-30"
 										>
 											<ArrowDown size={12} />
@@ -412,12 +469,12 @@ export function WorkspaceSidePanel() {
 								onClick={() => setTab(null)}
 								className="text-xs font-medium text-blue-600 hover:underline"
 							>
-								Open
+								{t("drive.open")}
 							</Link>
 							<button
 								type="button"
 								onClick={() => setTab(null)}
-								aria-label="Close side panel"
+								aria-label={t("workspace.panel.close")}
 								className="rounded-full p-1 text-fg-muted hover:bg-surface-muted hover:text-fg"
 							>
 								<X size={15} />
@@ -432,7 +489,7 @@ export function WorkspaceSidePanel() {
 									<input
 										value={noteTitle}
 										onChange={(e) => setNoteTitle(e.target.value)}
-										placeholder="Title"
+										placeholder={t("tasks.titleLabel")}
 										className="w-full bg-transparent text-xs font-semibold text-fg outline-none placeholder:text-fg-muted"
 									/>
 									<textarea
@@ -445,7 +502,7 @@ export function WorkspaceSidePanel() {
 												void addNote(e as unknown as React.FormEvent);
 											}
 										}}
-										placeholder="Take a note…"
+										placeholder={t("keep.takeNote")}
 										className="w-full resize-none bg-transparent text-xs text-fg-body outline-none placeholder:text-fg-muted"
 									/>
 									<div className="flex justify-end">
@@ -453,24 +510,33 @@ export function WorkspaceSidePanel() {
 											type="submit"
 											className="inline-flex items-center gap-1 whitespace-nowrap rounded-full bg-amber-500 px-3 py-1 text-[11px] font-semibold text-white transition-[transform,background-color] duration-150 ease-[var(--ep-ease-out)] hover:bg-amber-600 active:scale-[0.97]"
 										>
-											<Plus size={12} /> Add note
+											<Plus size={12} /> {t("keep.addNote")}
 										</button>
 									</div>
 								</form>
 								{loading ? (
-									<p className="text-xs text-fg-muted">Loading notes…</p>
+									<p className="text-xs text-fg-muted">{t("keep.loadingNotes")}</p>
 								) : notes.length === 0 ? (
-									<p className="text-xs text-fg-muted">No notes yet.</p>
+									<p className="text-xs text-fg-muted">{t("keep.emptyNotes")}</p>
 								) : (
 									notes.map((n) => (
 										<div key={n.id} className="group rounded-xl border border-line bg-surface p-3 shadow-2xs">
 											<div className="flex items-start justify-between gap-2">
-												<p className="text-xs font-semibold text-fg">{n.title || "Untitled"}</p>
-												<button type="button" onClick={() => void deleteNote(n.id)} aria-label="Delete note" className="text-fg-subtle hover:text-red-600">
+												<p className="text-xs font-semibold text-fg">{n.title || t("keep.untitled")}</p>
+												<button type="button" onClick={() => void deleteNote(n.id)} aria-label={t("keep.deleteNote")} className="text-fg-subtle hover:text-red-600">
 													<Trash2 size={13} />
 												</button>
 											</div>
 											{n.content && <p className="mt-1 whitespace-pre-wrap text-xs text-fg-secondary">{n.content}</p>}
+											{inDocsEditor && (
+												<button
+													type="button"
+													onClick={() => insertNoteIntoDoc(n)}
+													className="mt-2 whitespace-nowrap rounded-full border border-amber-300 px-2.5 py-1 text-[11px] font-medium text-amber-700 transition-colors hover:bg-amber-50 dark:border-amber-800 dark:text-amber-300 dark:hover:bg-amber-950/40"
+												>
+													{t("workspace.panel.insertIntoDoc")}
+												</button>
+											)}
 										</div>
 									))
 								)}
@@ -483,7 +549,7 @@ export function WorkspaceSidePanel() {
 									<input
 										value={taskTitle}
 										onChange={(e) => setTaskTitle(e.target.value)}
-										placeholder="Add a task…"
+										placeholder={t("workspace.panel.addTaskPlaceholder")}
 										className="w-full bg-transparent text-xs font-medium text-fg outline-none placeholder:text-fg-muted"
 									/>
 									<div className="flex items-center justify-between gap-2">
@@ -495,36 +561,36 @@ export function WorkspaceSidePanel() {
 										/>
 										<label className="flex items-center gap-1 text-[11px] text-fg-muted">
 											<input type="checkbox" checked={linkCurrentPage} onChange={(e) => setLinkCurrentPage(e.target.checked)} />
-											Link page
+											{t("workspace.panel.linkPage")}
 										</label>
 										<button
 											type="submit"
 											className="whitespace-nowrap rounded-full bg-blue-600 px-3 py-1 text-[11px] font-semibold text-white transition-[transform,background-color] duration-150 ease-[var(--ep-ease-out)] hover:bg-blue-700 active:scale-[0.97]"
 										>
-											Add
+											{t("tasks.add")}
 										</button>
 									</div>
 								</form>
 								{loading ? (
-									<p className="text-xs text-fg-muted">Loading tasks…</p>
+									<p className="text-xs text-fg-muted">{t("workspace.panel.loadingTasks")}</p>
 								) : tasks.length === 0 ? (
-									<p className="text-xs text-fg-muted">All caught up!</p>
+									<p className="text-xs text-fg-muted">{t("workspace.panel.allCaughtUp")}</p>
 								) : (
-									tasks.map((t) => (
-										<div key={t.id} className="flex items-start gap-2 rounded-lg px-2 py-1.5 hover:bg-surface-muted">
-											<input type="checkbox" checked={t.completed} onChange={() => void toggleTask(t)} className="mt-0.5 rounded-full" />
+									tasks.map((task) => (
+										<div key={task.id} className="flex items-start gap-2 rounded-lg px-2 py-1.5 hover:bg-surface-muted">
+											<input type="checkbox" checked={task.completed} onChange={() => void toggleTask(task)} className="mt-0.5 rounded-full" />
 											<div className="min-w-0 flex-1">
-												<p className={`text-xs ${t.completed ? "text-fg-muted line-through" : "text-fg"}`}>{t.title}</p>
+												<p className={`text-xs ${task.completed ? "text-fg-muted line-through" : "text-fg"}`}>{task.title}</p>
 												<div className="mt-0.5 flex flex-wrap items-center gap-2">
-													{t.dueDate && <span className="text-[10px] text-fg-muted">{t.dueDate}</span>}
-													{t.sourceUrl && (
-														<Link href={t.sourceUrl} className="text-[10px] font-medium text-blue-600 hover:underline">
-															Open linked item
+													{task.dueDate && <span className="text-[10px] text-fg-muted">{new Date(`${task.dueDate}T00:00:00`).toLocaleDateString(locale)}</span>}
+													{task.sourceUrl && (
+														<Link href={task.sourceUrl} className="text-[10px] font-medium text-blue-600 hover:underline">
+															{t("workspace.panel.openLinked")}
 														</Link>
 													)}
 												</div>
 											</div>
-											<button type="button" onClick={() => void deleteTask(t.id)} aria-label="Delete task" className="text-fg-subtle hover:text-red-600">
+											<button type="button" onClick={() => void deleteTask(task.id)} aria-label={t("workspace.panel.deleteTask")} className="text-fg-subtle hover:text-red-600">
 												<Trash2 size={13} />
 											</button>
 										</div>
@@ -535,17 +601,17 @@ export function WorkspaceSidePanel() {
 
 						{tab === "calendar" && (
 							<div className="space-y-2">
-								<p className="text-[11px] font-semibold uppercase tracking-wide text-fg-muted">Next 7 days</p>
+								<p className="text-[11px] font-semibold uppercase tracking-wide text-fg-muted">{t("workspace.panel.next7Days")}</p>
 								{loading ? (
-									<p className="text-xs text-fg-muted">Loading events…</p>
+									<p className="text-xs text-fg-muted">{t("workspace.panel.loadingEvents")}</p>
 								) : events.length === 0 ? (
-									<p className="text-xs text-fg-muted">No upcoming events in the next 7 days.</p>
+									<p className="text-xs text-fg-muted">{t("workspace.panel.noEvents")}</p>
 								) : (
 									events.map((ev) => (
 										<Link key={ev.id} href="/calendar" className="block rounded-xl border border-line p-2.5 hover:bg-surface-muted">
 											<p className="text-xs font-semibold text-fg">{ev.title}</p>
 											<p className="mt-0.5 text-[11px] text-fg-muted">
-												{new Date(ev.startsAt).toLocaleString([], { weekday: "short", month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" })}
+												{new Date(ev.startsAt).toLocaleString(locale, { weekday: "short", month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" })}
 											</p>
 											{ev.location && <p className="mt-0.5 truncate text-[11px] text-fg-subtle">{ev.location}</p>}
 										</Link>
@@ -559,13 +625,13 @@ export function WorkspaceSidePanel() {
 								<input
 									value={contactQuery}
 									onChange={(e) => setContactQuery(e.target.value)}
-									placeholder="Search contacts & directory…"
+									placeholder={t("workspace.panel.searchContacts")}
 									className="w-full rounded-lg border border-line bg-surface-subtle px-2.5 py-1.5 text-xs text-fg outline-none focus:border-blue-500"
 								/>
 								{loading ? (
-									<p className="text-xs text-fg-muted">Loading contacts…</p>
+									<p className="text-xs text-fg-muted">{t("workspace.panel.loadingContacts")}</p>
 								) : contacts.length === 0 ? (
-									<p className="text-xs text-fg-muted">No contacts found.</p>
+									<p className="text-xs text-fg-muted">{t("workspace.panel.noContacts")}</p>
 								) : (
 									contacts.map((c) => (
 										<div key={`${c.kind}-${c.id}`} className="rounded-xl border border-line p-2.5">

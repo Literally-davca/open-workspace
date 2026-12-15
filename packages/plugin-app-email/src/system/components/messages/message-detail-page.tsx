@@ -28,6 +28,7 @@ import { ConversationNotes } from "./conversation-notes";
 import { ConversationNotesProvider } from "./conversation-notes-context";
 import { MessageDetailNavigation } from "./message-detail-navigation";
 import { MessageReadingHeaderButton } from "./message-reading-header-button";
+import { ThreadQuickActions } from "./thread-quick-actions";
 import { ScheduledSendBanner } from "./scheduled-send-banner";
 import { formatScheduledSendTime } from "@mailflare/plugin-sdk/host/components/messages/scheduled-send-utils";
 import { QuotedEmailToggle } from "./quoted-email-toggle";
@@ -75,6 +76,7 @@ export default function MessageDetailPage() {
 
 function MessageDetailContent({ messageId }: { messageId: string }) {
   const { t } = useLanguage();
+  const pathname = usePathname();
   const { selectedMailbox, mailboxes: mailboxOptions } = useSelectedMailbox();
   const [data, setData] = useState<MessageDetailResponse | null>(
     () => getCachedMessageDetailForDisplay(messageId) ?? null,
@@ -359,6 +361,15 @@ function MessageDetailContent({ messageId }: { messageId: string }) {
         <span className="align-middle">{message.subject ?? t("list.noSubject")}</span>
         <ConversationLabels messageId={message.id} className="ml-2 align-middle" />
       </h1>
+      <ThreadQuickActions
+        messageId={message.id}
+        subject={message.subject ?? ""}
+        sourceUrl={pathname}
+        fromLabel={fromAddress ? `${fromName} <${fromAddress}>` : fromName}
+        toLabel={message.toAddr}
+        dateLabel={messageDate(true)}
+        bodyText={body?.textBody ?? bodyDisplay.latestContent}
+      />
       <MessageInviteCard key={message.id} messageId={message.id} hasCalendarAttachment={!!findInviteAttachment(attachments)} className={clsx("sm:ml-[var(--reader-indent,30px)] mx-4 mb-3 sm:mr-6")} />
       <ConversationNotes
         className={clsx("sm:pl-[var(--reader-indent,30px)] px-4 sm:pr-6")}

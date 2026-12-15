@@ -10,8 +10,10 @@ import { canEditDrive, driveObjectKey } from "@/lib/drive/utils";
 import { encryptDriveBytes, getDriveEncryptionPolicy, shouldEncryptDriveForUser } from "@/lib/drive/encryption";
 import { readJsonBody } from "@/lib/http/request";
 import { newId } from "@/lib/ids";
+import { getRequestLocale } from "@/lib/i18n/server";
 import {
 	BUILTIN_TEMPLATES,
+	localizeBuiltinTemplate,
 	classifyDriveFile,
 	createMinimalPptxBytes,
 	defaultBlankContent,
@@ -37,7 +39,10 @@ export async function GET(request: Request) {
 		return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 	}
 
-	const kindParam = new URL(request.url).searchParams.get("kind") as WorkspaceFileKind | null;
+	const searchParams = new URL(request.url).searchParams;
+	const kindParam = searchParams.get("kind") as WorkspaceFileKind | null;
+	const limitParam = Number(searchParams.get("limit"));
+	const limit = Number.isFinite(limitParam) && limitParam > 0 ? Math.min(Math.floor(limitParam), 50) : 50;
 	const db = getDb(env);
 
 	const sharedRows = await db
@@ -66,7 +71,20 @@ export async function GET(request: Request) {
 		.orderBy(desc(driveItems.updatedAt))
 		.limit(120);
 
-	const files = rows
+	// Starred state lives in ep_drive_stars (see /api/drive/starred); the table is
+	// created lazily there, so it may not exist yet on a fresh install.
+	let starredIds = new Set<string>();
+	try {
+		const { results } = await env.DB
+			.prepare(`SELECT item_id FROM ep_drive_stars WHERE user_id = ?`)
+			.bind(user.id)
+			.all<{ item_id: string }>();
+		starredIds = new Set((results ?? []).map((r) => r.item_id));
+	} catch {
+		starredIds = new Set();
+	}
+
+	const matched = rows
 		.map((item) => {
 			const kind = classifyDriveFile(item.name, item.contentType);
 			if (!kind) return null;
@@ -78,14 +96,17 @@ export async function GET(request: Request) {
 				contentType: item.contentType,
 				size: item.size,
 				parentId: item.parentId,
+				starred: starredIds.has(item.id),
 				url: workspaceFileUrl(kind, item.id),
 				updatedAt: item.updatedAt.toISOString(),
 			};
 		})
-		.filter((v): v is NonNullable<typeof v> => v !== null)
-		.slice(0, 50);
+		.filter((v): v is NonNullable<typeof v> => v !== null);
+	const files = matched.slice(0, limit);
+	// The row scan itself is capped, so report truncation honestly instead of a total.
+	const hasMore = matched.length > files.length || rows.length >= 120;
 
-	return NextResponse.json({ files }, { headers: { "Cache-Control": "no-store" } });
+	return NextResponse.json({ files, limit, hasMore }, { headers: { "Cache-Control": "no-store" } });
 }
 
 export async function POST(request: Request) {
@@ -126,7 +147,8 @@ export async function POST(request: Request) {
 	let resolvedName = parsed.data.name || defaultFileName(kind);
 
 	if (parsed.data.templateId) {
-		const builtin = BUILTIN_TEMPLATES.find((t) => t.id === parsed.data.templateId && t.kind === kind);
+		const found = BUILTIN_TEMPLATES.find((t) => t.id === parsed.data.templateId && t.kind === kind);
+		const builtin = found ? localizeBuiltinTemplate(found, await getRequestLocale()) : undefined;
 		if (builtin) {
 			content = builtin.content;
 			if (!parsed.data.name) {

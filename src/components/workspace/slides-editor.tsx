@@ -3,10 +3,12 @@
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ArrowDown, ArrowUp, ChevronLeft, ChevronRight, Copy, Image as ImageIcon, Plus, Trash2, X } from "@/components/icons";
+import { useLanguage } from "@/components/language-provider";
 import { TextStateSwap } from "@/components/ui/micro-interactions";
 import { WorkspaceEditorHeader, type EditorMenuGroup } from "@/components/workspace/editor-header";
 import { WORKSPACE_APP_ICONS } from "@/lib/apps/workspace-icons";
 import { authFetch } from "@/lib/auth/client";
+import type { TranslationKey } from "@/lib/i18n/types";
 import type { SlideBg, SlideItem } from "@/lib/workspace/files";
 
 type SlideMeta = {
@@ -19,44 +21,44 @@ type SlideMeta = {
 
 type SaveStatus = "loading" | "saved" | "unsaved" | "saving" | "error";
 
-const SLIDE_THEMES: Record<SlideBg, { label: string; canvas: string; title: string; body: string; swatch: string }> = {
+const SLIDE_THEMES: Record<SlideBg, { labelKey: TranslationKey; canvas: string; title: string; body: string; swatch: string }> = {
 	dark: {
-		label: "Slate Dark",
+		labelKey: "slides.theme.slateDark",
 		canvas: "bg-[#1a1c20] text-[#f1f3f4]",
 		title: "text-white placeholder:text-neutral-500",
 		body: "text-neutral-200 placeholder:text-neutral-500",
 		swatch: "#1a1c20",
 	},
 	light: {
-		label: "Paper Light",
+		labelKey: "slides.theme.paperLight",
 		canvas: "bg-white text-neutral-900",
 		title: "text-neutral-900 placeholder:text-neutral-400",
 		body: "text-neutral-700 placeholder:text-neutral-400",
 		swatch: "#ffffff",
 	},
 	blue: {
-		label: "Cobalt",
+		labelKey: "slides.theme.cobalt",
 		canvas: "bg-gradient-to-br from-[#0f2547] to-[#1d4ed8] text-white",
 		title: "text-white placeholder:text-blue-200/70",
 		body: "text-blue-50 placeholder:text-blue-200/70",
 		swatch: "#1d4ed8",
 	},
 	emerald: {
-		label: "Forest",
+		labelKey: "slides.theme.forest",
 		canvas: "bg-gradient-to-br from-[#063829] to-[#047857] text-white",
 		title: "text-white placeholder:text-emerald-200/70",
 		body: "text-emerald-50 placeholder:text-emerald-200/70",
 		swatch: "#047857",
 	},
 	amber: {
-		label: "Warm Amber",
+		labelKey: "slides.theme.warmAmber",
 		canvas: "bg-gradient-to-br from-[#451a03] to-[#b45309] text-white",
 		title: "text-white placeholder:text-amber-200/70",
 		body: "text-amber-50 placeholder:text-amber-200/70",
 		swatch: "#b45309",
 	},
 	violet: {
-		label: "Royal Violet",
+		labelKey: "slides.theme.royalViolet",
 		canvas: "bg-gradient-to-br from-[#2e1065] to-[#6d28d9] text-white",
 		title: "text-white placeholder:text-violet-200/70",
 		body: "text-violet-50 placeholder:text-violet-200/70",
@@ -64,10 +66,10 @@ const SLIDE_THEMES: Record<SlideBg, { label: string; canvas: string; title: stri
 	},
 };
 
-function newSlide(index: number, bg: SlideBg = "dark"): SlideItem {
+function newSlide(title: string, bg: SlideBg = "dark"): SlideItem {
 	return {
 		id: `slide-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
-		title: `Slide ${index}`,
+		title,
 		body: "",
 		notes: "",
 		bg,
@@ -75,10 +77,11 @@ function newSlide(index: number, bg: SlideBg = "dark"): SlideItem {
 }
 
 export function SlidesEditor({ fileId }: { fileId: string }) {
+	const { t } = useLanguage();
 	const [meta, setMeta] = useState<SlideMeta | null>(null);
-	const [title, setTitle] = useState("Untitled presentation");
+	const [title, setTitle] = useState(() => t("slides.untitled"));
 	const [slides, setSlides] = useState<SlideItem[]>([
-		{ id: "slide-1", title: "Untitled presentation", body: "", notes: "", bg: "dark" },
+		{ id: "slide-1", title: t("slides.untitled"), body: "", notes: "", bg: "dark" },
 	]);
 	const [activeIndex, setActiveIndex] = useState(0);
 	const [mode, setMode] = useState<"native" | "collabora">("native");
@@ -104,7 +107,7 @@ export function SlidesEditor({ fileId }: { fileId: string }) {
 				saveTimerRef.current = null;
 			}
 			const list = nextSlides ?? slidesRef.current;
-			const rawName = (nextTitle ?? titleRef.current).trim() || "Untitled presentation";
+			const rawName = (nextTitle ?? titleRef.current).trim() || t("slides.untitled");
 			const finalName = rawName.endsWith(".pptx") || rawName.includes(".") ? rawName : `${rawName}.pptx`;
 			setStatus("saving");
 			try {
@@ -113,7 +116,7 @@ export function SlidesEditor({ fileId }: { fileId: string }) {
 					headers: { "Content-Type": "application/json" },
 					body: JSON.stringify({ name: finalName, slides: list }),
 				});
-				if (!res.ok) throw new Error("Save failed");
+				if (!res.ok) throw new Error(t("workspace.saveFailed"));
 				dirtyRef.current = false;
 				setStatus("saved");
 			} catch {
@@ -121,12 +124,12 @@ export function SlidesEditor({ fileId }: { fileId: string }) {
 				setStatus("error");
 			}
 		},
-		[fileId],
+		[fileId, t],
 	);
 
 	const flushOnExit = useCallback(() => {
 		if (!canWriteRef.current || !dirtyRef.current) return;
-		const rawName = titleRef.current.trim() || "Untitled presentation";
+		const rawName = titleRef.current.trim() || t("slides.untitled");
 		const finalName = rawName.endsWith(".pptx") || rawName.includes(".") ? rawName : `${rawName}.pptx`;
 		try {
 			void fetch(`/api/workspace/files/${encodeURIComponent(fileId)}`, {
@@ -140,7 +143,7 @@ export function SlidesEditor({ fileId }: { fileId: string }) {
 		} catch {
 			// ignore unload errors
 		}
-	}, [fileId]);
+	}, [fileId, t]);
 
 	const scheduleSave = useCallback(
 		(nextSlides: SlideItem[]) => {
@@ -183,7 +186,7 @@ export function SlidesEditor({ fileId }: { fileId: string }) {
 			})
 			.catch((err) => {
 				if (active) {
-					setError(err instanceof Error ? err.message : "Failed to load presentation");
+					setError(err instanceof Error ? err.message : t("slides.errorLoad"));
 					setStatus("error");
 				}
 			});
@@ -192,7 +195,7 @@ export function SlidesEditor({ fileId }: { fileId: string }) {
 			if (saveTimerRef.current) clearTimeout(saveTimerRef.current);
 			flushOnExit();
 		};
-	}, [fileId, reloadNonce, flushOnExit]);
+	}, [fileId, reloadNonce, flushOnExit, t]);
 
 	useEffect(() => {
 		const onBeforeUnload = (e: BeforeUnloadEvent) => {
@@ -243,12 +246,12 @@ export function SlidesEditor({ fileId }: { fileId: string }) {
 	);
 
 	const addSlide = useCallback(() => {
-		const created = newSlide(slidesRef.current.length + 1, activeSlide.bg);
+		const created = newSlide(t("slides.slideNumber", { number: slidesRef.current.length + 1 }), activeSlide.bg);
 		const next = [...slidesRef.current.slice(0, activeIndex + 1), created, ...slidesRef.current.slice(activeIndex + 1)];
 		setSlides(next);
 		setActiveIndex(activeIndex + 1);
 		scheduleSave(next);
-	}, [activeIndex, activeSlide.bg, scheduleSave]);
+	}, [activeIndex, activeSlide.bg, scheduleSave, t]);
 
 	const duplicateSlide = useCallback(() => {
 		const copy: SlideItem = {
@@ -283,54 +286,62 @@ export function SlidesEditor({ fileId }: { fileId: string }) {
 		[activeIndex, scheduleSave],
 	);
 
+	const applyThemeToAll = useCallback(() => {
+		const bg = slidesRef.current[activeIndex]?.bg;
+		if (!bg) return;
+		const next = slidesRef.current.map((slide) => ({ ...slide, bg }));
+		setSlides(next);
+		scheduleSave(next);
+	}, [activeIndex, scheduleSave]);
+
 	const promptImage = useCallback(() => {
-		const url = window.prompt("Enter image URL (leave empty to remove):", activeSlide.imageUrl ?? "");
+		const url = window.prompt(t("slides.imagePrompt"), activeSlide.imageUrl ?? "");
 		if (url === null) return;
 		updateActiveSlide({ imageUrl: url.trim() || undefined });
-	}, [activeSlide.imageUrl, updateActiveSlide]);
+	}, [activeSlide.imageUrl, updateActiveSlide, t]);
 
 	const menus = useMemo<EditorMenuGroup[]>(
 		() => [
 			{
-				label: "File",
+				label: t("workspace.menu.file"),
 				items: [
-					{ label: "Save now", shortcut: "Ctrl+S", onClick: () => void persistSlides(), disabled: !meta?.canWrite || mode !== "native" },
+					{ label: t("workspace.saveNow"), shortcut: "Ctrl+S", onClick: () => void persistSlides(), disabled: !meta?.canWrite || mode !== "native" },
 					{
-						label: "Download .pptx",
+						label: t("slides.downloadPptx"),
 						dividerBefore: true,
 						onClick: () => {
 							window.open(`/api/drive/items/${encodeURIComponent(fileId)}/download`, "_blank");
 						},
 					},
-					{ label: "Print", shortcut: "Ctrl+P", onClick: () => window.print() },
+					{ label: t("workspace.print"), shortcut: "Ctrl+P", onClick: () => window.print() },
 				],
 			},
 			{
-				label: "Slide",
+				label: t("workspace.menu.slide"),
 				items: [
-					{ label: "New slide", onClick: addSlide, disabled: !meta?.canWrite || mode !== "native" },
-					{ label: "Duplicate slide", onClick: duplicateSlide, disabled: !meta?.canWrite || mode !== "native" },
-					{ label: "Move slide up", onClick: () => moveSlide(-1), disabled: !meta?.canWrite || mode !== "native" || activeIndex === 0 },
-					{ label: "Move slide down", onClick: () => moveSlide(1), disabled: !meta?.canWrite || mode !== "native" || activeIndex >= slides.length - 1 },
-					{ label: "Delete slide", dividerBefore: true, onClick: deleteSlide, disabled: !meta?.canWrite || mode !== "native" || slides.length <= 1 },
+					{ label: t("slides.newSlide"), onClick: addSlide, disabled: !meta?.canWrite || mode !== "native" },
+					{ label: t("slides.duplicateSlide"), onClick: duplicateSlide, disabled: !meta?.canWrite || mode !== "native" },
+					{ label: t("slides.moveSlideUp"), onClick: () => moveSlide(-1), disabled: !meta?.canWrite || mode !== "native" || activeIndex === 0 },
+					{ label: t("slides.moveSlideDown"), onClick: () => moveSlide(1), disabled: !meta?.canWrite || mode !== "native" || activeIndex >= slides.length - 1 },
+					{ label: t("slides.deleteSlide"), dividerBefore: true, onClick: deleteSlide, disabled: !meta?.canWrite || mode !== "native" || slides.length <= 1 },
 				],
 			},
 			{
-				label: "Insert",
+				label: t("workspace.menu.insert"),
 				items: [
-					{ label: "Image URL", onClick: promptImage, disabled: !meta?.canWrite || mode !== "native" },
+					{ label: t("slides.imageUrl"), onClick: promptImage, disabled: !meta?.canWrite || mode !== "native" },
 				],
 			},
 			{
-				label: "View",
+				label: t("workspace.menu.view"),
 				items: [
-					{ label: "Present slideshow", onClick: () => setPresenting(true) },
-					{ label: "Native editor", dividerBefore: true, onClick: () => setMode("native") },
+					{ label: t("slides.presentSlideshow"), onClick: () => setPresenting(true) },
+					{ label: t("slides.nativeEditor"), dividerBefore: true, onClick: () => setMode("native") },
 					{ label: "Collabora Online", onClick: () => setMode("collabora"), disabled: !meta?.collaboraUrl },
 				],
 			},
 		],
-		[activeIndex, addSlide, deleteSlide, duplicateSlide, fileId, meta?.canWrite, meta?.collaboraUrl, mode, moveSlide, persistSlides, promptImage, slides.length],
+		[activeIndex, addSlide, deleteSlide, duplicateSlide, fileId, meta?.canWrite, meta?.collaboraUrl, mode, moveSlide, persistSlides, promptImage, slides.length, t],
 	);
 
 	return (
@@ -338,7 +349,7 @@ export function SlidesEditor({ fileId }: { fileId: string }) {
 			<WorkspaceEditorHeader
 				fileId={fileId}
 				backHref="/slides"
-				backTitle="Back to Slides"
+				backTitle={t("slides.backToSlides")}
 				icon={WORKSPACE_APP_ICONS.slides}
 				title={title}
 				onTitleChange={setTitle}
@@ -351,7 +362,7 @@ export function SlidesEditor({ fileId }: { fileId: string }) {
 					<span aria-live="polite">
 						<TextStateSwap
 							activeKey={status}
-							states={{ loading: "Loading…", unsaved: "Unsaved changes", saving: "Saving…", saved: "Saved to Drive", error: "Error" }}
+							states={{ loading: t("workspace.status.loading"), unsaved: t("workspace.status.unsaved"), saving: t("workspace.status.saving"), saved: t("workspace.status.savedToDrive"), error: t("workspace.status.error") }}
 						/>
 					</span>
 				}
@@ -363,13 +374,13 @@ export function SlidesEditor({ fileId }: { fileId: string }) {
 								onClick={() => setMode("native")}
 								className={`rounded-full px-2.5 py-1 text-[11px] font-medium transition-colors ${mode === "native" ? "bg-surface text-fg shadow-2xs" : "text-fg-muted hover:text-fg"}`}
 							>
-								Native
+								{t("slides.native")}
 							</button>
 							<button
 								type="button"
 								disabled={!meta?.collaboraUrl}
 								onClick={() => setMode("collabora")}
-								title={meta?.collaboraUrl ? "Switch to Collabora Online" : "Collabora is not enabled"}
+								title={meta?.collaboraUrl ? t("slides.switchCollabora") : t("slides.collaboraDisabled")}
 								className={`rounded-full px-2.5 py-1 text-[11px] font-medium transition-colors disabled:opacity-40 ${mode === "collabora" ? "bg-surface text-fg shadow-2xs" : "text-fg-muted hover:text-fg"}`}
 							>
 								Collabora
@@ -386,7 +397,7 @@ export function SlidesEditor({ fileId }: { fileId: string }) {
 							onClick={() => setPresenting(true)}
 							className="whitespace-nowrap rounded-full border border-line px-3 py-1.5 text-xs font-semibold text-fg transition-colors hover:bg-surface-muted"
 						>
-							Present
+							{t("slides.present")}
 						</button>
 						{meta?.canWrite && mode === "native" && (
 							<button
@@ -394,14 +405,14 @@ export function SlidesEditor({ fileId }: { fileId: string }) {
 								onClick={() => void persistSlides()}
 								className="hidden whitespace-nowrap rounded-full bg-amber-500 px-3 py-1.5 text-xs font-semibold text-white transition-colors hover:bg-amber-600 sm:inline-flex"
 							>
-								Save
+								{t("common.save")}
 							</button>
 						)}
 						<Link
 							href="/drive"
 							className="hidden whitespace-nowrap rounded-full border border-line px-3 py-1.5 text-xs font-medium text-fg-body transition-colors hover:bg-surface-muted md:inline-flex"
 						>
-							Drive
+							{t("drive.title")}
 						</Link>
 					</>
 				}
@@ -414,14 +425,14 @@ export function SlidesEditor({ fileId }: { fileId: string }) {
 			) : mode === "collabora" && meta?.collaboraUrl ? (
 				<main className="relative min-h-0 flex-1 lg:pr-12">
 					<div className="flex items-center justify-between border-b border-line bg-surface-subtle px-4 py-1.5 text-xs text-fg-muted">
-						<span>Collabora Online (same-origin WOPI proxy)</span>
+						<span>{t("slides.collaboraProxy")}</span>
 						<div className="flex items-center gap-2">
 							<button
 								type="button"
 								onClick={() => setIframeKey((k) => k + 1)}
 								className="rounded-full border border-line px-2.5 py-0.5 text-[11px] font-medium text-fg hover:bg-surface-muted"
 							>
-								Reload Collabora
+								{t("slides.reloadCollabora")}
 							</button>
 							<a
 								href={meta.collaboraUrl}
@@ -429,7 +440,7 @@ export function SlidesEditor({ fileId }: { fileId: string }) {
 								rel="noopener noreferrer"
 								className="rounded-full border border-line px-2.5 py-0.5 text-[11px] font-medium text-fg hover:bg-surface-muted"
 							>
-								Open in new tab
+								{t("slides.openInNewTab")}
 							</a>
 						</div>
 					</div>
@@ -446,22 +457,22 @@ export function SlidesEditor({ fileId }: { fileId: string }) {
 					{/* Left slide filmstrip */}
 					<aside className="flex w-52 shrink-0 flex-col border-r border-line bg-surface-subtle">
 						<div className="flex items-center justify-between border-b border-line px-3 py-2">
-							<span className="text-xs font-semibold text-fg-muted">Slides ({slides.length})</span>
+							<span className="text-xs font-semibold text-fg-muted">{t("slides.slidesCount", { count: slides.length })}</span>
 							{meta?.canWrite && (
 								<button
 									type="button"
 									onClick={addSlide}
-									title="New slide"
+									title={t("slides.newSlide")}
 									className="inline-flex items-center gap-1 rounded-full bg-amber-500 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-amber-600"
 								>
 									<Plus size={12} />
-									New
+									{t("slides.new")}
 								</button>
 							)}
 						</div>
 						<div className="flex-1 space-y-2.5 overflow-y-auto p-3">
 							{slides.map((s, idx) => {
-								const t = SLIDE_THEMES[s.bg] ?? SLIDE_THEMES.dark;
+								const slideTheme = SLIDE_THEMES[s.bg] ?? SLIDE_THEMES.dark;
 								const selected = idx === activeIndex;
 								return (
 									<button
@@ -471,8 +482,8 @@ export function SlidesEditor({ fileId }: { fileId: string }) {
 										className={`group flex w-full items-start gap-2 rounded-xl p-1.5 text-left transition-colors ${selected ? "bg-amber-500/15 ring-2 ring-amber-500" : "hover:bg-surface-muted"}`}
 									>
 										<span className="w-4 shrink-0 pt-0.5 text-right text-[11px] font-medium text-fg-muted">{idx + 1}</span>
-										<div className={`aspect-video flex-1 overflow-hidden rounded-lg border border-line p-2 shadow-2xs ${t.canvas}`}>
-											<p className="truncate text-[10px] font-semibold">{s.title || "Untitled slide"}</p>
+										<div className={`aspect-video flex-1 overflow-hidden rounded-lg border border-line p-2 shadow-2xs ${slideTheme.canvas}`}>
+											<p className="truncate text-[10px] font-semibold">{s.title || t("slides.untitledSlide")}</p>
 											<p className="mt-0.5 line-clamp-2 whitespace-pre-wrap text-[8px] opacity-80">{s.body}</p>
 										</div>
 									</button>
@@ -487,37 +498,45 @@ export function SlidesEditor({ fileId }: { fileId: string }) {
 						{meta?.canWrite && (
 							<div className="flex flex-wrap items-center gap-2 border-b border-line bg-surface px-4 py-2 text-xs">
 								<button type="button" onClick={addSlide} className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-fg-body hover:bg-surface-muted">
-									<Plus size={14} /> Add slide
+									<Plus size={14} /> {t("slides.addSlide")}
 								</button>
 								<button type="button" onClick={duplicateSlide} className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-fg-body hover:bg-surface-muted">
-									<Copy size={13} /> Duplicate
+									<Copy size={13} /> {t("slides.duplicate")}
 								</button>
-								<button type="button" onClick={() => moveSlide(-1)} disabled={activeIndex === 0} className="rounded-lg p-1 text-fg-body hover:bg-surface-muted disabled:opacity-35" title="Move up">
+								<button type="button" onClick={() => moveSlide(-1)} disabled={activeIndex === 0} className="rounded-lg p-1 text-fg-body hover:bg-surface-muted disabled:opacity-35" title={t("forms.moveUp")}>
 									<ArrowUp size={14} />
 								</button>
-								<button type="button" onClick={() => moveSlide(1)} disabled={activeIndex >= slides.length - 1} className="rounded-lg p-1 text-fg-body hover:bg-surface-muted disabled:opacity-35" title="Move down">
+								<button type="button" onClick={() => moveSlide(1)} disabled={activeIndex >= slides.length - 1} className="rounded-lg p-1 text-fg-body hover:bg-surface-muted disabled:opacity-35" title={t("forms.moveDown")}>
 									<ArrowDown size={14} />
 								</button>
 								<button type="button" onClick={deleteSlide} disabled={slides.length <= 1} className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-red-600 hover:bg-red-500/10 disabled:opacity-35">
-									<Trash2 size={13} /> Delete
+									<Trash2 size={13} /> {t("common.delete")}
 								</button>
 								<span className="mx-1 h-4 w-px bg-line" />
 								<button type="button" onClick={promptImage} className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-fg-body hover:bg-surface-muted">
-									<ImageIcon size={14} /> {activeSlide.imageUrl ? "Change image" : "Add image"}
+									<ImageIcon size={14} /> {activeSlide.imageUrl ? t("slides.changeImage") : t("slides.addImage")}
 								</button>
 								<span className="mx-1 h-4 w-px bg-line" />
 								<div className="flex items-center gap-1.5">
-									<span className="text-[11px] text-fg-muted">Theme:</span>
+									<span className="text-[11px] text-fg-muted">{t("forms.theme")}</span>
 									{(Object.keys(SLIDE_THEMES) as SlideBg[]).map((bgKey) => (
 										<button
 											key={bgKey}
 											type="button"
-											title={SLIDE_THEMES[bgKey].label}
+											title={t(SLIDE_THEMES[bgKey].labelKey)}
 											onClick={() => updateActiveSlide({ bg: bgKey })}
 											className={`h-5 w-5 rounded-full border border-line transition-transform hover:scale-110 ${activeSlide.bg === bgKey ? "ring-2 ring-amber-500 ring-offset-1" : ""}`}
 											style={{ backgroundColor: SLIDE_THEMES[bgKey].swatch }}
 										/>
 									))}
+									<button
+										type="button"
+										onClick={applyThemeToAll}
+										disabled={slides.length <= 1}
+										className="ml-1 whitespace-nowrap rounded-lg px-2 py-1 text-fg-body hover:bg-surface-muted disabled:opacity-35"
+									>
+										{t("slides.applyThemeToAll")}
+									</button>
 								</div>
 							</div>
 						)}
@@ -529,7 +548,7 @@ export function SlidesEditor({ fileId }: { fileId: string }) {
 									value={activeSlide.title}
 									onChange={(e) => updateActiveSlide({ title: e.target.value })}
 									disabled={!meta?.canWrite}
-									placeholder="Click to add slide title…"
+									placeholder={t("slides.titlePlaceholder")}
 									className={`w-full bg-transparent text-2xl font-bold tracking-tight outline-none sm:text-4xl ${theme.title}`}
 								/>
 								<div className="mt-6 flex min-h-0 flex-1 gap-6">
@@ -537,7 +556,7 @@ export function SlidesEditor({ fileId }: { fileId: string }) {
 										value={activeSlide.body}
 										onChange={(e) => updateActiveSlide({ body: e.target.value })}
 										disabled={!meta?.canWrite}
-										placeholder="Click to add subtitle or bullet points (one per line)…"
+										placeholder={t("slides.bodyPlaceholder")}
 										className={`h-full min-h-0 flex-1 resize-none bg-transparent text-base leading-relaxed outline-none sm:text-xl ${theme.body}`}
 									/>
 									{activeSlide.imageUrl && (
@@ -560,7 +579,7 @@ export function SlidesEditor({ fileId }: { fileId: string }) {
 								value={activeSlide.notes}
 								onChange={(e) => updateActiveSlide({ notes: e.target.value })}
 								disabled={!meta?.canWrite}
-								placeholder="Click to add speaker notes…"
+								placeholder={t("slides.notesPlaceholder")}
 								className="w-full resize-none bg-transparent text-xs text-fg placeholder:text-fg-muted outline-none"
 							/>
 						</div>
@@ -589,7 +608,7 @@ export function SlidesEditor({ fileId }: { fileId: string }) {
 						</div>
 					</div>
 					<div className="flex items-center justify-between border-t border-white/10 bg-neutral-950 px-6 py-3 text-xs">
-						<span className="text-neutral-400">Use ← / → or Space to navigate · Esc to exit</span>
+						<span className="text-neutral-400">{t("slides.presentHint")}</span>
 						<div className="flex items-center gap-2">
 							<button
 								type="button"
@@ -597,7 +616,7 @@ export function SlidesEditor({ fileId }: { fileId: string }) {
 								disabled={activeIndex === 0}
 								className="inline-flex items-center gap-1 rounded-full border border-white/20 px-3 py-1 hover:bg-white/10 disabled:opacity-40"
 							>
-								<ChevronLeft size={14} /> Prev
+								<ChevronLeft size={14} /> {t("slides.prev")}
 							</button>
 							<span className="px-2 font-mono">{activeIndex + 1} / {slides.length}</span>
 							<button
@@ -606,14 +625,14 @@ export function SlidesEditor({ fileId }: { fileId: string }) {
 								disabled={activeIndex >= slides.length - 1}
 								className="inline-flex items-center gap-1 rounded-full border border-white/20 px-3 py-1 hover:bg-white/10 disabled:opacity-40"
 							>
-								Next <ChevronRight size={14} />
+								{t("slides.next")} <ChevronRight size={14} />
 							</button>
 							<button
 								type="button"
 								onClick={() => setPresenting(false)}
 								className="ml-2 inline-flex items-center gap-1 rounded-full bg-white/15 px-3 py-1 font-medium hover:bg-white/25"
 							>
-								<X size={14} /> Exit
+								<X size={14} /> {t("slides.exit")}
 							</button>
 						</div>
 					</div>

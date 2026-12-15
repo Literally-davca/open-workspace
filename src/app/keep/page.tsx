@@ -3,7 +3,9 @@
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Archive, Bell, CheckSquare2, ChevronDown, ChevronRight, Image, Menu, Pencil, Plus, RotateCcw, Search, Tag, Trash2, X } from "@/components/icons";
+import { useLanguage } from "@/components/language-provider";
 import { WorkspaceAppControls } from "@/components/workspace/workspace-app-controls";
+import type { TranslationKey } from "@/lib/i18n/types";
 import { WORKSPACE_APP_ICONS } from "@/lib/apps/workspace-icons";
 import { authFetch } from "@/lib/auth/client";
 
@@ -39,6 +41,15 @@ const COLOR_DOTS: Record<string, string> = {
 	green: "bg-emerald-200 border-emerald-400",
 	pink: "bg-rose-200 border-rose-400",
 	purple: "bg-purple-200 border-purple-400",
+};
+
+const COLOR_NAME_KEYS: Record<string, TranslationKey> = {
+	default: "keep.color.default",
+	yellow: "keep.color.yellow",
+	blue: "keep.color.blue",
+	green: "keep.color.green",
+	pink: "keep.color.pink",
+	purple: "keep.color.purple",
 };
 
 const CUSTOM_LABELS_KEY = "ep-workspace:keep-labels";
@@ -120,6 +131,7 @@ function KeepNoteBody({
 	content: string;
 	onToggleCheck?: (lineIndex: number) => void;
 }) {
+	const { t } = useLanguage();
 	const [showCompleted, setShowCompleted] = useState(false);
 	if (!content) return null;
 
@@ -183,7 +195,7 @@ function KeepNoteBody({
 						className="flex items-center gap-1 text-xs font-medium text-fg-muted hover:text-fg"
 					>
 						{showCompleted ? <ChevronDown size={13} /> : <ChevronRight size={13} />}
-						{completed.length} completed {completed.length === 1 ? "item" : "items"}
+						{t("keep.completedItems", { count: completed.length })}
 					</button>
 					{showCompleted && (
 						<div className="mt-1.5 space-y-1 pl-0.5">
@@ -215,23 +227,25 @@ function FormatToolbar({
 	value: string;
 	onChange: (next: string) => void;
 }) {
+	const { t } = useLanguage();
 	const btn = "rounded px-2 py-1 text-xs font-medium text-fg-muted transition-colors hover:bg-black/5 hover:text-fg dark:hover:bg-white/10";
 	return (
 		<div className="flex flex-wrap items-center gap-0.5 border-y border-line py-1">
-			<button type="button" title="Heading 1" onClick={() => applyTextFormat(textareaRef.current, value, onChange, "h1")} className={btn}>H1</button>
-			<button type="button" title="Heading 2" onClick={() => applyTextFormat(textareaRef.current, value, onChange, "h2")} className={btn}>H2</button>
+			<button type="button" title={t("keep.format.heading1")} onClick={() => applyTextFormat(textareaRef.current, value, onChange, "h1")} className={btn}>H1</button>
+			<button type="button" title={t("keep.format.heading2")} onClick={() => applyTextFormat(textareaRef.current, value, onChange, "h2")} className={btn}>H2</button>
 			<span className="mx-1 h-3.5 w-px bg-line" />
-			<button type="button" title="Bold (Ctrl+B)" onClick={() => applyTextFormat(textareaRef.current, value, onChange, "bold")} className={btn}><strong>B</strong></button>
-			<button type="button" title="Italic (Ctrl+I)" onClick={() => applyTextFormat(textareaRef.current, value, onChange, "italic")} className={btn}><em>I</em></button>
-			<button type="button" title="Underline" onClick={() => applyTextFormat(textareaRef.current, value, onChange, "underline")} className={btn}><u>U</u></button>
+			<button type="button" title={t("keep.format.bold")} onClick={() => applyTextFormat(textareaRef.current, value, onChange, "bold")} className={btn}><strong>B</strong></button>
+			<button type="button" title={t("keep.format.italic")} onClick={() => applyTextFormat(textareaRef.current, value, onChange, "italic")} className={btn}><em>I</em></button>
+			<button type="button" title={t("keep.format.underline")} onClick={() => applyTextFormat(textareaRef.current, value, onChange, "underline")} className={btn}><u>U</u></button>
 			<span className="mx-1 h-3.5 w-px bg-line" />
-			<button type="button" title="Bullet list" onClick={() => applyTextFormat(textareaRef.current, value, onChange, "bullet")} className={btn}>• List</button>
-			<button type="button" title="Checklist" onClick={() => applyTextFormat(textareaRef.current, value, onChange, "checkbox")} className={btn}>☑ Checklist</button>
+			<button type="button" title={t("keep.format.bulletList")} onClick={() => applyTextFormat(textareaRef.current, value, onChange, "bullet")} className={btn}>• {t("keep.list")}</button>
+			<button type="button" title={t("keep.format.checklist")} onClick={() => applyTextFormat(textareaRef.current, value, onChange, "checkbox")} className={btn}>☑ {t("keep.format.checklist")}</button>
 		</div>
 	);
 }
 
 export default function KeepPage() {
+	const { t, locale } = useLanguage();
 	const [view, setView] = useState<KeepView>("notes");
 	const [activeLabel, setActiveLabel] = useState<string | null>(null);
 	const [sidebarOpen, setSidebarOpen] = useState(true);
@@ -476,14 +490,14 @@ export default function KeepPage() {
 			)}
 			<div className="p-4">
 				<div className="flex items-start justify-between gap-2">
-					<h2 className="text-sm font-semibold text-fg">{n.title || "Untitled"}</h2>
+					<h2 className="text-sm font-semibold text-fg">{n.title || t("keep.untitled")}</h2>
 					{view !== "trash" && (
 						<button
 							type="button"
 							onClick={(e) => void patchNote(n.id, { pinned: !n.pinned }, e)}
 							className={`shrink-0 whitespace-nowrap rounded-full px-2 py-0.5 text-[10px] font-medium transition-colors ${n.pinned ? "bg-amber-200 text-amber-900" : "text-fg-muted hover:bg-black/5"}`}
 						>
-							{n.pinned ? "Pinned" : "Pin"}
+							{n.pinned ? t("keep.pinned") : t("keep.pin")}
 						</button>
 					)}
 				</div>
@@ -495,7 +509,7 @@ export default function KeepPage() {
 						{n.reminderAt && (
 							<span className="inline-flex items-center gap-1 rounded-full bg-black/5 px-2 py-0.5 text-[11px] text-fg-secondary dark:bg-white/10">
 								<Bell size={11} />
-								{new Date(n.reminderAt).toLocaleString([], { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" })}
+								{new Date(n.reminderAt).toLocaleString(locale, { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" })}
 							</span>
 						)}
 						{(n.labels ?? []).map((lbl) => (
@@ -517,14 +531,14 @@ export default function KeepPage() {
 								onClick={(e) => void patchNote(n.id, { trashed: false }, e)}
 								className="inline-flex items-center gap-1 whitespace-nowrap rounded-full px-2.5 py-1 text-[11px] font-medium text-fg-secondary hover:bg-black/5"
 							>
-								<RotateCcw size={12} /> Restore
+								<RotateCcw size={12} /> {t("common.restore")}
 							</button>
 							<button
 								type="button"
 								onClick={(e) => void deleteForever(n.id, e)}
 								className="whitespace-nowrap rounded-full px-2.5 py-1 text-[11px] font-medium text-red-600 hover:bg-red-500/10"
 							>
-								Delete forever
+								{t("common.deleteForever")}
 							</button>
 						</div>
 					) : (
@@ -535,7 +549,7 @@ export default function KeepPage() {
 										key={c}
 										type="button"
 										onClick={(e) => void patchNote(n.id, { color: c }, e)}
-										aria-label={`Color ${c}`}
+										aria-label={t("keep.color", { color: t(COLOR_NAME_KEYS[c] ?? "keep.color.default") })}
 										className={`h-4 w-4 rounded-full border ${COLOR_DOTS[c]} ${n.color === c ? "ring-2 ring-blue-500" : ""}`}
 									/>
 								))}
@@ -544,8 +558,8 @@ export default function KeepPage() {
 								<button
 									type="button"
 									onClick={(e) => void patchNote(n.id, { archived: !n.archived }, e)}
-									title={n.archived ? "Unarchive" : "Archive"}
-									aria-label={n.archived ? "Unarchive" : "Archive"}
+									title={n.archived ? t("common.unarchive") : t("common.archive")}
+									aria-label={n.archived ? t("common.unarchive") : t("common.archive")}
 									className="rounded-full p-1 text-fg-muted hover:bg-black/5 hover:text-fg"
 								>
 									<Archive size={14} />
@@ -553,8 +567,8 @@ export default function KeepPage() {
 								<button
 									type="button"
 									onClick={(e) => void patchNote(n.id, { trashed: true }, e)}
-									title="Move to Trash"
-									aria-label="Move to Trash"
+									title={t("keep.moveToTrash")}
+									aria-label={t("keep.moveToTrash")}
 									className="rounded-full p-1 text-fg-muted hover:bg-black/5 hover:text-red-600"
 								>
 									<Trash2 size={14} />
@@ -579,14 +593,14 @@ export default function KeepPage() {
 					<button
 						type="button"
 						onClick={() => setSidebarOpen((v) => !v)}
-						aria-label="Toggle Keep menu"
+						aria-label={t("keep.toggleMenu")}
 						className="flex h-10 w-10 items-center justify-center rounded-full text-fg-muted hover:bg-surface-muted hover:text-fg"
 					>
 						<Menu size={20} />
 					</button>
 					<Link href="/keep" className="flex items-center gap-2">
 						<img src={WORKSPACE_APP_ICONS.keep} alt="" className="h-8 w-8" />
-						<span className="text-xl font-medium tracking-tight">{activeLabel ?? "OpenKeep"}</span>
+						<span className="text-xl font-medium tracking-tight">{activeLabel ?? t("apps.keep")}</span>
 					</Link>
 				</div>
 
@@ -595,11 +609,11 @@ export default function KeepPage() {
 					<input
 						value={searchQuery}
 						onChange={(e) => setSearchQuery(e.target.value)}
-						placeholder="Search notes…"
+						placeholder={t("keep.searchPlaceholder")}
 						className="min-w-0 flex-1 bg-transparent text-sm text-fg outline-none placeholder:text-fg-muted"
 					/>
 					{searchQuery && (
-						<button type="button" onClick={() => setSearchQuery("")} aria-label="Clear search" className="rounded-full p-1 text-fg-muted hover:bg-surface-strong">
+						<button type="button" onClick={() => setSearchQuery("")} aria-label={t("keep.clearSearch")} className="rounded-full p-1 text-fg-muted hover:bg-surface-strong">
 							<X size={14} />
 						</button>
 					)}
@@ -609,10 +623,10 @@ export default function KeepPage() {
 					<button
 						type="button"
 						onClick={() => setLayoutMode((m) => (m === "grid" ? "list" : "grid"))}
-						title={layoutMode === "grid" ? "List view" : "Grid view"}
+						title={layoutMode === "grid" ? t("keep.listView") : t("keep.gridView")}
 						className="hidden whitespace-nowrap rounded-full border border-line px-3 py-1.5 text-xs font-medium text-fg-muted hover:bg-surface-muted hover:text-fg sm:inline-flex"
 					>
-						{layoutMode === "grid" ? "List" : "Grid"}
+						{layoutMode === "grid" ? t("keep.list") : t("keep.grid")}
 					</button>
 					<WorkspaceAppControls />
 				</div>
@@ -621,14 +635,14 @@ export default function KeepPage() {
 			<div className="flex min-h-0 flex-1 lg:pr-12">
 				{sidebarOpen && (
 					<aside className="w-60 shrink-0 py-3 pr-3">
-						<nav aria-label="Keep sections" className="space-y-0.5">
+						<nav aria-label={t("keep.sections")} className="space-y-0.5">
 							<button type="button" onClick={() => { setView("notes"); setActiveLabel(null); }} className={navItemClass(view === "notes" && !activeLabel)}>
 								<img src={WORKSPACE_APP_ICONS.keep} alt="" className="h-4 w-4" />
-								Notes
+								{t("keep.notes")}
 							</button>
 							<button type="button" onClick={() => { setView("reminders"); setActiveLabel(null); }} className={navItemClass(view === "reminders")}>
 								<Bell size={16} />
-								Reminders
+								{t("keep.reminders")}
 							</button>
 							{allLabels.map((lbl) => (
 								<button
@@ -643,15 +657,15 @@ export default function KeepPage() {
 							))}
 							<button type="button" onClick={() => setEditLabelsOpen(true)} className={navItemClass(false)}>
 								<Pencil size={16} />
-								Edit labels
+								{t("keep.editLabels")}
 							</button>
 							<button type="button" onClick={() => { setView("archive"); setActiveLabel(null); }} className={navItemClass(view === "archive")}>
 								<Archive size={16} />
-								Archive
+								{t("keep.archive")}
 							</button>
 							<button type="button" onClick={() => { setView("trash"); setActiveLabel(null); }} className={navItemClass(view === "trash")}>
 								<Trash2 size={16} />
-								Trash
+								{t("common.trash")}
 							</button>
 						</nav>
 					</aside>
@@ -680,12 +694,12 @@ export default function KeepPage() {
 									onClick={() => setComposerOpen(true)}
 									className="flex cursor-text items-center justify-between gap-2 rounded-xl border border-line bg-surface px-4 py-3 shadow-sm transition-shadow hover:shadow-md"
 								>
-									<span className="text-sm text-fg-muted">Take a note…</span>
+									<span className="text-sm text-fg-muted">{t("keep.takeNote")}</span>
 									<div className="flex items-center gap-1" onClick={(e) => e.stopPropagation()}>
 										<button
 											type="button"
-											title="New list"
-											aria-label="New checklist note"
+											title={t("keep.newList")}
+											aria-label={t("keep.newChecklistNote")}
 											onClick={() => {
 												setContent("- [ ] ");
 												setComposerOpen(true);
@@ -697,8 +711,8 @@ export default function KeepPage() {
 										</button>
 										<button
 											type="button"
-											title="New note with image"
-											aria-label="New note with image"
+											title={t("keep.newNoteWithImage")}
+											aria-label={t("keep.newNoteWithImage")}
 											onClick={() => createFileInputRef.current?.click()}
 											className="flex h-9 w-9 items-center justify-center rounded-full text-fg-muted hover:bg-surface-muted hover:text-fg"
 										>
@@ -717,7 +731,7 @@ export default function KeepPage() {
 											<button
 												type="button"
 												onClick={() => setCreateImageKey(null)}
-												aria-label="Remove image"
+												aria-label={t("keep.removeImage")}
 												className="absolute right-2 top-2 rounded-full bg-black/60 p-1 text-white hover:bg-black/80"
 											>
 												<X size={14} />
@@ -728,7 +742,7 @@ export default function KeepPage() {
 										<input
 											value={title}
 											onChange={(e) => setTitle(e.target.value)}
-											placeholder="Title"
+											placeholder={t("tasks.titleLabel")}
 											className="w-full bg-transparent text-sm font-semibold text-fg outline-none placeholder:text-fg-muted"
 										/>
 										<FormatToolbar textareaRef={createTextareaRef} value={content} onChange={setContent} />
@@ -747,7 +761,7 @@ export default function KeepPage() {
 													applyTextFormat(createTextareaRef.current, content, setContent, "italic");
 												}
 											}}
-											placeholder="Take a note…"
+											placeholder={t("keep.takeNote")}
 											className="w-full resize-y bg-transparent text-sm text-fg-body outline-none placeholder:text-fg-muted"
 										/>
 										<div className="flex flex-wrap items-center gap-2 text-xs">
@@ -755,6 +769,7 @@ export default function KeepPage() {
 												<Bell size={13} />
 												<input
 													type="datetime-local"
+												aria-label={t("keep.reminder")}
 													value={createReminder}
 													onChange={(e) => setCreateReminder(e.target.value)}
 													className="rounded border border-line bg-surface px-2 py-0.5 text-[11px] text-fg"
@@ -769,7 +784,7 @@ export default function KeepPage() {
 													}}
 													className="rounded border border-line bg-surface px-2 py-0.5 text-[11px] text-fg"
 												>
-													<option value="">+ Add label</option>
+													<option value="">{t("keep.addLabel")}</option>
 													{allLabels.map((l) => (
 														<option key={l} value={l}>{l}</option>
 													))}
@@ -778,7 +793,7 @@ export default function KeepPage() {
 											{createLabels.map((l) => (
 												<span key={l} className="inline-flex items-center gap-1 rounded-full bg-black/5 px-2 py-0.5 text-[11px] dark:bg-white/10">
 													{l}
-													<button type="button" onClick={() => setCreateLabels(createLabels.filter((x) => x !== l))} aria-label={`Remove ${l}`}>
+													<button type="button" onClick={() => setCreateLabels(createLabels.filter((x) => x !== l))} aria-label={t("keep.removeLabel", { label: l })}>
 														<X size={10} />
 													</button>
 												</span>
@@ -791,7 +806,7 @@ export default function KeepPage() {
 														key={c}
 														type="button"
 														onClick={() => setColor(c)}
-														aria-label={c}
+														aria-label={t("keep.color", { color: t(COLOR_NAME_KEYS[c] ?? "keep.color.default") })}
 														className={`h-5 w-5 rounded-full border ${COLOR_DOTS[c]} ${color === c ? "ring-2 ring-blue-500" : ""}`}
 													/>
 												))}
@@ -799,7 +814,7 @@ export default function KeepPage() {
 													type="button"
 													disabled={uploadingImage}
 													onClick={() => createFileInputRef.current?.click()}
-													title="Attach image"
+													title={t("keep.attachImage")}
 													className="ml-1 rounded-full p-1 text-fg-muted hover:bg-black/5 hover:text-fg"
 												>
 													<Image size={15} />
@@ -811,13 +826,13 @@ export default function KeepPage() {
 													onClick={() => setComposerOpen(false)}
 													className="whitespace-nowrap rounded-full px-3 py-1.5 text-xs font-medium text-fg-muted hover:bg-black/5"
 												>
-													Close
+													{t("navigation.close")}
 												</button>
 												<button
 													type="submit"
 													className="inline-flex items-center gap-1 whitespace-nowrap rounded-full bg-amber-500 px-4 py-1.5 text-xs font-semibold text-white hover:bg-amber-600"
 												>
-													<Plus size={14} /> Add note
+													<Plus size={14} /> {t("keep.addNote")}
 												</button>
 											</div>
 										</div>
@@ -828,31 +843,31 @@ export default function KeepPage() {
 					)}
 
 					{loading ? (
-						<p className="text-center text-sm text-fg-muted">Loading notes…</p>
+						<p className="text-center text-sm text-fg-muted">{t("keep.loadingNotes")}</p>
 					) : filtered.length === 0 ? (
 						<p className="py-12 text-center text-sm text-fg-muted">
 							{searchQuery
-								? "No matching notes."
+								? t("keep.emptySearch")
 								: view === "trash"
-									? "Trash is empty."
+									? t("keep.emptyTrash")
 									: view === "archive"
-										? "Your archived notes appear here."
+										? t("keep.emptyArchive")
 										: view === "reminders"
-											? "Notes with upcoming reminders appear here."
-											: "Notes you add appear here."}
+											? t("keep.emptyReminders")
+											: t("keep.emptyNotesPage")}
 						</p>
 					) : (
 						<div className="space-y-8">
 							{pinnedNotes.length > 0 && (
 								<section>
-									<p className="mb-3 text-[11px] font-semibold uppercase tracking-wide text-fg-muted">Pinned</p>
+									<p className="mb-3 text-[11px] font-semibold uppercase tracking-wide text-fg-muted">{t("keep.pinned")}</p>
 									<div className={gridClass}>{pinnedNotes.map(renderCard)}</div>
 								</section>
 							)}
 							{otherNotes.length > 0 && (
 								<section>
 									{pinnedNotes.length > 0 && (
-										<p className="mb-3 text-[11px] font-semibold uppercase tracking-wide text-fg-muted">Others</p>
+										<p className="mb-3 text-[11px] font-semibold uppercase tracking-wide text-fg-muted">{t("keep.others")}</p>
 									)}
 									<div className={gridClass}>{otherNotes.map(renderCard)}</div>
 								</section>
@@ -869,7 +884,7 @@ export default function KeepPage() {
 					onMouseDown={(e) => { if (e.target === e.currentTarget) setEditLabelsOpen(false); }}
 				>
 					<div className="ep-palette-in w-full max-w-xs space-y-3 rounded-2xl border border-line bg-surface p-5 shadow-2xl">
-						<h3 className="text-sm font-semibold text-fg">Edit labels</h3>
+						<h3 className="text-sm font-semibold text-fg">{t("keep.editLabels")}</h3>
 						<form
 							onSubmit={(e) => {
 								e.preventDefault();
@@ -882,16 +897,16 @@ export default function KeepPage() {
 							<input
 								value={newLabelDraft}
 								onChange={(e) => setNewLabelDraft(e.target.value)}
-								placeholder="Create new label…"
+								placeholder={t("keep.createLabelPlaceholder")}
 								className="min-w-0 flex-1 rounded-lg border border-line bg-surface-subtle px-2.5 py-1.5 text-xs text-fg outline-none focus:border-blue-500"
 							/>
 							<button type="submit" className="whitespace-nowrap rounded-lg bg-amber-500 px-3 py-1.5 text-xs font-semibold text-white">
-								Add
+								{t("tasks.add")}
 							</button>
 						</form>
 						<ul className="max-h-48 space-y-1 overflow-y-auto text-xs">
 							{allLabels.length === 0 ? (
-								<li className="text-fg-muted">No labels yet.</li>
+								<li className="text-fg-muted">{t("keep.noLabels")}</li>
 							) : (
 								allLabels.map((lbl) => (
 									<li key={lbl} className="flex items-center justify-between rounded-lg px-2 py-1.5 hover:bg-surface-muted">
@@ -899,7 +914,7 @@ export default function KeepPage() {
 										<button
 											type="button"
 											onClick={() => persistSavedLabels(allLabels.filter((x) => x !== lbl))}
-											aria-label={`Delete label ${lbl}`}
+											aria-label={t("keep.deleteLabel", { label: lbl })}
 											className="text-fg-muted hover:text-red-600"
 										>
 											<Trash2 size={13} />
@@ -910,7 +925,7 @@ export default function KeepPage() {
 						</ul>
 						<div className="flex justify-end">
 							<button type="button" onClick={() => setEditLabelsOpen(false)} className="whitespace-nowrap rounded-full px-4 py-1.5 text-xs font-medium text-fg-muted hover:bg-surface-muted">
-								Done
+								{t("common.done")}
 							</button>
 						</div>
 					</div>
@@ -943,7 +958,7 @@ export default function KeepPage() {
 								<button
 									type="button"
 									onClick={() => setEditImageKey(null)}
-									aria-label="Remove image"
+									aria-label={t("keep.removeImage")}
 									className="absolute right-2 top-2 rounded-full bg-black/60 p-1 text-white hover:bg-black/80"
 								>
 									<X size={14} />
@@ -955,7 +970,7 @@ export default function KeepPage() {
 								<input
 									value={editTitle}
 									onChange={(e) => setEditTitle(e.target.value)}
-									placeholder="Title"
+									placeholder={t("tasks.titleLabel")}
 									className="min-w-0 flex-1 bg-transparent text-base font-semibold text-fg outline-none placeholder:text-fg-muted"
 								/>
 								<button
@@ -963,7 +978,7 @@ export default function KeepPage() {
 									onClick={() => setEditPinned((v) => !v)}
 									className={`whitespace-nowrap rounded-full px-2.5 py-1 text-xs font-medium transition-colors ${editPinned ? "bg-amber-200 text-amber-900" : "text-fg-muted hover:bg-black/5"}`}
 								>
-									{editPinned ? "Pinned" : "Pin"}
+									{editPinned ? t("keep.pinned") : t("keep.pin")}
 								</button>
 							</div>
 
@@ -986,7 +1001,7 @@ export default function KeepPage() {
 										void saveEdit(false);
 									}
 								}}
-								placeholder="Write your note…"
+								placeholder={t("keep.writeNote")}
 								className="w-full resize-y bg-transparent text-sm leading-relaxed text-fg-body outline-none placeholder:text-fg-muted"
 							/>
 
@@ -995,6 +1010,7 @@ export default function KeepPage() {
 									<Bell size={13} />
 									<input
 										type="datetime-local"
+										aria-label={t("keep.reminder")}
 										value={editReminder}
 										onChange={(e) => setEditReminder(e.target.value)}
 										className="rounded border border-line bg-surface px-2 py-0.5 text-[11px] text-fg"
@@ -1009,7 +1025,7 @@ export default function KeepPage() {
 										}}
 										className="rounded border border-line bg-surface px-2 py-0.5 text-[11px] text-fg"
 									>
-										<option value="">+ Add label</option>
+										<option value="">{t("keep.addLabel")}</option>
 										{allLabels.map((l) => (
 											<option key={l} value={l}>{l}</option>
 										))}
@@ -1018,7 +1034,7 @@ export default function KeepPage() {
 								{editNoteLabels.map((l) => (
 									<span key={l} className="inline-flex items-center gap-1 rounded-full bg-black/5 px-2 py-0.5 text-[11px] dark:bg-white/10">
 										{l}
-										<button type="button" onClick={() => setEditNoteLabels(editNoteLabels.filter((x) => x !== l))} aria-label={`Remove ${l}`}>
+										<button type="button" onClick={() => setEditNoteLabels(editNoteLabels.filter((x) => x !== l))} aria-label={t("keep.removeLabel", { label: l })}>
 											<X size={10} />
 										</button>
 									</span>
@@ -1032,7 +1048,7 @@ export default function KeepPage() {
 											key={c}
 											type="button"
 											onClick={() => setEditColor(c)}
-											aria-label={`Color ${c}`}
+											aria-label={t("keep.color", { color: t(COLOR_NAME_KEYS[c] ?? "keep.color.default") })}
 											className={`h-5 w-5 rounded-full border ${COLOR_DOTS[c]} ${editColor === c ? "ring-2 ring-blue-500" : ""}`}
 										/>
 									))}
@@ -1040,7 +1056,7 @@ export default function KeepPage() {
 										type="button"
 										disabled={uploadingImage}
 										onClick={() => editFileInputRef.current?.click()}
-										title="Attach image"
+										title={t("keep.attachImage")}
 										className="ml-1 rounded-full p-1 text-fg-muted hover:bg-black/5 hover:text-fg"
 									>
 										<Image size={15} />
@@ -1052,14 +1068,14 @@ export default function KeepPage() {
 										onClick={() => void patchNote(editing.id, { archived: !editing.archived })}
 										className="whitespace-nowrap rounded-full px-3 py-1.5 text-xs font-medium text-fg-muted hover:bg-black/5"
 									>
-										{editing.archived ? "Unarchive" : "Archive"}
+										{editing.archived ? t("common.unarchive") : t("common.archive")}
 									</button>
 									<button
 										type="button"
 										onClick={() => void patchNote(editing.id, { trashed: true })}
 										className="whitespace-nowrap rounded-full px-3 py-1.5 text-xs font-medium text-red-600 hover:bg-red-500/10"
 									>
-										Trash
+										{t("common.trash")}
 									</button>
 									<button
 										type="button"
@@ -1067,7 +1083,7 @@ export default function KeepPage() {
 										onClick={() => void saveEdit(true)}
 										className="whitespace-nowrap rounded-full bg-amber-500 px-4 py-1.5 text-xs font-semibold text-white hover:bg-amber-600 disabled:opacity-50"
 									>
-										{savingEdit ? "Saving…" : "Save & Close"}
+										{savingEdit ? t("workspace.status.saving") : t("keep.saveAndClose")}
 									</button>
 								</div>
 							</div>

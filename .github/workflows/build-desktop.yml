@@ -52,6 +52,16 @@ jobs:
           iscc "desktop\installer\windows.iss"
           ls "desktop\installer\dist"
 
+      # Raw binary for in-app self-update (no installer): the desktop app
+      # downloads this asset, verifies its SHA-256 from desktop-latest.json
+      # / SHA256SUMS.txt, swaps it in place and restarts.
+      - name: Stage raw Windows binary for self-update
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          Copy-Item "desktop\target\release\open-workspace-desktop.exe" "OpenWorkspaceDesktop-x86_64.exe"
+          Get-FileHash "OpenWorkspaceDesktop-x86_64.exe" -Algorithm SHA256
+
       - name: Build macOS Installer (.dmg)
         if: runner.os == 'macOS'
         run: |
@@ -108,6 +118,14 @@ jobs:
           path: ${{ matrix.artifact_path }}
           retention-days: 14
 
+      - name: Upload raw Windows binary artifact
+        if: runner.os == 'Windows'
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-exe
+          path: OpenWorkspaceDesktop-x86_64.exe
+          retention-days: 14
+
   publish:
     name: Publish desktop-latest Release
     needs: build
@@ -123,20 +141,34 @@ jobs:
           pattern: "*-installer"
           merge-multiple: true
 
+      - name: Download raw Windows binary (self-update)
+        uses: actions/download-artifact@v4
+        with:
+          path: release-assets
+          name: windows-exe
+
       - name: Generate desktop-latest.json & SHA256SUMS.txt
         shell: bash
         run: |
           VERSION=$(grep -m1 '^version' desktop/Cargo.toml | sed -E 's/.*"([^"]+)".*/\1/')
           BUILT_AT=$(date -u +"%Y-%m-%dT%H:%M:%SZ")
+          EXE="release-assets/OpenWorkspaceDesktop-x86_64.exe"
+          EXE_SHA256=$(sha256sum "$EXE" | cut -d' ' -f1)
+          EXE_SIZE=$(stat -c%s "$EXE")
           cat > release-assets/desktop-latest.json <<EOF
           {
             "version": "${VERSION}",
             "commit": "${GITHUB_SHA}",
             "built_at": "${BUILT_AT}",
-            "release_url": "https://github.com/${GITHUB_REPOSITORY}/releases/tag/desktop-latest"
+            "release_url": "https://github.com/${GITHUB_REPOSITORY}/releases/tag/desktop-latest",
+            "windows_exe_url": "https://github.com/${GITHUB_REPOSITORY}/releases/download/desktop-latest/OpenWorkspaceDesktop-x86_64.exe",
+            "windows_exe_sha256": "${EXE_SHA256}",
+            "windows_exe_size": ${EXE_SIZE}
           }
           EOF
           (cd release-assets && sha256sum OpenWorkspaceDesktop-* open-workspace-desktop_* > SHA256SUMS.txt)
+          cat release-assets/desktop-latest.json
+          cat release-assets/SHA256SUMS.txt
           ls -lh release-assets
 
       - name: Create or update desktop-latest GitHub Release

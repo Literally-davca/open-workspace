@@ -66,6 +66,13 @@ export function DriveShareDialog({ item, onClose, onChanged }: { item: DriveItem
 		if (data?.shares) { setShares(data.shares); setEmail(""); }
 	}
 
+	/** The shares POST upserts by email, so changing a role is the same call with the new role. */
+	async function changeRole(share: DriveShareDto, nextRole: DriveShareRole) {
+		if (!item || share.role === nextRole) return;
+		const data = await request(`/api/drive/items/${item.id}/shares`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ email: share.email, role: nextRole }) });
+		if (data?.shares) setShares(data.shares);
+	}
+
 	async function removePerson(shareId: string) {
 		if (!item) return;
 		const data = await request(`/api/drive/items/${item.id}/shares?shareId=${encodeURIComponent(shareId)}`, { method: "DELETE" });
@@ -98,7 +105,10 @@ export function DriveShareDialog({ item, onClose, onChanged }: { item: DriveItem
 						{shares.map((share) => (
 							<li key={share.id} className="flex items-center gap-2 rounded-lg px-2 py-1.5 text-sm hover:bg-neutral-50">
 								<span className="min-w-0 flex-1"><span className="block truncate text-neutral-900">{share.name}</span><span className="block truncate text-xs text-neutral-500">{share.email}</span></span>
-								<span className="shrink-0 text-xs text-neutral-500">{share.role === "edit" ? t("drive.canEdit") : t("drive.canView")}</span>
+								<Select value={share.role} onChange={(event) => void changeRole(share, event.target.value as DriveShareRole)} disabled={busy} className="h-8 shrink-0 text-xs" aria-label={t("drive.changeRoleFor", { name: share.name || share.email })}>
+									<option value="view">{t("drive.canView")}</option>
+									<option value="edit">{t("drive.canEdit")}</option>
+								</Select>
 								<button type="button" onClick={() => void removePerson(share.id)} disabled={busy} aria-label={t("drive.remove")} className="rounded-full p-1 text-neutral-500 hover:bg-neutral-200"><X size={14} /></button>
 							</li>
 						))}

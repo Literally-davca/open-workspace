@@ -3,13 +3,15 @@
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Search, X } from "@/components/icons";
+import { useLanguage } from "@/components/language-provider";
+import type { TranslationKey } from "@/lib/i18n/types";
 import { authFetch } from "@/lib/auth/client";
 import type { DriveTypeFilter, SearchScope } from "@/lib/workspace/search-query";
 import { useVisibleApps } from "@/plugins/use-visible-apps";
 
 type SearchResultItem = {
 	id: string;
-	category: "mail" | "drive" | "calendar" | "contacts";
+	category: "mail" | "drive" | "calendar" | "contacts" | "keep" | "tasks" | "forms";
 	title: string;
 	subtitle: string;
 	href: string;
@@ -27,15 +29,19 @@ type QuickAction = {
 	run: () => void | Promise<void>;
 };
 
-const SCOPES: { id: SearchScope; label: string }[] = [
-	{ id: "all", label: "All" },
-	{ id: "mail", label: "OpenMail" },
-	{ id: "drive", label: "OpenDrive" },
-	{ id: "calendar", label: "OpenCal" },
-	{ id: "contacts", label: "OpenContacts" },
+const SCOPES: { id: SearchScope; labelKey: TranslationKey; appId?: string }[] = [
+	{ id: "all", labelKey: "workspace.palette.all" },
+	{ id: "mail", labelKey: "apps.email" },
+	{ id: "drive", labelKey: "workspace.palette.openDrive" },
+	{ id: "calendar", labelKey: "workspace.palette.openCal" },
+	{ id: "contacts", labelKey: "workspace.palette.openContacts" },
+	{ id: "keep", labelKey: "apps.keep", appId: "app-keep" },
+	{ id: "tasks", labelKey: "apps.tasks", appId: "app-tasks" },
+	{ id: "forms", labelKey: "apps.forms", appId: "app-forms" },
 ];
 
 export function GlobalCommandPalette() {
+	const { t, locale } = useLanguage();
 	const router = useRouter();
 	const visibleApps = useVisibleApps();
 	const enabledAppIds = useMemo(() => (visibleApps ? new Set(visibleApps.map((a) => a.id)) : null), [visibleApps]);
@@ -111,17 +117,17 @@ export function GlobalCommandPalette() {
 
 	const quickActions: QuickAction[] = useMemo(() => {
 		const all: QuickAction[] = [
-			{ id: "act-doc", appId: "app-docs", title: "New Document", subtitle: "Create blank document in Docs", icon: "/icons/apps/docs.svg", run: () => createAndOpen("doc") },
-			{ id: "act-sheet", appId: "app-sheets", title: "New Spreadsheet", subtitle: "Create blank spreadsheet in Sheets", icon: "/icons/apps/sheets.svg", run: () => createAndOpen("sheet") },
-			{ id: "act-slide", appId: "app-slides", title: "New Presentation", subtitle: "Create blank presentation in Slides", icon: "/icons/apps/slides.svg", run: () => createAndOpen("slide") },
-			{ id: "act-mail", appId: "app-email", title: "Compose Email", subtitle: "Open Mail composer", icon: "/icons/apps/mail.svg", run: () => { setOpen(false); router.push("/compose"); } },
-			{ id: "act-drive", appId: "app-drive", title: "Open Drive", subtitle: "My Drive & Shared drives", icon: "/icons/apps/drive.svg", run: () => { setOpen(false); router.push("/drive"); } },
-			{ id: "act-cal", appId: "app-calendar", title: "Open Calendar", subtitle: "Events & schedule", icon: "/icons/apps/calendar.svg", run: () => { setOpen(false); router.push("/calendar"); } },
-			{ id: "act-contacts", appId: "app-contacts", title: "Open Contacts", subtitle: "Address book", icon: "/icons/apps/contacts.svg", run: () => { setOpen(false); router.push("/contacts"); } },
+			{ id: "act-doc", appId: "app-docs", title: t("workspace.palette.newDocument"), subtitle: t("workspace.palette.newDocumentHint"), icon: "/icons/apps/docs.svg", run: () => createAndOpen("doc") },
+			{ id: "act-sheet", appId: "app-sheets", title: t("workspace.palette.newSpreadsheet"), subtitle: t("workspace.palette.newSpreadsheetHint"), icon: "/icons/apps/sheets.svg", run: () => createAndOpen("sheet") },
+			{ id: "act-slide", appId: "app-slides", title: t("workspace.palette.newPresentation"), subtitle: t("workspace.palette.newPresentationHint"), icon: "/icons/apps/slides.svg", run: () => createAndOpen("slide") },
+			{ id: "act-mail", appId: "app-email", title: t("workspace.palette.composeEmail"), subtitle: t("workspace.palette.composeEmailHint"), icon: "/icons/apps/mail.svg", run: () => { setOpen(false); router.push("/compose"); } },
+			{ id: "act-drive", appId: "app-drive", title: t("workspace.palette.openDriveAction"), subtitle: t("workspace.palette.openDriveHint"), icon: "/icons/apps/drive.svg", run: () => { setOpen(false); router.push("/drive"); } },
+			{ id: "act-cal", appId: "app-calendar", title: t("workspace.palette.openCalendar"), subtitle: t("workspace.palette.openCalendarHint"), icon: "/icons/apps/calendar.svg", run: () => { setOpen(false); router.push("/calendar"); } },
+			{ id: "act-contacts", appId: "app-contacts", title: t("workspace.palette.openContactsAction"), subtitle: t("workspace.palette.openContactsHint"), icon: "/icons/apps/contacts.svg", run: () => { setOpen(false); router.push("/contacts"); } },
 		];
 		if (!enabledAppIds) return all.filter((a) => a.appId === "app-drive");
 		return all.filter((a) => enabledAppIds.has(a.appId));
-	}, [createAndOpen, enabledAppIds, router]);
+	}, [createAndOpen, enabledAppIds, router, t]);
 
 	const filteredActions = useMemo(() => {
 		const q = query.trim().toLowerCase();
@@ -207,7 +213,7 @@ export function GlobalCommandPalette() {
 						onChange={(e) => setQuery(e.target.value)}
 						onKeyDown={onInputKeyDown}
 						data-dissolving={dissolving ? "true" : "false"}
-						placeholder="Search Workspace… (try from:name, is:unread, type:doc, after:2026-01-01)"
+						placeholder={t("workspace.palette.searchPlaceholder")}
 						className="ep-input-dissolvable min-w-0 flex-1 bg-transparent text-sm text-neutral-900 outline-none placeholder:text-neutral-400"
 					/>
 					<button
@@ -215,20 +221,20 @@ export function GlobalCommandPalette() {
 						onClick={clearQueryWithDissolve}
 						tabIndex={query && !dissolving ? 0 : -1}
 						aria-hidden={!query || dissolving}
-						aria-label="Clear search query"
+						aria-label={t("workspace.palette.clearQuery")}
 						className={`whitespace-nowrap rounded-full px-2 py-0.5 text-xs font-medium text-neutral-500 transition-[opacity,transform,background-color] duration-120 ease-[var(--ep-ease-exit)] hover:bg-neutral-100 hover:text-neutral-800 active:scale-[0.95] ${
 							query && !dissolving ? "scale-100 opacity-100" : "pointer-events-none scale-85 opacity-0"
 						}`}
 					>
-						Clear
+						{t("workspace.palette.clear")}
 					</button>
-					<button type="button" onClick={() => setOpen(false)} className="rounded-full p-1 text-neutral-400 hover:bg-neutral-100 hover:text-neutral-700" aria-label="Close search">
+					<button type="button" onClick={() => setOpen(false)} className="rounded-full p-1 text-neutral-400 hover:bg-neutral-100 hover:text-neutral-700" aria-label={t("workspace.palette.closeSearch")}>
 						<X size={16} />
 					</button>
 				</div>
 
 				<div className="flex flex-wrap items-center gap-1.5 border-b border-neutral-100 bg-neutral-50/70 px-4 py-2">
-					{SCOPES.map((s) => (
+					{SCOPES.filter((s) => !s.appId || !enabledAppIds || enabledAppIds.has(s.appId)).map((s) => (
 						<button
 							key={s.id}
 							type="button"
@@ -237,7 +243,7 @@ export function GlobalCommandPalette() {
 								scope === s.id ? "bg-blue-600 text-white" : "bg-white text-neutral-600 hover:bg-neutral-200/70"
 							}`}
 						>
-							{s.label}
+							{t(s.labelKey)}
 						</button>
 					))}
 				</div>
@@ -250,12 +256,12 @@ export function GlobalCommandPalette() {
 								onClick={() => setUnreadOnly((v) => !v)}
 								className={`rounded-full border px-2.5 py-1 font-medium ${unreadOnly ? "border-blue-500 bg-blue-50 text-blue-700" : "border-neutral-200 hover:bg-neutral-100"}`}
 							>
-								Unread
+								{t("workspace.palette.unread")}
 							</button>
 							<input
 								value={fromFilter}
 								onChange={(e) => setFromFilter(e.target.value)}
-								placeholder="From…"
+								placeholder={t("workspace.palette.fromPlaceholder")}
 								className="w-32 rounded-full border border-neutral-200 px-2.5 py-1 outline-none focus:border-blue-500"
 							/>
 						</>
@@ -266,19 +272,19 @@ export function GlobalCommandPalette() {
 							onChange={(e) => setDriveType(e.target.value as DriveTypeFilter | "")}
 							className="rounded-full border border-neutral-200 bg-white px-2.5 py-1 outline-none focus:border-blue-500"
 						>
-							<option value="">Any file type</option>
-							<option value="doc">OpenDocs</option>
-							<option value="sheet">OpenSheets</option>
-							<option value="slide">OpenSlides</option>
-							<option value="folder">Folders</option>
+							<option value="">{t("workspace.palette.anyFileType")}</option>
+							<option value="doc">{t("apps.docs")}</option>
+							<option value="sheet">{t("apps.sheets")}</option>
+							<option value="slide">{t("apps.slides")}</option>
+							<option value="folder">{t("workspace.palette.folders")}</option>
 							<option value="pdf">PDF</option>
-							<option value="image">Images</option>
+							<option value="image">{t("workspace.palette.images")}</option>
 						</select>
 					)}
 					{(scope === "all" || scope === "mail" || scope === "drive" || scope === "calendar") && (
 						<>
 							<label className="inline-flex items-center gap-1">
-								<span className="text-neutral-400">From date</span>
+								<span className="text-neutral-400">{t("workspace.palette.fromDate")}</span>
 								<input
 									type="date"
 									value={afterDate}
@@ -287,7 +293,7 @@ export function GlobalCommandPalette() {
 								/>
 							</label>
 							<label className="inline-flex items-center gap-1">
-								<span className="text-neutral-400">To</span>
+								<span className="text-neutral-400">{t("workspace.palette.toDate")}</span>
 								<input
 									type="date"
 									value={beforeDate}
@@ -300,11 +306,11 @@ export function GlobalCommandPalette() {
 				</div>
 
 				<div className="max-h-[55dvh] overflow-y-auto p-2">
-					{loading && <p className="px-3 py-4 text-xs text-neutral-500">Searching Workspace…</p>}
+					{loading && <p className="px-3 py-4 text-xs text-neutral-500">{t("workspace.palette.searching")}</p>}
 
 					{!loading && results.length > 0 && (
 						<div className="mb-2">
-							<p className="px-3 py-1 text-[11px] font-semibold uppercase tracking-wide text-neutral-400">Results</p>
+							<p className="px-3 py-1 text-[11px] font-semibold uppercase tracking-wide text-neutral-400">{t("workspace.palette.results")}</p>
 							{results.map((item, idx) => (
 								<button
 									key={item.id}
@@ -329,7 +335,7 @@ export function GlobalCommandPalette() {
 									)}
 									{item.timestamp && (
 										<span className="shrink-0 text-[11px] text-neutral-400">
-											{new Date(item.timestamp).toLocaleDateString()}
+											{new Date(item.timestamp).toLocaleDateString(locale)}
 										</span>
 									)}
 								</button>
@@ -339,7 +345,7 @@ export function GlobalCommandPalette() {
 
 					{filteredActions.length > 0 && (
 						<div>
-							<p className="px-3 py-1 text-[11px] font-semibold uppercase tracking-wide text-neutral-400">Quick actions</p>
+							<p className="px-3 py-1 text-[11px] font-semibold uppercase tracking-wide text-neutral-400">{t("workspace.palette.quickActions")}</p>
 							{filteredActions.map((act, idx) => {
 								const globalIdx = results.length + idx;
 								return (
@@ -363,7 +369,7 @@ export function GlobalCommandPalette() {
 					)}
 
 					{!loading && results.length === 0 && filteredActions.length === 0 && (
-						<p className="px-3 py-6 text-center text-sm text-neutral-500">No matching results found.</p>
+						<p className="px-3 py-6 text-center text-sm text-neutral-500">{t("workspace.palette.noResults")}</p>
 					)}
 				</div>
 			</div>

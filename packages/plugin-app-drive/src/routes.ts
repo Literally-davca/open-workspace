@@ -15,6 +15,9 @@ import * as r13 from "./routes/drive/upload/route";
 import * as r14 from "./routes/drive/upload/[id]/route";
 import * as r15 from "./routes/messages/[messageId]/attachments/[attachmentId]/save-to-drive/route";
 import * as r16 from "./routes/shared-files/[id]/route";
+import * as r17 from "./routes/drive/items/[id]/copy/route";
+import * as r18 from "./routes/drive/trash/route";
+import * as r19 from "./routes/drive/storage/route";
 
 /** Route handlers by the path they answer under /api, picked up by the build's generated app registry. */
 export default {
@@ -35,4 +38,7 @@ export default {
 	"drive/upload/[id]": r14,
 	"messages/[messageId]/attachments/[attachmentId]/save-to-drive": r15,
 	"shared-files/[id]": r16,
+	"drive/items/[id]/copy": r17,
+	"drive/trash": r18,
+	"drive/storage": r19,
 };

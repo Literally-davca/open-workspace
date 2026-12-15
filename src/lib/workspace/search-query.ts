@@ -1,4 +1,4 @@
-export type SearchScope = "all" | "mail" | "drive" | "calendar" | "contacts";
+export type SearchScope = "all" | "mail" | "drive" | "calendar" | "contacts" | "keep" | "tasks" | "forms";
 export type DriveTypeFilter = "doc" | "sheet" | "slide" | "folder" | "pdf" | "image";
 
 export type ParsedWorkspaceQuery = {
@@ -12,7 +12,7 @@ export type ParsedWorkspaceQuery = {
 	driveType?: DriveTypeFilter;
 };
 
-const VALID_SCOPES = new Set<SearchScope>(["all", "mail", "drive", "calendar", "contacts"]);
+const VALID_SCOPES = new Set<SearchScope>(["all", "mail", "drive", "calendar", "contacts", "keep", "tasks", "forms"]);
 const VALID_DRIVE_TYPES = new Set<DriveTypeFilter>(["doc", "sheet", "slide", "folder", "pdf", "image"]);
 
 export function parseWorkspaceSearchQuery(raw: string, fallbackScope: SearchScope = "all"): ParsedWorkspaceQuery {

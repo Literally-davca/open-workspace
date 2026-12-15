@@ -18,6 +18,7 @@ export type DriveItemDto = {
 	shared: boolean;
 	linkToken: string | null;
 	trashedAt: string | null;
+	createdAt: string;
 	updatedAt: string;
 	/** Set for files that come from an email rather than from Drive. */
 	source?: { messageId: string; subject: string; direction: "inbound" | "outbound"; canDelete: boolean };
@@ -25,7 +26,7 @@ export type DriveItemDto = {
 
 export type DriveCrumb = { id: string; name: string };
 
-export type DriveShareDto = { id: string; userId: string; name: string; email: string; role: DriveShareRole };
+export type DriveShareDto = { id: string; userId: string; name: string; email: string; role: DriveShareRole; hasAvatar?: boolean };
 
 /** An upload that was started and not finished; it already counts against the owner's storage. */
 export type DrivePendingUpload = { id: string; name: string; size: number; folder: string | null; createdAt: string };

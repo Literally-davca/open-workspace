@@ -10,6 +10,7 @@ import { getAuthorizedSenderAddress } from "@/lib/email/sender";
 import { getEmailAddress, getEmailAddressList, joinEmailAddressList, splitEmailAddressList } from "@/lib/email/address";
 import { formatMessageIdHeader, normalizeMessageId, parseMessageIdList } from "@/lib/email/threading";
 import { createAuditLog } from "@/lib/mailboxes/audit";
+import { scanMailAttachments } from "@/lib/scanning/mail";
 import { hydrateOutboundAttachmentContents, loadMessageAttachmentRefs, storeMessageAttachments, validateAttachments } from "@/lib/email/attachments";
 import type { AttachmentContent } from "@/lib/email/attachment-types";
 import type { OutboundProviderMessage } from "@/lib/email/outbound-provider-types";
@@ -161,6 +162,11 @@ export async function sendEmail(
 	});
 	try {
 		const stored = await storeMessageAttachments(env, messageId, attachments, { validate: false });
+		const blockedAttachments = await scanMailAttachments(env, { source: "mail-outbound", ownerId: input.userId, stored, contents: attachments });
+		if (blockedAttachments.length) {
+			await db.delete(messages).where(eq(messages.id, messageId));
+			throw new Error(`Attachment blocked by the antivirus scan: ${blockedAttachments.join(", ")}`);
+		}
 		stored.forEach((attachment, index) => {
 			attachments[index].storageId = attachment.id;
 			attachments[index].r2Key = attachment.r2Key;

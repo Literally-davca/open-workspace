@@ -8,6 +8,7 @@ import { canEditDrive, DRIVE_MAX_PARTS, DRIVE_PART_BYTES, driveObjectKey } from 
 import { resolveUploadedRequest } from "@mailflare/plugin-sdk/host/lib/uploads/direct";
 import type { DriveItemParams } from "../../items/[id]/types";
 import { appGate } from "@mailflare/plugin-sdk/host/lib/apps/gate";
+import { MAX_SCAN_BYTES, scanAndRecord } from "@mailflare/plugin-sdk/host/lib/scanning/service";
 
 async function loadPending(request: Request, params: DriveItemParams["params"]) {
 	const { id } = await params;
@@ -50,12 +51,25 @@ async function postHandler(request: Request, { params }: DriveItemParams) {
 	try { object = await ctx.upload.complete(parts); }
 	catch { return NextResponse.json({ error: "Could not complete the upload" }, { status: 400 }); }
 	const plaintextSize = object.size;
-	const encPolicy = await getDriveEncryptionPolicy(ctx.env.DB);
-	if (shouldEncryptDriveForUser(encPolicy, ctx.item.ownerId)) {
-		const key = ctx.item.r2Key ?? driveObjectKey(ctx.item.ownerId, ctx.item.id);
-		const stored = await ctx.env.BUCKET.get(key);
-		if (stored) {
-			const plain = new Uint8Array(await stored.arrayBuffer());
+	const key = ctx.item.r2Key ?? driveObjectKey(ctx.item.ownerId, ctx.item.id);
+	// Scan the plaintext before any encryption; a "block" verdict deletes the upload.
+	// Files over the scan limit are not buffered just to be skipped (encryption still needs the bytes).
+	const encPolicyPrecheck = await getDriveEncryptionPolicy(ctx.env.DB);
+	const needsBytes = plaintextSize <= MAX_SCAN_BYTES || shouldEncryptDriveForUser(encPolicyPrecheck, ctx.item.ownerId);
+	const storedObject = needsBytes ? await ctx.env.BUCKET.get(key) : null;
+	if (storedObject) {
+		const plain = new Uint8Array(await storedObject.arrayBuffer());
+		const scan = await scanAndRecord(ctx.env, {
+			source: "drive-upload", sourceId: ctx.item.id, ownerId: ctx.item.ownerId,
+			filename: ctx.item.name, contentType: ctx.item.contentType ?? undefined, bytes: plain,
+		}).catch(() => null);
+		if (scan?.actionTaken === "block") {
+			await ctx.env.BUCKET.delete(key).catch(() => undefined);
+			await ctx.db.delete(driveUploadParts).where(eq(driveUploadParts.itemId, ctx.item.id));
+			await ctx.db.delete(driveItems).where(eq(driveItems.id, ctx.item.id));
+			return NextResponse.json({ error: "This file was blocked by the antivirus scan.", scan: { verdict: scan.verdict, detail: scan.detail } }, { status: 422 });
+		}
+		if (shouldEncryptDriveForUser(encPolicyPrecheck, ctx.item.ownerId)) {
 			const encrypted = encryptDriveBytes(plain, ctx.env);
 			await ctx.env.BUCKET.put(key, encrypted, {
 				httpMetadata: { contentType: ctx.item.contentType || "application/octet-stream" },

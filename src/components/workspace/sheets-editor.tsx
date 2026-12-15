@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import "@univerjs/preset-sheets-core/lib/index.css";
+import { useLanguage } from "@/components/language-provider";
 import { TextStateSwap } from "@/components/ui/micro-interactions";
 import { WorkspaceEditorHeader, type EditorMenuGroup } from "@/components/workspace/editor-header";
 import { WORKSPACE_APP_ICONS } from "@/lib/apps/workspace-icons";
@@ -27,6 +28,24 @@ type UniverApiLike = {
 };
 
 type SaveStatus = "loading" | "saved" | "unsaved" | "saving" | "error";
+
+/**
+ * Deep-merge a partial Univer locale catalog over the en-US one.
+ * Univer's own mergeLocales is a shallow Object.assign, so untranslated
+ * branches (emoji names, formula descriptions) need this to fall back
+ * to English instead of disappearing.
+ */
+function mergeLocaleCatalog(base: Record<string, unknown>, override: Record<string, unknown>): Record<string, unknown> {
+	const merged: Record<string, unknown> = { ...base };
+	for (const [key, value] of Object.entries(override)) {
+		const baseValue = merged[key];
+		merged[key] =
+			value && typeof value === "object" && !Array.isArray(value) && baseValue && typeof baseValue === "object" && !Array.isArray(baseValue)
+				? mergeLocaleCatalog(baseValue as Record<string, unknown>, value as Record<string, unknown>)
+				: value;
+	}
+	return merged;
+}
 
 function csvEscape(value: string): string {
 	if (/[",\r\n]/.test(value)) {
@@ -69,10 +88,11 @@ function workbookSnapshotToCsv(snapshot: Record<string, unknown>): string {
 }
 
 export function SheetsEditor({ fileId }: { fileId: string }) {
+	const { t, locale } = useLanguage();
 	const containerRef = useRef<HTMLDivElement | null>(null);
 	const apiRef = useRef<UniverApiLike | null>(null);
 	const [meta, setMeta] = useState<SheetMeta | null>(null);
-	const [title, setTitle] = useState("Untitled spreadsheet");
+	const [title, setTitle] = useState(() => t("sheets.untitled"));
 	const [status, setStatus] = useState<SaveStatus>("loading");
 	const [error, setError] = useState<string | null>(null);
 	const [templateSaved, setTemplateSaved] = useState(false);
@@ -95,10 +115,10 @@ export function SheetsEditor({ fileId }: { fileId: string }) {
 		if (!wb) return null;
 		const snapshot = wb.save();
 		const content = JSON.stringify(snapshot);
-		const rawName = (nextTitle ?? titleRef.current).trim() || "Untitled spreadsheet";
+		const rawName = (nextTitle ?? titleRef.current).trim() || t("sheets.untitled");
 		const finalName = rawName.endsWith(".epsheet") || rawName.includes(".") ? rawName : `${rawName}.epsheet`;
 		return { name: finalName, content };
-	}, []);
+	}, [t]);
 
 	const saveWorkbook = useCallback(
 		async (nextTitle?: string) => {
@@ -117,7 +137,7 @@ export function SheetsEditor({ fileId }: { fileId: string }) {
 					headers: { "Content-Type": "application/json" },
 					body: JSON.stringify(payload),
 				});
-				if (!res.ok) throw new Error("Save failed");
+				if (!res.ok) throw new Error(t("workspace.saveFailed"));
 				lastSavedJsonRef.current = payload.content;
 				dirtyRef.current = false;
 				setStatus("saved");
@@ -128,7 +148,7 @@ export function SheetsEditor({ fileId }: { fileId: string }) {
 				savingRef.current = false;
 			}
 		},
-		[buildPayload, fileId],
+		[buildPayload, fileId, t],
 	);
 
 	const scheduleAutosave = useCallback(() => {
@@ -183,10 +203,10 @@ export function SheetsEditor({ fileId }: { fileId: string }) {
 		const url = URL.createObjectURL(blob);
 		const a = document.createElement("a");
 		a.href = url;
-		a.download = `${(titleRef.current || "spreadsheet").replace(/\.epsheet$/i, "")}.csv`;
+		a.download = `${(titleRef.current || t("sheets.spreadsheetFileName")).replace(/\.epsheet$/i, "")}.csv`;
 		a.click();
 		URL.revokeObjectURL(url);
-	}, []);
+	}, [t]);
 
 	useEffect(() => {
 		const onBeforeUnload = (e: BeforeUnloadEvent) => {
@@ -239,18 +259,24 @@ export function SheetsEditor({ fileId }: { fileId: string }) {
 				const cleanTitle = data.file.name.replace(/\.epsheet$/i, "");
 				setTitle(cleanTitle);
 
-				const [{ createUniver, LocaleType, mergeLocales }, { UniverSheetsCorePreset }, enUSModule] = await Promise.all([
+				const [{ createUniver, LocaleType, mergeLocales }, { UniverSheetsCorePreset }, enUSModule, csModule] = await Promise.all([
 					import("@univerjs/presets"),
 					import("@univerjs/preset-sheets-core"),
 					import("@univerjs/preset-sheets-core/locales/en-US"),
+					// Czech catalog only loads for Czech users.
+					locale === "cs" ? import("@/lib/workspace/univer-locale-cs") : Promise.resolve(null),
 				]);
 				if (disposed || !containerRef.current) return;
 
 				const enUS = (enUSModule as { default?: Record<string, unknown> }).default ?? (enUSModule as Record<string, unknown>);
+				// Univer has no Czech locale and LocaleType is a closed enum;
+				// the Czech catalog registers under SK_SK so number/date formats
+				// follow Central European conventions. See univer-locale-cs.ts.
+				const univerLocale = csModule ? LocaleType.SK_SK : LocaleType.EN_US;
 				const { univer, univerAPI } = createUniver({
-					locale: LocaleType.EN_US,
+					locale: univerLocale,
 					locales: {
-						[LocaleType.EN_US]: mergeLocales(enUS),
+						[univerLocale]: csModule ? mergeLocaleCatalog(enUS, csModule.univerLocaleCs) : mergeLocales(enUS),
 					},
 					presets: [
 						UniverSheetsCorePreset({
@@ -298,7 +324,7 @@ export function SheetsEditor({ fileId }: { fileId: string }) {
 				setStatus("saved");
 			} catch (err) {
 				if (!disposed) {
-					setError(err instanceof Error ? err.message : "Failed to initialize Sheets");
+					setError(err instanceof Error ? err.message : t("sheets.errorInit"));
 					setStatus("error");
 				}
 			}
@@ -330,20 +356,20 @@ export function SheetsEditor({ fileId }: { fileId: string }) {
 			}
 			apiRef.current = null;
 		};
-	}, [checkForSnapshotChanges, fileId, flushUnsavedOnExit, reloadNonce]);
+	}, [checkForSnapshotChanges, fileId, flushUnsavedOnExit, locale, reloadNonce, t]);
 
 	async function saveAsTemplate(e: React.FormEvent) {
 		e.preventDefault();
 		const wb = apiRef.current?.getActiveWorkbook();
 		if (!wb) return;
-		const finalName = templateName.trim() || title || "Spreadsheet template";
+		const finalName = templateName.trim() || title || t("sheets.templateDefault");
 		const res = await authFetch("/api/workspace/templates", {
 			method: "POST",
 			headers: { "Content-Type": "application/json" },
 			body: JSON.stringify({
 				kind: "sheet",
 				name: finalName,
-				description: "Saved from Sheets editor",
+				description: t("sheets.templateDescription"),
 				content: JSON.stringify(wb.save()),
 				isShared: templateShared,
 			}),
@@ -358,26 +384,26 @@ export function SheetsEditor({ fileId }: { fileId: string }) {
 	const menus = useMemo<EditorMenuGroup[]>(
 		() => [
 			{
-				label: "File",
+				label: t("workspace.menu.file"),
 				items: [
-					{ label: "Save now", shortcut: "Ctrl+S", onClick: () => void saveWorkbook(), disabled: !meta?.canWrite },
+					{ label: t("workspace.saveNow"), shortcut: "Ctrl+S", onClick: () => void saveWorkbook(), disabled: !meta?.canWrite },
 					{
-						label: "Save as template",
+						label: t("workspace.saveAsTemplate"),
 						onClick: () => {
-							setTemplateName(title || "Spreadsheet template");
+							setTemplateName(title || t("sheets.templateDefault"));
 							setTemplateShared(false);
 							setTemplateModalOpen(true);
 						},
 					},
-					{ label: "Export as CSV", dividerBefore: true, onClick: exportCsv },
-					{ label: "Print", shortcut: "Ctrl+P", onClick: () => window.print() },
+					{ label: t("forms.exportCsv"), dividerBefore: true, onClick: exportCsv },
+					{ label: t("workspace.print"), shortcut: "Ctrl+P", onClick: () => window.print() },
 				],
 			},
 			{
-				label: "View",
+				label: t("workspace.menu.view"),
 				items: [
 					{
-						label: "Sync dark/light theme",
+						label: t("sheets.syncTheme"),
 						onClick: () => {
 							const isDark = document.documentElement.classList.contains("dark");
 							apiRef.current?.toggleDarkMode?.(isDark);
@@ -386,7 +412,7 @@ export function SheetsEditor({ fileId }: { fileId: string }) {
 				],
 			},
 		],
-		[exportCsv, meta?.canWrite, saveWorkbook, title],
+		[exportCsv, meta?.canWrite, saveWorkbook, title, t],
 	);
 
 	return (
@@ -394,7 +420,7 @@ export function SheetsEditor({ fileId }: { fileId: string }) {
 			<WorkspaceEditorHeader
 				fileId={fileId}
 				backHref="/sheets"
-				backTitle="Back to Sheets"
+				backTitle={t("sheets.backToSheets")}
 				icon={WORKSPACE_APP_ICONS.sheets}
 				title={title}
 				onTitleChange={(next) => {
@@ -410,13 +436,13 @@ export function SheetsEditor({ fileId }: { fileId: string }) {
 					<span aria-live="polite">
 						<TextStateSwap
 							activeKey={status}
-							states={{ loading: "Loading…", unsaved: "Unsaved changes", saving: "Saving…", saved: "Saved", error: "Error" }}
+							states={{ loading: t("workspace.status.loading"), unsaved: t("workspace.status.unsaved"), saving: t("workspace.status.saving"), saved: t("common.saved"), error: t("workspace.status.error") }}
 						/>
 					</span>
 				}
 				actions={
 					<>
-						{templateSaved && <span className="hidden text-xs font-medium text-emerald-600 sm:inline">Template saved</span>}
+						{templateSaved && <span className="hidden text-xs font-medium text-emerald-600 sm:inline">{t("workspace.templateSaved")}</span>}
 						{meta?.canWrite && (
 							<button
 								type="button"
@@ -425,7 +451,7 @@ export function SheetsEditor({ fileId }: { fileId: string }) {
 							>
 								<TextStateSwap
 									activeKey={status === "saving" ? "saving" : "idle"}
-									states={{ idle: "Save", saving: "Saving…" }}
+									states={{ idle: t("common.save"), saving: t("workspace.status.saving") }}
 								/>
 							</button>
 						)}
@@ -449,7 +475,7 @@ export function SheetsEditor({ fileId }: { fileId: string }) {
 							href="/drive"
 							className="hidden whitespace-nowrap rounded-full border border-line px-3 py-1.5 text-xs font-medium text-fg-body transition-colors hover:bg-surface-muted sm:inline-flex"
 						>
-							Drive
+							{t("drive.title")}
 						</Link>
 					</>
 				}
@@ -471,24 +497,24 @@ export function SheetsEditor({ fileId }: { fileId: string }) {
 					onMouseDown={(e) => { if (e.target === e.currentTarget) setTemplateModalOpen(false); }}
 				>
 					<form onSubmit={(e) => void saveAsTemplate(e)} className="ep-palette-in w-full max-w-sm space-y-4 rounded-2xl border border-line bg-surface p-5 shadow-2xl">
-						<h3 className="text-base font-semibold text-fg">Save as template</h3>
+						<h3 className="text-base font-semibold text-fg">{t("workspace.saveAsTemplate")}</h3>
 						<input
 							required
 							value={templateName}
 							onChange={(e) => setTemplateName(e.target.value)}
-							placeholder="Template name"
+							placeholder={t("workspace.templateNamePlaceholder")}
 							className="w-full rounded-lg border border-line bg-surface-subtle px-3 py-2 text-sm text-fg outline-none focus:border-emerald-500"
 						/>
 						<label className="flex items-center gap-2 text-xs text-fg-muted">
 							<input type="checkbox" checked={templateShared} onChange={(e) => setTemplateShared(e.target.checked)} />
-							Share with all workspace users
+							{t("workspace.shareWithAll")}
 						</label>
 						<div className="flex justify-end gap-2">
 							<button type="button" onClick={() => setTemplateModalOpen(false)} className="whitespace-nowrap rounded-lg px-3.5 py-1.5 text-xs font-medium text-fg-muted hover:bg-surface-muted">
-								Cancel
+								{t("common.cancel")}
 							</button>
 							<button type="submit" className="whitespace-nowrap rounded-lg bg-emerald-600 px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-emerald-700">
-								Save template
+								{t("workspace.hub.saveTemplate")}
 							</button>
 						</div>
 					</form>

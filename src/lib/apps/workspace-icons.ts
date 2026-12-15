@@ -1,4 +1,5 @@
 export const WORKSPACE_APP_ICONS = {
+	overview: "/icons/apps/overview.svg",
 	mail: "/icons/apps/mail.svg",
 	drive: "/icons/apps/drive.svg",
 	sharedDrives: "/icons/apps/shared-drives.svg",
@@ -16,6 +17,7 @@ export const WORKSPACE_APP_ICONS = {
 } as const;
 
 export const APP_ID_TO_WORKSPACE_ICON: Record<string, string> = {
+	"app-overview": WORKSPACE_APP_ICONS.overview,
 	"app-email": WORKSPACE_APP_ICONS.mail,
 	"app-drive": WORKSPACE_APP_ICONS.drive,
 	"app-shared-drives": WORKSPACE_APP_ICONS.sharedDrives,

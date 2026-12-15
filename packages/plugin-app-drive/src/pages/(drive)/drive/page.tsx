@@ -10,7 +10,7 @@ import toast from "react-hot-toast";
 import { AppToaster } from "@mailflare/plugin-sdk/host/components/app-toaster";
 import * as DropdownMenu from "@radix-ui/react-dropdown-menu";
 import clsx from "clsx";
-import { ArrowDown, ArrowUp, ChevronRight, Clock, Download, ExternalLink, FolderPlus, Mail, MoreVertical, Pencil, Plus, RotateCcw, Share2, Star, Trash2, UploadCloud, X } from "@mailflare/plugin-sdk/host/components/icons";
+import { ArrowDown, ArrowUp, ChevronRight, Copy, Download, ExternalLink, FolderPlus, Info, Mail, MoreVertical, Pencil, Plus, RotateCcw, Share2, Star, Trash2, UploadCloud, X } from "@mailflare/plugin-sdk/host/components/icons";
 import { useLanguage } from "@mailflare/plugin-sdk/host/components/language-provider";
 import { Button } from "@mailflare/plugin-sdk/host/components/ui/button";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@mailflare/plugin-sdk/host/components/ui/dialog";
@@ -21,9 +21,12 @@ import type { DriveItemDto } from "@mailflare/plugin-sdk/host/lib/drive/types";
 import { DRIVE_FOLDERS_EVENT, DRIVE_NEW_FOLDER_EVENT, DRIVE_REFRESH_EVENT, DRIVE_STORAGE_EVENT, DRIVE_UPLOAD_EVENT } from "../drive-events";
 import { DrivePreviewBody } from "../drive-preview";
 import { DriveShareDialog } from "../drive-share-dialog";
-import { driveFileUrl, driveIconFor, emailUrl, sortDriveItems } from "../drive-utils";
+import { driveEditorTarget, driveFileUrl, driveIconFor, emailUrl, formatDriveDate, formatDriveDateTime, sortDriveItems } from "../drive-utils";
+import { useVisibleApps } from "@mailflare/plugin-sdk/host/plugins/use-visible-apps";
 import type { DriveSortKey } from "../drive-utils";
-import { DriveBulkActions } from "../drive-bulk-actions";
+import { DriveBulkActions, showUndoToast } from "../drive-bulk-actions";
+import { DriveDetailsDrawer } from "../drive-details-drawer";
+import { DriveStorageView } from "../drive-storage-view";
 import { Checkbox } from "@mailflare/plugin-sdk/host/components/ui/checkbox";
 import { DriveOwnerAvatar } from "../drive-owner-avatar";
 import { ColumnResizeHandle, useDriveColumns } from "../drive-columns";
@@ -40,15 +43,16 @@ import { Skeleton } from "@mailflare/plugin-sdk/host/components/ui/skeleton";
 import { canDropDrive, driveDropHandlers, endDriveDrag, isDriveDraggable, startDriveDrag } from "../drive-drag";
 
 const menuItemClass = "flex cursor-pointer items-center gap-3 rounded-lg px-3 py-2 text-sm text-neutral-700 outline-none data-[highlighted]:bg-neutral-100";
-const dateFormat = new Intl.DateTimeFormat(undefined, { year: "numeric", month: "short", day: "numeric" });
 // The header slot is a node in the layout; it never changes once mounted, so there is nothing to subscribe to.
 const subscribeToHeaderSlot = () => () => { };
 const getHeaderSlot = () => document.getElementById("drive-header-slot");
 const getServerHeaderSlot = () => null;
 
 export default function DrivePage() {
-	const { t } = useLanguage();
+	const { t, locale } = useLanguage();
 	const router = useRouter();
+	// The apps this account may open; /api/apps already filters out modules an admin turned off.
+	const visibleApps = useVisibleApps();
 	const params = useSearchParams();
 	const view = params.get("view") ?? "my";
 	const folder = params.get("folder");
@@ -73,11 +77,7 @@ export default function DrivePage() {
 	const [ownerFilter, setOwnerFilter] = useState<"any" | "me" | "others">("any");
 	const [starredIds, setStarredIds] = useState<Set<string>>(new Set());
 	const [inspecting, setInspecting] = useState<DriveItemDto | null>(null);
-	const [versions, setVersions] = useState<{ id: string; versionNumber: number; size: number; createdAt: number }[]>([]);
-	const [comments, setComments] = useState<{ id: string; authorName: string; body: string; createdAt: number }[]>([]);
-	const [activities, setActivities] = useState<{ id: string; actorName: string; action: string; detail: string; createdAt: number }[]>([]);
-	const [commentDraft, setCommentDraft] = useState("");
-	const [loadingDetails, setLoadingDetails] = useState(false);
+	const [dropCrumb, setDropCrumb] = useState<string | null>(null);
 
 	const loadStarred = useCallback(() => {
 		void authFetch("/api/drive/starred", { redirectOnUnauthorized: false })
@@ -109,68 +109,31 @@ export default function DrivePage() {
 				else next.add(item.id);
 				return next;
 			});
-			toast.success(currentlyStarred ? "Removed from Starred" : "Added to Starred");
+			toast.success(currentlyStarred ? t("drive.starredRemoved") : t("drive.starredAdded"));
 			if (view === "starred") window.dispatchEvent(new Event(DRIVE_REFRESH_EVENT));
 		}
-	}, [starredIds, view]);
+	}, [starredIds, view, t]);
 
-	const openDetails = useCallback(async (item: DriveItemDto) => {
-		setInspecting(item);
-		setLoadingDetails(true);
-		setVersions([]);
-		setComments([]);
-		setActivities([]);
-		try {
-			const [verRes, actRes] = await Promise.all([
-				item.kind === "file"
-					? authFetch(`/api/drive/items/${encodeURIComponent(item.id)}/versions`, { redirectOnUnauthorized: false })
-					: Promise.resolve(null),
-				authFetch(`/api/drive/items/${encodeURIComponent(item.id)}/activity`, { redirectOnUnauthorized: false }),
-			]);
-			if (verRes?.ok) {
-				const vData = (await verRes.json()) as { versions?: { id: string; versionNumber: number; size: number; createdAt: number }[] };
-				setVersions(vData.versions ?? []);
-			}
-			if (actRes.ok) {
-				const aData = (await actRes.json()) as {
-					comments?: { id: string; authorName: string; body: string; createdAt: number }[];
-					activity?: { id: string; actorName: string; action: string; detail: string; createdAt: number }[];
-				};
-				setComments(aData.comments ?? []);
-				setActivities(aData.activity ?? []);
-			}
-		} finally {
-			setLoadingDetails(false);
+	const bulkStar = useCallback(async (ids: string[], star: boolean) => {
+		let done = 0;
+		for (let index = 0; index < ids.length; index += 10) {
+			const results = await Promise.all(ids.slice(index, index + 10).map((id) => (star
+				? authFetch("/api/drive/starred", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ itemId: id }) })
+				: authFetch(`/api/drive/starred?itemId=${encodeURIComponent(id)}`, { method: "DELETE" })
+			).then((res) => res.ok).catch(() => false)));
+			done += results.filter(Boolean).length;
 		}
-	}, []);
+		if (done) {
+			setStarredIds((prev) => {
+				const next = new Set(prev);
+				for (const id of ids) { if (star) next.add(id); else next.delete(id); }
+				return next;
+			});
+			toast.success(t(star ? "drive.bulkStarred" : "drive.bulkUnstarred", { count: done }));
+			if (view === "starred") window.dispatchEvent(new Event(DRIVE_REFRESH_EVENT));
+		} else toast.error(t("drive.actionFailed"));
+	}, [t, view]);
 
-	const submitComment = useCallback(async (e: React.FormEvent) => {
-		e.preventDefault();
-		if (!inspecting || !commentDraft.trim()) return;
-		const res = await authFetch(`/api/drive/items/${encodeURIComponent(inspecting.id)}/activity`, {
-			method: "POST",
-			headers: { "Content-Type": "application/json" },
-			body: JSON.stringify({ body: commentDraft.trim() }),
-		});
-		if (res.ok) {
-			setCommentDraft("");
-			await openDetails(inspecting);
-		}
-	}, [commentDraft, inspecting, openDetails]);
-
-	const restoreVersion = useCallback(async (versionId: string) => {
-		if (!inspecting) return;
-		const res = await authFetch(`/api/drive/items/${encodeURIComponent(inspecting.id)}/versions`, {
-			method: "POST",
-			headers: { "Content-Type": "application/json" },
-			body: JSON.stringify({ versionId }),
-		});
-		if (res.ok) {
-			toast.success("Version restored");
-			window.dispatchEvent(new Event(DRIVE_REFRESH_EVENT));
-			await openDetails(inspecting);
-		}
-	}, [inspecting, openDetails]);
 	const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
 	const selectAllRef = useRef<HTMLInputElement | null>(null);
 	const fileInput = useRef<HTMLInputElement | null>(null);
@@ -285,6 +248,44 @@ export default function DrivePage() {
 
 	const json = (method: string, body: unknown): RequestInit => ({ method, headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
 
+	/** Moves one item to the trash and offers Undo (restore) in the toast. */
+	async function trashItem(item: DriveItemDto) {
+		const ok = item.source
+			? await mutate("/api/drive/attachments", json("POST", { action: "trash", ids: [item.id] }))
+			: await mutate(`/api/drive/items/${item.id}`, json("PATCH", { trashed: true }));
+		if (!ok) return;
+		showUndoToast(t("drive.trashed"), t("drive.undo"), () => {
+			void (item.source
+				? mutate("/api/drive/attachments", json("POST", { action: "restore", ids: [item.id] }), t("drive.restored"))
+				: mutate(`/api/drive/items/${item.id}`, json("PATCH", { trashed: false }), t("drive.restored")));
+		});
+	}
+
+	async function makeCopy(item: DriveItemDto) {
+		try {
+			const response = await authFetch(`/api/drive/items/${encodeURIComponent(item.id)}/copy`, json("POST", { name: t("drive.copyOf", { name: item.name }) }));
+			const data = await response.json().catch(() => ({})) as { item?: DriveItemDto; error?: string };
+			if (!response.ok || !data.item) throw new Error(data.error);
+			toast.success(t("drive.copyCreated", { name: data.item.name }));
+			await refresh();
+		} catch (error) {
+			toast.error(error instanceof Error && error.message ? error.message : t("drive.copyFailed"));
+		}
+	}
+
+	async function emptyTrash() {
+		if (!await confirmDestructive(t("drive.confirmEmptyTrash"))) return;
+		try {
+			const response = await authFetch("/api/drive/trash", { method: "POST" });
+			const data = await response.json().catch(() => ({})) as { count?: number; error?: string };
+			if (!response.ok) throw new Error(data.error);
+			toast.success(t("drive.trashEmptied", { count: data.count ?? 0 }));
+			await refresh();
+		} catch (error) {
+			toast.error(error instanceof Error && error.message ? error.message : t("drive.actionFailed"));
+		}
+	}
+
 	async function submitName(event: React.FormEvent) {
 		event.preventDefault();
 		if (!naming || !naming.value.trim()) return;
@@ -294,10 +295,32 @@ export default function DrivePage() {
 		if (ok) setNaming(null);
 	}
 
-	function open(item: DriveItemDto) {
+	async function open(item: DriveItemDto) {
 		if (item.trashedAt) return;
-		if (item.kind === "folder") router.push(`/drive?folder=${encodeURIComponent(item.id)}${view === "shared" ? "&view=shared" : ""}`);
-		else setPreview(item);
+		if (item.kind === "folder") {
+			router.push(`/drive?folder=${encodeURIComponent(item.id)}${view === "shared" ? "&view=shared" : ""}`);
+			return;
+		}
+		// Documents, spreadsheets and presentations open in their editor instead of a
+		// "no preview" dialog — unless that module is turned off, when the preview (with
+		// its download) is the fallback rather than the module-disabled page.
+		const editor = driveEditorTarget(item);
+		if (editor) {
+			let apps: { id: string }[] | null = visibleApps;
+			if (apps === null) {
+				// Clicked before /api/apps answered: ask now instead of guessing, so a
+				// disabled editor module is never navigated to.
+				apps = await authFetch("/api/apps", { redirectOnUnauthorized: false })
+					.then(async (response) => (response.ok ? ((await response.json()) as { apps: { id: string }[] }).apps : null))
+					.catch(() => null);
+			}
+			if (apps?.some((app) => app.id === editor.appId)) {
+				router.push(editor.url);
+				return;
+			}
+			if (apps !== null) toast(t("drive.editorModuleDisabled"));
+		}
+		setPreview(item);
 	}
 
 	/** An email attachment that is flagged downloads only after a confirmation. */
@@ -373,7 +396,7 @@ export default function DrivePage() {
 	useEffect(() => { if (selectAllRef.current) selectAllRef.current.indeterminate = selectedItems.length > 0 && !allSelected; }, [selectedItems.length, allSelected]);
 	const toggleItem = (id: string) => setSelectedIds((current) => { const next = new Set(current); if (!next.delete(id)) next.add(id); return next; });
 	const attachmentsView = view === "attachments" && !folder;
-	const title = view === "attachments" ? t("drive.attachments") : view === "trash" ? t("drive.trash") : view === "shared" ? t("drive.sharedWithMe") : query ? t("drive.search") : t("drive.myDrive");
+	const title = view === "storage" ? t("drive.storage") : view === "attachments" ? t("drive.attachments") : view === "trash" ? t("drive.trash") : view === "shared" ? t("drive.sharedWithMe") : query ? t("drive.search") : t("drive.myDrive");
 	const rootHref = view === "shared" ? "/drive?view=shared" : "/drive";
 	const emptyText = view === "attachments" ? t("drive.emptyAttachments") : view === "trash" ? t("drive.emptyTrash") : view === "shared" ? t("drive.emptyShared") : query ? t("drive.emptySearch") : t("drive.empty");
 
@@ -402,11 +425,11 @@ export default function DrivePage() {
 						<nav aria-label={title} className="flex min-w-0 flex-wrap items-center gap-1 text-xl text-neutral-800 max-md:text-lg">
 							{loading && folder ? <Skeleton className="h-7 w-48" /> : path.length === 0 ? <h1 className="font-normal">{title}</h1> : (
 								<>
-									<button type="button" onClick={() => router.push(rootHref)} className="rounded-full px-2 py-1 hover:bg-neutral-100">{view === "shared" || role !== "owner" ? t("drive.sharedWithMe") : t("drive.myDrive")}</button>
+									<button type="button" onClick={() => router.push(rootHref)} {...(role === "owner" ? driveDropHandlers({ kind: "folder", id: null }, () => canDropDrive({ kind: "folder", id: null }), t, (over) => setDropCrumb(over ? "root" : null)) : {})} className={clsx("rounded-full px-2 py-1 hover:bg-neutral-100 dark:hover:bg-neutral-800", dropCrumb === "root" && "bg-blue-100 ring-2 ring-inset ring-blue-500 dark:bg-blue-900")}>{view === "shared" || role !== "owner" ? t("drive.sharedWithMe") : t("drive.myDrive")}</button>
 									{path.map((crumb, index) => (
 										<span key={crumb.id} className="flex items-center gap-1">
 											<ChevronRight size={18} className="text-neutral-500" />
-											{index === path.length - 1 ? <h1 className="px-2 py-1 font-normal">{crumb.name}</h1> : <button type="button" onClick={() => router.push(`/drive?folder=${encodeURIComponent(crumb.id)}${view === "shared" ? "&view=shared" : ""}`)} className="rounded-full px-2 py-1 hover:bg-neutral-100">{crumb.name}</button>}
+											{index === path.length - 1 ? <h1 className="px-2 py-1 font-normal">{crumb.name}</h1> : <button type="button" onClick={() => router.push(`/drive?folder=${encodeURIComponent(crumb.id)}${view === "shared" ? "&view=shared" : ""}`)} {...(role === "owner" ? driveDropHandlers({ kind: "folder", id: crumb.id }, () => canDropDrive({ kind: "folder", id: crumb.id }), t, (over) => setDropCrumb(over ? crumb.id : null)) : {})} className={clsx("rounded-full px-2 py-1 hover:bg-neutral-100 dark:hover:bg-neutral-800", dropCrumb === crumb.id && "bg-blue-100 ring-2 ring-inset ring-blue-500 dark:bg-blue-900")}>{crumb.name}</button>}
 										</span>
 									))}
 								</>
@@ -420,28 +443,34 @@ export default function DrivePage() {
 						)}
 					</div>
 					<div className="flex flex-wrap items-center gap-2">
-						{selectedItems.length > 0 && <DriveBulkActions selected={selectedItems} trashView={view === "trash"} onDone={() => { setSelectedIds(new Set()); void refresh(); }} />}
+						{selectedItems.length > 0 && <DriveBulkActions selected={selectedItems} trashView={view === "trash"} starredIds={starredIds} onBulkStar={bulkStar} onDone={() => { setSelectedIds(new Set()); void refresh(); }} />}
 						<DriveTypeFilter value={types} onChange={setTypes} />
+						{view !== "storage" && !loading && <span className="text-xs text-neutral-500 dark:text-neutral-400">{t("drive.itemCount", { count: sorted.length })}</span>}
+						{(types.length > 0 || modifiedFilter !== "any" || ownerFilter !== "any") && (
+							<button type="button" onClick={() => { setTypes([]); setModifiedFilter("any"); setOwnerFilter("any"); }} className="h-8 rounded-full px-3 text-xs font-medium text-blue-700 hover:bg-blue-50 dark:text-blue-300 dark:hover:bg-blue-950">
+								{t("drive.clearAllFilters")}
+							</button>
+						)}
 						<select
-							aria-label="Filter by modified date"
+							aria-label={t("drive.filterModified")}
 							value={modifiedFilter}
 							onChange={(e) => setModifiedFilter(e.target.value as "any" | "today" | "week" | "month")}
-							className="h-8 rounded-full border border-neutral-200 bg-white px-3 text-xs font-medium text-neutral-700 outline-none hover:bg-neutral-50"
+							className="h-8 rounded-full border border-neutral-200 bg-white px-3 text-xs font-medium text-neutral-700 outline-none hover:bg-neutral-50 dark:border-neutral-700 dark:bg-neutral-900 dark:text-neutral-200 dark:hover:bg-neutral-800"
 						>
-							<option value="any">Modified</option>
-							<option value="today">Today</option>
-							<option value="week">Last 7 days</option>
-							<option value="month">Last 30 days</option>
+							<option value="any">{t("drive.filterModified")}</option>
+							<option value="today">{t("drive.filterToday")}</option>
+							<option value="week">{t("drive.filterWeek")}</option>
+							<option value="month">{t("drive.filterMonth")}</option>
 						</select>
 						<select
-							aria-label="Filter by owner"
+							aria-label={t("drive.filterPeople")}
 							value={ownerFilter}
 							onChange={(e) => setOwnerFilter(e.target.value as "any" | "me" | "others")}
-							className="h-8 rounded-full border border-neutral-200 bg-white px-3 text-xs font-medium text-neutral-700 outline-none hover:bg-neutral-50"
+							className="h-8 rounded-full border border-neutral-200 bg-white px-3 text-xs font-medium text-neutral-700 outline-none hover:bg-neutral-50 dark:border-neutral-700 dark:bg-neutral-900 dark:text-neutral-200 dark:hover:bg-neutral-800"
 						>
-							<option value="any">People</option>
-							<option value="me">Owned by me</option>
-							<option value="others">Shared by others</option>
+							<option value="any">{t("drive.filterPeople")}</option>
+							<option value="me">{t("drive.filterOwnedByMe")}</option>
+							<option value="others">{t("drive.filterSharedByOthers")}</option>
 						</select>
 						<div className="inline-flex items-center overflow-hidden rounded-full border border-neutral-200 bg-white text-xs font-medium">
 							<button
@@ -450,7 +479,7 @@ export default function DrivePage() {
 								aria-pressed={viewMode === "list"}
 								className={`px-3 py-1 transition-colors ${viewMode === "list" ? "bg-blue-100 text-blue-900" : "text-neutral-600 hover:bg-neutral-100"}`}
 							>
-								List
+								{t("drive.listView")}
 							</button>
 							<button
 								type="button"
@@ -458,26 +487,37 @@ export default function DrivePage() {
 								aria-pressed={viewMode === "grid"}
 								className={`px-3 py-1 transition-colors ${viewMode === "grid" ? "bg-blue-100 text-blue-900" : "text-neutral-600 hover:bg-neutral-100"}`}
 							>
-								Grid
+								{t("drive.gridView")}
 							</button>
 						</div>
 						<button
 							type="button"
-							title="View details, versions & activity"
-							aria-label="View details"
+							title={t("drive.viewDetails")}
+							aria-label={t("drive.viewDetails")}
+							aria-pressed={!!inspecting}
 							onClick={() => {
-								const target = selectedItems[0] ?? sorted[0];
-								if (target) void openDetails(target);
-								else toast("Select a file to view details");
+								if (inspecting) setInspecting(null);
+								else if (selectedItems[0]) setInspecting(selectedItems[0]);
+								else toast(t("drive.selectForDetails"));
 							}}
-							className="flex h-8 w-8 items-center justify-center rounded-full border border-neutral-200 bg-white text-xs font-semibold text-neutral-700 hover:bg-neutral-100"
+							className={clsx("flex h-8 w-8 items-center justify-center rounded-full border text-neutral-700 hover:bg-neutral-100 dark:text-neutral-200 dark:hover:bg-neutral-800", inspecting ? "border-blue-300 bg-blue-50 dark:border-blue-700 dark:bg-blue-950" : "border-neutral-200 bg-white dark:border-neutral-700 dark:bg-neutral-900")}
 						>
-							i
+							<Info size={16} />
 						</button>
 					</div>
 				</div>
 				{view === "my" && !folder && !query && <DrivePendingUploads onChanged={() => void refresh()} />}
-				{view === "trash" && !folder && <p className="shrink-0 border-b border-neutral-200 bg-neutral-50 px-5 py-2 text-xs text-neutral-600">{t("drive.trashNotice", { days: 30 })}</p>}
+				{view === "trash" && !folder && (
+					<div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-neutral-200 bg-neutral-50 px-5 py-2 dark:border-neutral-800 dark:bg-neutral-900">
+						<p className="text-xs text-neutral-600 dark:text-neutral-300">{t("drive.trashNotice", { days: 30 })}</p>
+						<Button type="button" variant="outline" size="sm" disabled={sorted.length === 0} onClick={() => void emptyTrash()} className="text-red-600 hover:text-red-700 dark:text-red-400">
+							<Trash2 size={14} />{t("drive.emptyTrashAction")}
+						</Button>
+					</div>
+				)}
+				{view === "storage" ? (
+					<div className="min-h-0 flex-1 overflow-y-auto overscroll-contain"><DriveStorageView onOpen={(item) => void open(item)} /></div>
+				) : (<>
 				{viewMode === "list" && (
 				<div style={gridStyle} className="grid shrink-0 grid-cols-[2rem_minmax(0,1fr)_2.5rem] items-center gap-x-4 border-b border-neutral-200 px-5 py-2 text-sm md:grid-cols-[var(--drive-columns)]">
 					<Checkbox ref={selectAllRef} checked={allSelected} onChange={() => setSelectedIds(allSelected ? new Set() : new Set(selectable.map((item) => item.id)))} disabled={selectable.length === 0} aria-label={t("drive.selectAll")} className="ml-1" />
@@ -525,7 +565,7 @@ export default function DrivePage() {
 													<div className="mt-4">
 														<p className="truncate text-sm font-medium text-neutral-900">{item.name}</p>
 														<p className="mt-0.5 text-[11px] text-neutral-500">
-															{dateFormat.format(new Date(item.updatedAt))} {item.kind === "file" ? `· ${formatDriveSize(item.size)}` : ""}
+															<span title={formatDriveDateTime(locale, item.updatedAt)}>{formatDriveDate(locale, item.updatedAt)}</span> {item.kind === "file" ? `· ${formatDriveSize(item.size)}` : ""}
 														</p>
 													</div>
 												</div>
@@ -542,14 +582,35 @@ export default function DrivePage() {
 									return (
 										<div key={item.id} role="listitem" style={gridStyle} draggable={isDriveDraggable(item)} onDragStart={(event) => onItemDragStart(event, item)} onDragEnd={onItemDragEnd} {...dropTarget} className={clsx("group grid grid-cols-[2rem_minmax(0,1fr)_2.5rem] items-center gap-x-4 rounded-lg px-3 text-sm md:grid-cols-[var(--drive-columns)]", dropFolder === item.id ? "bg-blue-100 ring-2 ring-inset ring-blue-500" : selectedIds.has(item.id) ? "bg-blue-50" : "hover:bg-neutral-50", movingIds.has(item.id) && "opacity-50")}>
 											<Checkbox checked={selectedIds.has(item.id)} onChange={() => toggleItem(item.id)} disabled={!selectableIds.has(item.id)} aria-label={t("drive.selectItem", { name: item.name })} className={clsx("ml-1", !selectableIds.has(item.id) && "invisible")} />
-											<button type="button" onClick={() => open(item)} aria-disabled={item.trashedAt ? true : undefined} className="flex min-w-0 items-center gap-3 py-3 text-left aria-disabled:cursor-default">
-												<Icon size={16} className={clsx("shrink-0", className)} fill={item.kind === "folder" ? "currentColor" : "currentColor"} stroke="transparent" />
-												<span className="truncate text-neutral-900">{item.name}</span>
-												{starredIds.has(item.id) && <Star size={12} className="shrink-0 fill-amber-400 text-amber-500" aria-label="Starred" />}
-												{item.shared && item.role === "owner" && <Share2 size={12} className="shrink-0 text-neutral-500" aria-label={t("drive.share")} />}
-											</button>
+											<span className="flex min-w-0 items-center gap-1">
+												<button type="button" onClick={() => open(item)} aria-disabled={item.trashedAt ? true : undefined} className="flex min-w-0 flex-1 items-center gap-3 py-3 text-left aria-disabled:cursor-default">
+													<Icon size={16} className={clsx("shrink-0", className)} fill="currentColor" stroke="transparent" />
+													<span className="truncate text-neutral-900 dark:text-neutral-50">{item.name}</span>
+													{starredIds.has(item.id) && <Star size={12} className="shrink-0 fill-amber-400 text-amber-500" aria-label={t("drive.starredAdded")} />}
+													{item.shared && item.role === "owner" && <Share2 size={12} className="shrink-0 text-neutral-500" aria-label={t("drive.share")} />}
+												</button>
+												{!item.trashedAt && (
+													<span className="hidden shrink-0 items-center gap-0.5 group-hover:flex group-focus-within:flex [@media(hover:none)]:hidden">
+														{!item.source && (
+															<button type="button" onClick={() => void toggleStar(item)} aria-label={starredIds.has(item.id) ? t("drive.removeStar") : t("drive.addStar")} title={starredIds.has(item.id) ? t("drive.removeStar") : t("drive.addStar")} className="flex h-8 w-8 items-center justify-center rounded-full text-neutral-600 hover:bg-neutral-200 dark:text-neutral-300 dark:hover:bg-neutral-700">
+																<Star size={15} className={starredIds.has(item.id) ? "fill-amber-400 text-amber-500" : ""} />
+															</button>
+														)}
+														{item.role === "owner" && (
+															<button type="button" onClick={() => setSharing(item)} aria-label={t("drive.share")} title={t("drive.share")} className="flex h-8 w-8 items-center justify-center rounded-full text-neutral-600 hover:bg-neutral-200 dark:text-neutral-300 dark:hover:bg-neutral-700">
+																<Share2 size={15} />
+															</button>
+														)}
+														{!item.source && (
+															<button type="button" onClick={() => setInspecting(item)} aria-label={t("drive.viewDetails")} title={t("drive.viewDetails")} className="flex h-8 w-8 items-center justify-center rounded-full text-neutral-600 hover:bg-neutral-200 dark:text-neutral-300 dark:hover:bg-neutral-700">
+																<Info size={15} />
+															</button>
+														)}
+													</span>
+												)}
+											</span>
 											<span className="hidden md:block"><DriveOwnerAvatar item={item} /></span>
-											<span className="hidden text-neutral-600 md:block">{dateFormat.format(new Date(item.updatedAt))}</span>
+											<span className="hidden text-neutral-600 md:block" title={formatDriveDateTime(locale, item.updatedAt)}>{formatDriveDate(locale, item.updatedAt)}</span>
 											<span className="hidden text-neutral-600 md:block">{item.kind === "file" ? formatDriveSize(item.size) : "—"}</span>
 											<DropdownMenu.Root modal={false}>
 												<DropdownMenu.Trigger asChild>
@@ -560,12 +621,12 @@ export default function DrivePage() {
 														{!item.trashedAt && <DropdownMenu.Item className={menuItemClass} onSelect={() => open(item)}>{t("drive.open")}</DropdownMenu.Item>}
 														{item.kind === "file" && !(item.source && item.trashedAt) && <DropdownMenu.Item asChild className={menuItemClass}><a href={driveFileUrl(item, true)} onClick={(event) => void downloadAttachment(event, item)}><Download size={16} />{t("drive.download")}</a></DropdownMenu.Item>}
 														{item.source && !item.trashedAt && <DropdownMenu.Item asChild className={menuItemClass}><a href={emailUrl(item.source)} target="_blank" rel="noopener noreferrer"><Mail size={16} />{t("drive.openEmail")}<span className="sr-only"> ({t("common.opensInNewTab")})</span></a></DropdownMenu.Item>}
-														{!item.trashedAt && !item.source && <DropdownMenu.Item className={menuItemClass} onSelect={() => void toggleStar(item)}><Star size={16} className={starredIds.has(item.id) ? "fill-amber-400 text-amber-500" : ""} />{starredIds.has(item.id) ? "Remove star" : "Add to Starred"}</DropdownMenu.Item>}
-														{!item.trashedAt && !item.source && <DropdownMenu.Item className={menuItemClass} onSelect={() => window.setTimeout(() => void openDetails(item), 0)}><Clock size={16} />Versions &amp; activity</DropdownMenu.Item>}
+														{!item.trashedAt && !item.source && <DropdownMenu.Item className={menuItemClass} onSelect={() => void toggleStar(item)}><Star size={16} className={starredIds.has(item.id) ? "fill-amber-400 text-amber-500" : ""} />{starredIds.has(item.id) ? t("drive.removeStar") : t("drive.addStar")}</DropdownMenu.Item>}
+														{!item.trashedAt && !item.source && <DropdownMenu.Item className={menuItemClass} onSelect={() => window.setTimeout(() => setInspecting(item), 0)}><Info size={16} />{t("drive.details")}</DropdownMenu.Item>}
+														{item.kind === "file" && !item.trashedAt && !item.source && <DropdownMenu.Item className={menuItemClass} onSelect={() => void makeCopy(item)}><Copy size={16} />{t("drive.makeCopy")}</DropdownMenu.Item>}
 														{item.role === "owner" && !item.trashedAt && <DropdownMenu.Item className={menuItemClass} onSelect={() => window.setTimeout(() => setSharing(item), 0)}><Share2 size={16} />{t("drive.share")}</DropdownMenu.Item>}
 														{canEditDrive(item.role) && !item.trashedAt && <DropdownMenu.Item className={menuItemClass} onSelect={() => window.setTimeout(() => setNaming({ mode: "rename", item, value: item.name }), 0)}><Pencil size={16} />{t("drive.rename")}</DropdownMenu.Item>}
-														{item.source?.canDelete && !item.trashedAt && <DropdownMenu.Item className={menuItemClass} onSelect={() => void mutate("/api/drive/attachments", json("POST", { action: "trash", ids: [item.id] }), t("drive.trashed"))}><Trash2 size={16} />{t("drive.moveToTrash")}</DropdownMenu.Item>}
-														{canEditDrive(item.role) && !item.source && !item.trashedAt && <DropdownMenu.Item className={menuItemClass} onSelect={() => void mutate(`/api/drive/items/${item.id}`, json("PATCH", { trashed: true }), t("drive.trashed"))}><Trash2 size={16} />{t("drive.moveToTrash")}</DropdownMenu.Item>}
+														{((item.source?.canDelete) || (canEditDrive(item.role) && !item.source)) && !item.trashedAt && <DropdownMenu.Item className={menuItemClass} onSelect={() => void trashItem(item)}><Trash2 size={16} />{t("drive.moveToTrash")}</DropdownMenu.Item>}
 														{item.trashedAt && <DropdownMenu.Item className={menuItemClass} onSelect={() => void (item.source ? mutate("/api/drive/attachments", json("POST", { action: "restore", ids: [item.id] }), t("drive.restored")) : mutate(`/api/drive/items/${item.id}`, json("PATCH", { trashed: false }), t("drive.restored")))}><RotateCcw size={16} />{t("drive.restore")}</DropdownMenu.Item>}
 														{item.trashedAt && <DropdownMenu.Item className={clsx(menuItemClass, "text-red-600")} onSelect={async () => { if (await confirmDestructive(t("drive.confirmDelete", { name: item.name }))) void (item.source ? mutate("/api/drive/attachments", json("POST", { action: "delete", ids: [item.id] }), t("drive.deleted")) : mutate(`/api/drive/items/${item.id}`, { method: "DELETE" }, t("drive.deleted"))); }}><X size={16} />{t("drive.deleteForever")}</DropdownMenu.Item>}
 													</DropdownMenu.Content>
@@ -575,6 +636,7 @@ export default function DrivePage() {
 									);
 								})}
 				</div>
+				</>)}
 			</div>
 			{dragging && <div className="pointer-events-none absolute inset-2 z-20 flex items-center justify-center rounded-2xl border-2 border-dashed border-blue-500 bg-blue-50/80 text-blue-700"><UploadCloud size={28} /><span className="ml-3 text-base font-medium">{t("drive.fileUpload")}</span></div>}
 
@@ -638,73 +700,13 @@ export default function DrivePage() {
 
 			<DriveShareDialog item={sharing} onClose={() => setSharing(null)} onChanged={() => void refresh()} />
 
-			<Dialog open={!!inspecting} onOpenChange={(openState) => { if (!openState) setInspecting(null); }}>
-				<DialogContent className="sm:max-w-[540px]">
-					<DialogHeader>
-						<DialogTitle className="truncate">{inspecting?.name} — Versions &amp; Activity</DialogTitle>
-					</DialogHeader>
-					{loadingDetails ? (
-						<p className="text-sm text-neutral-500">Loading details…</p>
-					) : (
-						<div className="space-y-5">
-							{inspecting?.kind === "file" && (
-								<div>
-									<h3 className="mb-2 text-xs font-semibold uppercase tracking-wide text-neutral-500">Version history</h3>
-									{versions.length === 0 ? (
-										<p className="text-xs text-neutral-500">No previous versions recorded yet.</p>
-									) : (
-										<ul className="max-h-40 space-y-1.5 overflow-y-auto">
-											{versions.map((v) => (
-												<li key={v.id} className="flex items-center justify-between gap-2 rounded-lg border border-neutral-200 px-3 py-2 text-xs">
-													<span>
-														<strong>v{v.versionNumber}</strong> · {formatDriveSize(v.size)} · {dateFormat.format(new Date(v.createdAt))}
-													</span>
-													<button type="button" onClick={() => void restoreVersion(v.id)} className="whitespace-nowrap rounded-full border border-neutral-200 px-2.5 py-0.5 text-[11px] font-medium hover:bg-neutral-100">
-														Restore
-													</button>
-												</li>
-											))}
-										</ul>
-									)}
-								</div>
-							)}
-
-							<div>
-								<h3 className="mb-2 text-xs font-semibold uppercase tracking-wide text-neutral-500">Comments</h3>
-								<form onSubmit={(e) => void submitComment(e)} className="mb-3 flex gap-2">
-									<Input value={commentDraft} onChange={(e) => setCommentDraft(e.target.value)} placeholder="Add a comment…" />
-									<Button type="submit" size="sm" disabled={!commentDraft.trim()}>Post</Button>
-								</form>
-								{comments.length === 0 ? (
-									<p className="text-xs text-neutral-500">No comments yet.</p>
-								) : (
-									<ul className="max-h-40 space-y-2 overflow-y-auto">
-										{comments.map((c) => (
-											<li key={c.id} className="rounded-lg bg-neutral-50 px-3 py-2 text-xs">
-												<p className="font-semibold text-neutral-800">{c.authorName}</p>
-												<p className="mt-0.5 text-neutral-700">{c.body}</p>
-											</li>
-										))}
-									</ul>
-								)}
-							</div>
-
-							{activities.length > 0 && (
-								<div>
-									<h3 className="mb-2 text-xs font-semibold uppercase tracking-wide text-neutral-500">Recent activity</h3>
-									<ul className="max-h-32 space-y-1 overflow-y-auto text-xs text-neutral-600">
-										{activities.map((a) => (
-											<li key={a.id}>
-												<strong>{a.actorName}</strong> {a.action} {a.detail}
-											</li>
-										))}
-									</ul>
-								</div>
-							)}
-						</div>
-					)}
-				</DialogContent>
-			</Dialog>
+			<DriveDetailsDrawer
+				item={inspecting}
+				location={path.length ? path.map((crumb) => crumb.name).join(" / ") : title}
+				onClose={() => setInspecting(null)}
+				onShare={(item) => setSharing(item)}
+				onChanged={() => void refresh()}
+			/>
 		</div>
 	);
 }

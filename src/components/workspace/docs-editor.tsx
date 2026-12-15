@@ -14,10 +14,12 @@ import { TableCell } from "@tiptap/extension-table-cell";
 import { TableHeader } from "@tiptap/extension-table-header";
 import Placeholder from "@tiptap/extension-placeholder";
 import { ChevronLeft, Menu } from "@/components/icons";
+import { useLanguage } from "@/components/language-provider";
 import { TextStateSwap } from "@/components/ui/micro-interactions";
 import { WorkspaceEditorHeader, type EditorMenuGroup } from "@/components/workspace/editor-header";
 import { WORKSPACE_APP_ICONS } from "@/lib/apps/workspace-icons";
 import { authFetch } from "@/lib/auth/client";
+import type { TranslationKey } from "@/lib/i18n/types";
 
 type DocMeta = {
 	id: string;
@@ -35,24 +37,107 @@ type OutlineHeading = {
 };
 
 const FONT_FAMILIES = [
-	{ id: "sans", label: "Sans", value: "var(--font-geist-sans), system-ui, -apple-system, sans-serif" },
-	{ id: "serif", label: "Serif", value: "Georgia, 'Times New Roman', serif" },
-	{ id: "mono", label: "Mono", value: "ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" },
-] as const;
+	{ id: "sans", labelKey: "docs.font.sans", value: "var(--font-geist-sans), system-ui, -apple-system, sans-serif" },
+	{ id: "serif", labelKey: "docs.font.serif", value: "Georgia, 'Times New Roman', serif" },
+	{ id: "mono", labelKey: "docs.font.mono", value: "ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" },
+] as const satisfies readonly { id: string; labelKey: TranslationKey; value: string }[];
 
 const ZOOM_LEVELS = [75, 90, 100, 115, 125, 150] as const;
 
 const HIGHLIGHT_SWATCHES = [
-	{ name: "Yellow", color: "#fef08a" },
-	{ name: "Green", color: "#bbf7d0" },
-	{ name: "Blue", color: "#bfdbfe" },
-	{ name: "Pink", color: "#fbcfe8" },
-] as const;
+	{ nameKey: "keep.color.yellow", color: "#fef08a" },
+	{ nameKey: "keep.color.green", color: "#bbf7d0" },
+	{ nameKey: "keep.color.blue", color: "#bfdbfe" },
+	{ nameKey: "keep.color.pink", color: "#fbcfe8" },
+] as const satisfies readonly { nameKey: TranslationKey; color: string }[];
+
+/** Custom event the companion panel dispatches to insert a Keep note here. */
+export const INSERT_KEEP_NOTE_EVENT = "ep:insert-keep-note";
+
+function escapeHtml(value: string): string {
+	return value.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+}
+
+function downloadTextFile(filename: string, content: string, mime: string) {
+	const url = URL.createObjectURL(new Blob([content], { type: mime }));
+	const a = document.createElement("a");
+	a.href = url;
+	a.download = filename;
+	a.click();
+	URL.revokeObjectURL(url);
+}
+
+/** Small client-side HTML -> Markdown converter for the editor's own markup. */
+function htmlToMarkdown(html: string): string {
+	const doc = new DOMParser().parseFromString(html, "text/html");
+	const inline = (node: Node): string => {
+		if (node.nodeType === Node.TEXT_NODE) return node.textContent ?? "";
+		if (!(node instanceof Element)) return "";
+		const inner = Array.from(node.childNodes).map(inline).join("");
+		switch (node.tagName.toLowerCase()) {
+			case "strong":
+			case "b":
+				return inner.trim() ? `**${inner}**` : inner;
+			case "em":
+			case "i":
+				return inner.trim() ? `*${inner}*` : inner;
+			case "s":
+			case "del":
+				return inner.trim() ? `~~${inner}~~` : inner;
+			case "code":
+				return `\`${inner}\``;
+			case "br":
+				return "\n";
+			case "a": {
+				const href = node.getAttribute("href") ?? "";
+				return href ? `[${inner}](${href})` : inner;
+			}
+			default:
+				return inner;
+		}
+	};
+	const block = (node: Element): string => {
+		const tag = node.tagName.toLowerCase();
+		if (/^h[1-6]$/.test(tag)) return `${"#".repeat(Number(tag[1]))} ${inline(node).trim()}`;
+		if (tag === "hr") return "---";
+		if (tag === "pre") return `\`\`\`\n${node.textContent ?? ""}\n\`\`\``;
+		if (tag === "blockquote") {
+			return Array.from(node.children)
+				.map((child) => block(child))
+				.join("\n\n")
+				.split("\n")
+				.map((line) => `> ${line}`)
+				.join("\n");
+		}
+		if (tag === "ul" || tag === "ol") {
+			return Array.from(node.children)
+				.filter((child) => child.tagName.toLowerCase() === "li")
+				.map((li, idx) => `${tag === "ol" ? `${idx + 1}.` : "-"} ${inline(li).trim()}`)
+				.join("\n");
+		}
+		if (tag === "table") {
+			const rows = Array.from(node.querySelectorAll("tr")).map((tr) =>
+				Array.from(tr.children).map((cell) => inline(cell).trim().replace(/\|/g, "\\|")),
+			);
+			if (rows.length === 0) return "";
+			const [head, ...rest] = rows;
+			const divider = head!.map(() => "---");
+			return [head, divider, ...rest].map((row) => `| ${row.join(" | ")} |`).join("\n");
+		}
+		return inline(node).trim();
+	};
+	return Array.from(doc.body.children)
+		.map((child) => block(child))
+		.filter((part) => part.trim().length > 0)
+		.join("\n\n")
+		.concat("\n");
+}
 
 export function DocsEditor({ fileId }: { fileId: string }) {
+	const { t } = useLanguage();
 	const [meta, setMeta] = useState<DocMeta | null>(null);
 	const [loadedContent, setLoadedContent] = useState<string | null>(null);
-	const [title, setTitle] = useState("Untitled document");
+	const [title, setTitle] = useState(() => t("docs.untitled"));
 	const [status, setStatus] = useState<"loading" | "saved" | "unsaved" | "saving" | "error">("loading");
 	const [error, setError] = useState<string | null>(null);
 	const [templateSaved, setTemplateSaved] = useState(false);
@@ -87,28 +172,28 @@ export function DocsEditor({ fileId }: { fileId: string }) {
 			pendingHtmlRef.current = null;
 			setStatus("saving");
 			try {
-				const rawName = (nextTitle ?? titleRef.current).trim() || "Untitled document";
+				const rawName = (nextTitle ?? titleRef.current).trim() || t("docs.untitled");
 				const finalName = rawName.endsWith(".epdoc") || rawName.includes(".") ? rawName : `${rawName}.epdoc`;
 				const res = await authFetch(`/api/workspace/files/${encodeURIComponent(fileId)}`, {
 					method: "PUT",
 					headers: { "Content-Type": "application/json" },
 					body: JSON.stringify({ name: finalName, content: html }),
 				});
-				if (!res.ok) throw new Error("Save failed");
+				if (!res.ok) throw new Error(t("workspace.saveFailed"));
 				setStatus("saved");
 			} catch {
 				pendingHtmlRef.current = html;
 				setStatus("error");
 			}
 		},
-		[fileId],
+		[fileId, t],
 	);
 
 	const flushPendingDoc = useCallback(() => {
 		if (!canWriteRef.current || pendingHtmlRef.current === null) return;
 		const html = pendingHtmlRef.current;
 		pendingHtmlRef.current = null;
-		const rawName = titleRef.current.trim() || "Untitled document";
+		const rawName = titleRef.current.trim() || t("docs.untitled");
 		const finalName = rawName.endsWith(".epdoc") || rawName.includes(".") ? rawName : `${rawName}.epdoc`;
 		try {
 			void fetch(`/api/workspace/files/${encodeURIComponent(fileId)}`, {
@@ -121,7 +206,7 @@ export function DocsEditor({ fileId }: { fileId: string }) {
 		} catch {
 			// ignore unload errors
 		}
-	}, [fileId]);
+	}, [fileId, t]);
 
 	const syncDocStats = useCallback((instance: NonNullable<ReturnType<typeof useEditor>>) => {
 		const nextHeadings: OutlineHeading[] = [];
@@ -156,7 +241,7 @@ export function DocsEditor({ fileId }: { fileId: string }) {
 			TableRow,
 			TableHeader,
 			TableCell,
-			Placeholder.configure({ placeholder: "Start writing your document…" }),
+			Placeholder.configure({ placeholder: t("docs.placeholder") }),
 		],
 		content: "<p></p>",
 		editorProps: {
@@ -198,7 +283,7 @@ export function DocsEditor({ fileId }: { fileId: string }) {
 			})
 			.catch((err) => {
 				if (!active) return;
-				setError(err instanceof Error ? err.message : "Failed to load document");
+				setError(err instanceof Error ? err.message : t("docs.errorLoad"));
 				setStatus("error");
 			});
 		return () => {
@@ -206,7 +291,7 @@ export function DocsEditor({ fileId }: { fileId: string }) {
 			if (saveTimer.current) clearTimeout(saveTimer.current);
 			flushPendingDoc();
 		};
-	}, [fileId, reloadNonce, flushPendingDoc]);
+	}, [fileId, reloadNonce, flushPendingDoc, t]);
 
 	// 2. Apply loaded content & editability once both editor and fetched data are ready.
 	useEffect(() => {
@@ -251,26 +336,64 @@ export function DocsEditor({ fileId }: { fileId: string }) {
 		const res = await authFetch("/api/drive/convert", {
 			method: "POST",
 			headers: { "Content-Type": "application/json" },
-			body: JSON.stringify({ html, filename: `${title || "document"}.pdf` }),
+			body: JSON.stringify({ html, filename: `${title || t("docs.documentFileName")}.pdf` }),
 		});
 		if (!res.ok) {
 			const errData = (await res.json().catch(() => ({}))) as { error?: string };
-			setError(errData.error || `PDF export failed (HTTP ${res.status})`);
+			setError(errData.error || t("docs.pdfExportFailed", { status: res.status }));
 			return;
 		}
 		const blob = await res.blob();
 		const url = URL.createObjectURL(blob);
 		const a = document.createElement("a");
 		a.href = url;
-		a.download = `${title || "document"}.pdf`;
+		a.download = `${title || t("docs.documentFileName")}.pdf`;
 		a.click();
 		URL.revokeObjectURL(url);
-	}, [editor, title]);
+	}, [editor, title, t]);
+
+	const exportBaseName = (title || t("docs.documentFileName")).replace(/\.(epdoc|html?|md|pdf)$/i, "").trim() || t("docs.documentFileName");
+
+	const exportHtml = useCallback(() => {
+		if (!editor) return;
+		const html = `<!doctype html>\n<html lang="${escapeHtml(document.documentElement.lang || "en")}">\n<head><meta charset="utf-8"><title>${escapeHtml(title)}</title><style>body{font-family:system-ui,-apple-system,sans-serif;max-width:740px;margin:24px auto;padding:0 16px;line-height:1.6}table{border-collapse:collapse;width:100%}td,th{border:1px solid #d1d5db;padding:6px 10px}</style></head>\n<body>${editor.getHTML()}</body>\n</html>\n`;
+		downloadTextFile(`${exportBaseName}.html`, html, "text/html;charset=utf-8");
+	}, [editor, exportBaseName, title]);
+
+	const exportMarkdown = useCallback(() => {
+		if (!editor) return;
+		downloadTextFile(`${exportBaseName}.md`, htmlToMarkdown(editor.getHTML()), "text/markdown;charset=utf-8");
+	}, [editor, exportBaseName]);
+
+	// Companion panel -> editor: insert a Keep note at the cursor (Keep module
+	// gate lives in the panel, which only renders when the module is enabled).
+	useEffect(() => {
+		if (!editor) return;
+		const onInsertNote = (e: Event) => {
+			if (!canWriteRef.current) return;
+			const detail = (e as CustomEvent<{ title?: string; content?: string }>).detail ?? {};
+			const parts: string[] = [];
+			if (detail.title?.trim()) parts.push(`<h2>${escapeHtml(detail.title.trim())}</h2>`);
+			for (const paragraph of (detail.content ?? "").split(/\n{2,}/)) {
+				const lines = paragraph.split("\n").map((line) => line.trim()).filter(Boolean);
+				if (lines.length === 0) continue;
+				if (lines.every((line) => /^[-*•]\s+/.test(line))) {
+					parts.push(`<ul>${lines.map((line) => `<li>${escapeHtml(line.replace(/^[-*•]\s+/, ""))}</li>`).join("")}</ul>`);
+				} else {
+					parts.push(`<p>${lines.map(escapeHtml).join("<br>")}</p>`);
+				}
+			}
+			if (parts.length === 0) return;
+			editor.chain().focus().insertContent(parts.join("")).run();
+		};
+		window.addEventListener(INSERT_KEEP_NOTE_EVENT, onInsertNote);
+		return () => window.removeEventListener(INSERT_KEEP_NOTE_EVENT, onInsertNote);
+	}, [editor]);
 
 	const promptLink = useCallback(() => {
 		if (!editor) return;
 		const previous = (editor.getAttributes("link").href as string | undefined) ?? "";
-		const url = window.prompt("Enter link URL (leave empty to remove):", previous);
+		const url = window.prompt(t("docs.linkPrompt"), previous);
 		if (url === null) return;
 		if (!url.trim()) {
 			editor.chain().focus().unsetLink().run();
@@ -278,19 +401,19 @@ export function DocsEditor({ fileId }: { fileId: string }) {
 			const normalized = /^https?:\/\//i.test(url.trim()) || url.trim().startsWith("mailto:") ? url.trim() : `https://${url.trim()}`;
 			editor.chain().focus().extendMarkRange("link").setLink({ href: normalized }).run();
 		}
-	}, [editor]);
+	}, [editor, t]);
 
 	async function saveAsTemplate(e: React.FormEvent) {
 		e.preventDefault();
 		if (!editor) return;
-		const finalName = templateName.trim() || title || "Document template";
+		const finalName = templateName.trim() || title || t("docs.templateDefault");
 		const res = await authFetch("/api/workspace/templates", {
 			method: "POST",
 			headers: { "Content-Type": "application/json" },
 			body: JSON.stringify({
 				kind: "doc",
 				name: finalName,
-				description: "Saved from Docs editor",
+				description: t("docs.templateDescription"),
 				content: editor.getHTML(),
 				isShared: templateShared,
 			}),
@@ -305,52 +428,55 @@ export function DocsEditor({ fileId }: { fileId: string }) {
 	const menus = useMemo<EditorMenuGroup[]>(
 		() => [
 			{
-				label: "File",
+				label: t("workspace.menu.file"),
 				items: [
-					{ label: "Save now", shortcut: "Ctrl+S", onClick: () => editor && void persist(editor.getHTML()), disabled: !meta?.canWrite },
+					{ label: t("workspace.saveNow"), shortcut: "Ctrl+S", onClick: () => editor && void persist(editor.getHTML()), disabled: !meta?.canWrite },
 					{
-						label: "Save as template",
+						label: t("workspace.saveAsTemplate"),
 						onClick: () => {
-							setTemplateName(title || "Document template");
+							setTemplateName(title || t("docs.templateDefault"));
 							setTemplateShared(false);
 							setTemplateModalOpen(true);
 						},
 					},
-					{ label: "Export as PDF", dividerBefore: true, onClick: () => void exportPdf() },
-					{ label: "Print", shortcut: "Ctrl+P", onClick: () => window.print() },
+					{ label: t("docs.exportPdf"), dividerBefore: true, onClick: () => void exportPdf() },
+					{ label: t("docs.exportHtml"), onClick: exportHtml },
+					{ label: t("docs.exportMarkdown"), onClick: exportMarkdown },
+					{ label: t("workspace.print"), shortcut: "Ctrl+P", onClick: () => window.print() },
 				],
 			},
 			{
-				label: "Edit",
+				label: t("workspace.menu.edit"),
 				items: [
-					{ label: "Undo", shortcut: "Ctrl+Z", onClick: () => editor?.chain().focus().undo().run(), disabled: !meta?.canWrite },
-					{ label: "Redo", shortcut: "Ctrl+Y", onClick: () => editor?.chain().focus().redo().run(), disabled: !meta?.canWrite },
+					{ label: t("workspace.undo"), shortcut: "Ctrl+Z", onClick: () => editor?.chain().focus().undo().run(), disabled: !meta?.canWrite },
+					{ label: t("workspace.redo"), shortcut: "Ctrl+Y", onClick: () => editor?.chain().focus().redo().run(), disabled: !meta?.canWrite },
 				],
 			},
 			{
-				label: "Insert",
+				label: t("workspace.menu.insert"),
 				items: [
-					{ label: "Link", onClick: promptLink, disabled: !meta?.canWrite },
-					{ label: "Table (3×3)", onClick: () => editor?.chain().focus().insertTable({ rows: 3, cols: 3, withHeaderRow: true }).run(), disabled: !meta?.canWrite },
-					{ label: "Horizontal divider", onClick: () => editor?.chain().focus().setHorizontalRule().run(), disabled: !meta?.canWrite },
-					{ label: "Code block", onClick: () => editor?.chain().focus().toggleCodeBlock().run(), disabled: !meta?.canWrite },
+					{ label: t("docs.link"), onClick: promptLink, disabled: !meta?.canWrite },
+					{ label: t("docs.table"), onClick: () => editor?.chain().focus().insertTable({ rows: 3, cols: 3, withHeaderRow: true }).run(), disabled: !meta?.canWrite },
+					{ label: t("docs.divider"), onClick: () => editor?.chain().focus().setHorizontalRule().run(), disabled: !meta?.canWrite },
+					{ label: t("docs.codeBlock"), onClick: () => editor?.chain().focus().toggleCodeBlock().run(), disabled: !meta?.canWrite },
 				],
 			},
 			{
-				label: "Format",
+				label: t("workspace.menu.format"),
 				items: [
-					{ label: "Bold", shortcut: "Ctrl+B", onClick: () => editor?.chain().focus().toggleBold().run(), disabled: !meta?.canWrite },
-					{ label: "Italic", shortcut: "Ctrl+I", onClick: () => editor?.chain().focus().toggleItalic().run(), disabled: !meta?.canWrite },
-					{ label: "Underline", shortcut: "Ctrl+U", onClick: () => editor?.chain().focus().toggleUnderline().run(), disabled: !meta?.canWrite },
-					{ label: "Strikethrough", onClick: () => editor?.chain().focus().toggleStrike().run(), disabled: !meta?.canWrite },
-					{ label: "Heading 1", dividerBefore: true, onClick: () => editor?.chain().focus().toggleHeading({ level: 1 }).run(), disabled: !meta?.canWrite },
-					{ label: "Heading 2", onClick: () => editor?.chain().focus().toggleHeading({ level: 2 }).run(), disabled: !meta?.canWrite },
-					{ label: "Heading 3", onClick: () => editor?.chain().focus().toggleHeading({ level: 3 }).run(), disabled: !meta?.canWrite },
-					{ label: "Clear formatting", dividerBefore: true, onClick: () => editor?.chain().focus().unsetAllMarks().clearNodes().run(), disabled: !meta?.canWrite },
+					{ label: t("docs.bold"), shortcut: "Ctrl+B", onClick: () => editor?.chain().focus().toggleBold().run(), disabled: !meta?.canWrite },
+					{ label: t("docs.italic"), shortcut: "Ctrl+I", onClick: () => editor?.chain().focus().toggleItalic().run(), disabled: !meta?.canWrite },
+					{ label: t("docs.underline"), shortcut: "Ctrl+U", onClick: () => editor?.chain().focus().toggleUnderline().run(), disabled: !meta?.canWrite },
+					{ label: t("docs.strikethrough"), onClick: () => editor?.chain().focus().toggleStrike().run(), disabled: !meta?.canWrite },
+					{ label: t("docs.heading1"), dividerBefore: true, onClick: () => editor?.chain().focus().toggleHeading({ level: 1 }).run(), disabled: !meta?.canWrite },
+					{ label: t("docs.heading2"), onClick: () => editor?.chain().focus().toggleHeading({ level: 2 }).run(), disabled: !meta?.canWrite },
+					{ label: t("docs.heading3"), onClick: () => editor?.chain().focus().toggleHeading({ level: 3 }).run(), disabled: !meta?.canWrite },
+					{ label: t("docs.alignJustify"), dividerBefore: true, onClick: () => editor?.chain().focus().setTextAlign("justify").run(), disabled: !meta?.canWrite },
+					{ label: t("docs.clearFormatting"), onClick: () => editor?.chain().focus().unsetAllMarks().clearNodes().run(), disabled: !meta?.canWrite },
 				],
 			},
 		],
-		[editor, exportPdf, meta?.canWrite, persist, promptLink, title],
+		[editor, exportPdf, exportHtml, exportMarkdown, meta?.canWrite, persist, promptLink, title, t],
 	);
 
 	const activeFontCss = FONT_FAMILIES.find((f) => f.id === fontFamily)?.value ?? FONT_FAMILIES[0].value;
@@ -363,7 +489,7 @@ export function DocsEditor({ fileId }: { fileId: string }) {
 				<WorkspaceEditorHeader
 					fileId={fileId}
 					backHref="/docs"
-					backTitle="Back to Docs"
+					backTitle={t("docs.backToDocs")}
 					icon={WORKSPACE_APP_ICONS.docs}
 					title={title}
 					onTitleChange={setTitle}
@@ -376,13 +502,13 @@ export function DocsEditor({ fileId }: { fileId: string }) {
 						<span aria-live="polite">
 							<TextStateSwap
 								activeKey={status}
-								states={{ loading: "Loading…", unsaved: "Unsaved changes", saving: "Saving…", saved: "Saved to Drive", error: "Error" }}
+								states={{ loading: t("workspace.status.loading"), unsaved: t("workspace.status.unsaved"), saving: t("workspace.status.saving"), saved: t("workspace.status.savedToDrive"), error: t("workspace.status.error") }}
 							/>
 						</span>
 					}
 					actions={
 						<>
-							{templateSaved && <span className="hidden text-xs font-medium text-emerald-600 sm:inline">Template saved</span>}
+							{templateSaved && <span className="hidden text-xs font-medium text-emerald-600 sm:inline">{t("workspace.templateSaved")}</span>}
 							<Link
 								href={`/craft/wordcraft/${fileId}`}
 								className="hidden whitespace-nowrap rounded-full border border-line px-3 py-1.5 text-xs font-medium text-fg-body transition-colors hover:bg-surface-muted md:inline-flex"
@@ -403,7 +529,7 @@ export function DocsEditor({ fileId }: { fileId: string }) {
 								href="/drive"
 								className="hidden whitespace-nowrap rounded-full border border-line px-3 py-1.5 text-xs font-medium text-fg-body transition-colors hover:bg-surface-muted sm:inline-flex"
 							>
-								Drive
+								{t("drive.title")}
 							</Link>
 						</>
 					}
@@ -413,16 +539,16 @@ export function DocsEditor({ fileId }: { fileId: string }) {
 				{editor && meta?.canWrite && (
 					<div className="sticky top-[62px] z-10 border-b border-line bg-canvas/95 px-3 py-2 backdrop-blur-xs lg:pr-14">
 						<div className="mx-auto flex max-w-5xl flex-wrap items-center gap-0.5 rounded-full border border-line bg-surface px-3 py-1 shadow-2xs">
-							<button type="button" onClick={() => setOutlineOpen((v) => !v)} title="Toggle document outline" className={btnClass(outlineOpen)}>
+							<button type="button" onClick={() => setOutlineOpen((v) => !v)} title={t("docs.toggleOutline")} className={btnClass(outlineOpen)}>
 								<Menu size={14} />
 							</button>
-							<button type="button" onClick={() => editor.chain().focus().undo().run()} title="Undo (Ctrl+Z)" className={btnClass()}>Undo</button>
-							<button type="button" onClick={() => editor.chain().focus().redo().run()} title="Redo (Ctrl+Y)" className={btnClass()}>Redo</button>
-							<button type="button" onClick={() => window.print()} title="Print" className={btnClass()}>Print</button>
+							<button type="button" onClick={() => editor.chain().focus().undo().run()} title={t("workspace.undoShortcut")} className={btnClass()}>{t("workspace.undo")}</button>
+							<button type="button" onClick={() => editor.chain().focus().redo().run()} title={t("workspace.redoShortcut")} className={btnClass()}>{t("workspace.redo")}</button>
+							<button type="button" onClick={() => window.print()} title={t("workspace.print")} className={btnClass()}>{t("workspace.print")}</button>
 							<span className="mx-1 h-4 w-px bg-line" />
 
 							<select
-								aria-label="Zoom"
+								aria-label={t("docs.zoom")}
 								value={zoom}
 								onChange={(e) => setZoom(Number(e.target.value))}
 								className="rounded-md bg-transparent px-1.5 py-1 text-xs font-medium text-fg-body outline-none hover:bg-surface-muted"
@@ -433,20 +559,20 @@ export function DocsEditor({ fileId }: { fileId: string }) {
 							</select>
 
 							<select
-								aria-label="Font family"
+								aria-label={t("docs.fontFamily")}
 								value={fontFamily}
 								onChange={(e) => setFontFamily(e.target.value as (typeof FONT_FAMILIES)[number]["id"])}
 								className="rounded-md bg-transparent px-1.5 py-1 text-xs font-medium text-fg-body outline-none hover:bg-surface-muted"
 							>
 								{FONT_FAMILIES.map((f) => (
-									<option key={f.id} value={f.id}>{f.label}</option>
+									<option key={f.id} value={f.id}>{t(f.labelKey)}</option>
 								))}
 							</select>
 
 							<div className="inline-flex items-center rounded-md border border-line px-1">
-								<button type="button" onClick={() => setFontSize((s) => Math.max(11, s - 1))} className="px-1 text-xs text-fg-muted hover:text-fg" title="Decrease font size">−</button>
+								<button type="button" onClick={() => setFontSize((s) => Math.max(11, s - 1))} className="px-1 text-xs text-fg-muted hover:text-fg" title={t("docs.decreaseFontSize")}>−</button>
 								<span className="min-w-6 text-center text-[11px] font-medium text-fg">{fontSize}</span>
-								<button type="button" onClick={() => setFontSize((s) => Math.min(26, s + 1))} className="px-1 text-xs text-fg-muted hover:text-fg" title="Increase font size">+</button>
+								<button type="button" onClick={() => setFontSize((s) => Math.min(26, s + 1))} className="px-1 text-xs text-fg-muted hover:text-fg" title={t("docs.increaseFontSize")}>+</button>
 							</div>
 
 							<span className="mx-1 h-4 w-px bg-line" />
@@ -454,18 +580,18 @@ export function DocsEditor({ fileId }: { fileId: string }) {
 							<button type="button" onClick={() => editor.chain().focus().toggleHeading({ level: 2 }).run()} className={btnClass(editor.isActive("heading", { level: 2 }))}>H2</button>
 							<button type="button" onClick={() => editor.chain().focus().toggleHeading({ level: 3 }).run()} className={btnClass(editor.isActive("heading", { level: 3 }))}>H3</button>
 							<span className="mx-1 h-4 w-px bg-line" />
-							<button type="button" onClick={() => editor.chain().focus().toggleBold().run()} title="Bold" className={btnClass(editor.isActive("bold"))}><strong>B</strong></button>
-							<button type="button" onClick={() => editor.chain().focus().toggleItalic().run()} title="Italic" className={btnClass(editor.isActive("italic"))}><em>I</em></button>
-							<button type="button" onClick={() => editor.chain().focus().toggleUnderline().run()} title="Underline" className={btnClass(editor.isActive("underline"))}><u>U</u></button>
-							<button type="button" onClick={() => editor.chain().focus().toggleStrike().run()} title="Strikethrough" className={btnClass(editor.isActive("strike"))}><s>S</s></button>
+							<button type="button" onClick={() => editor.chain().focus().toggleBold().run()} title={t("docs.bold")} className={btnClass(editor.isActive("bold"))}><strong>B</strong></button>
+							<button type="button" onClick={() => editor.chain().focus().toggleItalic().run()} title={t("docs.italic")} className={btnClass(editor.isActive("italic"))}><em>I</em></button>
+							<button type="button" onClick={() => editor.chain().focus().toggleUnderline().run()} title={t("docs.underline")} className={btnClass(editor.isActive("underline"))}><u>U</u></button>
+							<button type="button" onClick={() => editor.chain().focus().toggleStrike().run()} title={t("docs.strikethrough")} className={btnClass(editor.isActive("strike"))}><s>S</s></button>
 
-							<div className="inline-flex items-center gap-0.5 pl-1" title="Highlight color">
+							<div className="inline-flex items-center gap-0.5 pl-1" title={t("docs.highlight")}>
 								{HIGHLIGHT_SWATCHES.map((sw) => (
 									<button
-										key={sw.name}
+										key={sw.nameKey}
 										type="button"
 										onClick={() => editor.chain().focus().toggleHighlight({ color: sw.color }).run()}
-										title={`Highlight ${sw.name}`}
+										title={t("docs.highlightNamed", { color: t(sw.nameKey) })}
 										className={`h-4 w-4 rounded-full border border-line transition-transform hover:scale-110 ${editor.isActive("highlight", { color: sw.color }) ? "ring-2 ring-blue-500" : ""}`}
 										style={{ backgroundColor: sw.color }}
 									/>
@@ -473,21 +599,22 @@ export function DocsEditor({ fileId }: { fileId: string }) {
 							</div>
 
 							<span className="mx-1 h-4 w-px bg-line" />
-							<button type="button" onClick={promptLink} title="Insert link" className={btnClass(editor.isActive("link"))}>Link</button>
-							<button type="button" onClick={() => editor.chain().focus().setTextAlign("left").run()} className={btnClass(editor.isActive({ textAlign: "left" }))}>Left</button>
-							<button type="button" onClick={() => editor.chain().focus().setTextAlign("center").run()} className={btnClass(editor.isActive({ textAlign: "center" }))}>Center</button>
-							<button type="button" onClick={() => editor.chain().focus().setTextAlign("right").run()} className={btnClass(editor.isActive({ textAlign: "right" }))}>Right</button>
+							<button type="button" onClick={promptLink} title={t("docs.insertLink")} className={btnClass(editor.isActive("link"))}>{t("docs.link")}</button>
+							<button type="button" onClick={() => editor.chain().focus().setTextAlign("left").run()} className={btnClass(editor.isActive({ textAlign: "left" }))}>{t("docs.alignLeft")}</button>
+							<button type="button" onClick={() => editor.chain().focus().setTextAlign("center").run()} className={btnClass(editor.isActive({ textAlign: "center" }))}>{t("docs.alignCenter")}</button>
+							<button type="button" onClick={() => editor.chain().focus().setTextAlign("right").run()} className={btnClass(editor.isActive({ textAlign: "right" }))}>{t("docs.alignRight")}</button>
+							<button type="button" onClick={() => editor.chain().focus().setTextAlign("justify").run()} className={btnClass(editor.isActive({ textAlign: "justify" }))}>{t("docs.alignJustify")}</button>
 							<span className="mx-1 h-4 w-px bg-line" />
-							<button type="button" onClick={() => editor.chain().focus().toggleBulletList().run()} className={btnClass(editor.isActive("bulletList"))}>Bullets</button>
-							<button type="button" onClick={() => editor.chain().focus().toggleOrderedList().run()} className={btnClass(editor.isActive("orderedList"))}>Numbered</button>
-							<button type="button" onClick={() => editor.chain().focus().toggleBlockquote().run()} className={btnClass(editor.isActive("blockquote"))}>Quote</button>
-							<button type="button" onClick={() => editor.chain().focus().insertTable({ rows: 3, cols: 3, withHeaderRow: true }).run()} className={btnClass(editor.isActive("table"))}>+ Table</button>
+							<button type="button" onClick={() => editor.chain().focus().toggleBulletList().run()} className={btnClass(editor.isActive("bulletList"))}>{t("docs.bullets")}</button>
+							<button type="button" onClick={() => editor.chain().focus().toggleOrderedList().run()} className={btnClass(editor.isActive("orderedList"))}>{t("docs.numbered")}</button>
+							<button type="button" onClick={() => editor.chain().focus().toggleBlockquote().run()} className={btnClass(editor.isActive("blockquote"))}>{t("docs.quote")}</button>
+							<button type="button" onClick={() => editor.chain().focus().insertTable({ rows: 3, cols: 3, withHeaderRow: true }).run()} className={btnClass(editor.isActive("table"))}>{t("docs.addTable")}</button>
 							<button
 								type="button"
 								onClick={() => void persist(editor.getHTML())}
 								className="ml-auto rounded-full bg-surface-muted px-3 py-1 text-xs font-medium text-fg transition-colors hover:bg-surface-hover"
 							>
-								Save
+								{t("common.save")}
 							</button>
 						</div>
 					</div>
@@ -499,11 +626,11 @@ export function DocsEditor({ fileId }: { fileId: string }) {
 				{outlineOpen && (
 					<aside className="ep-no-print hidden w-60 shrink-0 border-r border-line bg-canvas p-4 xl:block">
 						<div className="mb-3 flex items-center justify-between">
-							<span className="text-xs font-semibold uppercase tracking-wide text-fg-muted">Document outline</span>
+							<span className="text-xs font-semibold uppercase tracking-wide text-fg-muted">{t("docs.outline")}</span>
 							<button
 								type="button"
 								onClick={() => setOutlineOpen(false)}
-								title="Hide outline"
+								title={t("docs.hideOutline")}
 								className="rounded-full p-1 text-fg-muted hover:bg-surface-muted hover:text-fg"
 							>
 								<ChevronLeft size={14} />
@@ -511,7 +638,7 @@ export function DocsEditor({ fileId }: { fileId: string }) {
 						</div>
 						{headings.length === 0 ? (
 							<p className="text-xs leading-relaxed text-fg-muted">
-								Headings you add (H1, H2, H3) will appear here for quick navigation.
+								{t("docs.outlineEmpty")}
 							</p>
 						) : (
 							<ul className="space-y-1">
@@ -579,12 +706,12 @@ export function DocsEditor({ fileId }: { fileId: string }) {
 			{/* Bottom status bar */}
 			<footer className="ep-no-print flex shrink-0 items-center justify-between border-t border-line bg-surface px-4 py-1.5 text-[11px] text-fg-muted lg:pr-14">
 				<div className="flex items-center gap-3">
-					<span>{wordCount} {wordCount === 1 ? "word" : "words"}</span>
+					<span>{t("docs.words", { count: wordCount })}</span>
 					<span>·</span>
-					<span>{charCount} {charCount === 1 ? "character" : "characters"}</span>
+					<span>{t("docs.characters", { count: charCount })}</span>
 				</div>
 				<div className="flex items-center gap-3">
-					<span>{meta?.canWrite ? "Editing" : "View only"}</span>
+					<span>{meta?.canWrite ? t("docs.editing") : t("docs.viewOnly")}</span>
 					<span>·</span>
 					<span>{zoom}%</span>
 				</div>
@@ -596,24 +723,24 @@ export function DocsEditor({ fileId }: { fileId: string }) {
 					onMouseDown={(e) => { if (e.target === e.currentTarget) setTemplateModalOpen(false); }}
 				>
 					<form onSubmit={(e) => void saveAsTemplate(e)} className="ep-palette-in w-full max-w-sm space-y-4 rounded-2xl border border-line bg-surface p-5 shadow-2xl">
-						<h3 className="text-base font-semibold text-fg">Save as template</h3>
+						<h3 className="text-base font-semibold text-fg">{t("workspace.saveAsTemplate")}</h3>
 						<input
 							required
 							value={templateName}
 							onChange={(e) => setTemplateName(e.target.value)}
-							placeholder="Template name"
+							placeholder={t("workspace.templateNamePlaceholder")}
 							className="w-full rounded-lg border border-line bg-surface-subtle px-3 py-2 text-sm text-fg outline-none focus:border-blue-500"
 						/>
 						<label className="flex items-center gap-2 text-xs text-fg-muted">
 							<input type="checkbox" checked={templateShared} onChange={(e) => setTemplateShared(e.target.checked)} />
-							Share with all workspace users
+							{t("workspace.shareWithAll")}
 						</label>
 						<div className="flex justify-end gap-2">
 							<button type="button" onClick={() => setTemplateModalOpen(false)} className="whitespace-nowrap rounded-lg px-3.5 py-1.5 text-xs font-medium text-fg-muted hover:bg-surface-muted">
-								Cancel
+								{t("common.cancel")}
 							</button>
 							<button type="submit" className="whitespace-nowrap rounded-lg bg-blue-600 px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-blue-700">
-								Save template
+								{t("workspace.hub.saveTemplate")}
 							</button>
 						</div>
 					</form>

@@ -82,6 +82,7 @@ export async function toDriveItemDtos(db: Db, rows: DriveRow[], userId: string, 
 		shared: sharedIds.has(row.id) || !!row.linkToken,
 		linkToken: row.ownerId === userId ? row.linkToken : null,
 		trashedAt: row.trashedAt?.toISOString() ?? null,
+		createdAt: row.createdAt.toISOString(),
 		updatedAt: row.updatedAt.toISOString(),
 	}));
 }

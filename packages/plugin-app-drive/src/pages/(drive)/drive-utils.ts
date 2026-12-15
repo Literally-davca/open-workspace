@@ -1,5 +1,7 @@
 import { File as FileIcon, FileArchive, FileAudio, FileCode, FileImage, FileSpreadsheet, FileText, FileVideo, Folder, Presentation } from "@mailflare/plugin-sdk/host/components/icons";
 import type { DriveItemDto } from "@mailflare/plugin-sdk/host/lib/drive/types";
+import { classifyDriveFile, workspaceFileUrl } from "@mailflare/plugin-sdk/host/lib/workspace/files";
+import type { WorkspaceFileKind } from "@mailflare/plugin-sdk/host/lib/workspace/files";
 
 const extensionOf = (name: string) => name.slice(name.lastIndexOf(".") + 1).toLowerCase();
 const SPREADSHEET = /spreadsheet|ms-excel|csv/;
@@ -57,6 +59,45 @@ export function publicContentUrl(token: string, itemId: string, download = false
 	return `/api/drive/public/${encodeURIComponent(token)}?item=${encodeURIComponent(itemId)}&${download ? "download=1" : "content=1"}`;
 }
 
+/** The app id whose module must be enabled for each editor, as /api/apps reports it. */
+const EDITOR_APP_ID: Record<WorkspaceFileKind, string> = {
+	doc: "app-docs",
+	sheet: "app-sheets",
+	slide: "app-slides",
+};
+
+export type DriveEditorTarget = { kind: WorkspaceFileKind; appId: string; url: string };
+
+/**
+ * Where a Drive file opens in a Workspace editor, or null when it should stay a preview:
+ * folders, trashed items and email attachments (their id is not a Drive item the editor
+ * API can load) never go to an editor. View-only shares do: the editors load canWrite
+ * from the file API and stay read-only, and the API refuses writes without edit access.
+ */
+export function driveEditorTarget(item: Pick<DriveItemDto, "id" | "kind" | "name" | "contentType" | "trashedAt" | "source">): DriveEditorTarget | null {
+	if (item.kind !== "file" || item.trashedAt || item.source) return null;
+	const kind = classifyDriveFile(item.name, item.contentType);
+	if (!kind) return null;
+	return { kind, appId: EDITOR_APP_ID[kind], url: workspaceFileUrl(kind, item.id) };
+}
+
 export function canPreview(contentType: string): boolean {
 	return contentType.startsWith("image/") && contentType !== "image/svg+xml" || contentType.startsWith("video/") || contentType.startsWith("audio/") || contentType === "application/pdf" || contentType === "text/plain" || contentType === "text/csv" || contentType === "application/json";
+}
+
+/** "před 2 hodinami" / "2 hours ago" for the last week, then a plain locale date. */
+export function formatDriveDate(locale: string, iso: string): string {
+	const date = new Date(iso);
+	const diffMs = date.getTime() - Date.now();
+	const abs = Math.abs(diffMs);
+	const relative = new Intl.RelativeTimeFormat(locale, { numeric: "auto" });
+	if (abs < 60_000) return relative.format(0, "second");
+	if (abs < 3_600_000) return relative.format(Math.round(diffMs / 60_000), "minute");
+	if (abs < 86_400_000) return relative.format(Math.round(diffMs / 3_600_000), "hour");
+	if (abs < 7 * 86_400_000) return relative.format(Math.round(diffMs / 86_400_000), "day");
+	return new Intl.DateTimeFormat(locale, { year: "numeric", month: "short", day: "numeric" }).format(date);
+}
+
+export function formatDriveDateTime(locale: string, iso: string): string {
+	return new Intl.DateTimeFormat(locale, { year: "numeric", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }).format(new Date(iso));
 }

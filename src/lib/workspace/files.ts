@@ -13,7 +13,15 @@ export type BuiltinTemplate = {
 	description: string;
 	builtin: true;
 	content: string;
+	/** Czech variant of name/description/content, used when the creator's UI locale is cs. */
+	cs?: { name: string; description: string; content: string };
 };
+
+/** Built-in template localized for the creator's locale (cs variant when present). */
+export function localizeBuiltinTemplate(template: BuiltinTemplate, locale: string): BuiltinTemplate {
+	if (locale !== "cs" || !template.cs) return template;
+	return { ...template, name: template.cs.name, description: template.cs.description, content: template.cs.content };
+}
 
 export function classifyDriveFile(name: string, contentType: string): WorkspaceFileKind | null {
 	const lower = name.toLowerCase();
@@ -387,6 +395,12 @@ export const BUILTIN_TEMPLATES: BuiltinTemplate[] = [
 		builtin: true,
 		content:
 			"<h1>Meeting notes</h1><p><strong>Date:</strong> Today &nbsp;|&nbsp; <strong>Attendees:</strong> Team</p><h2>Agenda</h2><ul><li>Key updates</li><li>Open questions</li></ul><h2>Decisions</h2><p>Record final decisions here.</p><h2>Action items</h2><ul><li>[ ] Owner — Next step</li></ul>",
+		cs: {
+			name: "Zápis ze schůzky",
+			description: "Účastníci, program, rozhodnutí a úkoly",
+			content:
+				"<h1>Zápis ze schůzky</h1><p><strong>Datum:</strong> Dnes &nbsp;|&nbsp; <strong>Účastníci:</strong> Tým</p><h2>Projednané body</h2><ul><li>Klíčové novinky</li><li>Otevřené otázky</li></ul><h2>Rozhodnutí</h2><p>Sem zapište konečná rozhodnutí.</p><h2>Další kroky</h2><ul><li>[ ] Odpovědná osoba — Další krok</li></ul>",
+		},
 	},
 	{
 		id: "tpl-doc-proposal",
@@ -396,6 +410,12 @@ export const BUILTIN_TEMPLATES: BuiltinTemplate[] = [
 		builtin: true,
 		content:
 			"<h1>Project proposal</h1><h2>1. Overview</h2><p>Describe the problem and proposed solution.</p><h2>2. Goals &amp; Metrics</h2><ul><li>Primary goal</li><li>Success metric</li></ul><h2>3. Timeline</h2><table><tbody><tr><th>Phase</th><th>Deliverable</th><th>Target</th></tr><tr><td>Phase 1</td><td>Discovery &amp; spec</td><td>Week 1</td></tr><tr><td>Phase 2</td><td>Implementation</td><td>Week 2–3</td></tr></tbody></table>",
+		cs: {
+			name: "Návrh projektu",
+			description: "Přehled, cíle, milníky a rizika",
+			content:
+				"<h1>Návrh projektu</h1><h2>1. Přehled</h2><p>Popište problém a navrhované řešení.</p><h2>2. Cíle a metriky</h2><ul><li>Hlavní cíl</li><li>Metrika úspěchu</li></ul><h2>3. Harmonogram</h2><table><tbody><tr><th>Fáze</th><th>Výstup</th><th>Termín</th></tr><tr><td>Fáze 1</td><td>Průzkum a zadání</td><td>1. týden</td></tr><tr><td>Fáze 2</td><td>Realizace</td><td>2.–3. týden</td></tr></tbody></table>",
+		},
 	},
 	{
 		id: "tpl-sheet-budget",
@@ -412,6 +432,19 @@ export const BUILTIN_TEMPLATES: BuiltinTemplate[] = [
 				4: { 0: { v: "Total" }, 1: { f: "=SUM(B2:B4)" }, 2: { f: "=SUM(C2:C4)" }, 3: { f: "=SUM(D2:D4)" } },
 			}),
 		),
+		cs: {
+			name: "Měsíční rozpočet",
+			description: "Příjmy, výdaje a automatické součty SUM",
+			content: JSON.stringify(
+				createUniverWorkbook("Měsíční rozpočet", {
+					0: { 0: { v: "Kategorie" }, 1: { v: "Plán" }, 2: { v: "Skutečnost" }, 3: { v: "Rozdíl" } },
+					1: { 0: { v: "Infrastruktura" }, 1: { v: 120 }, 2: { v: 110 }, 3: { f: "=B2-C2" } },
+					2: { 0: { v: "Domény a TLS" }, 1: { v: 40 }, 2: { v: 35 }, 3: { f: "=B3-C3" } },
+					3: { 0: { v: "Software" }, 1: { v: 80 }, 2: { v: 60 }, 3: { f: "=B4-C4" } },
+					4: { 0: { v: "Celkem" }, 1: { f: "=SUM(B2:B4)" }, 2: { f: "=SUM(C2:C4)" }, 3: { f: "=SUM(D2:D4)" } },
+				}),
+			),
+		},
 	},
 	{
 		id: "tpl-sheet-tracker",
@@ -427,6 +460,18 @@ export const BUILTIN_TEMPLATES: BuiltinTemplate[] = [
 				3: { 0: { v: "Launch checklist" }, 1: { v: "Team" }, 2: { v: "High" }, 3: { v: "Planned" } },
 			}),
 		),
+		cs: {
+			name: "Sledování projektu",
+			description: "Úkoly, odpovědné osoby, priorita a stav",
+			content: JSON.stringify(
+				createUniverWorkbook("Sledování projektu", {
+					0: { 0: { v: "Úkol" }, 1: { v: "Odpovědná osoba" }, 2: { v: "Priorita" }, 3: { v: "Stav" } },
+					1: { 0: { v: "Zahájení a rozsah" }, 1: { v: "David" }, 2: { v: "Vysoká" }, 3: { v: "Hotovo" } },
+					2: { 0: { v: "Kontrola návrhu" }, 1: { v: "Tým" }, 2: { v: "Střední" }, 3: { v: "Probíhá" } },
+					3: { 0: { v: "Kontrolní seznam spuštění" }, 1: { v: "Tým" }, 2: { v: "Vysoká" }, 3: { v: "Plánováno" } },
+				}),
+			),
+		},
 	},
 	{
 		id: "tpl-slide-pitch",
@@ -435,6 +480,7 @@ export const BUILTIN_TEMPLATES: BuiltinTemplate[] = [
 		description: "Opens in Collabora Online for full .pptx editing",
 		builtin: true,
 		content: "",
+		cs: { name: "Představení projektu", description: "Otevře se v Collabora Online pro plnou úpravu .pptx", content: "" },
 	},
 	{
 		id: "tpl-slide-update",
@@ -443,5 +489,6 @@ export const BUILTIN_TEMPLATES: BuiltinTemplate[] = [
 		description: "Weekly highlights, metrics, and roadmap",
 		builtin: true,
 		content: "",
+		cs: { name: "Stav týmu", description: "Týdenní novinky, metriky a plán", content: "" },
 	},
 ];

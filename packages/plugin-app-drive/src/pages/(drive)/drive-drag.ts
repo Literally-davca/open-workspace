@@ -5,7 +5,7 @@ import toast from "react-hot-toast";
 import type { Translator } from "@mailflare/plugin-sdk/host/lib/i18n/utils";
 import type { DriveItemDto } from "@mailflare/plugin-sdk/host/lib/drive/types";
 import { canEditDrive } from "@mailflare/plugin-sdk/host/lib/drive/utils";
-import { attachmentAction, bulk } from "./drive-bulk-actions";
+import { attachmentAction, bulk, showUndoToast } from "./drive-bulk-actions";
 import { DRIVE_REFRESH_EVENT } from "./drive-events";
 
 /** Marks a drag as Drive items being moved, so drop targets ignore files dragged in from the desktop. */
@@ -87,7 +87,18 @@ export async function dropDrive(target: DriveDropTarget, t: Translator): Promise
 		for (const done of [attachments.length ? await attachmentAction("trash", attachments, fallback) : 0, driveIds.length ? await bulk({ action: "trash", ids: driveIds }, fallback) : 0]) {
 			count = count === null || done === null ? null : count + done;
 		}
-		if (count) toast.success(t("drive.bulkTrashed", { count }));
+		if (count) {
+			showUndoToast(t("drive.bulkTrashed", { count }), t("drive.undo"), () => {
+				void (async () => {
+					let restored: number | null = 0;
+					for (const done of [attachments.length ? await attachmentAction("restore", attachments, fallback) : 0, driveIds.length ? await bulk({ action: "restore", ids: driveIds }, fallback) : 0]) {
+						restored = restored === null || done === null ? null : restored + done;
+					}
+					if (restored) toast.success(t("drive.bulkRestored", { count: restored }));
+					window.dispatchEvent(new Event(DRIVE_REFRESH_EVENT));
+				})();
+			});
+		}
 	} else {
 		count = await bulk({ action: "move", ids: items.map((item) => item.id), parentId: target.id }, fallback);
 		if (count) toast.success(t(items.every((item) => item.trashed) ? "drive.bulkRestored" : "drive.bulkMoved", { count }));

@@ -6,6 +6,7 @@ import { useLanguage } from "@mailflare/plugin-sdk/host/components/language-prov
 import { HeaderSearch } from "@mailflare/plugin-sdk/host/components/header-search";
 import { useMailSearch } from "@mailflare/plugin-sdk/host/components/mail-search/mail-search-context";
 import { useShortcuts } from "@mailflare/plugin-sdk/host/components/shortcuts";
+import { MailSearchFilterButton } from "./mail-search-filters";
 
 const SEARCH_DEBOUNCE_MS = 250;
 
@@ -30,7 +31,9 @@ export function MailSearchInput({ mobileEnd }: { mobileEnd?: boolean }) {
 			mobileEnd={mobileEnd}
 			placeholder={showShortcutHints ? t("search.mailHint") : t("search.mail")}
 			inputProps={{ "data-mail-search-input": "" }}
-			trailing={input ? (
+			trailing={(
+				<>
+				{input ? (
 				<button
 					type="button"
 					onMouseDown={(event) => event.preventDefault()}
@@ -53,6 +56,15 @@ export function MailSearchInput({ mobileEnd }: { mobileEnd?: boolean }) {
 					<span className="text-[11px] font-mono">⌘K</span>
 				</button>
 			) : null}
+				<MailSearchFilterButton
+					query={input}
+					onApply={(next) => {
+						setInput(next);
+						setQuery(next);
+					}}
+				/>
+				</>
+			)}
 		/>
 	);
 }
