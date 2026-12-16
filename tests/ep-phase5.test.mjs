@@ -184,8 +184,10 @@ test("P0 regressions: Drive dialog pointer-events cleanup, upload encryption + R
 
 	const sheetsSrc = fs.readFileSync(path.join(process.cwd(), "src/components/workspace/sheets-editor.tsx"), "utf8");
 	const docsSrc = fs.readFileSync(path.join(process.cwd(), "src/components/workspace/docs-editor.tsx"), "utf8");
-	assert.ok(sheetsSrc.includes("workspace.status.unsaved") && sheetsSrc.includes("beforeunload") && sheetsSrc.includes("keepalive: true"), "Sheets editor must track dirty state, autosave, and guard unload");
-	assert.ok(docsSrc.includes("workspace.status.unsaved") && docsSrc.includes("beforeunload") && docsSrc.includes("keepalive: true"), "Docs editor must flush pending autosave on exit");
+	const editorHeaderSrc = fs.readFileSync(path.join(process.cwd(), "src/components/workspace/editor-header.tsx"), "utf8");
+	// Sheets keeps dirty/autosave/unload logic; the unsaved label moved into the shared editor header (saveStatus prop).
+	assert.ok(sheetsSrc.includes("dirtyRef") && sheetsSrc.includes("scheduleAutosave") && sheetsSrc.includes("saveStatus={status}") && sheetsSrc.includes("beforeunload") && sheetsSrc.includes("keepalive: true") && editorHeaderSrc.includes("workspace.status.unsaved"), "Sheets editor must track dirty state, autosave, and guard unload");
+	assert.ok(docsSrc.includes("saveStatus={status}") && docsSrc.includes("beforeunload") && docsSrc.includes("keepalive: true") && editorHeaderSrc.includes("workspace.status.unsaved"), "Docs editor must flush pending autosave on exit");
 });
 
 test("P1 regressions: valid PPTX zip generator, Czech catalog flattening, PDF JSON convert, module gates, and Chat DM recipient", () => {
