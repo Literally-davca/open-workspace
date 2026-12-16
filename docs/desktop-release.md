@@ -1,6 +1,6 @@
 # Desktop release pipeline
 
-The desktop app (`desktop/`, Rust + egui) is built and published by
+The desktop app (`desktop/`, Rust backend + HTML/CSS UI in the OS WebView via wry/tao) is built and published by
 `.github/workflows/build-desktop.yml`. Windows is the primary platform;
 macOS (arm64 `.dmg`, unsigned and unnotarized) and Linux (amd64 `.deb`)
 builds are published alongside it. In-app self-update exists on Windows
@@ -150,7 +150,7 @@ customised with a CSS file: `theme.css` in the app config directory
 `%APPDATA%\emptypockets\OpenWorkspaceDesktop\config\`). A commented
 sample is created on first launch — it never overwrites an existing
 file — and Settings → **Vzhled** offers **Otevřít složku tématu** and
-**Znovu načíst téma** (reload applies live, no restart; egui reads
+**Znovu načíst téma** (reload applies live, no restart; the palette is re-emitted as CSS variables into the WebView; the parser reads
 the palette every frame).
 
 **Variable names and defaults are the web UI's design tokens** (the
@@ -190,7 +190,7 @@ is recreated on the next launch).
 | `--color-violet-600`, `--color-sky-600` | service icon accents | `#a684ff`, `#00bcff` |
 | `--ep-radius-canvas` / `--ep-radius-card` / `--ep-radius-ctl` | corner radii (large surfaces / cards / controls), 0–40px | `16px` / `10px` / `6px` |
 | `--ow-font-size` | base font size, 10–20px (desktop-only; other sizes scale) | `13.5px` |
-| `--ow-font-family` | `sans` or `monospace` (desktop-only; egui built-in fonts, system font names are ignored) | `sans` |
+| `--ow-font-family` | `sans` or `monospace` (desktop-only; mapped to a system font stack in the WebView) | `sans` |
 
 Every mapped variable also accepts an `--ow-*` alias (`--ow-bg`,
 `--ow-text`, `--ow-radius`, …) for convenience. The parser and the

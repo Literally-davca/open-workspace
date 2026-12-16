@@ -1,5 +1,4 @@
 use crate::config::UpdateCheckInterval;
-use eframe::egui;
 use futures_util::StreamExt;
 use reqwest::Client;
 use serde::Deserialize;
@@ -613,13 +612,13 @@ pub async fn download_and_install_update(
     client: &Client,
     info: &UpdateCheckResult,
     progress: Arc<Mutex<Option<UpdateProgress>>>,
-    ctx: egui::Context,
+    wake: crate::platform::WakeHandle,
 ) -> Result<(), String> {
     let set_progress = |p: UpdateProgress| {
         if let Ok(mut slot) = progress.lock() {
             *slot = Some(p);
         }
-        ctx.request_repaint();
+        wake();
     };
 
     let exe_url = info.exe_url.clone().ok_or_else(|| {
@@ -749,7 +748,7 @@ pub async fn run_update_scheduler(
     interval_shared: Arc<Mutex<UpdateCheckInterval>>,
     dnd_shared: Arc<Mutex<bool>>,
     update_info: Arc<Mutex<Option<UpdateCheckResult>>>,
-    ctx: egui::Context,
+    wake: crate::platform::WakeHandle,
 ) {
     let mut ran_startup = false;
     let mut elapsed_secs = 0u64;
@@ -799,7 +798,7 @@ pub async fn run_update_scheduler(
                     *info = Some(res);
                 }
                 // The banner must appear without waiting for a mouse move.
-                ctx.request_repaint();
+                wake();
             }
         }
 

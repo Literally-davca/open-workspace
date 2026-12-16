@@ -1,0 +1,572 @@
+<!doctype html>
+<html lang="cs">
+<head>
+<meta charset="utf-8">
+<title>Open Workspace</title>
+<style>
+/* Tokeny = web UI (.dark) a desktop theme.css. Rust sem při startu a
+   při "Znovu načíst téma" injektuje :root proměnné z palety, takže
+   uživatelské theme.css přepíše hodnoty níže. */
+:root{
+  --background:#1b1b1b; --card:#131314; --muted:#202124;
+  --ep-surface-2:#282a2c; --color-surface-strong:#333537;
+  --border:#444746; --foreground:#e3e3e3; --color-fg-muted:#a8aeb4;
+  --ep-ink-muted:#9aa0a6; --primary:#a8c7fa; --color-primary:#155dfc;
+  --primary-foreground:#062e6f; --ep-accent-soft:#004a77;
+  --color-blue-900:#c2e7ff; --color-success:#7bf1a8;
+  --color-success-accent:#05df72; --color-warning:#ffd230;
+  --color-danger:#ff6467; --color-danger-strong:#ffa2a2;
+  --color-violet-600:#a684ff; --color-sky-600:#00bcff;
+  --ep-radius-canvas:16px; --ep-radius-card:10px; --ep-radius-ctl:6px;
+  --ow-font-size:13.5px;
+  --ow-font-family:"Segoe UI",system-ui,sans-serif;
+  --ep-duration-fast:120ms; --ep-duration-normal:200ms;
+  --ep-ease-out:cubic-bezier(.2,.8,.2,1);
+}
+*{box-sizing:border-box;margin:0}
+html,body{height:100%}
+body{background:var(--background);color:var(--foreground);
+  font-family:var(--ow-font-family);font-size:var(--ow-font-size);
+  display:flex;flex-direction:column;overflow:hidden;user-select:none}
+button{font:inherit;color:inherit;background:none;border:0;cursor:pointer}
+button:active{transform:scale(.97)}
+button:disabled{opacity:.45;cursor:default;transform:none}
+input{font:inherit;color:var(--foreground)}
+:focus-visible{outline:2px solid var(--primary);outline-offset:2px}
+
+/* ---- horní lišta ---- */
+.topbar{display:flex;align-items:center;gap:14px;padding:12px 20px;flex:none}
+.logo{display:grid;grid-template-columns:1fr 1fr;gap:2.5px;width:34px;height:34px;flex:none}
+.logo i{border-radius:4px}
+.logo i:nth-child(1){background:#4285f4}.logo i:nth-child(2){background:#ea4335}
+.logo i:nth-child(3){background:#fbbc04}.logo i:nth-child(4){background:#34a853}
+.brand b{font-size:17px;display:block;line-height:1.15}
+.state{display:flex;align-items:center;gap:6px;color:var(--ep-ink-muted);font-size:11.5px}
+.dot{width:8px;height:8px;border-radius:50%;flex:none}
+.dot.success{background:var(--color-success)}.dot.warning{background:var(--color-warning)}
+.dot.danger{background:var(--color-danger)}.dot.primary{background:var(--primary)}
+.dot.muted{background:var(--ep-ink-muted)}
+.search{flex:0 1 340px;margin-left:14px}
+.search input{width:100%;background:var(--ep-surface-2);border:1px solid transparent;
+  border-radius:999px;padding:9px 18px;outline:none}
+.search input:focus{border-color:var(--primary)}
+.search input:disabled{opacity:.5}
+.sp{flex:1}
+.chipbtn{background:var(--ep-surface-2);border-radius:var(--ep-radius-card);
+  padding:8px 14px;font-size:13px;transition:background var(--ep-duration-fast)}
+.chipbtn:hover{background:var(--color-surface-strong)}
+.chipbtn.active{background:var(--ep-accent-soft);color:var(--color-blue-900)}
+.chipbtn.warn{color:var(--color-warning)}
+.avatar{width:36px;height:36px;border-radius:50%;background:var(--color-primary);
+  color:#fff;font-weight:700;font-size:12.5px;flex:none}
+
+/* ---- layout ---- */
+.layout{display:grid;grid-template-columns:232px 1fr;flex:1;min-height:0}
+nav{padding:6px 14px 14px;display:flex;flex-direction:column;gap:4px}
+.openbtn{background:var(--color-surface-strong);border:1px solid var(--border);
+  border-radius:var(--ep-radius-card);min-height:48px;font-weight:600;font-size:14px;
+  margin-bottom:18px;transition:background var(--ep-duration-fast)}
+.openbtn:hover{background:var(--ep-surface-2)}
+nav .item{display:flex;align-items:center;gap:10px;padding:10px 14px;border-radius:999px;
+  text-align:left;font-size:13.5px;transition:background var(--ep-duration-fast)}
+nav .item:hover{background:var(--muted)}
+nav .item.active{background:var(--ep-accent-soft);color:var(--color-blue-900);font-weight:600}
+.badge{background:var(--color-danger);color:#fff;border-radius:999px;
+  padding:0 7px;font-size:11px;font-weight:700;margin-left:auto}
+.navfoot{margin-top:auto;border-top:1px solid var(--border);padding-top:10px}
+.navfoot .name{display:flex;gap:7px;align-items:center;font-weight:600;font-size:13px}
+.navfoot .mail{color:var(--color-fg-muted);font-size:12px;overflow:hidden;text-overflow:ellipsis}
+.navfoot .server,.navfoot .ver{color:var(--ep-ink-muted);font-size:11px;overflow:hidden;text-overflow:ellipsis}
+main{padding:8px 20px 20px 4px;overflow-y:auto;min-width:0}
+main::-webkit-scrollbar{width:10px}
+main::-webkit-scrollbar-thumb{background:var(--color-surface-strong);border-radius:5px}
+
+/* ---- karty a prvky ---- */
+.card{background:var(--muted);border:1px solid var(--border);
+  border-radius:var(--ep-radius-canvas);padding:20px;margin-bottom:14px;
+  animation:rise var(--ep-duration-normal) var(--ep-ease-out)}
+@keyframes rise{from{opacity:0;transform:translateY(4px)}to{opacity:1;transform:none}}
+@media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+.card h2{font-size:16px;margin-bottom:4px}
+.card .sub{color:var(--color-fg-muted);margin-bottom:12px}
+h1{font-size:22px;margin:4px 0 4px}
+.lead{color:var(--color-fg-muted);margin-bottom:18px}
+.row{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+.btn{border-radius:999px;padding:9px 18px;font-weight:600;
+  background:var(--primary);color:var(--primary-foreground)}
+.btn:hover{filter:brightness(1.07)}
+.btn.ghost{background:transparent;color:var(--primary);border:1px solid var(--border)}
+.btn.ghost:hover{background:var(--ep-surface-2);filter:none}
+.btn.danger{background:transparent;color:var(--color-danger);border:1px solid var(--border)}
+.btn.danger-solid{background:var(--color-danger-strong);color:#3d0000}
+.btn.success{background:var(--color-success-accent);color:#00330f}
+.btn.text{background:transparent;color:var(--primary);padding:6px 10px}
+.pill{display:inline-flex;gap:6px;align-items:center;border-radius:999px;
+  padding:4px 12px;background:var(--ep-surface-2);font-size:12px;font-weight:600}
+.pill.success{color:var(--color-success)}.pill.warning{color:var(--color-warning)}
+.pill.danger{color:var(--color-danger)}.pill.primary{color:var(--primary)}
+.pill.muted{color:var(--color-fg-muted)}
+.banner{display:flex;gap:12px;align-items:flex-start;border-radius:var(--ep-radius-canvas);
+  padding:14px 16px;margin-bottom:14px;border:1px solid var(--border);background:var(--muted)}
+.banner.danger{border-color:var(--color-danger)}
+.banner.warning{border-color:var(--color-warning)}
+.banner.success{border-color:var(--color-success)}
+.banner.primary{border-color:var(--primary)}
+.banner .body{color:var(--color-fg-muted);margin-top:2px;white-space:pre-wrap;word-break:break-word}
+.banner .acts{margin-left:auto;display:flex;gap:6px;flex:none;flex-wrap:wrap;justify-content:flex-end}
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+@media (max-width:900px){.grid2{grid-template-columns:1fr}.search{display:none}}
+.tiles{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.tile{color:#fff;font-weight:600;font-size:13px;border-radius:7px;min-height:42px;padding:8px}
+.tile:hover{filter:brightness(1.12)}
+.list{display:grid;gap:8px}
+.li{display:flex;gap:12px;align-items:center;padding:11px 14px;
+  border:1px solid var(--border);border-radius:var(--ep-radius-card);background:var(--card)}
+.li small{color:var(--color-fg-muted);display:block}
+.li .grow{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis}
+.empty{text-align:center;color:var(--color-fg-muted);padding:18px 8px}
+.empty .ico{font-size:30px;display:block;margin-bottom:8px}
+label.f{display:block;color:var(--color-fg-muted);font-size:12.5px;margin:12px 0 6px}
+input[type=text],input[type=number]{background:var(--card);border:1px solid var(--border);
+  border-radius:999px;padding:9px 16px;outline:none;min-width:0}
+input[type=text]:focus,input[type=number]:focus{border-color:var(--primary)}
+input.wide{width:min(460px,100%)}
+input.letter{width:52px;text-align:center;text-transform:uppercase}
+.err{color:var(--color-danger);font-size:12.5px;margin-top:6px}
+.hint{color:var(--color-fg-muted);font-size:12.5px;margin-top:10px;line-height:1.5}
+.check,.radio{display:flex;gap:10px;align-items:center;padding:7px 0;cursor:pointer}
+.check input,.radio input{accent-color:var(--color-primary);width:17px;height:17px;flex:none}
+.switchrow{display:flex;align-items:center;gap:12px;padding:9px 0}
+.switch{width:44px;height:24px;border-radius:999px;background:var(--color-surface-strong);
+  position:relative;flex:none;transition:background var(--ep-duration-fast)}
+.switch::after{content:"";position:absolute;top:3px;left:3px;width:18px;height:18px;
+  border-radius:50%;background:#fff;transition:left var(--ep-duration-fast) var(--ep-ease-out)}
+.switch.on{background:var(--color-primary)}
+.switch.on::after{left:23px}
+table{width:100%;border-collapse:collapse}
+th{color:var(--ep-ink-muted);font-size:11.5px;text-align:left;padding:6px 8px;
+  text-transform:uppercase;letter-spacing:.04em}
+td{padding:7px 8px;border-top:1px solid var(--border);vertical-align:top}
+progress{width:220px;height:8px;accent-color:var(--color-success-accent)}
+.acct-head{display:flex;gap:12px;align-items:center;flex-wrap:wrap}
+.acct-head .avatar{width:42px;height:42px;font-size:14px}
+.mono{font-family:ui-monospace,Consolas,monospace;font-size:12px;color:var(--color-fg-muted)}
+</style>
+</head>
+<body>
+<div id="app"></div>
+<script>
+"use strict";
+let S = null;            // poslední stav z Rustu
+let tab = "home";        // home|accounts|activity|notifications|settings
+let confirmRemove = null;
+let lastJson = "";
+
+function send(action, data) {
+  const msg = JSON.stringify(Object.assign({action}, data || {}));
+  if (window.ipc && window.ipc.postMessage) window.ipc.postMessage(msg);
+}
+function esc(s){return String(s ?? "").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]))}
+function initials(name,email){
+  const src=(name||"").trim()||(email||"?");
+  return src.split(/\s+/).slice(0,2).map(w=>w[0]||"").join("").toUpperCase()||"?";
+}
+const CATS={mail:"Pošta",chat:"Chat",calendar:"Kalendář",tasks:"Úkoly",drive:"Disk",forms:"Formuláře",meet:"Meet"};
+const APPS=[["✉ Pošta","/inbox","var(--color-danger)"],["📄 Dokumenty","/docs","var(--color-primary)"],
+["📊 Tabulky","/sheets","var(--color-success-accent)"],["📽 Prezentace","/slides","var(--color-warning)"],
+["🗒 Poznámky","/keep","var(--color-warning)"],["💬 Chat","/chat","var(--color-sky-600)"],
+["🎥 Meet","/meet","var(--color-success-accent)"],["📝 Formuláře","/forms","var(--color-violet-600)"]];
+
+function bannerHtml(){
+  let h="";
+  if(S.update && S.update.hasUpdate || S.updateProgress){
+    const p=S.updateProgress;
+    h+=`<div class="banner success"><div><b>${p?esc(p.label):`Je dostupná nová verze ${esc(S.update.latest)} (máte ${esc(S.update.current)})`}</b>
+      <div class="body">Aktualizace proběhne přímo v aplikaci, bez instalátoru, a aplikace se sama restartuje.</div>
+      ${p&&p.percent!=null?`<progress value="${p.percent}" max="100"></progress>`:""}</div>
+      <div class="acts">${S.update?`<button class="btn text" data-act="openUrl" data-url="${esc(S.update.downloadUrl)}">Co je nového</button>`:""}
+      ${!p?`<button class="btn success" data-act="selfUpdate">Aktualizovat a restartovat</button>`:""}</div></div>`;
+  }
+  if(S.banner){
+    const b=S.banner;
+    h+=`<div class="banner ${esc(b.kind)}"><div><b>${esc(b.title)}</b>
+      ${b.body?`<div class="body">${esc(b.body)}</div>`:""}</div>
+      <div class="acts">
+      ${b.action==="webclient"?`<button class="btn ghost" data-act="openServices">Otevřít services.msc</button>
+        <button class="btn ghost" data-act="copyWebclient">Kopírovat příkazy</button>`:""}
+      <button class="btn text" data-act="dismissBanner">Zavřít</button></div></div>`;
+  }
+  return h;
+}
+
+function accountCard(a, primary){
+  const st=a.status||{};
+  const pill = !a.enabled ? `<span class="pill muted">Pozastavený účet</span>`
+    : S.syncPaused ? `<span class="pill warning">Synchronizace pozastavena</span>`
+    : st.health==="ok" ? `<span class="pill success">Vše je aktuální</span>`
+    : st.health==="working" ? `<span class="pill primary">Synchronizuji…</span>`
+    : st.health==="error" ? `<span class="pill danger">Vyžaduje pozornost</span>`
+    : st.health==="paused" ? `<span class="pill warning">Pozastaveno</span>`
+    : `<span class="pill muted">Připojeno</span>`;
+  const sub = a.syncMode==="webdav"
+    ? `Síťový disk ${a.driveLetter}: · naposledy ověřeno ${esc(st.lastSync||"zatím nikdy")}`
+    : `Offline složka ${esc(a.localDir)} · naposledy synchronizováno ${esc(st.lastSync||"zatím nikdy")}`;
+  let acts="";
+  if(a.syncMode==="webdav"){
+    acts = a.mounted
+      ? `<button class="btn" data-act="openDrive" data-id="${a.id}">Otevřít disk ${a.driveLetter}:</button>
+         <button class="btn ghost" data-act="unmount" data-id="${a.id}">Odpojit disk</button>`
+      : `<button class="btn" data-act="mount" data-id="${a.id}">Připojit disk ${a.driveLetter}:</button>`;
+  } else {
+    acts = `<button class="btn" data-act="syncNow">Synchronizovat nyní</button>
+            <button class="btn ghost" data-act="openFolder" data-id="${a.id}">Otevřít složku</button>`;
+  }
+  return `<section class="card">
+    <div class="row" style="justify-content:space-between">
+      <div><h2>${esc(a.name||a.email)}</h2><div class="sub" style="margin:0">${esc(a.email)} · ${esc(a.serverUrl)}</div></div>${pill}
+    </div>
+    <p class="hint">${sub}</p>
+    ${st.detail?`<p class="hint">${esc(st.detail)}</p>`:""}
+    <div class="row" style="margin-top:14px">${acts}
+      <button class="btn ghost" data-act="openUrl" data-url="${esc(a.serverBase)}/drive">Otevřít Disk na webu</button>
+      <button class="btn text" data-go="activity">Aktivita</button>
+    </div></section>`;
+}
+
+function homeHtml(){
+  if(!S.accounts.length || S.wizard!=="done") return wizardHtml();
+  const primary=S.accounts.find(a=>a.id===S.primaryId)||S.accounts[0];
+  const notifs=S.notifications.slice(0,4);
+  return `<h1>Přehled</h1><p class="lead">${esc(S.stateLabel)}.</p>
+  ${S.accounts.map(a=>accountCard(a)).join("")}
+  <div class="grid2">
+    <section class="card"><h2>Aplikace Workspace</h2>
+      <p class="sub">Otevřou se v prohlížeči, přihlášené vaším účtem.</p>
+      <div class="tiles">${APPS.map(([label,path,color])=>
+        `<button class="tile" style="background:${color}" data-act="openUrl" data-url="${esc(primary.serverBase)}${path}">${label}</button>`).join("")}
+      </div></section>
+    <section class="card"><h2>Oznámení${S.notifications.length?` (${S.notifications.length})`:""}</h2>
+      ${S.notifications.length
+        ? `<p class="sub">Nejnovější oznámení ze všech účtů.</p><div class="list">
+           ${notifs.map(n=>`<div class="li"><span class="pill primary">${esc(CATS[n.category]||"Workspace")}</span>
+             <span class="grow">${esc(n.title)}</span></div>`).join("")}</div>
+           <div class="row" style="margin-top:12px"><button class="btn ghost" data-go="notifications">Zobrazit všechna oznámení</button></div>`
+        : `<div class="empty"><span class="ico">🔔</span><b>Vše je vyřízené</b>
+           <p>Nová oznámení z Pošty, Chatu, Kalendáře a Disku se objeví tady.</p></div>`}
+    </section>
+  </div>`;
+}
+
+function wizardHtml(){
+  const step = !S.accounts.length ? 1 : 3;
+  let inner="";
+  if(step===1){
+    const url=S.newServerUrl, valid=/^https:\/\//.test(url.trim());
+    inner=`<p class="hint" style="margin:0 0 6px">Přihlaste se ke svému serveru Open Workspace. Disk se vám pak
+      objeví jako síťový disk ve Windows a budete dostávat oznámení o nových e-mailech, zprávách a událostech.</p>
+      <label class="f" for="serverUrl">Adresa serveru</label>
+      <input type="text" id="serverUrl" class="wide" value="${esc(url)}" data-preserve>
+      ${url.trim()&&!valid?`<div class="err">Adresa musí začínat https://</div>`:""}
+      <div class="row" style="margin-top:16px">
+        <button class="btn" data-act="login" ${S.authBusy||!valid?"disabled":""}>
+          ${S.authBusy?"Čekám na přihlášení v prohlížeči…":"Přihlásit se v prohlížeči"}</button></div>
+      <p class="hint">Otevře se prohlížeč, kde se přihlásíte jako obvykle (SSO, passkey nebo heslo).
+      Heslo aplikace nikdy neuvidí; uloží si jen přístupový token do zabezpečeného úložiště Windows.</p>`;
+  } else {
+    const a=S.accounts[0];
+    inner=`<p><b>Přihlášeno jako ${esc(a.name)} (${esc(a.email)}).</b></p>
+      <p class="hint">Jak má být Disk dostupný v tomto počítači?</p>
+      <label class="radio"><input type="radio" name="wmode" value="webdav" ${S.wizardMode==="webdav"?"checked":""}>
+        Síťový disk (doporučeno) — soubory se stahují až při otevření</label>
+      ${S.wizardMode==="webdav"?`<div class="row" style="margin-left:27px">
+        <span style="color:var(--color-fg-muted)">Písmeno disku</span>
+        <input type="text" id="wizardLetter" class="letter" maxlength="1" value="${esc(S.wizardLetter)}" data-preserve></div>`:""}
+      <label class="radio"><input type="radio" name="wmode" value="mirror" ${S.wizardMode==="mirror"?"checked":""}>
+        Offline složka — soubory se stáhnou do počítače</label>
+      <div class="row" style="margin-top:16px">
+        <button class="btn" data-act="wizardFinish">Dokončit nastavení</button></div>`;
+  }
+  return `<h1>Vítejte v Open Workspace</h1><p class="lead">Krok ${step} ze 3</p>
+    <section class="card">${inner}</section>`;
+}
+
+function accountsHtml(){
+  const add=`<section class="card"><h2>Přidat další účet</h2>
+    <p class="sub">Přihlášení proběhne v prohlížeči, stejně jako u prvního účtu.</p>
+    <label class="f" for="serverUrl">Adresa serveru</label>
+    <div class="row"><input type="text" id="serverUrl" class="wide" value="${esc(S.newServerUrl)}" data-preserve>
+    <button class="btn" data-act="login" ${S.authBusy?"disabled":""}>${S.authBusy?"Čekám na přihlášení…":"Přihlásit se v prohlížeči"}</button></div></section>`;
+  if(!S.accounts.length)
+    return `<h1>Účty</h1><p class="lead">Připojené účty, jejich přihlášení a stav Disku.</p>
+      <section class="card"><div class="empty"><span class="ico">👤</span>
+      <b>Zatím není připojený žádný účet</b><p>První účet připojíte průvodcem na Přehledu.</p>
+      <div class="row" style="justify-content:center;margin-top:12px">
+      <button class="btn" data-go="home">Spustit průvodce</button></div></div></section>`;
+  return `<h1>Účty</h1>
+  <p class="lead">Připojené účty, jejich přihlášení a stav Disku. Hlavní účet se používá pro hledání a tlačítko Otevřít disk.</p>
+  ${S.accounts.map((a,i)=>`<section class="card">
+    <div class="acct-head"><div class="avatar">${esc(initials(a.name,a.email))}</div>
+      <div class="grow" style="flex:1;min-width:180px"><b>${esc(a.name||a.email)}</b>
+        <div class="mono">${esc(a.email)} · ${esc(a.serverUrl)}</div></div>
+      ${i===0?`<span class="pill primary">Hlavní účet</span>`:""}
+      ${!a.enabled?`<span class="pill muted">Pozastavený</span>`:""}
+      ${a.tokenPresent?`<span class="pill success">Přihlášení uloženo</span>`
+                      :`<span class="pill danger">Chybí přihlášení — přihlaste se znovu</span>`}
+    </div>
+    <p class="hint">${a.syncMode==="webdav"?`Síťový disk ${a.driveLetter}:`:"Offline složka"} ·
+      Platnost přihlášení řídí server; když token vyprší nebo ho správce zruší, aplikace to pozná
+      při synchronizaci a nabídne nové přihlášení.</p>
+    <div class="row" style="margin-top:14px">
+      ${i!==0?`<button class="btn ghost" data-act="makePrimary" data-id="${a.id}">Nastavit jako hlavní</button>`:""}
+      <button class="btn ghost" data-act="relogin" data-id="${a.id}">Přihlásit se znovu</button>
+      <button class="btn ghost" data-act="toggleAccount" data-id="${a.id}">${a.enabled?"Pozastavit účet":"Obnovit účet"}</button>
+      ${confirmRemove===a.id
+        ? `<button class="btn danger-solid" data-act="removeAccount" data-id="${a.id}">Opravdu odebrat</button>
+           <button class="btn text" data-act="cancelRemove">Zrušit</button>
+           <span class="hint" style="margin:0">Účet se odpojí, síťový disk se odpojí a uložený token se smaže. Soubory na serveru zůstanou nedotčené.</span>`
+        : `<button class="btn danger" data-act="confirmRemove" data-id="${a.id}">Odebrat účet</button>`}
+    </div></section>`).join("")}${add}`;
+}
+
+function activityHtml(){
+  if(!S.accounts.length)
+    return `<h1>Aktivita synchronizace</h1><section class="card"><div class="empty">
+      <span class="ico">🔄</span><b>Zatím žádná aktivita</b>
+      <p>Po připojení účtu tady uvidíte průběh synchronizace souborů.</p></div></section>`;
+  return `<h1>Aktivita synchronizace</h1><p class="lead">Průběh a nedávné přenosy souborů.</p>
+  ${S.accounts.map(a=>{const st=a.status||{};return `<section class="card">
+    <div class="row" style="justify-content:space-between"><div>
+      <h2>${esc(a.name||a.email)}</h2>
+      <div class="sub" style="margin:0">Naposledy ověřeno: ${esc(st.lastSync||"zatím nikdy")}</div></div>
+      <button class="btn ghost" data-act="syncNow" ${S.syncInFlight?"disabled":""}>
+        ${S.syncInFlight?"Synchronizuji…":"Synchronizovat nyní"}</button></div>
+    ${st.detail?`<p class="hint">${esc(st.detail)}</p>`:""}
+    <p class="hint">Synchronizováno souborů: ${st.syncedFiles||0} · konfliktních kopií: ${st.conflicts||0}</p>
+    ${st.recentItems&&st.recentItems.length?`<table><tr><th>Soubor</th><th>Velikost</th><th>Stav</th></tr>
+      ${st.recentItems.map(it=>`<tr><td>${esc(it.name)}</td><td>${esc(it.sizeLabel)}</td>
+        <td style="color:${/Konflikt/.test(it.status)?"var(--color-warning)":"inherit"}">${esc(it.status)}</td></tr>`).join("")}
+      </table>`
+    :`<div class="empty"><b>Žádné nedávné přenosy souborů</b>
+       <p>Jakmile se soubory začnou synchronizovat, objeví se tady.</p></div>`}
+  </section>`}).join("")}`;
+}
+
+function notificationsHtml(){
+  const list=S.notifications;
+  return `<h1>Oznámení</h1>
+  <p class="lead">${S.dnd?"Režim Nerušit je zapnutý – oznámení se zobrazují jen tady, ne jako vyskakovací okna."
+    :"Oznámení z Pošty, Chatu, Kalendáře, Úkolů, Disku a Formulářů."}</p>
+  <section class="card">
+    <div class="row" style="justify-content:space-between">
+      <label class="check" style="padding:0"><input type="checkbox" id="dndToggle" ${S.dnd?"checked":""}> Nerušit</label>
+      ${list.length?`<button class="btn ghost" data-act="clearNotifications">Smazat vše</button>`:""}
+    </div>
+    ${list.length?`<div class="list" style="margin-top:14px">
+      ${list.slice(0,50).map(n=>`<div class="li">
+        <span class="pill primary">${esc(CATS[n.category]||"Workspace")}</span>
+        <div class="grow"><b>${esc(n.title)}</b>
+          ${n.body?`<small>${esc(n.body)}</small>`:""}
+          <small>${esc(n.time)} · ${esc(n.accountEmail)}</small></div>
+        ${n.url?`<button class="btn text" data-act="openUrl" data-url="${esc(n.url)}">Otevřít v prohlížeči →</button>`:""}
+      </div>`).join("")}</div>
+      ${list.length>50?`<p class="hint">Zobrazeno 50 nejnovějších z ${list.length} oznámení.</p>`:""}`
+    :`<div class="empty"><span class="ico">🔔</span><b>Vše je vyřízené</b>
+       <p>Až vám přijde e-mail, zpráva nebo připomínka, uvidíte ji tady.</p></div>`}
+  </section>`;
+}
+
+function settingsHtml(){
+  const iv=S.updateInterval;
+  const radio=(v,label)=>`<label class="radio"><input type="radio" name="uiv" value="${v}" ${iv===v?"checked":""}> ${label}</label>`;
+  return `<h1>Nastavení a účty</h1><p class="lead">Účty, způsob připojení Disku, oznámení a aktualizace.</p>
+  ${!S.accounts.length?`<section class="card"><h2>Připojit účet</h2>
+    <label class="f" for="serverUrl">Adresa serveru</label>
+    <div class="row"><input type="text" id="serverUrl" class="wide" value="${esc(S.newServerUrl)}" data-preserve>
+    <button class="btn" data-act="login" ${S.authBusy?"disabled":""}>${S.authBusy?"Čekám na přihlášení…":"Přihlásit se v prohlížeči"}</button></div>
+    <p class="hint">Zatím není připojený žádný účet. Po připojení se tady objeví nastavení Disku a oznámení pro každý účet.</p></section>`:""}
+  ${S.accounts.map(a=>`<section class="card">
+    <div class="acct-head"><div class="avatar">${esc(initials(a.name,a.email))}</div>
+      <div style="flex:1;min-width:180px"><b>${esc(a.name||a.email)}</b>
+      <div class="mono">${esc(a.email)} · ${esc(a.serverUrl)}</div></div>
+      ${confirmRemove===a.id
+        ? `<button class="btn danger-solid" data-act="removeAccount" data-id="${a.id}">Opravdu odebrat</button>
+           <button class="btn text" data-act="cancelRemove">Zrušit</button>`
+        : `<button class="btn danger" data-act="confirmRemove" data-id="${a.id}">Odebrat účet</button>`}
+    </div>
+    <label class="check"><input type="checkbox" data-acct-enabled="${a.id}" ${a.enabled?"checked":""}>
+      Účet je aktivní (synchronizace a oznámení)</label>
+    <p class="hint" style="margin-top:8px"><b>Jak má být Disk dostupný?</b></p>
+    <label class="radio"><input type="radio" name="mode-${a.id}" value="webdav" data-acct-mode="${a.id}" ${a.syncMode==="webdav"?"checked":""}>
+      Síťový disk (doporučeno)</label>
+    ${a.syncMode==="webdav"?`<div class="row" style="margin-left:27px">
+      <span style="color:var(--color-fg-muted)">Písmeno disku</span>
+      <input type="text" class="letter" maxlength="1" value="${esc(a.driveLetter)}" data-acct-letter="${a.id}">
+      ${a.mounted?`<span class="pill success">Disk ${a.driveLetter}: je připojený</span>
+        <button class="btn ghost" data-act="openDrive" data-id="${a.id}">Otevřít</button>
+        <button class="btn ghost" data-act="unmount" data-id="${a.id}">Odpojit</button>`
+      :`<span class="pill warning">Disk ${a.driveLetter}: není připojený</span>
+        <button class="btn" data-act="mount" data-id="${a.id}">Připojit disk ${a.driveLetter}:</button>`}
+      </div>`:""}
+    <label class="radio"><input type="radio" name="mode-${a.id}" value="mirror" data-acct-mode="${a.id}" ${a.syncMode==="mirror"?"checked":""}>
+      Offline složka</label>
+    ${a.syncMode==="mirror"?`<p class="hint" style="margin-left:27px">Soubory se stáhnou do složky v počítači a budou dostupné i bez připojení.</p>
+      <div class="row" style="margin-left:27px"><span style="color:var(--color-fg-muted)">Složka v počítači</span>
+      <span class="mono">${esc(a.localDir)}</span>
+      <button class="btn ghost" data-act="openFolder" data-id="${a.id}">Otevřít složku</button></div>`:""}
+    <p class="hint" style="margin-top:10px"><b>Oznámení z tohoto účtu</b></p>
+    ${[["mail","Pošta"],["chat","Chat"],["calendarTasks","Kalendář a úkoly"],["drive","Disk"],["formsMeet","Formuláře a Meet"]]
+      .map(([k,label])=>`<label class="check"><input type="checkbox" data-acct-notif="${a.id}:${k}" ${a.notifications[k]?"checked":""}> ${label}</label>`).join("")}
+  </section>`).join("")}
+  <section class="card"><h2>Obecné</h2>
+    ${[["dnd","Nerušit – nezobrazovat vyskakovací oznámení",S.dnd],
+       ["syncPaused","Pozastavit synchronizaci",S.syncPaused],
+       ["autostart","Spouštět aplikaci po přihlášení do Windows",S.autostart]]
+      .map(([k,label,v])=>`<div class="switchrow"><span style="flex:1">${label}</span>
+        <button class="switch ${v?"on":""}" role="switch" aria-checked="${v}" data-toggle="${k}"></button></div>`).join("")}
+  </section>
+  <section class="card"><h2>Vzhled</h2>
+    <p class="sub">Téma se načítá ze souboru theme.css se stejnými tokeny jako webové UI.</p>
+    <div class="row"><button class="btn ghost" data-act="openThemeFolder">Otevřít složku tématu</button>
+    <button class="btn" data-act="reloadTheme">Znovu načíst téma</button></div>
+    ${S.themeStatus?`<p class="hint">${esc(S.themeStatus)}</p>`:""}
+  </section>
+  <section class="card"><h2>Aktualizace</h2>
+    <p class="sub">Nová verze se nainstaluje přímo v aplikaci, bez instalátoru, a aplikace se sama restartuje.</p>
+    <p class="hint">Aktuální verze ${esc(S.version)} · kontrola ${esc(S.updateIntervalLabel)}</p>
+    <div class="row" style="align-items:flex-start;gap:22px">
+      <div>${radio("off","Jen ručně")}${radio("onStartup","Při spuštění")}${radio("hourly","Každou hodinu")}</div>
+      <div>${radio("daily","Denně")}${radio("weekly","Týdně")}${radio("custom","Vlastní interval")}</div>
+    </div>
+    ${iv==="custom"?`<div class="row"><span style="color:var(--color-fg-muted)">Kontrolovat každých</span>
+      <input type="number" id="customHours" min="1" max="720" value="${S.customUpdateHours}" style="width:90px">
+      <span style="color:var(--color-fg-muted)">hodin</span></div>`:""}
+    <div class="row" style="margin-top:14px">
+      ${S.update&&S.update.hasUpdate?`<button class="btn success" data-act="selfUpdate" ${S.updateBusy?"disabled":""}>Aktualizovat a restartovat</button>`:""}
+      <button class="btn ghost" data-act="checkUpdates">Zkontrolovat aktualizace</button>
+      ${S.update?`<button class="btn text" data-act="openUrl" data-url="${esc(S.update.downloadUrl)}">Stránka vydání</button>`:""}
+    </div>
+  </section>`;
+}
+
+function render(){
+  if(!S) return;
+  const primary=S.accounts.find(a=>a.id===S.primaryId)||S.accounts[0];
+  const unread=S.unread||0;
+  const openLabel=!primary?"📁 Otevřít Disk"
+    :primary.syncMode==="webdav"?`📁 Otevřít disk ${primary.driveLetter}:`:"📁 Otevřít složku Disku";
+  const nav=[["home","🏠","Přehled"],["accounts","👤","Účty"],
+    ["activity","🔄","Aktivita synchronizace"],["notifications","🔔","Oznámení"],
+    ["settings","⚙","Nastavení"]];
+  const body={home:homeHtml,accounts:accountsHtml,activity:activityHtml,
+    notifications:notificationsHtml,settings:settingsHtml}[tab]();
+  // Zachovej rozepsaný vstup a fokus přes překreslení stavu.
+  const active=document.activeElement;
+  const keep=active&&active.dataset&&active.dataset.preserve!==undefined
+    ?{id:active.id,value:active.value,start:active.selectionStart}:null;
+  const scroll=document.querySelector("main")?.scrollTop||0;
+  document.getElementById("app").innerHTML=`
+  <header class="topbar">
+    <div class="logo"><i></i><i></i><i></i><i></i></div>
+    <div class="brand"><b>Open Workspace</b>
+      <span class="state"><span class="dot ${esc(S.stateKind)}"></span>${esc(S.stateLabel)}</span></div>
+    <div class="search"><input type="text" id="search" data-preserve
+      placeholder="${primary?"Hledat na Disku…":"Hledání je dostupné po připojení účtu"}"
+      ${primary?"":"disabled"}></div>
+    <span class="sp"></span>
+    <button class="chipbtn ${S.syncPaused?"warn":""}" data-act="togglePause"
+      title="${S.syncPaused?"Obnovit synchronizaci a připojování disků":"Dočasně pozastavit synchronizaci"}">
+      ${S.syncPaused?"▶ Obnovit":"⏸ Pozastavit"}</button>
+    <button class="chipbtn ${tab==="settings"?"active":""}" data-go="settings">⚙ Nastavení</button>
+    <button class="avatar" data-go="accounts"
+      title="${primary?esc(primary.name)+" ("+esc(primary.email)+")\n":""}Nastavení a účty">
+      ${esc(primary?initials(primary.name,primary.email):"?")}</button>
+  </header>
+  <div class="layout">
+    <nav>
+      <button class="openbtn" data-act="openPrimary">${openLabel}</button>
+      ${nav.map(([id,icon,label])=>`<button class="item ${tab===id?"active":""}" data-go="${id}">
+        <span>${icon}</span>${label}
+        ${id==="notifications"&&unread?`<span class="badge">${unread}</span>`:""}</button>`).join("")}
+      <div class="navfoot">
+        ${primary?`<div class="name"><span class="dot ${esc(S.stateKind)}"></span>${esc(primary.name||primary.email)}</div>
+          <div class="mail">${esc(primary.email)}</div>
+          <div class="server">${esc(primary.serverUrl)}</div>`:""}
+        <div class="ver">Verze ${esc(S.version)}</div>
+      </div>
+    </nav>
+    <main>${bannerHtml()}${body}</main>
+  </div>`;
+  const main=document.querySelector("main"); if(main) main.scrollTop=scroll;
+  if(keep){const el=document.getElementById(keep.id);
+    if(el){el.value=keep.value;el.focus();
+      try{el.setSelectionRange(keep.start,keep.start)}catch(e){}}}
+}
+
+window.__owState=function(json){
+  const next=typeof json==="string"?JSON.parse(json):json;
+  const str=JSON.stringify(next);
+  if(str===lastJson) return;
+  lastJson=str; S=next;
+  if(tab==="notifications") send("notificationsSeen");
+  render();
+};
+window.__owTheme=function(css){
+  let el=document.getElementById("ow-theme");
+  if(!el){el=document.createElement("style");el.id="ow-theme";document.head.appendChild(el);}
+  el.textContent=css;
+};
+
+document.addEventListener("click",e=>{
+  const go=e.target.closest("[data-go]");
+  if(go){tab=go.dataset.go;confirmRemove=null;render();
+    if(tab==="notifications") send("notificationsSeen");
+    if(tab==="accounts") send("refreshTokens");
+    return;}
+  const t=e.target.closest("[data-toggle]");
+  if(t){send("toggle",{key:t.dataset.toggle});return;}
+  const b=e.target.closest("[data-act]");
+  if(!b||b.disabled) return;
+  const act=b.dataset.act;
+  if(act==="confirmRemove"){confirmRemove=b.dataset.id;render();return;}
+  if(act==="cancelRemove"){confirmRemove=null;render();return;}
+  if(act==="removeAccount") confirmRemove=null;
+  if(act==="login"){
+    const url=document.getElementById("serverUrl")?.value||"";
+    send("login",{serverUrl:url});return;
+  }
+  if(act==="wizardFinish"){
+    const mode=document.querySelector("input[name=wmode]:checked")?.value||"webdav";
+    const letter=document.getElementById("wizardLetter")?.value||"W";
+    send("wizardFinish",{mode,letter});return;
+  }
+  if(act==="copyWebclient"){
+    const cmds="Set-Service WebClient -StartupType Automatic\nStart-Service WebClient";
+    if(navigator.clipboard) navigator.clipboard.writeText(cmds);
+    send("copiedWebclient");return;
+  }
+  send(act,{id:b.dataset.id||"",url:b.dataset.url||""});
+});
+document.addEventListener("change",e=>{
+  const el=e.target;
+  if(el.id==="dndToggle") send("toggle",{key:"dnd"});
+  else if(el.name==="wmode"){S.wizardMode=el.value;lastJson="";render();}
+  else if(el.name==="uiv") send("updateInterval",{value:el.value,
+    hours:parseInt(document.getElementById("customHours")?.value||S.customUpdateHours,10)});
+  else if(el.id==="customHours") send("updateInterval",{value:"custom",hours:parseInt(el.value,10)||12});
+  else if(el.dataset.acctEnabled) send("accountEnabled",{id:el.dataset.acctEnabled,value:el.checked});
+  else if(el.dataset.acctMode) send("accountMode",{id:el.dataset.acctMode,value:el.value});
+  else if(el.dataset.acctLetter) send("accountLetter",{id:el.dataset.acctLetter,value:el.value});
+  else if(el.dataset.acctNotif){const [id,key]=el.dataset.acctNotif.split(":");
+    send("accountNotif",{id,key,value:el.checked});}
+});
+document.addEventListener("keydown",e=>{
+  if(e.target.id==="search"&&e.key==="Enter") send("search",{query:e.target.value});
+  if(e.target.id==="serverUrl"&&e.key==="Enter"){
+    const btn=document.querySelector("[data-act=login]");
+    if(btn&&!btn.disabled) btn.click();
+  }
+});
+send("ready");
+</script>
+</body>
+</html>

@@ -1,6 +1,5 @@
 use crate::config::{read_token, AccountConfig, NotificationPrefs};
 use chrono::Local;
-use eframe::egui;
 use futures_util::StreamExt;
 use serde::Deserialize;
 use std::collections::HashMap;
@@ -146,7 +145,7 @@ pub async fn run_realtime_listener(
     registry: AccountRegistry,
     dnd: Arc<Mutex<bool>>,
     history: Arc<Mutex<Vec<DesktopNotificationItem>>>,
-    ctx: egui::Context,
+    wake: crate::platform::WakeHandle,
 ) {
     let mut backoff_secs = 2u64;
     let base = account.server_base().to_string();
@@ -229,7 +228,7 @@ pub async fn run_realtime_listener(
                 }
                 // Without this the badge/list only refreshed on the next
                 // unrelated mouse move.
-                ctx.request_repaint();
+                wake();
             }
         }
 

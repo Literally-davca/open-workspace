@@ -2,8 +2,8 @@
 //!
 //! The palette lives in a process-global `RwLock` so it can be replaced
 //! at runtime ("Znovu načíst téma" in Settings) without restarting:
-//! every widget reads `palette()` per frame and `apply_workspace_theme`
-//! re-asserts the egui `Visuals`/`Style` from the current palette.
+//! `Palette::to_css_variables` re-emits it as CSS custom properties
+//! for the HTML UI in the WebView.
 //!
 //! User theme: `theme.css` in the app config directory (next to
 //! `config.json`). The variable names and default values are the web
@@ -16,24 +16,61 @@
 //! values) is ignored with the built-in default staying in effect.
 //! See `docs/desktop-release.md` ("User theme (theme.css)").
 
-use eframe::egui::{self, Color32, Margin, RichText, Rounding, Stroke, Vec2};
 use std::path::PathBuf;
 use std::sync::{OnceLock, RwLock};
 
-/// Font family choice from `--ow-font-family`. egui ships only its
-/// built-in proportional/monospace fonts, so arbitrary system font
-/// names cannot be honoured; unknown names are ignored with a warning.
+/// Font family choice from `--ow-font-family`: the WebView maps it to
+/// a system sans/monospace stack; unknown names fall back to sans.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ThemeFont {
     Proportional,
     Monospace,
 }
 
-impl ThemeFont {
-    fn egui(self) -> egui::FontFamily {
-        match self {
-            ThemeFont::Proportional => egui::FontFamily::Proportional,
-            ThemeFont::Monospace => egui::FontFamily::Monospace,
+/// sRGB colour with alpha (replaces egui's Color32; the HTML UI only
+/// needs the CSS form).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Color {
+    pub r: u8,
+    pub g: u8,
+    pub b: u8,
+    pub a: u8,
+}
+
+impl Color {
+    pub const fn from_rgb(r: u8, g: u8, b: u8) -> Self {
+        Self { r, g, b, a: 255 }
+    }
+    pub const fn from_rgba_unmultiplied(r: u8, g: u8, b: u8, a: u8) -> Self {
+        Self { r, g, b, a }
+    }
+    pub fn to_css(self) -> String {
+        if self.a == 255 {
+            format!("#{:02x}{:02x}{:02x}", self.r, self.g, self.b)
+        } else {
+            format!(
+                "rgba({},{},{},{:.3})",
+                self.r,
+                self.g,
+                self.b,
+                self.a as f32 / 255.0
+            )
+        }
+    }
+    /// "success" | "warning" | "danger" | "primary" | "muted" bucket,
+    /// for banner/pill styling in the HTML UI.
+    pub fn kind(self) -> &'static str {
+        let p = palette();
+        if self == p.success || self == p.success_solid {
+            "success"
+        } else if self == p.warning {
+            "warning"
+        } else if self == p.danger || self == p.danger_solid {
+            "danger"
+        } else if self == p.primary || self == p.primary_solid {
+            "primary"
+        } else {
+            "muted"
         }
     }
 }
@@ -46,27 +83,27 @@ impl ThemeFont {
 /// desktop-only knobs (font) and as a convenience for every field.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Palette {
-    pub bg_shell: Color32,           // --background / --ep-bg-shell
-    pub bg_canvas: Color32,          // --card / --ep-bg-canvas
-    pub bg_surface: Color32,         // --muted / --ep-surface-1
-    pub bg_card: Color32,            // --ep-surface-2
-    pub bg_elevated: Color32,        // --color-surface-strong
-    pub border: Color32,             // --border (solid equivalent, see Default)
-    pub text_primary: Color32,       // --foreground / --ep-ink
-    pub text_muted: Color32,         // --color-fg-muted
-    pub text_faint: Color32,         // --ep-ink-muted
-    pub nav_active_bg: Color32,      // --ep-accent-soft
-    pub nav_active_fg: Color32,      // --color-blue-900
-    pub primary: Color32,            // --primary / --ep-accent
-    pub primary_solid: Color32,      // --color-primary / --ds-primary
-    pub primary_foreground: Color32, // --primary-foreground
-    pub success: Color32,            // --color-success
-    pub success_solid: Color32,      // --color-success-accent
-    pub warning: Color32,            // --color-warning
-    pub danger: Color32,             // --color-danger
-    pub danger_solid: Color32,       // --color-danger-strong
-    pub violet: Color32,             // --color-violet-600
-    pub cyan: Color32,               // --color-sky-600
+    pub bg_shell: Color,           // --background / --ep-bg-shell
+    pub bg_canvas: Color,          // --card / --ep-bg-canvas
+    pub bg_surface: Color,         // --muted / --ep-surface-1
+    pub bg_card: Color,            // --ep-surface-2
+    pub bg_elevated: Color,        // --color-surface-strong
+    pub border: Color,             // --border (solid equivalent, see Default)
+    pub text_primary: Color,       // --foreground / --ep-ink
+    pub text_muted: Color,         // --color-fg-muted
+    pub text_faint: Color,         // --ep-ink-muted
+    pub nav_active_bg: Color,      // --ep-accent-soft
+    pub nav_active_fg: Color,      // --color-blue-900
+    pub primary: Color,            // --primary / --ep-accent
+    pub primary_solid: Color,      // --color-primary / --ds-primary
+    pub primary_foreground: Color, // --primary-foreground
+    pub success: Color,            // --color-success
+    pub success_solid: Color,      // --color-success-accent
+    pub warning: Color,            // --color-warning
+    pub danger: Color,             // --color-danger
+    pub danger_solid: Color,       // --color-danger-strong
+    pub violet: Color,             // --color-violet-600
+    pub cyan: Color,               // --color-sky-600
     /// Concentric corner radii, as on the web (--ep-radius-*).
     pub radius_canvas: f32,
     pub radius_card: f32,
@@ -90,30 +127,30 @@ impl Default for Palette {
         // --border on the web is oklch(0.98 .005 252 / .12) (near-white
         // at 12% alpha); the solid equivalent over the card surface is
         // --color-line-strong (neutral-300 dark) #444746, used here so
-        // egui strokes stay visible on every surface. Setting --border
+        // borders stay visible on every surface. Setting --border
         // to the web oklch value in theme.css also works (alpha kept).
         Self {
-            bg_shell: Color32::from_rgb(0x1b, 0x1b, 0x1b),
-            bg_canvas: Color32::from_rgb(0x13, 0x13, 0x14),
-            bg_surface: Color32::from_rgb(0x20, 0x21, 0x24),
-            bg_card: Color32::from_rgb(0x28, 0x2a, 0x2c),
-            bg_elevated: Color32::from_rgb(0x33, 0x35, 0x37),
-            border: Color32::from_rgb(0x44, 0x47, 0x46),
-            text_primary: Color32::from_rgb(0xe3, 0xe3, 0xe3),
-            text_muted: Color32::from_rgb(0xa8, 0xae, 0xb4),
-            text_faint: Color32::from_rgb(0x9a, 0xa0, 0xa6),
-            nav_active_bg: Color32::from_rgb(0x00, 0x4a, 0x77),
-            nav_active_fg: Color32::from_rgb(0xc2, 0xe7, 0xff),
-            primary: Color32::from_rgb(0xa8, 0xc7, 0xfa),
-            primary_solid: Color32::from_rgb(0x15, 0x5d, 0xfc),
-            primary_foreground: Color32::from_rgb(0x06, 0x2e, 0x6f),
-            success: Color32::from_rgb(0x7b, 0xf1, 0xa8),
-            success_solid: Color32::from_rgb(0x05, 0xdf, 0x72),
-            warning: Color32::from_rgb(0xff, 0xd2, 0x30),
-            danger: Color32::from_rgb(0xff, 0x64, 0x67),
-            danger_solid: Color32::from_rgb(0xff, 0xa2, 0xa2),
-            violet: Color32::from_rgb(0xa6, 0x84, 0xff),
-            cyan: Color32::from_rgb(0x00, 0xbc, 0xff),
+            bg_shell: Color::from_rgb(0x1b, 0x1b, 0x1b),
+            bg_canvas: Color::from_rgb(0x13, 0x13, 0x14),
+            bg_surface: Color::from_rgb(0x20, 0x21, 0x24),
+            bg_card: Color::from_rgb(0x28, 0x2a, 0x2c),
+            bg_elevated: Color::from_rgb(0x33, 0x35, 0x37),
+            border: Color::from_rgb(0x44, 0x47, 0x46),
+            text_primary: Color::from_rgb(0xe3, 0xe3, 0xe3),
+            text_muted: Color::from_rgb(0xa8, 0xae, 0xb4),
+            text_faint: Color::from_rgb(0x9a, 0xa0, 0xa6),
+            nav_active_bg: Color::from_rgb(0x00, 0x4a, 0x77),
+            nav_active_fg: Color::from_rgb(0xc2, 0xe7, 0xff),
+            primary: Color::from_rgb(0xa8, 0xc7, 0xfa),
+            primary_solid: Color::from_rgb(0x15, 0x5d, 0xfc),
+            primary_foreground: Color::from_rgb(0x06, 0x2e, 0x6f),
+            success: Color::from_rgb(0x7b, 0xf1, 0xa8),
+            success_solid: Color::from_rgb(0x05, 0xdf, 0x72),
+            warning: Color::from_rgb(0xff, 0xd2, 0x30),
+            danger: Color::from_rgb(0xff, 0x64, 0x67),
+            danger_solid: Color::from_rgb(0xff, 0xa2, 0xa2),
+            violet: Color::from_rgb(0xa6, 0x84, 0xff),
+            cyan: Color::from_rgb(0x00, 0xbc, 0xff),
             radius_canvas: 16.0,
             radius_card: 10.0,
             radius_ctl: 6.0,
@@ -586,7 +623,7 @@ fn apply_variable(p: &mut Palette, name: &str, value: &str) -> Result<bool, Stri
 
 /// A CSS colour as used by the web tokens: hex, `oklch()` or
 /// `rgb()`/`rgba()`.
-fn parse_color(value: &str) -> Option<Color32> {
+fn parse_color(value: &str) -> Option<Color> {
     let value = value.trim();
     if value.starts_with('#') {
         return parse_hex_color(value);
@@ -608,7 +645,7 @@ fn parse_color(value: &str) -> Option<Color32> {
 /// `oklch(L C H [/ A])` — L as 0–1 or %, A as 0–1 or %, H in degrees.
 /// Converted to sRGB with the standard OKLab matrices (clamped to
 /// gamut), matching how the browser renders the web tokens.
-fn parse_oklch(inner: &str) -> Option<Color32> {
+fn parse_oklch(inner: &str) -> Option<Color> {
     let (main, alpha) = match inner.split_once('/') {
         Some((m, a)) => (m, parse_alpha(a.trim())?),
         None => (inner, 1.0),
@@ -640,7 +677,7 @@ fn parse_oklch(inner: &str) -> Option<Color32> {
         };
         (v * 255.0).round() as u8
     };
-    Some(Color32::from_rgba_unmultiplied(
+    Some(Color::from_rgba_unmultiplied(
         encode(r),
         encode(g),
         encode(bl),
@@ -650,7 +687,7 @@ fn parse_oklch(inner: &str) -> Option<Color32> {
 
 /// `rgb(r g b [/ a])` or legacy `rgb(r, g, b[, a])`; channels 0–255
 /// or %.
-fn parse_rgb(inner: &str) -> Option<Color32> {
+fn parse_rgb(inner: &str) -> Option<Color> {
     let (main, mut alpha) = match inner.split_once('/') {
         Some((m, a)) => (m, parse_alpha(a.trim())?),
         None => (inner, 1.0),
@@ -675,7 +712,7 @@ fn parse_rgb(inner: &str) -> Option<Color32> {
             part.parse::<u8>().ok()
         }
     };
-    Some(Color32::from_rgba_unmultiplied(
+    Some(Color::from_rgba_unmultiplied(
         channel(parts[0])?,
         channel(parts[1])?,
         channel(parts[2])?,
@@ -697,7 +734,7 @@ fn parse_percent_or_unit(value: &str) -> Option<f32> {
 }
 
 /// `#RGB`, `#RRGGBB` or `#RRGGBBAA` (case-insensitive).
-fn parse_hex_color(value: &str) -> Option<Color32> {
+fn parse_hex_color(value: &str) -> Option<Color> {
     let hex = value.trim().strip_prefix('#')?;
     if !hex.bytes().all(|b| b.is_ascii_hexdigit()) {
         return None;
@@ -709,14 +746,14 @@ fn parse_hex_color(value: &str) -> Option<Color32> {
                 let d = (b as char).to_digit(16).unwrap_or(0) as u8;
                 d * 16 + d
             });
-            Some(Color32::from_rgb(it.next()?, it.next()?, it.next()?))
+            Some(Color::from_rgb(it.next()?, it.next()?, it.next()?))
         }
-        6 => Some(Color32::from_rgb(
+        6 => Some(Color::from_rgb(
             byte(&hex[0..2])?,
             byte(&hex[2..4])?,
             byte(&hex[4..6])?,
         )),
-        8 => Some(Color32::from_rgba_unmultiplied(
+        8 => Some(Color::from_rgba_unmultiplied(
             byte(&hex[0..2])?,
             byte(&hex[2..4])?,
             byte(&hex[4..6])?,
@@ -736,255 +773,54 @@ fn parse_px(value: &str, min: f32, max: f32) -> Option<f32> {
 }
 
 // ---------------------------------------------------------------------------
-// Applying the palette to egui + shared widgets
+// Palette -> CSS variables for the HTML UI
 // ---------------------------------------------------------------------------
 
-pub fn apply_workspace_theme(ctx: &egui::Context) {
-    let p = palette();
-    let mut visuals = egui::Visuals::dark();
-    visuals.window_fill = p.bg_shell;
-    visuals.panel_fill = p.bg_shell;
-    visuals.faint_bg_color = p.bg_card;
-    visuals.extreme_bg_color = p.bg_canvas;
-    visuals.override_text_color = Some(p.text_primary);
-    visuals.hyperlink_color = p.primary;
-
-    visuals.selection.bg_fill = p.nav_active_bg;
-    visuals.selection.stroke = Stroke::new(1.0_f32, p.primary);
-
-    let widget_radius = Rounding::same(p.radius_card);
-    let pill_radius = Rounding::same(p.radius_ctl);
-    visuals.widgets.noninteractive.bg_fill = p.bg_card;
-    visuals.widgets.noninteractive.bg_stroke = Stroke::new(1.0_f32, p.border);
-    visuals.widgets.noninteractive.rounding = widget_radius;
-
-    visuals.widgets.inactive.bg_fill = p.bg_elevated;
-    visuals.widgets.inactive.weak_bg_fill = p.bg_card;
-    visuals.widgets.inactive.bg_stroke = Stroke::new(1.0_f32, p.border);
-    visuals.widgets.inactive.rounding = pill_radius;
-    visuals.widgets.inactive.fg_stroke = Stroke::new(1.0_f32, p.text_primary);
-
-    visuals.widgets.hovered.bg_fill = p.bg_elevated;
-    visuals.widgets.hovered.weak_bg_fill = p.bg_elevated;
-    visuals.widgets.hovered.bg_stroke = Stroke::new(1.0_f32, p.primary);
-    visuals.widgets.hovered.rounding = pill_radius;
-
-    visuals.widgets.active.bg_fill = p.nav_active_bg;
-    visuals.widgets.active.weak_bg_fill = p.nav_active_bg;
-    visuals.widgets.active.rounding = pill_radius;
-
-    visuals.widgets.open.bg_fill = p.bg_elevated;
-    visuals.widgets.open.rounding = widget_radius;
-
-    let mut style = (*ctx.style()).clone();
-    style.visuals = visuals;
-    style.spacing.item_spacing = Vec2::new(10.0, 10.0);
-    style.spacing.button_padding = Vec2::new(16.0, 9.0);
-    style.spacing.interact_size.y = 36.0;
-    style.spacing.scroll.bar_width = 8.0;
-    use egui::{FontFamily, FontId, TextStyle};
-    let scale = p.font_size / 13.5;
-    let family = p.font_family.egui();
-    style.text_styles = [
-        (TextStyle::Small, FontId::new(11.5 * scale, family.clone())),
-        (TextStyle::Body, FontId::new(13.5 * scale, family.clone())),
-        (TextStyle::Button, FontId::new(13.5 * scale, family.clone())),
-        (TextStyle::Heading, FontId::new(22.0 * scale, family)),
-        (
-            TextStyle::Monospace,
-            FontId::new(12.5 * scale, FontFamily::Monospace),
-        ),
-    ]
-    .into();
-    ctx.set_style(style);
-}
-
-pub fn card() -> egui::Frame {
-    let p = palette();
-    egui::Frame::none()
-        .fill(p.bg_card)
-        .rounding(Rounding::same(p.radius_card))
-        .inner_margin(Margin::same(20.0))
-}
-
-pub fn surface_card() -> egui::Frame {
-    let p = palette();
-    egui::Frame::none()
-        .fill(p.bg_canvas)
-        .rounding(Rounding::same(p.radius_canvas))
-        .inner_margin(Margin::same(24.0))
-}
-
-pub fn primary_button(ui: &mut egui::Ui, label: &str) -> egui::Response {
-    // Web filled button: --primary background, --primary-foreground text.
-    let p = palette();
-    let btn = egui::Button::new(
-        RichText::new(label)
-            .color(p.primary_foreground)
-            .strong()
-            .size(p.font_size),
-    )
-    .fill(p.primary)
-    .stroke(Stroke::NONE)
-    .rounding(Rounding::same(p.radius_ctl));
-    ui.add(btn)
-}
-
-/// Readable text colour on a filled accent: the web status tokens are
-/// light in the dark theme (e.g. --color-success-accent #05df72), so
-/// white text would be unreadable on them.
-fn on_fill_text(fill: Color32) -> Color32 {
-    let luminance =
-        (0.299 * f32::from(fill.r()) + 0.587 * f32::from(fill.g()) + 0.114 * f32::from(fill.b()))
-            / 255.0;
-    if luminance > 0.55 {
-        Color32::from_rgb(0x1b, 0x1b, 0x1b)
-    } else {
-        Color32::WHITE
-    }
-}
-
-pub fn accent_button(ui: &mut egui::Ui, label: &str, color: Color32) -> egui::Response {
-    let p = palette();
-    let btn = egui::Button::new(
-        RichText::new(label)
-            .color(on_fill_text(color))
-            .strong()
-            .size(p.font_size),
-    )
-    .fill(color)
-    .stroke(Stroke::NONE)
-    .rounding(Rounding::same(p.radius_ctl));
-    ui.add(btn)
-}
-
-pub fn outline_button(ui: &mut egui::Ui, label: &str) -> egui::Response {
-    let p = palette();
-    let btn = egui::Button::new(RichText::new(label).color(p.primary).size(p.font_size))
-        .fill(Color32::TRANSPARENT)
-        .stroke(Stroke::new(1.0_f32, p.border))
-        .rounding(Rounding::same(p.radius_ctl));
-    ui.add(btn)
-}
-
-pub fn text_button(ui: &mut egui::Ui, label: &str) -> egui::Response {
-    let p = palette();
-    let btn = egui::Button::new(RichText::new(label).color(p.primary).size(p.font_size))
-        .fill(Color32::TRANSPARENT)
-        .stroke(Stroke::NONE)
-        .rounding(Rounding::same(p.radius_ctl));
-    ui.add(btn)
-}
-
-pub fn danger_button(ui: &mut egui::Ui, label: &str) -> egui::Response {
-    let p = palette();
-    let btn = egui::Button::new(RichText::new(label).color(p.danger).size(p.font_size))
-        .fill(Color32::TRANSPARENT)
-        .stroke(Stroke::new(1.0_f32, p.border))
-        .rounding(Rounding::same(p.radius_ctl));
-    ui.add(btn)
-}
-
-/// Small status pill, e.g. "● Připojeno".
-pub fn status_pill(ui: &mut egui::Ui, text: &str, color: Color32) {
-    let bg = Color32::from_rgba_unmultiplied(color.r(), color.g(), color.b(), 30);
-    egui::Frame::none()
-        .fill(bg)
-        .stroke(Stroke::new(
-            1.0_f32,
-            Color32::from_rgba_unmultiplied(color.r(), color.g(), color.b(), 110),
-        ))
-        .rounding(Rounding::same(palette().radius_ctl))
-        .inner_margin(Margin::symmetric(10.0, 4.0))
-        .show(ui, |ui| {
-            ui.horizontal(|ui| {
-                let (rect, _) = ui.allocate_exact_size(Vec2::splat(8.0), egui::Sense::hover());
-                ui.painter().circle_filled(rect.center(), 4.0, color);
-                ui.label(RichText::new(text).color(color).size(12.0).strong());
-            });
-        });
-}
-
-pub fn state_dot(ui: &mut egui::Ui, color: Color32) {
-    let (rect, _) = ui.allocate_exact_size(Vec2::splat(10.0), egui::Sense::hover());
-    ui.painter().circle_filled(rect.center(), 5.0, color);
-}
-
-/// Centred empty-state block with a big muted glyph, title and hint.
-pub fn empty_state(ui: &mut egui::Ui, glyph: &str, title: &str, hint: &str) {
-    let p = palette();
-    ui.vertical_centered(|ui| {
-        ui.add_space(40.0);
-        ui.label(RichText::new(glyph).size(38.0).color(p.text_faint));
-        ui.add_space(8.0);
-        ui.label(
-            RichText::new(title)
-                .size(16.0)
-                .strong()
-                .color(p.text_primary),
-        );
-        ui.add_space(4.0);
-        ui.label(RichText::new(hint).size(13.0).color(p.text_muted));
-        ui.add_space(40.0);
-    });
-}
-
-pub fn section_title(ui: &mut egui::Ui, title: &str, subtitle: Option<&str>) {
-    let p = palette();
-    ui.label(
-        RichText::new(title)
-            .size(17.0)
-            .strong()
-            .color(p.text_primary),
-    );
-    if let Some(sub) = subtitle {
-        ui.add_space(2.0);
-        ui.label(RichText::new(sub).size(12.5).color(p.text_muted));
-    }
-}
-
-/// The service logo: rounded blue tile with four white squares, matching
-/// public/icons/apps/overview.svg used by the web overview header.
-/// Brand colours stay fixed regardless of the user theme.
-pub fn logo(ui: &mut egui::Ui, size: f32) {
-    let (rect, _) = ui.allocate_exact_size(Vec2::splat(size), egui::Sense::hover());
-    let painter = ui.painter();
-    // Vertical gradient approximation of the SVG linearGradient.
-    let top = Color32::from_rgb(66, 133, 244);
-    let bottom = Color32::from_rgb(26, 86, 219);
-    let steps = 16;
-    for i in 0..steps {
-        let t = i as f32 / steps as f32;
-        let c = Color32::from_rgb(
-            (top.r() as f32 + (bottom.r() as f32 - top.r() as f32) * t) as u8,
-            (top.g() as f32 + (bottom.g() as f32 - top.g() as f32) * t) as u8,
-            (top.b() as f32 + (bottom.b() as f32 - top.b() as f32) * t) as u8,
-        );
-        let y0 = rect.top() + rect.height() * i as f32 / steps as f32;
-        let y1 = rect.top() + rect.height() * (i + 1) as f32 / steps as f32;
-        painter.rect_filled(
-            egui::Rect::from_min_max(
-                egui::pos2(rect.left(), y0),
-                egui::pos2(rect.right(), y1 + 0.5),
-            ),
-            if i == 0 || i == steps - 1 {
-                size * 0.22
-            } else {
-                0.0
+impl Palette {
+    /// `:root { --token: value; ... }` with the web token names, so the
+    /// HTML UI and theme.css speak exactly the same language. Injected
+    /// into the WebView on load and on every theme reload.
+    pub fn to_css_variables(&self) -> String {
+        format!(
+            ":root{{--background:{};--card:{};--muted:{};--ep-surface-2:{};\
+             --color-surface-strong:{};--border:{};--foreground:{};\
+             --color-fg-muted:{};--ep-ink-muted:{};--primary:{};\
+             --color-primary:{};--primary-foreground:{};--ep-accent-soft:{};\
+             --color-blue-900:{};--color-success:{};--color-success-accent:{};\
+             --color-warning:{};--color-danger:{};--color-danger-strong:{};\
+             --color-violet-600:{};--color-sky-600:{};\
+             --ep-radius-canvas:{}px;--ep-radius-card:{}px;--ep-radius-ctl:{}px;\
+             --ow-font-size:{}px;--ow-font-family:{}}}",
+            self.bg_shell.to_css(),
+            self.bg_canvas.to_css(),
+            self.bg_surface.to_css(),
+            self.bg_card.to_css(),
+            self.bg_elevated.to_css(),
+            self.border.to_css(),
+            self.text_primary.to_css(),
+            self.text_muted.to_css(),
+            self.text_faint.to_css(),
+            self.primary.to_css(),
+            self.primary_solid.to_css(),
+            self.primary_foreground.to_css(),
+            self.nav_active_bg.to_css(),
+            self.nav_active_fg.to_css(),
+            self.success.to_css(),
+            self.success_solid.to_css(),
+            self.warning.to_css(),
+            self.danger.to_css(),
+            self.danger_solid.to_css(),
+            self.violet.to_css(),
+            self.cyan.to_css(),
+            self.radius_canvas,
+            self.radius_card,
+            self.radius_ctl,
+            self.font_size,
+            match self.font_family {
+                ThemeFont::Proportional => "\"Segoe UI\",system-ui,sans-serif",
+                ThemeFont::Monospace => "ui-monospace,Consolas,monospace",
             },
-            c,
-        );
-    }
-    let cell = size * 0.219;
-    let gap = size * 0.062;
-    let start = rect.min + Vec2::splat(size * 0.25);
-    for (row, col, alpha) in [(0, 0, 255u8), (0, 1, 191), (1, 0, 191), (1, 1, 255)] {
-        let min = start + Vec2::new(col as f32 * (cell + gap), row as f32 * (cell + gap));
-        painter.rect_filled(
-            egui::Rect::from_min_size(min, Vec2::splat(cell)),
-            size * 0.055,
-            Color32::from_rgba_unmultiplied(255, 255, 255, alpha),
-        );
+        )
     }
 }
 
@@ -1008,11 +844,11 @@ mod tests {
         );
         assert!(out.warnings.is_empty(), "warnings: {:?}", out.warnings);
         assert_eq!(out.applied, 6);
-        assert_eq!(out.palette.bg_shell, Color32::from_rgb(255, 255, 255));
-        assert_eq!(out.palette.primary, Color32::from_rgb(255, 136, 0));
+        assert_eq!(out.palette.bg_shell, Color::from_rgb(255, 255, 255));
+        assert_eq!(out.palette.primary, Color::from_rgb(255, 136, 0));
         assert_eq!(
             out.palette.bg_card,
-            Color32::from_rgba_unmultiplied(0x11, 0x22, 0x33, 0x44)
+            Color::from_rgba_unmultiplied(0x11, 0x22, 0x33, 0x44)
         );
         assert_eq!(out.palette.radius_card, 8.0);
         assert_eq!(out.palette.font_size, 16.0);
@@ -1023,7 +859,7 @@ mod tests {
         // --ow-* aliases still work.
         let out = parse_theme_css(":root { --ow-bg: #010203; --ow-radius: 4px; }");
         assert_eq!(out.applied, 2);
-        assert_eq!(out.palette.bg_shell, Color32::from_rgb(1, 2, 3));
+        assert_eq!(out.palette.bg_shell, Color::from_rgb(1, 2, 3));
         assert_eq!(out.palette.radius_card, 4.0);
     }
 
@@ -1048,11 +884,11 @@ mod tests {
         assert_eq!(out.palette.primary_foreground, d.primary_foreground);
         assert_eq!(out.palette.nav_active_bg, d.nav_active_bg);
         assert_eq!(out.palette.text_faint, d.text_faint);
-        // oklch border keeps its alpha (near-white at 12%; Color32
+        // oklch border keeps its alpha (near-white at 12%; Color
         // stores premultiplied components, so r is ~246*31/255).
-        assert_eq!(out.palette.border.a(), 31);
+        assert_eq!(out.palette.border.a, 31);
         assert!(
-            out.palette.border.r() < 200,
+            out.palette.border.r < 200,
             "premultiplied: {:?}",
             out.palette.border
         );
@@ -1070,21 +906,21 @@ mod tests {
         let d = Palette::default().primary_solid;
         let got = out.palette.primary_solid;
         assert!(
-            (i32::from(got.r()) - i32::from(d.r())).abs() <= 1,
+            (i32::from(got.r) - i32::from(d.r)).abs() <= 1,
             "{got:?} vs {d:?}"
         );
         assert!(
-            (i32::from(got.g()) - i32::from(d.g())).abs() <= 1,
+            (i32::from(got.g) - i32::from(d.g)).abs() <= 1,
             "{got:?} vs {d:?}"
         );
         assert!(
-            (i32::from(got.b()) - i32::from(d.b())).abs() <= 1,
+            (i32::from(got.b) - i32::from(d.b)).abs() <= 1,
             "{got:?} vs {d:?}"
         );
-        assert_eq!(out.palette.success, Color32::from_rgb(129, 201, 149));
+        assert_eq!(out.palette.success, Color::from_rgb(129, 201, 149));
         assert_eq!(
             out.palette.danger,
-            Color32::from_rgba_unmultiplied(255, 100, 103, 128)
+            Color::from_rgba_unmultiplied(255, 100, 103, 128)
         );
     }
 
@@ -1095,9 +931,9 @@ mod tests {
              --background: var(--missing, #101010); --foreground: var(--primary); }",
         );
         assert!(out.warnings.is_empty(), "warnings: {:?}", out.warnings);
-        assert!((i32::from(out.palette.primary.g()) - 0x6d).abs() <= 1);
-        assert!((i32::from(out.palette.primary.b()) - 0xd8).abs() <= 1);
-        assert_eq!(out.palette.bg_shell, Color32::from_rgb(0x10, 0x10, 0x10));
+        assert!((i32::from(out.palette.primary.g) - 0x6d).abs() <= 1);
+        assert!((i32::from(out.palette.primary.b) - 0xd8).abs() <= 1);
+        assert_eq!(out.palette.bg_shell, Color::from_rgb(0x10, 0x10, 0x10));
         assert_eq!(out.palette.text_primary, out.palette.primary);
 
         // Cycles and unknown references fall back with a warning.
@@ -1128,7 +964,7 @@ mod tests {
              .dark .card { --background: #222222; } .dark { --background: #111111; }",
         );
         assert_eq!(out.applied, 2);
-        assert_eq!(out.palette.bg_shell, Color32::from_rgb(0x11, 0x11, 0x11));
+        assert_eq!(out.palette.bg_shell, Color::from_rgb(0x11, 0x11, 0x11));
 
         let out = parse_theme_css("--background: #ffffff;");
         assert_eq!(out.applied, 0);
@@ -1143,7 +979,7 @@ mod tests {
              .dark { --background: #333333 !important; }",
         );
         assert_eq!(out.applied, 3);
-        assert_eq!(out.palette.bg_shell, Color32::from_rgb(0x33, 0x33, 0x33));
+        assert_eq!(out.palette.bg_shell, Color::from_rgb(0x33, 0x33, 0x33));
     }
 
     #[test]
@@ -1154,10 +990,7 @@ mod tests {
         );
         assert_eq!(out.applied, 1);
         assert_eq!(out.palette.bg_shell, Palette::default().bg_shell);
-        assert_eq!(
-            out.palette.text_primary,
-            Color32::from_rgb(0xdd, 0xdd, 0xdd)
-        );
+        assert_eq!(out.palette.text_primary, Color::from_rgb(0xdd, 0xdd, 0xdd));
     }
 
     #[test]

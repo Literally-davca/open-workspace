@@ -61,11 +61,13 @@ jobs:
             fi
           fi
 
-      - name: Install Linux GUI, DBus & Tray deps
+      # The UI is HTML/CSS in the OS WebView (wry/tao): Linux needs
+      # webkit2gtk-4.1 + libsoup-3 at build time (and as .deb Depends).
+      - name: Install Linux GUI, WebView, DBus & Tray deps
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update
-          sudo apt-get install -y libxcb-render0-dev libxcb-shape0-dev libxcb-xfixes0-dev libxkbcommon-dev libssl-dev libdbus-1-dev libgtk-3-dev libayatana-appindicator3-dev libxdo-dev
+          sudo apt-get install -y libxcb-render0-dev libxcb-shape0-dev libxcb-xfixes0-dev libxkbcommon-dev libssl-dev libdbus-1-dev libgtk-3-dev libayatana-appindicator3-dev libxdo-dev libwebkit2gtk-4.1-dev libsoup-3.0-dev
 
       - name: Run desktop tests
         working-directory: desktop
@@ -210,7 +212,8 @@ jobs:
           Priority: optional
           Architecture: amd64
           Maintainer: Open Workspace <support@emptypockets.eu>
-          Description: Lightweight pure-Rust Drive sync client and notification center for Open Workspace
+          Depends: libwebkit2gtk-4.1-0, libgtk-3-0, libayatana-appindicator3-1
+          Description: Lightweight Drive sync client and notification center for Open Workspace
           EOF
           cat > "$PKG/usr/share/applications/open-workspace-desktop.desktop" <<EOF
           [Desktop Entry]

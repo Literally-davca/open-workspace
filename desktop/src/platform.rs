@@ -1,6 +1,6 @@
 //! Platform helpers, primarily for Windows:
 //! - single-instance guard (named mutex on Windows, lock file elsewhere),
-//! - activating/restoring the main window from outside the egui frame loop
+//! - activating/restoring the main window from outside the UI event loop
 //!   (tray clicks must work while the window is hidden in the tray, when
 //!   eframe/winit does not call `App::update`),
 //! - decoding output of Windows console tools (`net use`, …), which emit
@@ -8,6 +8,12 @@
 
 /// Title of the main window. Must stay in sync with `eframe::run_native`.
 pub const WINDOW_TITLE: &str = "OpenWorkspace Drive";
+
+/// Nudges the UI event loop from any thread (background sync,
+/// notifications, tray, updater) so it re-reads shared state and
+/// pushes a fresh snapshot into the WebView. Replaces the old
+/// `egui::Context::request_repaint` plumbing.
+pub type WakeHandle = std::sync::Arc<dyn Fn() + Send + Sync>;
 
 // ---------------------------------------------------------------------------
 // Windows implementation (raw Win32 FFI, no extra dependency)
@@ -186,7 +192,7 @@ mod win {
 
     /// Shows, restores and focuses the main window directly through Win32.
     /// This works even while the window is hidden in the tray, where the
-    /// egui frame loop is not running and viewport commands would sit in a
+    /// UI event loop is not processing and commands would sit in a
     /// queue nobody drains. Returns true if a window was found.
     pub fn show_main_window() -> bool {
         let Some(hwnd) = find_main_window() else {

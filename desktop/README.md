@@ -1,6 +1,9 @@
 # Open Workspace Desktop
 
-Lightweight pure-Rust desktop sync client and native OS notification center for **Open Workspace** (~10 MB RAM, no Chromium/WebView). Primary target: Windows; UI is in Czech.
+Lightweight desktop sync client and native OS notification center for **Open Workspace**. Rust backend (sync, mount, tray, self-update) with an HTML/CSS/JS UI (`ui.html`, embedded in the binary) rendered in the OS WebView via wry/tao — WebView2 on Windows, WKWebView on macOS, webkit2gtk on Linux; no bundled Chromium. Primary target: Windows; UI is in Czech.
+
+## UI architecture
+`src/main.rs` owns all state and pushes a JSON snapshot to the page (`window.__owState`) whenever anything changes; the page sends user actions back as JSON over wry IPC. Design tokens are the web UI's CSS variables; the user `theme.css` is parsed in Rust (`src/theme.rs`) and re-emitted as `:root` variables, so themes carry between web and desktop. To restyle, edit `ui.html` (layout/components) or `theme.css` (tokens) — no other files need to change.
 
 ## Features
 - **Single instance:** launching the app again activates the already-running window instead of starting another copy (named mutex on Windows). Closing the window hides it to the system tray; left-clicking the tray icon (or double-clicking it, or "Otevřít Open Workspace" in its menu) restores and focuses it.

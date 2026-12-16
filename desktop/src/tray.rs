@@ -1,5 +1,4 @@
 use crate::platform;
-use eframe::egui;
 use std::sync::{Arc, Mutex};
 use tray_icon::menu::{CheckMenuItem, Menu, MenuEvent, MenuItem, PredefinedMenuItem};
 use tray_icon::{Icon, MouseButton, MouseButtonState, TrayIcon, TrayIconBuilder, TrayIconEvent};
@@ -29,7 +28,7 @@ static APP_ICON_RGBA: &[u8] = include_bytes!("../assets/icon-64.rgba");
 const APP_ICON_SIZE: u32 = 64;
 
 /// The app icon as `(rgba, width, height)`, for the tray icon and the
-/// main window icon (`egui::IconData` in main.rs). 64x64 downscales
+/// main window icon (tao `Icon` in main.rs). 64x64 downscales
 /// cleanly to tray (16/32) and taskbar sizes.
 pub fn build_app_rgba_icon() -> (Vec<u8>, u32, u32) {
     debug_assert_eq!(
@@ -40,7 +39,7 @@ pub fn build_app_rgba_icon() -> (Vec<u8>, u32, u32) {
 }
 
 impl TrayController {
-    pub fn try_new(ctx: egui::Context) -> Option<Self> {
+    pub fn try_new(wake: crate::platform::WakeHandle) -> Option<Self> {
         let (rgba, w, h) = build_app_rgba_icon();
         let icon = Icon::from_rgba(rgba, w, h).ok()?;
 
@@ -78,15 +77,15 @@ impl TrayController {
 
         let queue = Arc::new(Mutex::new(Vec::new()));
 
-        // IMPORTANT: while the window is hidden in the tray, eframe/winit
-        // does not run `App::update`, so actions that only sit in `queue`
-        // waiting for the next frame would never be processed — that was
-        // the "clicking Open in the tray does nothing" bug. ShowWindow (and
-        // Quit, which must also work from the tray) are therefore acted on
-        // immediately through Win32; the queued action then just re-syncs
-        // egui state once frames resume.
+        // IMPORTANT: while the window is hidden in the tray, the tao
+        // event loop still runs, but showing the window must not depend
+        // on it processing a queued action first — that was the
+        // "clicking Open in the tray does nothing" bug. ShowWindow (and
+        // Quit, which must also work from the tray) are therefore acted
+        // on immediately through Win32; the queued action then re-syncs
+        // app state, and `wake` nudges the event loop to process it.
         let q_menu = Arc::clone(&queue);
-        let ctx_menu = ctx.clone();
+        let wake_menu = wake.clone();
         MenuEvent::set_event_handler(Some(move |ev: MenuEvent| {
             let action = if ev.id == id_show {
                 Some(TrayAction::ShowWindow)
@@ -111,7 +110,7 @@ impl TrayController {
                 if let Ok(mut q) = q_menu.lock() {
                     q.push(a);
                 }
-                ctx_menu.request_repaint();
+                wake_menu();
             }
         }));
 
@@ -133,7 +132,7 @@ impl TrayController {
                 if let Ok(mut q) = q_icon.lock() {
                     q.push(TrayAction::ShowWindow);
                 }
-                ctx.request_repaint();
+                wake();
             }
         }));
 
@@ -183,4 +182,3 @@ mod tests {
         assert_eq!(&rgba[tile..tile + 4], &[255, 255, 255, 255]);
     }
 }
-
