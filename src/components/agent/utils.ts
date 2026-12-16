@@ -204,6 +204,9 @@ export function isAgentChangeAction(action: string): action is typeof AGENT_CHAN
 	return (AGENT_CHANGE_TOOL_NAMES as readonly string[]).includes(action);
 }
 
+/** Registry tools that only propose a destructive/sending action in chat (confirmInChat); the server re-checks the flag. */
+export const AGENT_CONFIRM_TOOL_NAMES = ["trash_drive_item", "delete_note", "delete_task", "delete_form", "send_chat_message", "delete_contact"] as const;
+
 export const AGENT_TOOL_NAMES = [
 	"list_emails", "get_current_email", "list_templates", "get_template", "read_file", "propose_emails", "read_attachment", "search_contacts", "list_folders", "list_follow_ups", "search_docs", ...AGENT_CHANGE_TOOL_NAMES, "mcp_list_servers", "mcp_list_tools", "mcp_call_tool", "get_email", "get_thread", "search_emails", "draft_email", "draft_reply", "mark_email_read", "move_email", "move_emails",
 	"discard_draft", "get_schedule", "search_events", "get_event", "create_event", "update_events", "delete_events", "find_free_time", "get_calendars",
@@ -240,7 +243,7 @@ export function parseAgentToolContent(content: string): Record<string, unknown> 
 
 export function agentActionProposal(content: string): AgentActionProposal | null {
 	const value = parseAgentToolContent(content);
-	return value && (value.action === "move_email" || value.action === "move_emails" || value.action === "mark_email_read" || value.action === "discard_draft" || value.action === "edit_draft" || value.action === "mcp_call_tool" || isAgentChangeAction(String(value.action))) && (value.status === "pending_approval" || value.status === "processing" || value.status === "approved" || value.status === "denied" || value.status === "failed") ? value as AgentActionProposal : null;
+	return value && (value.action === "move_email" || value.action === "move_emails" || value.action === "mark_email_read" || value.action === "discard_draft" || value.action === "edit_draft" || value.action === "mcp_call_tool" || isAgentChangeAction(String(value.action)) || (AGENT_CONFIRM_TOOL_NAMES as readonly string[]).includes(String(value.action))) && (value.status === "pending_approval" || value.status === "processing" || value.status === "approved" || value.status === "denied" || value.status === "failed") ? value as AgentActionProposal : null;
 }
 
 export function agentToolLabel(name: string | null | undefined, state: AgentMessage["toolState"], content: string, t: Translator, detail?: string): { label: string; description: string } {

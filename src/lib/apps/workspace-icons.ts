@@ -14,6 +14,12 @@ export const WORKSPACE_APP_ICONS = {
 	calendar: "/icons/apps/calendar.svg",
 	contacts: "/icons/apps/contacts.svg",
 	booking: "/icons/apps/booking.svg",
+	calls: "/icons/apps/calls.svg",
+	pdfcraft: "/icons/apps/pdfcraft.svg",
+	figcraft: "/icons/apps/figcraft.svg",
+	photocraft: "/icons/apps/photocraft.svg",
+	vectorcraft: "/icons/apps/vectorcraft.svg",
+	designcraft: "/icons/apps/designcraft.svg",
 } as const;
 
 export const APP_ID_TO_WORKSPACE_ICON: Record<string, string> = {
@@ -33,6 +39,34 @@ export const APP_ID_TO_WORKSPACE_ICON: Record<string, string> = {
 	"app-calendar": WORKSPACE_APP_ICONS.calendar,
 	"app-contacts": WORKSPACE_APP_ICONS.contacts,
 	"app-booking": WORKSPACE_APP_ICONS.booking,
+	"app-calls": WORKSPACE_APP_ICONS.calls,
+	"app-pdfcraft": WORKSPACE_APP_ICONS.pdfcraft,
+	"app-figcraft": WORKSPACE_APP_ICONS.figcraft,
+	"app-photocraft": WORKSPACE_APP_ICONS.photocraft,
+	"app-vectorcraft": WORKSPACE_APP_ICONS.vectorcraft,
+	"app-designcraft": WORKSPACE_APP_ICONS.designcraft,
+};
+
+/** Icon per workspace module id (Admin → Modules), so every module shows its own app icon there too. */
+export const MODULE_ID_TO_WORKSPACE_ICON: Record<string, string> = {
+	drive: WORKSPACE_APP_ICONS.drive,
+	mail: WORKSPACE_APP_ICONS.mail,
+	docs: WORKSPACE_APP_ICONS.docs,
+	sheets: WORKSPACE_APP_ICONS.sheets,
+	slides: WORKSPACE_APP_ICONS.slides,
+	calendar: WORKSPACE_APP_ICONS.calendar,
+	contacts: WORKSPACE_APP_ICONS.contacts,
+	meet: WORKSPACE_APP_ICONS.meet,
+	chat: WORKSPACE_APP_ICONS.chat,
+	forms: WORKSPACE_APP_ICONS.forms,
+	keep: WORKSPACE_APP_ICONS.keep,
+	tasks: WORKSPACE_APP_ICONS.tasks,
+	booking: WORKSPACE_APP_ICONS.booking,
+	pdfcraft: WORKSPACE_APP_ICONS.pdfcraft,
+	figcraft: WORKSPACE_APP_ICONS.figcraft,
+	photocraft: WORKSPACE_APP_ICONS.photocraft,
+	vectorcraft: WORKSPACE_APP_ICONS.vectorcraft,
+	designcraft: WORKSPACE_APP_ICONS.designcraft,
 };
 
 export function resolveWorkspaceAppIcon(srcOrId: string): string {

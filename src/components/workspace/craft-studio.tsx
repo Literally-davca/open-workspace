@@ -172,7 +172,7 @@ export function CraftStudio({ appId, fileId }: { appId: CraftAppId; fileId?: str
 				? WORKSPACE_APP_ICONS.sheets
 				: appId === "deckcraft"
 					? WORKSPACE_APP_ICONS.slides
-					: WORKSPACE_APP_ICONS.drive;
+					: WORKSPACE_APP_ICONS[appId];
 
 	const menus = useMemo<EditorMenuGroup[]>(
 		() => [
@@ -262,7 +262,7 @@ export function CraftStudio({ appId, fileId }: { appId: CraftAppId; fileId?: str
 					}
 				/>
 			) : (
-				<header className="flex h-14 shrink-0 items-center justify-between border-b border-line bg-surface px-4 lg:pr-14">
+				<header className="flex h-14 shrink-0 items-center justify-between border-b border-line bg-surface px-4 lg:pr-[calc(var(--ep-right-rail-width)+0.5rem)] transition-[padding-right] duration-200 motion-reduce:transition-none">
 					<div className="flex items-center gap-2.5">
 						<img src={appIcon} alt="" className="h-7 w-7" />
 						<span className="text-sm font-semibold text-fg">{app.name}</span>
@@ -279,7 +279,7 @@ export function CraftStudio({ appId, fileId }: { appId: CraftAppId; fileId?: str
 				</header>
 			)}
 
-			<main className="min-h-0 flex-1 lg:pr-12">
+			<main className="min-h-0 flex-1 lg:pr-(--ep-right-rail-width) transition-[padding-right] duration-200 motion-reduce:transition-none">
 				{bundleInstalled === null ? (
 					<div className="flex h-full items-center justify-center text-sm text-fg-muted">
 						{t("workspace.craft.checkingBundle", { app: app.name })}

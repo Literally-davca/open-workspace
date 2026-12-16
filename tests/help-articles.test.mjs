@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync } from "node:fs";
+import { globSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import test, { after } from "node:test";
@@ -64,4 +64,28 @@ test("help search matches titles, keywords, error codes and ignores diacritics",
 	assert.ok(searchHelpArticles("7882").some((a) => a.slug === "meet-call-not-working"));
 	assert.equal(searchHelpArticles("").length, HELP_ARTICLES.length);
 	assert.equal(searchHelpArticles("zzz-no-such-topic").length, 0);
+});
+
+test("every article deep-links into existing app routes in both locales", () => {
+	// Routes from page.tsx files, with route groups stripped: (admin)/backups -> /backups.
+	const routes = new Set();
+	for (const base of ["src/app", ...globSync("packages/plugin-app-*/src/pages", { cwd: root })]) {
+		for (const page of globSync("**/page.tsx", { cwd: join(root, base) })) {
+			const segments = page.replace(/\/page\.tsx$/, "").split("/").filter((segment) => segment && !segment.startsWith("("));
+			routes.add(segments.length ? `/${segments.join("/")}` : "/");
+		}
+	}
+	for (const article of HELP_ARTICLES) {
+		const hrefsByLang = {};
+		for (const lang of ["cs", "en"]) {
+			const blocks = article.body[lang].filter((block) => block.kind === "links");
+			assert.equal(blocks.length, 1, `${article.slug}: ${lang} must have exactly one links block`);
+			hrefsByLang[lang] = blocks[0].items.map((item) => item.href);
+			for (const item of blocks[0].items) {
+				assert.ok(item.label.trim(), `${article.slug}: empty ${lang} link label for ${item.href}`);
+				assert.ok(routes.has(item.href), `${article.slug}: ${item.href} is not an existing route`);
+			}
+		}
+		assert.deepEqual(hrefsByLang.cs, hrefsByLang.en, `${article.slug}: cs/en link targets differ`);
+	}
 });

@@ -11,6 +11,7 @@ import {
 } from "@/lib/help/articles";
 
 function Block({ block }: { block: HelpBlock }) {
+	const { t } = useLanguage();
 	switch (block.kind) {
 		case "heading":
 			return <h2 className="mt-8 text-lg font-semibold text-fg first:mt-0">{block.text}</h2>;
@@ -49,6 +50,25 @@ function Block({ block }: { block: HelpBlock }) {
 				<p className="mt-4 rounded-xl border border-amber-300 bg-amber-50 px-4 py-3 text-sm leading-relaxed text-amber-900 dark:border-amber-800 dark:bg-amber-950 dark:text-amber-200">
 					{block.text}
 				</p>
+			);
+		case "links":
+			return (
+				<nav aria-label={t("help.appLinks")} className="mt-6 border-t border-line pt-4">
+					<p className="text-sm font-semibold text-fg">{t("help.appLinks")}</p>
+					<ul className="mt-2 flex flex-wrap gap-2">
+						{block.items.map((item) => (
+							<li key={item.href}>
+								<Link
+									href={item.href}
+									className="inline-flex items-center gap-1 rounded-full border border-line bg-surface-muted px-3.5 py-1.5 text-sm font-medium text-blue-700 transition-colors hover:bg-surface hover:underline dark:text-blue-300"
+								>
+									{item.label}
+									<ChevronRight aria-hidden="true" className="h-3.5 w-3.5 rtl:rotate-180" />
+								</Link>
+							</li>
+						))}
+					</ul>
+				</nav>
 			);
 	}
 }

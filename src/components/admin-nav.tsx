@@ -118,7 +118,7 @@ export function AdminNav({ className, query }: { className?: string; query: stri
   }
 
   return (
-    <SidebarScaffold className={className} header={<SidebarHeader href="/inbox" label={t("account.admin")} />} footer={<SidebarFooter />}>
+    <SidebarScaffold className={className} header={<SidebarHeader href="/launch" label={t("account.admin")} />} footer={<SidebarFooter />}>
       <div className={cn("space-y-4", minimal && "space-y-2 pl-1")}>
         {sections.map((section, sectionIndex) => {
           const sectionLabel = section.labelKey ? t(section.labelKey) : undefined;

@@ -39,12 +39,31 @@ jobs:
             echo "run=false" >> "$GITHUB_OUTPUT"
           fi
 
-      - name: Install Rust wasm32 target & Trunk
+      # No rust-toolchain.toml pin exists in this repo or the craft sources, so
+      # use stable. Install it explicitly (with the wasm32 target) before Trunk
+      # runs: otherwise the first cargo invocation inside `trunk build` makes
+      # the rustup proxy sync/download the toolchain mid-build, and a transient
+      # download failure ("could not rename 'downloaded' file ... .partial")
+      # kills the whole job. Retry the install so a flaky download is absorbed
+      # here instead.
+      - name: Install Rust stable + wasm32 target & Trunk
         if: steps.filter.outputs.run == 'true'
         shell: bash
         run: |
-          rustup target add wasm32-unknown-unknown
-          curl -fsSL https://github.com/trunk-rs/trunk/releases/latest/download/trunk-x86_64-unknown-linux-gnu.tar.gz | tar -xz -C /usr/local/bin
+          for attempt in 1 2 3; do
+            if rustup toolchain install stable --profile minimal --target wasm32-unknown-unknown; then
+              break
+            fi
+            if [ "$attempt" -eq 3 ]; then
+              echo "Rust toolchain install failed after 3 attempts." >&2
+              exit 1
+            fi
+            echo "Toolchain install attempt $attempt failed, retrying in 15s..." >&2
+            sleep 15
+          done
+          rustup default stable
+          rustc --version
+          curl -fsSL --retry 3 --retry-delay 10 https://github.com/trunk-rs/trunk/releases/latest/download/trunk-x86_64-unknown-linux-gnu.tar.gz | tar -xz -C /usr/local/bin
 
       - name: Clone ${{ matrix.app.repo }}
         if: steps.filter.outputs.run == 'true'
@@ -104,11 +123,36 @@ jobs:
             echo "No WASM bundles produced."
             exit 1
           fi
+          # Publish whatever built (a partial set is still useful and the fetch
+          # script warns about missing bundles), but never silently: the
+          # release notes always list which bundles this run produced and
+          # which of the full set are missing, and a partial run is flagged
+          # as a workflow warning.
+          ALL_APPS="wordcraft gridcraft deckcraft pdfcraft figcraft photocraft vectorcraft designcraft"
+          PRESENT=""
+          MISSING=""
+          for app in $ALL_APPS; do
+            if [ -f "bundles/craft-$app.tar.gz" ]; then
+              PRESENT="$PRESENT $app"
+            else
+              MISSING="$MISSING $app"
+            fi
+          done
+          NOTES="Pre-compiled pure-Rust WebAssembly bundles for Open Workspace (0 MB server RAM).
+
+          Bundles produced by the latest run:$PRESENT"
+          if [ -n "$MISSING" ]; then
+            echo "::warning::Partial publish: missing bundles:$MISSING (a previous release asset may still exist for them; re-run the workflow for the missing apps)"
+            NOTES="$NOTES
+
+          ⚠️ Not produced by the latest run:$MISSING — any asset for these is from an older run. Re-run this workflow with apps set to the missing names."
+          fi
           if gh release view craft-wasm-latest --repo "${{ github.repository }}" >/dev/null 2>&1; then
             gh release upload craft-wasm-latest "${FILES[@]}" --clobber --repo "${{ github.repository }}"
+            gh release edit craft-wasm-latest --repo "${{ github.repository }}" --notes "$NOTES"
           else
             gh release create craft-wasm-latest "${FILES[@]}" \
               --repo "${{ github.repository }}" \
               --title "Craft WebAssembly Bundles (latest)" \
-              --notes "Pre-compiled pure-Rust WebAssembly bundles for Open Workspace (0 MB server RAM)."
+              --notes "$NOTES"
           fi

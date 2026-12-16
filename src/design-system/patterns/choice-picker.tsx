@@ -115,12 +115,12 @@ export function ChoicePicker<Value extends string>({ label, value, options, onCh
 					key={option.value}
 					title={option.label}
 					className={cn(
-						"block h-16 w-24 cursor-pointer overflow-hidden rounded-lg border-2 has-focus-visible:ring-2 has-focus-visible:ring-focus has-focus-visible:ring-offset-2",
-						value === option.value ? "border-accent" : "border-transparent",
+						"flex w-24 cursor-pointer flex-col gap-1.5 has-focus-visible:ring-2 has-focus-visible:ring-focus has-focus-visible:ring-offset-2 rounded-lg",
 					)}
 				>
 					<Radio name={name} value={option.value} aria-label={option.label} checked={value === option.value} onChange={() => onChange(option.value)} className="sr-only" />
-					<span aria-hidden="true" className="block h-full w-full">{option.preview}</span>
+					<span aria-hidden="true" className={cn("block h-16 w-full overflow-hidden rounded-lg border-2", value === option.value ? "border-accent" : "border-transparent")}>{option.preview}</span>
+					<span aria-hidden="true" className={cn("text-center text-xs leading-tight", value === option.value ? "font-semibold text-fg" : "text-fg-muted")}>{option.label}</span>
 				</label>
 			))}
 		</div>

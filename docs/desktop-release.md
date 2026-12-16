@@ -99,11 +99,33 @@ per-user installer once; every later update then works in place.
   the app reports it and asks for another letter.
 - Explorer would label the drive with the last UNC segment ("webdav").
   After a successful mount the app writes the label **Open Workspace**
-  (plus the app icon) to
-  `HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\MountPoints2\<UNC with \ replaced by #>`
-  (`_LabelFromReg` + `DefaultIcon`), the same per-user value Explorer
-  itself writes on rename. No admin rights; a registry failure never
+  to `HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\MountPoints2\<UNC with \ replaced by #>`
+  (`_LabelFromReg`, the same per-user value Explorer itself writes on
+  rename), under every UNC shape Explorer may bookkeep (with/without
+  `DavWWWRoot`, host case). No admin rights; a registry failure never
   fails the mount.
+- The drive **icon** is a different story: Explorer does not read
+  `DefaultIcon` from the MountPoints2 UNC key, so the label showed
+  while the icon stayed generic. Explorer resolves drive icons by
+  drive *letter* — documented location
+  `HKLM\Software\Microsoft\Windows\CurrentVersion\Explorer\DriveIcons\<letter>\DefaultIcon`
+  (admin rights), per-user equivalent
+  `HKCU\Software\Classes\Applications\Explorer.exe\Drives\<letter>\DefaultIcon`.
+  The app writes all relevant shapes (both letter keys, the HKCU
+  `DriveIcons` and `MountPoints2\<letter>` variants some builds read,
+  the MountPoints2 UNC variants, and best-effort HKLM, silently
+  skipped unelevated), pointing at a standalone `drive-icon.ico` in
+  the config directory (quoted path + `,0`; a stable file beats an
+  icon resource inside an exe that self-update replaces). It then
+  broadcasts `SHCNE_DRIVEADD`/`SHCNE_UPDATEDIR` for the root,
+  `SHUpdateImage` for the icon and `SHCNE_ASSOCCHANGED` — plain
+  `SHCNE_UPDATEDIR` does not invalidate the cached drive icon. On
+  unmount the per-letter overrides are removed again (only if they
+  still point at our icon), so a later unrelated drive on the same
+  letter does not inherit it. Nothing is written to the drive root:
+  `autorun.inf`/`desktop.ini` there would land on the user's server
+  Drive, sync to every device, and `autorun.inf` is blocked/flagged
+  on network drives anyway.
 - The capacity bar in Explorer comes from the server, not the desktop
   app: the WebDAV `PROPFIND` response for the drive root (`/webdav/`)
   must carry the RFC 4331 quota properties in the `DAV:` namespace,
@@ -119,6 +141,63 @@ The download/verify/swap logic is covered by unit tests in
 swap and rollback) that run on every platform in CI. The actual restart
 hand-off, tray behaviour and mutex interplay can only be verified on
 Windows — see the checklist below.
+
+## User theme (theme.css)
+
+The desktop UI colours, corner radii and base font size can be
+customised with a CSS file: `theme.css` in the app config directory
+(next to `config.json`; on Windows
+`%APPDATA%\emptypockets\OpenWorkspaceDesktop\config\`). A commented
+sample is created on first launch — it never overwrites an existing
+file — and Settings → **Vzhled** offers **Otevřít složku tématu** and
+**Znovu načíst téma** (reload applies live, no restart; egui reads
+the palette every frame).
+
+**Variable names and defaults are the web UI's design tokens** (the
+`.dark` theme in `src/app/globals.css` plus
+`src/design-system/tokens/theme.css`; the desktop is dark-only, so
+the dark values are the defaults), so desktop and web look like one
+service and a theme can be carried between them: custom properties
+inside `:root { … }` or `.dark { … }` are read, hex / `oklch()` /
+`rgb()` colours and `var(--…)` references (including `--ep-hue`) are
+resolved, and a whole `.dark { … }` block copied from the web works
+as-is. Web tokens the desktop does not use are ignored silently;
+invalid values and unknown `--ow-*` names are reported in Czech in
+Settings and the built-in default stays in effect for them.
+Deleting a line restores that default on the next reload; deleting
+the file and reloading returns to the full default theme (the sample
+is recreated on the next launch).
+
+| Variable (web token) | Meaning | Default (web `.dark`) |
+| --- | --- | --- |
+| `--background` (`--ep-bg-shell`) | window background | `#1b1b1b` |
+| `--card` (`--ep-bg-canvas`) | recessed surfaces | `#131314` |
+| `--muted` (`--ep-surface-1`) | inputs / muted surfaces | `#202124` |
+| `--ep-surface-2` | cards | `#282a2c` |
+| `--color-surface-strong` | hover / raised elements | `#333537` |
+| `--border` | borders and dividers | solid equivalent `#444746` of the web `oklch(0.98 0.005 252 / 0.12)`; setting the oklch value keeps its alpha |
+| `--foreground` (`--ep-ink`) | primary text | `#e3e3e3` |
+| `--color-fg-muted` | secondary text | `#a8aeb4` |
+| `--ep-ink-muted` | faintest text/icons | `#9aa0a6` |
+| `--primary` (`--ep-accent`) | links, accents, filled-button background | `#a8c7fa` |
+| `--primary-foreground` | text on `--primary` | `#062e6f` |
+| `--color-primary` (`--ds-primary`) | solid primary fills | `oklch(54.6% 0.245 262.881)` = `#155dfc` |
+| `--ep-accent-soft` | active navigation background | `#004a77` |
+| `--color-blue-900` | active navigation text | `#c2e7ff` |
+| `--color-success` / `--color-success-accent` | success / update button | `#7bf1a8` / `#05df72` (green-700/600 dark) |
+| `--color-warning` | warnings | `#ffd230` (amber-700 dark) |
+| `--color-danger` / `--color-danger-strong` | errors / destructive buttons | `#ff6467` / `#ffa2a2` (red-600/700 dark) |
+| `--color-violet-600`, `--color-sky-600` | service icon accents | `#a684ff`, `#00bcff` |
+| `--ep-radius-canvas` / `--ep-radius-card` / `--ep-radius-ctl` | corner radii (large surfaces / cards / controls), 0–40px | `16px` / `10px` / `6px` |
+| `--ow-font-size` | base font size, 10–20px (desktop-only; other sizes scale) | `13.5px` |
+| `--ow-font-family` | `sans` or `monospace` (desktop-only; egui built-in fonts, system font names are ignored) | `sans` |
+
+Every mapped variable also accepts an `--ow-*` alias (`--ow-bg`,
+`--ow-text`, `--ow-radius`, …) for convenience. The parser and the
+sample file are unit-tested in `desktop/src/theme.rs`; the sample
+must always parse to exactly the built-in defaults, so changing a
+web token default means updating the desktop default and the sample
+in the same commit.
 
 ## Code signing (Windows)
 
@@ -195,8 +274,11 @@ the desktop app (CI cannot cover these):
       / clicking mount again takes the drive over silently — no
       "letter already used by another connection" conflict. A foreign
       mapping on the same letter is reported, not deleted. Explorer
-      shows the label "Open Workspace" with the app icon, and the
-      capacity bar matches the account quota (server quota properties).
+      shows the label "Open Workspace" with the app icon (not the
+      generic network-drive icon), and the capacity bar matches the
+      account quota (server quota properties). After unmounting, map
+      an unrelated share to the same letter and confirm it does not
+      keep the Open Workspace icon.
 - [ ] Self-update from Program Files: install into Program Files
       (admin), run unelevated, update — the UAC prompt appears, the new
       version starts, accounts intact. Declining the UAC prompt leaves
@@ -208,3 +290,8 @@ the desktop app (CI cannot cover these):
       hidden in the tray; Do Not Disturb suppresses them.
 - [ ] Autostart: reboot or re-login starts the app in the tray without
       opening Explorer windows.
+- [ ] User theme: first launch creates `theme.css` next to
+      `config.json`; editing `--background`/`--primary` and using
+      Settings → Vzhled → **Znovu načíst téma** recolours the running
+      app without restart; an invalid value is reported and ignored,
+      and deleting the file + reloading restores the defaults.

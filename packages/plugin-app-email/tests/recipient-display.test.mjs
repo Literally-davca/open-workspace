@@ -184,6 +184,7 @@ test("migration adds the user column off by default and the journal lists it", (
 	assert.equal(db.prepare("SELECT show_full_recipient_addresses AS value FROM users").get().value, 0);
 
 	const journal = JSON.parse(readFileSync(join(root, "drizzle/migrations/meta/_journal.json"), "utf8"));
-	const entry = journal.entries.find((item) => item.tag === "0050_add_show_full_recipient_addresses");
-	assert.equal(entry?.idx, 42);
+	const position = journal.entries.findIndex((item) => item.tag === "0050_add_show_full_recipient_addresses");
+	assert.notEqual(position, -1);
+	assert.equal(journal.entries[position].idx, position);
 });

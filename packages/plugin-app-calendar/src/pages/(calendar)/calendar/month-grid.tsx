@@ -38,20 +38,20 @@ export function MonthGrid({ month, today, events, currentTime, onSelectDay, onOp
 	}, [dates, events]);
 
 	return (
-		<div className="flex min-h-full min-w-[640px] flex-col">
+		<div className="flex min-h-full min-w-0 flex-col sm:min-w-[560px]">
 			<div className="sticky top-0 z-30 grid grid-cols-7 border-b border-neutral-200 bg-white">
 				{([0, 1, 2, 3, 4, 5, 6] as const).map((weekday) => (
 					<span key={weekday} className="px-2 py-2 text-xs font-medium text-neutral-600">{t(`calendar.weekdayShort.${weekday}`)}</span>
 				))}
 			</div>
-			<div className="grid flex-1 grid-cols-7 grid-rows-6">
+			<div className="grid min-h-0 flex-1 grid-cols-7 grid-rows-6">
 				{dates.map((day) => {
 					const key = dateKey(day);
 					const list = byDay.get(key) ?? [];
 					const outside = key.slice(0, 7) !== monthKey;
 					const extra = list.length - MAX_VISIBLE;
 					return (
-						<div key={key} className="relative min-h-28 border-b border-l border-neutral-100 p-1">
+						<div key={key} className="relative min-h-16 overflow-hidden border-b border-l border-neutral-100 p-1 [@media(min-height:720px)]:min-h-28">
 							<button type="button" aria-label={t("calendar.addEventOn", { date: formatUserDate(day, { dateStyle: "short" }) })} onClick={() => onSelectDay(day)} className="absolute inset-0 z-0 cursor-pointer" />
 							<button type="button" onClick={() => onOpenDay(day)} className={clsx("relative z-10 mx-auto mb-1 flex h-7 w-7 items-center justify-center rounded-full text-sm font-medium hover:bg-neutral-100",
 								key === todayKey ? "bg-blue-600 text-white hover:bg-blue-600" : outside ? "text-neutral-400" : "text-neutral-800")}>

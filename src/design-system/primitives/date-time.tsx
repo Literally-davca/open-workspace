@@ -59,7 +59,7 @@ function useOutsideClose(open: boolean, close: () => void) {
 const fieldClassName =
 	"flex h-10 w-full min-w-0 items-center justify-between gap-2 rounded-md border border-line bg-surface px-3 text-left text-sm text-fg shadow-sm shadow-neutral-200/50 outline-none focus-visible:border-blue-600 disabled:cursor-not-allowed disabled:opacity-50";
 const popoverClassName =
-	"absolute left-0 top-full z-[300] mt-1 rounded-2xl border border-line bg-surface p-3 text-fg shadow-xl";
+	"ep-popover-in origin-top-left absolute left-0 top-full z-[300] mt-1 rounded-2xl border border-line bg-surface p-3 text-fg shadow-xl";
 
 function HiddenFormInput({ name, required, value }: { name?: string; required?: boolean; value: string }) {
 	if (!name && !required) return null;

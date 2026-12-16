@@ -34,7 +34,7 @@ export function showUndoToast(message: string, undoLabel: string, onUndo: () => 
 			<button
 				type="button"
 				onClick={() => { toast.dismiss(toastItem.id); onUndo(); }}
-				className="shrink-0 font-medium text-blue-600 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600 dark:text-blue-400"
+				className="shrink-0 font-medium text-blue-600 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600"
 			>
 				{undoLabel}
 			</button>
@@ -144,7 +144,7 @@ export function DriveBulkActions({ selected, trashView, starredIds, onBulkStar, 
 		}
 	}
 
-	const buttonClass = "h-9 gap-2 rounded-full px-3 text-sm";
+	const buttonClass = "h-9 gap-2 whitespace-nowrap rounded-full px-3 text-sm";
 	const starrableIds = driveItems.map((item) => item.id);
 	const allStarred = starrableIds.length > 0 && starrableIds.every((id) => starredIds.has(id));
 
@@ -161,7 +161,7 @@ export function DriveBulkActions({ selected, trashView, starredIds, onBulkStar, 
 		});
 	}
 	return (
-		<div className="flex flex-wrap items-center justify-end gap-1 text-sm">
+		<div className="flex flex-nowrap items-center justify-end gap-1 text-sm [&>*]:shrink-0">
 			{!trashView && canTrash && (
 				<>
 					<Button type="button" variant="ghost" className={buttonClass} disabled={busy} onClick={() => void trashWithUndo()}><Trash2 size={16} />{t("drive.moveToTrash")}</Button>

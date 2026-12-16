@@ -13,6 +13,7 @@ export default definePlugin({
 	description: "Files, folders, sharing and previews.",
 	capabilities: [],
 	registers: {
+		tools: async () => (await import("./tools")).driveTools,
 		"app.jobs": [
 			{ id: "drive-trash-retention", name: "Drive trash retention", schedule: "daily", run: async ({ env, now }) => (await import("./system/lib/drive/retention")).runDriveTrashRetention(env as CloudflareEnv, now) },
 		],

@@ -512,7 +512,7 @@ export function DocsEditor({ fileId }: { fileId: string }) {
 							{templateSaved && <span className="hidden text-xs font-medium text-emerald-600 sm:inline">{t("workspace.templateSaved")}</span>}
 							<Link
 								href={`/craft/wordcraft/${fileId}`}
-								className="hidden whitespace-nowrap rounded-full border border-line px-3 py-1.5 text-xs font-medium text-fg-body transition-colors hover:bg-surface-muted md:inline-flex"
+								className="hidden whitespace-nowrap rounded-full border border-line px-3 py-1.5 text-xs font-medium text-fg-body transition-colors hover:bg-surface-muted xl:inline-flex"
 							>
 								WordCraft (WASM)
 							</Link>
@@ -521,14 +521,14 @@ export function DocsEditor({ fileId }: { fileId: string }) {
 									href={meta.collaboraUrl}
 									target="_blank"
 									rel="noopener noreferrer"
-									className="hidden whitespace-nowrap rounded-full border border-line px-3 py-1.5 text-xs font-medium text-fg-body transition-colors hover:bg-surface-muted md:inline-flex"
+									className="hidden whitespace-nowrap rounded-full border border-line px-3 py-1.5 text-xs font-medium text-fg-body transition-colors hover:bg-surface-muted xl:inline-flex"
 								>
 									Collabora
 								</a>
 							)}
 							<Link
 								href="/drive"
-								className="hidden whitespace-nowrap rounded-full border border-line px-3 py-1.5 text-xs font-medium text-fg-body transition-colors hover:bg-surface-muted sm:inline-flex"
+								className="hidden whitespace-nowrap rounded-full border border-line px-3 py-1.5 text-xs font-medium text-fg-body transition-colors hover:bg-surface-muted xl:inline-flex"
 							>
 								{t("drive.title")}
 							</Link>
@@ -538,8 +538,8 @@ export function DocsEditor({ fileId }: { fileId: string }) {
 
 				{/* Google Docs Formatting Toolbar */}
 				{editor && meta?.canWrite && (
-					<div className="sticky top-[62px] z-10 border-b border-line bg-canvas/95 px-3 py-2 backdrop-blur-xs lg:pr-14">
-						<div className="mx-auto flex max-w-5xl flex-wrap items-center gap-0.5 rounded-full border border-line bg-surface px-3 py-1 shadow-2xs">
+					<div className="sticky top-[62px] z-10 border-b border-line bg-canvas/95 px-3 py-2 backdrop-blur-xs lg:pr-[calc(var(--ep-right-rail-width)+0.5rem)] transition-[padding-right] duration-200 motion-reduce:transition-none">
+						<div className="mx-auto flex max-w-5xl flex-nowrap items-center gap-0.5 overflow-x-auto rounded-full border border-line bg-surface px-3 py-1 shadow-2xs [&>*]:shrink-0">
 							<button type="button" onClick={() => setOutlineOpen((v) => !v)} title={t("docs.toggleOutline")} className={btnClass(outlineOpen)}>
 								<Menu size={14} />
 							</button>
@@ -623,7 +623,7 @@ export function DocsEditor({ fileId }: { fileId: string }) {
 			</div>
 
 			{/* Main workspace: Collapsible Document Outline + Paper + Ruler */}
-			<div className="relative flex min-h-0 flex-1 lg:pr-12">
+			<div className="relative flex min-h-0 flex-1 lg:pr-(--ep-right-rail-width) transition-[padding-right] duration-200 motion-reduce:transition-none">
 				{outlineOpen && (
 					<aside className="ep-no-print hidden w-60 shrink-0 border-r border-line bg-canvas p-4 xl:block">
 						<div className="mb-3 flex items-center justify-between">
@@ -678,7 +678,7 @@ export function DocsEditor({ fileId }: { fileId: string }) {
 							}}
 						>
 							{/* Subtle Google Docs ruler */}
-							<div className="ep-no-print mb-2 hidden items-center justify-between border-b border-line px-12 pb-1 font-mono text-[10px] text-fg-muted select-none sm:flex">
+							<div className="ep-no-print mb-2 hidden items-center justify-between overflow-hidden border-b border-line px-12 pb-1 font-mono text-[10px] text-fg-muted select-none lg:flex">
 								{Array.from({ length: 17 }, (_, i) => (
 									<span key={i} className="flex flex-col items-center">
 										<span>{i === 0 ? "" : i}</span>
@@ -705,7 +705,7 @@ export function DocsEditor({ fileId }: { fileId: string }) {
 			</div>
 
 			{/* Bottom status bar */}
-			<footer className="ep-no-print flex shrink-0 items-center justify-between border-t border-line bg-surface px-4 py-1.5 text-[11px] text-fg-muted lg:pr-14">
+			<footer className="ep-no-print flex shrink-0 items-center justify-between border-t border-line bg-surface px-4 py-1.5 text-[11px] text-fg-muted lg:pr-[calc(var(--ep-right-rail-width)+0.5rem)] transition-[padding-right] duration-200 motion-reduce:transition-none">
 				<div className="flex items-center gap-3">
 					<span>{t("docs.words", { count: wordCount })}</span>
 					<span>·</span>

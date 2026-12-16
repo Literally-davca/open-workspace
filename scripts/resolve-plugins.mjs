@@ -43,6 +43,7 @@ const WORKSPACE_ICON_OVERRIDES = {
 	"app-calendar": "calendar.svg",
 	"app-contacts": "contacts.svg",
 	"app-booking": "booking.svg",
+	"app-calls": "calls.svg",
 };
 
 function publishAppIcons(catalog) {

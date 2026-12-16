@@ -5,7 +5,8 @@ import { createAgentChatStream } from "@/lib/agent/chat";
 import { allowAgentRequest } from "@/lib/agent/rate-limit";
 import { readJsonBody } from "@/lib/http/request";
 import { hasValidSessionMutationOrigin } from "@/lib/auth/origin";
-import { agentProviderErrorMessage } from "@/lib/agent/errors";
+import { agentProviderError } from "@/lib/agent/errors";
+import { getRequestLocale } from "@/lib/i18n/server";
 import { getRequestTimeZone } from "@/lib/time/utils";
 import { temporaryMcpServersSchema } from "@/lib/agent/mcp/schema";
 import { chatFilesSchema } from "@/lib/agent/file-tools";
@@ -23,7 +24,7 @@ export async function POST(request: Request) {
 	const parsed = schema.safeParse(raw);
 	if (!parsed.success) return Response.json({ error: "Invalid request" }, { status: 400 });
 	try {
-		const { conversationId, stream } = await createAgentChatStream({ env, user, mailboxId: parsed.data.mailboxId ?? "", origin: "chat" }, parsed.data.text, parsed.data.conversationId ?? undefined, request.signal, getRequestTimeZone(request, user.timeZone), parsed.data.currentMessageId ?? undefined, parsed.data.mcpServers, parsed.data.resume, parsed.data.files);
+		const { conversationId, stream } = await createAgentChatStream({ env, user, mailboxId: parsed.data.mailboxId ?? "", origin: "chat" }, parsed.data.text, parsed.data.conversationId ?? undefined, request.signal, getRequestTimeZone(request, user.timeZone), parsed.data.currentMessageId ?? undefined, parsed.data.mcpServers, parsed.data.resume, parsed.data.files, await getRequestLocale());
 		return new Response(stream, { headers: { "Content-Type": "application/x-ndjson; charset=utf-8", "Cache-Control": "no-store", "X-Conversation-Id": conversationId } });
 	} catch (error) {
 		const message = error instanceof Error ? error.message : "";
@@ -36,6 +37,7 @@ export async function POST(request: Request) {
 		if (message === "Mailbox not found" || message === "Conversation not found") {
 			return Response.json({ error: message }, { status: 404 });
 		}
-		return Response.json({ error: agentProviderErrorMessage(error) }, { status: 400 });
+		const providerError = agentProviderError(error, await getRequestLocale());
+		return Response.json({ error: providerError.message, code: providerError.code }, { status: 400 });
 	}
 }

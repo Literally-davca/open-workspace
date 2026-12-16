@@ -492,3 +492,292 @@ export const BUILTIN_TEMPLATES: BuiltinTemplate[] = [
 		cs: { name: "Stav týmu", description: "Týdenní novinky, metriky a plán", content: "" },
 	},
 ];
+
+/**
+ * Native Open Workspace formats.
+ *
+ * A document created in the built-in editor is stored as a `.epdoc` file whose
+ * content is the editor's HTML (`application/vnd.ep-workspace.doc+html`), and
+ * a spreadsheet as a `.epsheet` file whose content is the Univer workbook
+ * JSON (`application/vnd.ep-workspace.sheet+json`). Presentations have no
+ * native extension: they are real `.pptx` archives (with the slide JSON
+ * embedded for a lossless round-trip, see `createPptxFromSlides`), so a
+ * native presentation cannot be told apart from an uploaded `.pptx` in a
+ * listing and keeps its name as-is.
+ *
+ * The extension is part of the stored file name and other code (editors,
+ * search, WebDAV, scanning) keys off it, so it stays on disk; only the
+ * display name hides it, paired with a human-readable type label.
+ */
+export type NativeWorkspaceKind = "doc" | "sheet";
+
+export function nativeWorkspaceKind(name: string, contentType: string): NativeWorkspaceKind | null {
+	const lower = name.toLowerCase();
+	const ct = contentType.toLowerCase();
+	if (ct === WORKSPACE_MIME.doc || lower.endsWith(".epdoc")) return "doc";
+	if (ct === WORKSPACE_MIME.sheet || lower.endsWith(".epsheet")) return "sheet";
+	return null;
+}
+
+/** File name for display: the native `.epdoc`/`.epsheet` extension is hidden, everything else is untouched. */
+export function workspaceDisplayName(name: string, contentType: string): string {
+	if (!nativeWorkspaceKind(name, contentType)) return name;
+	const stripped = name.replace(/\.(epdoc|epsheet)$/i, "");
+	return stripped.trim() ? stripped : name;
+}
+
+/** Office format a native file can be exported to for use outside Open Workspace. */
+export const NATIVE_EXPORT_EXTENSION: Record<NativeWorkspaceKind, string> = {
+	doc: "docx",
+	sheet: "xlsx",
+};
+
+function decodeHtmlEntities(text: string): string {
+	return text
+		.replace(/&nbsp;/gi, "\u00a0")
+		.replace(/&lt;/gi, "<")
+		.replace(/&gt;/gi, ">")
+		.replace(/&quot;/gi, '"')
+		.replace(/&apos;/gi, "'")
+		.replace(/&#x([0-9a-f]+);/gi, (_, hex: string) => String.fromCodePoint(parseInt(hex, 16)))
+		.replace(/&#(\d+);/g, (_, dec: string) => String.fromCodePoint(parseInt(dec, 10)))
+		.replace(/&amp;/gi, "&");
+}
+
+type DocxRun = { text: string; bold?: boolean; italic?: boolean; underline?: boolean; strike?: boolean; sizeHalfPoints?: number };
+type DocxParagraph = { runs: DocxRun[]; headingLevel?: number; bullet?: boolean; orderedIndex?: number };
+
+const HEADING_SIZES = [36, 32, 28, 24, 22, 20];
+
+/**
+ * Minimal HTML (the subset the Docs editor produces) to a list of paragraphs.
+ * Unknown tags are unwrapped; scripts/styles/images are dropped (alt text of
+ * an image is kept). Tables become one paragraph per row, cells joined by
+ * " | " — enough for a readable export, not a layout-faithful conversion.
+ */
+function htmlToParagraphs(html: string): DocxParagraph[] {
+	const paragraphs: DocxParagraph[] = [];
+	let current: DocxParagraph | null = null;
+	const inline = { bold: 0, italic: 0, underline: 0, strike: 0 };
+	let listStack: { ordered: boolean; index: number }[] = [];
+	let skipDepth = 0;
+
+	const ensureParagraph = (): DocxParagraph => {
+		if (!current) current = { runs: [] };
+		return current;
+	};
+	const flush = () => {
+		if (current && current.runs.some((run) => run.text.trim())) paragraphs.push(current);
+		current = null;
+	};
+	const pushText = (raw: string) => {
+		const text = decodeHtmlEntities(raw).replace(/\s+/g, " ");
+		if (!text.trim() && !current?.runs.length) return;
+		ensureParagraph().runs.push({
+			text,
+			bold: inline.bold > 0 || undefined,
+			italic: inline.italic > 0 || undefined,
+			underline: inline.underline > 0 || undefined,
+			strike: inline.strike > 0 || undefined,
+		});
+	};
+
+	const tokenPattern = /<(\/?)([a-zA-Z][a-zA-Z0-9]*)((?:\s[^>]*)?)>|([^<]+)/g;
+	let match: RegExpExecArray | null;
+	while ((match = tokenPattern.exec(html)) !== null) {
+		const [, closingSlash, rawTag, attrs, text] = match;
+		if (text !== undefined) {
+			if (skipDepth === 0) pushText(text);
+			continue;
+		}
+		const tag = (rawTag ?? "").toLowerCase();
+		const closing = closingSlash === "/";
+		if (tag === "script" || tag === "style" || tag === "head") {
+			skipDepth = Math.max(0, skipDepth + (closing ? -1 : 1));
+			continue;
+		}
+		if (skipDepth > 0) continue;
+		if (tag === "br" && !closing) {
+			pushText("\n");
+		} else if (tag === "strong" || tag === "b") {
+			inline.bold = Math.max(0, inline.bold + (closing ? -1 : 1));
+		} else if (tag === "em" || tag === "i") {
+			inline.italic = Math.max(0, inline.italic + (closing ? -1 : 1));
+		} else if (tag === "u") {
+			inline.underline = Math.max(0, inline.underline + (closing ? -1 : 1));
+		} else if (tag === "s" || tag === "del" || tag === "strike") {
+			inline.strike = Math.max(0, inline.strike + (closing ? -1 : 1));
+		} else if (/^h[1-6]$/.test(tag)) {
+			flush();
+			if (!closing) current = { runs: [], headingLevel: Number(tag[1]) };
+		} else if (tag === "p" || tag === "blockquote" || tag === "pre" || tag === "div" || tag === "tr") {
+			flush();
+			if (!closing) current = { runs: [] };
+		} else if (tag === "ul" || tag === "ol") {
+			flush();
+			if (closing) listStack = listStack.slice(0, -1);
+			else listStack.push({ ordered: tag === "ol", index: 0 });
+		} else if (tag === "li") {
+			flush();
+			if (!closing) {
+				const list = listStack[listStack.length - 1];
+				if (list?.ordered) {
+					list.index += 1;
+					current = { runs: [], orderedIndex: list.index };
+				} else {
+					current = { runs: [], bullet: true };
+				}
+			}
+		} else if ((tag === "td" || tag === "th") && !closing) {
+			if (current?.runs.some((run) => run.text.trim())) pushText(" | ");
+			if (tag === "th") inline.bold += 1;
+		} else if (tag === "th" && closing) {
+			inline.bold = Math.max(0, inline.bold - 1);
+		} else if (tag === "img" && !closing) {
+			const alt = /alt\s*=\s*"([^"]*)"/i.exec(attrs ?? "")?.[1];
+			if (alt?.trim()) pushText(`[${decodeHtmlEntities(alt)}]`);
+		}
+		// a, span, code, table, thead/tbody, hr and everything else: unwrap.
+	}
+	flush();
+	return paragraphs;
+}
+
+function docxRunXml(run: DocxRun, headingLevel?: number): string {
+	const properties: string[] = [];
+	if (run.bold || headingLevel) properties.push("<w:b/>");
+	if (run.italic) properties.push("<w:i/>");
+	if (run.underline) properties.push('<w:u w:val="single"/>');
+	if (run.strike) properties.push("<w:strike/>");
+	const size = headingLevel ? HEADING_SIZES[headingLevel - 1] : run.sizeHalfPoints;
+	if (size) properties.push(`<w:sz w:val="${size}"/>`);
+	const rPr = properties.length ? `<w:rPr>${properties.join("")}</w:rPr>` : "";
+	return run.text
+		.split("\n")
+		.map((part, index) => `${index > 0 ? `<w:r>${rPr}<w:br/></w:r>` : ""}${part ? `<w:r>${rPr}<w:t xml:space="preserve">${escapeXml(part)}</w:t></w:r>` : ""}`)
+		.join("");
+}
+
+/**
+ * Exports a native document (`.epdoc`, editor HTML) as a real `.docx`
+ * (Office Open XML) archive that opens in Word, LibreOffice and Collabora.
+ * Formatting is the editor subset: headings, bold/italic/underline/strike,
+ * lists and table rows as text. Images are represented by their alt text.
+ */
+export function createDocxFromHtml(html: string): Uint8Array {
+	const enc = new TextEncoder();
+	const paragraphs = htmlToParagraphs(html);
+	const body = (paragraphs.length ? paragraphs : [{ runs: [] }])
+		.map((paragraph) => {
+			const prefix = paragraph.bullet ? "•  " : paragraph.orderedIndex ? `${paragraph.orderedIndex}.  ` : "";
+			const indent = paragraph.bullet || paragraph.orderedIndex ? '<w:ind w:left="360"/>' : "";
+			const spacing = paragraph.headingLevel ? '<w:spacing w:before="240" w:after="120"/>' : '<w:spacing w:after="120"/>';
+			const runs = `${prefix ? docxRunXml({ text: prefix }) : ""}${paragraph.runs.map((run) => docxRunXml(run, paragraph.headingLevel)).join("")}`;
+			return `<w:p><w:pPr>${spacing}${indent}</w:pPr>${runs}</w:p>`;
+		})
+		.join("");
+	const documentXml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body>${body}<w:sectPr><w:pgSz w:w="11906" w:h="16838"/><w:pgMar w:top="1134" w:right="1134" w:bottom="1134" w:left="1134"/></w:sectPr></w:body></w:document>`;
+	const contentTypes = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/></Types>`;
+	const rootRels = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>`;
+	return buildStoredZip([
+		{ name: "[Content_Types].xml", data: enc.encode(contentTypes) },
+		{ name: "_rels/.rels", data: enc.encode(rootRels) },
+		{ name: "word/document.xml", data: enc.encode(documentXml) },
+	]);
+}
+
+type UniverCell = { v?: string | number | boolean; f?: string };
+type UniverSheet = { id?: string; name?: string; cellData?: Record<string, Record<string, UniverCell>> };
+type UniverWorkbook = { sheetOrder?: string[]; sheets?: Record<string, UniverSheet> };
+
+function columnLetters(index: number): string {
+	let letters = "";
+	let remaining = index;
+	do {
+		letters = String.fromCharCode(65 + (remaining % 26)) + letters;
+		remaining = Math.floor(remaining / 26) - 1;
+	} while (remaining >= 0);
+	return letters;
+}
+
+function xlsxSheetName(raw: string, used: Set<string>): string {
+	const base = (raw.replace(/[\\/?*[\]:]/g, " ").trim() || "Sheet").slice(0, 31);
+	let name = base;
+	for (let suffix = 2; used.has(name.toLowerCase()); suffix += 1) {
+		name = `${base.slice(0, 31 - String(suffix).length - 1)} ${suffix}`;
+	}
+	used.add(name.toLowerCase());
+	return name;
+}
+
+function xlsxSheetXml(sheet: UniverSheet): string {
+	const rows = Object.entries(sheet.cellData ?? {})
+		.map(([rowKey, cells]) => ({ row: Number(rowKey), cells }))
+		.filter(({ row }) => Number.isInteger(row) && row >= 0)
+		.sort((a, b) => a.row - b.row)
+		.map(({ row, cells }) => {
+			const cellXml = Object.entries(cells ?? {})
+				.map(([colKey, cell]) => ({ col: Number(colKey), cell }))
+				.filter(({ col, cell }) => Number.isInteger(col) && col >= 0 && cell && (cell.v !== undefined || cell.f))
+				.sort((a, b) => a.col - b.col)
+				.map(({ col, cell }) => {
+					const ref = `${columnLetters(col)}${row + 1}`;
+					const formula = cell.f ? `<f>${escapeXml(cell.f.replace(/^=/, ""))}</f>` : "";
+					if (typeof cell.v === "number" && Number.isFinite(cell.v)) return `<c r="${ref}">${formula}<v>${cell.v}</v></c>`;
+					if (typeof cell.v === "boolean") return `<c r="${ref}" t="b">${formula}<v>${cell.v ? 1 : 0}</v></c>`;
+					if (cell.v !== undefined && String(cell.v) !== "") {
+						return `<c r="${ref}" t="inlineStr">${formula}<is><t xml:space="preserve">${escapeXml(String(cell.v))}</t></is></c>`;
+					}
+					return formula ? `<c r="${ref}">${formula}</c>` : "";
+				})
+				.join("");
+			return cellXml ? `<row r="${row + 1}">${cellXml}</row>` : "";
+		})
+		.join("");
+	return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData>${rows}</sheetData></worksheet>`;
+}
+
+/**
+ * Exports a native spreadsheet (`.epsheet`, Univer workbook JSON) as a real
+ * `.xlsx` archive: every sheet, values and formulas (without cached results,
+ * so the opening app recalculates). Cell styling is not carried over.
+ * Throws when the content is not a workbook JSON object.
+ */
+export function createXlsxFromWorkbookJson(jsonText: string): Uint8Array {
+	const workbook = JSON.parse(jsonText) as UniverWorkbook;
+	if (!workbook || typeof workbook !== "object" || !workbook.sheets || typeof workbook.sheets !== "object") {
+		throw new Error("Not a native spreadsheet workbook");
+	}
+	const orderedIds = (workbook.sheetOrder ?? []).filter((id) => workbook.sheets?.[id]);
+	const sheetIds = orderedIds.length ? orderedIds : Object.keys(workbook.sheets);
+	const usedNames = new Set<string>();
+	const sheets = sheetIds.map((id, index) => ({
+		name: xlsxSheetName(workbook.sheets![id]?.name || `Sheet ${index + 1}`, usedNames),
+		xml: xlsxSheetXml(workbook.sheets![id] ?? {}),
+	}));
+	if (!sheets.length) sheets.push({ name: "Sheet 1", xml: xlsxSheetXml({}) });
+
+	const enc = new TextEncoder();
+	const sheetOverrides = sheets
+		.map((_, index) => `<Override PartName="/xl/worksheets/sheet${index + 1}.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>`)
+		.join("");
+	const contentTypes = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>${sheetOverrides}</Types>`;
+	const rootRels = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>`;
+	const workbookXml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets>${sheets.map((sheet, index) => `<sheet name="${escapeXml(sheet.name)}" sheetId="${index + 1}" r:id="rId${index + 1}"/>`).join("")}</sheets></workbook>`;
+	const workbookRels = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">${sheets.map((_, index) => `<Relationship Id="rId${index + 1}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet${index + 1}.xml"/>`).join("")}</Relationships>`;
+	return buildStoredZip([
+		{ name: "[Content_Types].xml", data: enc.encode(contentTypes) },
+		{ name: "_rels/.rels", data: enc.encode(rootRels) },
+		{ name: "xl/workbook.xml", data: enc.encode(workbookXml) },
+		{ name: "xl/_rels/workbook.xml.rels", data: enc.encode(workbookRels) },
+		...sheets.map((sheet, index) => ({ name: `xl/worksheets/sheet${index + 1}.xml`, data: enc.encode(sheet.xml) })),
+	]);
+}

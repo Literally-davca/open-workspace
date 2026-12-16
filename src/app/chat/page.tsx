@@ -115,7 +115,7 @@ export default function WorkspaceChatPage() {
 	return (
 		<div className="flex h-dvh flex-col bg-canvas text-fg">
 			<AppHeader
-				className="lg:pr-14"
+				className="lg:pr-[calc(var(--ep-right-rail-width)+0.5rem)] transition-[padding-right] duration-200 motion-reduce:transition-none"
 				leading={(
 					<button
 						type="button"

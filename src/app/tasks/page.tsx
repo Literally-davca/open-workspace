@@ -473,7 +473,7 @@ export default function TasksPage() {
 		<div className="min-h-dvh bg-canvas text-fg">
 			<AppHeader
 				sticky
-				className="lg:pr-14"
+				className="lg:pr-[calc(var(--ep-right-rail-width)+0.5rem)] transition-[padding-right] duration-200 motion-reduce:transition-none"
 				icon={WORKSPACE_APP_ICONS.tasks}
 				title={t("apps.tasks")}
 				href="/launch"

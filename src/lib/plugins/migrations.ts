@@ -44,6 +44,9 @@ function bundled(dialect: DatabaseDialect, options: MigrationOptions): Step[] {
 
 const label = (step: { pluginId: string; name: string }) => `plugin:${step.pluginId}/${step.name}`;
 
+/** A generated baseline with no DDL of its own is a lone comment; executing it fails on SQLite ("contains no statements"). */
+const hasSql = (statement: string) => statement.replace(/--[^\n]*/g, "").replace(/\/\*[\s\S]*?\*\//g, "").trim().length > 0;
+
 async function pendingSteps(db: D1Database, dialect: DatabaseDialect, options: MigrationOptions): Promise<Step[]> {
 	let steps = bundled(dialect, options);
 	if (!steps.length) return steps;
@@ -95,7 +98,7 @@ export async function applyPluginMigrations(db: D1Database, dialect: DatabaseDia
 	for (const step of pending) {
 		const record = db.prepare("INSERT INTO plugin_migrations (plugin_id, name) VALUES (?, ?)").bind(step.pluginId, step.name);
 		const mode = await baselineMode(db, step);
-		const statements = mode === "record" ? [] : step.statements.map((statement) => db.prepare(statement));
+		const statements = mode === "record" ? [] : step.statements.filter(hasSql).map((statement) => db.prepare(statement));
 		try {
 			if (mode === "repair") {
 				// Some tables are there and some are not (an interrupted clean-up): create what is missing.

@@ -188,7 +188,7 @@ export function WorkspaceEditorHeader({
 
 	return (
 		<>
-			<header className="sticky top-0 z-20 shrink-0 border-b border-line bg-surface px-3 py-2 sm:px-4 lg:pr-14">
+			<header className="sticky top-0 z-20 shrink-0 border-b border-line bg-surface px-3 py-2 sm:px-4 lg:pr-[calc(var(--ep-right-rail-width)+0.5rem)] transition-[padding-right] duration-200 motion-reduce:transition-none">
 				<div className="flex items-center justify-between gap-3">
 					<div className="flex min-w-0 items-center gap-2.5">
 						<Link href={backHref} title={backTitle} className="shrink-0">
@@ -201,7 +201,7 @@ export function WorkspaceEditorHeader({
 									onChange={(e) => onTitleChange(e.target.value)}
 									onBlur={onTitleBlur}
 									disabled={!canWrite}
-									className={`min-w-0 max-w-[260px] rounded px-1.5 py-0.5 text-base font-medium text-fg outline-none hover:bg-surface-muted focus:bg-surface focus:ring-2 ${focusRingClass}`}
+									className={`min-w-0 flex-1 basis-40 max-w-[260px] truncate rounded px-1.5 py-0.5 text-base font-medium text-fg outline-none hover:bg-surface-muted focus:bg-surface focus:ring-2 ${focusRingClass}`}
 								/>
 								<button
 									type="button"
@@ -212,11 +212,11 @@ export function WorkspaceEditorHeader({
 								>
 									<Star size={15} className={starred ? "fill-amber-400 text-amber-500" : ""} />
 								</button>
-								{statusNode && <span className="hidden shrink-0 text-xs text-fg-muted sm:inline">{statusNode}</span>}
+								{statusNode && <span className="hidden shrink-0 whitespace-nowrap text-xs text-fg-muted lg:inline">{statusNode}</span>}
 							</div>
 
 							{menus && menus.length > 0 && (
-								<div ref={menuBarRef} className="mt-0.5 flex flex-wrap items-center gap-0.5">
+								<div ref={menuBarRef} className="mt-0.5 flex max-w-full flex-nowrap items-center gap-0.5 overflow-x-auto [&>*]:shrink-0">
 									{menus.map((group) => (
 										<div key={group.label} className="relative">
 											<button

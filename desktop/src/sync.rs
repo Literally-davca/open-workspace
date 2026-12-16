@@ -739,11 +739,15 @@ fn apply_drive_label(letter: char, webdav_url: &str) {
     let Some(remote_unc) = remote_unc else {
         return;
     };
-    let exe = std::env::current_exe().ok();
+    // Standalone .ico in the config directory (stable path, quoted in
+    // the registry); the exe itself is only a fallback. Pointing
+    // Explorer into the exe left a generic icon after updates moved
+    // or replaced the binary.
+    let icon = crate::platform::ensure_drive_icon_file().or_else(|| std::env::current_exe().ok());
     let _ = crate::platform::set_network_drive_label(
         &remote_unc,
         "Open Workspace",
-        exe.as_deref(),
+        icon.as_deref(),
         Some(&format!("{letter}:\\")),
     );
 }
@@ -880,6 +884,9 @@ pub fn unmount_webdav_drive(account: &AccountConfig) -> Result<String, String> {
         }
         let output = run_net_use(&["use", &drive, "/delete", "/yes"])?;
         if output.status.success() {
+            // Drop our per-letter icon override so a later, unrelated
+            // drive on this letter does not inherit our icon.
+            crate::platform::clear_network_drive_icon(letter);
             return Ok(format!("Disk {drive} byl odpojený."));
         }
         let raw = decode_console_bytes(&output.stderr);

@@ -338,7 +338,7 @@ export default function MeetRoomPage() {
 	const gridCount = 1 + remoteTiles.length + screenTiles.length;
 
 	return (
-		<div className="flex h-dvh flex-col bg-[#131314] text-white lg:pr-12">
+		<div className="flex h-dvh flex-col bg-[#131314] text-white lg:pr-(--ep-right-rail-width) transition-[padding-right] duration-200 motion-reduce:transition-none">
 			<header className="flex h-14 shrink-0 items-center justify-between gap-2 border-b border-white/10 px-4">
 				<div className="flex min-w-0 items-center gap-2.5">
 					<Link href="/meet" className="shrink-0">

@@ -21,7 +21,7 @@ import type { DriveItemDto } from "@mailflare/plugin-sdk/host/lib/drive/types";
 import { DRIVE_FOLDERS_EVENT, DRIVE_NEW_FOLDER_EVENT, DRIVE_REFRESH_EVENT, DRIVE_STORAGE_EVENT, DRIVE_UPLOAD_EVENT } from "../drive-events";
 import { DrivePreviewBody } from "../drive-preview";
 import { DriveShareDialog } from "../drive-share-dialog";
-import { driveEditorTarget, driveFileUrl, driveIconFor, emailUrl, formatDriveDate, formatDriveDateTime, sortDriveItems } from "../drive-utils";
+import { downloadDriveExport, driveDisplayName, driveEditorTarget, driveExportExtension, driveFileUrl, driveIconFor, driveTypeLabelKey, emailUrl, formatDriveDate, formatDriveDateTime, sortDriveItems } from "../drive-utils";
 import { useVisibleApps } from "@mailflare/plugin-sdk/host/plugins/use-visible-apps";
 import type { DriveSortKey } from "../drive-utils";
 import { DriveBulkActions, showUndoToast } from "../drive-bulk-actions";
@@ -44,6 +44,21 @@ import { Skeleton } from "@mailflare/plugin-sdk/host/components/ui/skeleton";
 import { canDropDrive, driveDropHandlers, endDriveDrag, isDriveDraggable, startDriveDrag } from "../drive-drag";
 
 const menuItemClass = "flex cursor-pointer items-center gap-3 rounded-lg px-3 py-2 text-sm text-neutral-700 outline-none data-[highlighted]:bg-neutral-100";
+
+// View mode and sorting are preferences (localStorage, like the column widths);
+// the Modified/People filters only survive navigation within the tab session
+// (sessionStorage), so a fresh visit never starts with files silently hidden.
+type DriveViewPrefs = { viewMode: "list" | "grid"; sortKey: DriveSortKey; ascending: boolean };
+type DriveFilterPrefs = { modified: "any" | "today" | "week" | "month"; owner: "any" | "me" | "others" };
+function readDrivePrefs<T>(storage: "local" | "session", key: string): Partial<T> {
+	try {
+		const raw = (storage === "local" ? localStorage : sessionStorage).getItem(key);
+		return raw ? (JSON.parse(raw) as Partial<T>) : {};
+	} catch { return {}; }
+}
+function writeDrivePrefs(storage: "local" | "session", key: string, value: unknown) {
+	try { (storage === "local" ? localStorage : sessionStorage).setItem(key, JSON.stringify(value)); } catch { /* storage unavailable */ }
+}
 // The header slot is a node in the layout; it never changes once mounted, so there is nothing to subscribe to.
 const subscribeToHeaderSlot = () => () => { };
 const getHeaderSlot = () => document.getElementById("drive-header-slot");
@@ -64,18 +79,29 @@ export default function DrivePage() {
 	const [failedKey, setFailedKey] = useState<string | null>(null);
 	const [uploads, setUploads] = useState<DriveUploadEntry[]>([]);
 	const uploadSeq = useRef(0);
-	const [sortKey, setSortKey] = useState<DriveSortKey>("name");
+	const [sortKey, setSortKey] = useState<DriveSortKey>(() => {
+		const saved = readDrivePrefs<DriveViewPrefs>("local", "mailflare-drive-view").sortKey;
+		return saved === "owner" || saved === "updatedAt" || saved === "size" ? saved : "name";
+	});
 	const columns = useDriveColumns();
-	const [ascending, setAscending] = useState(true);
+	const [ascending, setAscending] = useState(() => readDrivePrefs<DriveViewPrefs>("local", "mailflare-drive-view").ascending !== false);
 	const [dragging, setDragging] = useState(false);
 	const [search, setSearch] = useState(query);
 	const headerTarget = useSyncExternalStore(subscribeToHeaderSlot, getHeaderSlot, getServerHeaderSlot);
 	const [preview, setPreview] = useState<DriveItemDto | null>(null);
 	const [sharing, setSharing] = useState<DriveItemDto | null>(null);
 	const [naming, setNaming] = useState<{ mode: "create" | "rename"; item?: DriveItemDto; value: string } | null>(null);
-	const [viewMode, setViewMode] = useState<"list" | "grid">("list");
-	const [modifiedFilter, setModifiedFilter] = useState<"any" | "today" | "week" | "month">("any");
-	const [ownerFilter, setOwnerFilter] = useState<"any" | "me" | "others">("any");
+	const [viewMode, setViewMode] = useState<"list" | "grid">(() => (readDrivePrefs<DriveViewPrefs>("local", "mailflare-drive-view").viewMode === "grid" ? "grid" : "list"));
+	const [modifiedFilter, setModifiedFilter] = useState<"any" | "today" | "week" | "month">(() => {
+		const saved = readDrivePrefs<DriveFilterPrefs>("session", "mailflare-drive-filters").modified;
+		return saved === "today" || saved === "week" || saved === "month" ? saved : "any";
+	});
+	const [ownerFilter, setOwnerFilter] = useState<"any" | "me" | "others">(() => {
+		const saved = readDrivePrefs<DriveFilterPrefs>("session", "mailflare-drive-filters").owner;
+		return saved === "me" || saved === "others" ? saved : "any";
+	});
+	useEffect(() => { writeDrivePrefs("local", "mailflare-drive-view", { viewMode, sortKey, ascending }); }, [viewMode, sortKey, ascending]);
+	useEffect(() => { writeDrivePrefs("session", "mailflare-drive-filters", { modified: modifiedFilter, owner: ownerFilter }); }, [modifiedFilter, ownerFilter]);
 	const [starredIds, setStarredIds] = useState<Set<string>>(new Set());
 	const [inspecting, setInspecting] = useState<DriveItemDto | null>(null);
 	const [dropCrumb, setDropCrumb] = useState<string | null>(null);
@@ -196,6 +222,8 @@ export default function DrivePage() {
 		setSelectedIds((current) => { const present = new Set(items.map((item) => item.id)); const next = new Set([...current].filter((id) => present.has(id))); return next.size === current.size ? current : next; });
 	}
 
+	// Stable identity: the panel auto-close timer keys off it.
+	const closeUploadPanel = useCallback(() => setUploads((list) => list.filter((entry) => entry.status === "queued" || entry.status === "uploading")), []);
 	const patchUpload = useCallback((id: string, patch: Partial<DriveUploadEntry>) => setUploads((list) => list.map((entry) => (entry.id === id ? { ...entry, ...patch } : entry))), []);
 
 	const upload = useCallback(async (files: File[]) => {
@@ -399,7 +427,8 @@ export default function DrivePage() {
 	const attachmentsView = view === "attachments" && !folder;
 	const title = view === "storage" ? t("drive.storage") : view === "attachments" ? t("drive.attachments") : view === "trash" ? t("drive.trash") : view === "shared" ? t("drive.sharedWithMe") : query ? t("drive.search") : t("drive.myDrive");
 	const rootHref = view === "shared" ? "/drive?view=shared" : "/drive";
-	const emptyText = view === "attachments" ? t("drive.emptyAttachments") : view === "trash" ? t("drive.emptyTrash") : view === "shared" ? t("drive.emptyShared") : query ? t("drive.emptySearch") : t("drive.empty");
+	const filtersActive = types.length > 0 || modifiedFilter !== "any" || ownerFilter !== "any";
+	const emptyText = filtersActive && items.length > 0 ? t("drive.emptyFiltered") : view === "attachments" ? t("drive.emptyAttachments") : view === "trash" ? t("drive.emptyTrash") : view === "shared" ? t("drive.emptyShared") : query ? t("drive.emptySearch") : t("drive.empty");
 
 	function toggleSort(key: DriveSortKey) {
 		if (key === sortKey) setAscending((value) => !value);
@@ -420,17 +449,18 @@ export default function DrivePage() {
 				headerTarget,
 			)}
 			<input ref={fileInput} type="file" multiple hidden onChange={(event) => { void upload([...(event.target.files ?? [])]); event.target.value = ""; }} />
-			<div className="flex min-h-0 flex-1 flex-col rounded-t-3xl bg-white">
-				<div className="flex min-h-[4.25rem] shrink-0 items-center justify-between gap-3 border-b border-neutral-200 px-5 py-3">
+			<div className="flex min-h-0 flex-1">
+			<div className="flex min-h-0 min-w-0 flex-1 flex-col rounded-t-3xl bg-white">
+				<div className="flex min-h-[4.25rem] shrink-0 items-center justify-between gap-3 border-b border-neutral-200 px-5 py-3 max-lg:flex-col max-lg:items-stretch max-lg:gap-2 max-md:px-4">
 					<div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-3 gap-y-1">
 						<nav aria-label={title} className="flex min-w-0 flex-wrap items-center gap-1 text-xl text-neutral-800 max-md:text-lg">
-							{loading && folder ? <Skeleton className="h-7 w-48" /> : path.length === 0 ? <h1 className="font-normal">{title}</h1> : (
+							{loading && folder ? <Skeleton className="h-7 w-48" /> : path.length === 0 ? <h1 className="whitespace-nowrap font-normal">{title}</h1> : (
 								<>
-									<button type="button" onClick={() => router.push(rootHref)} {...(role === "owner" ? driveDropHandlers({ kind: "folder", id: null }, () => canDropDrive({ kind: "folder", id: null }), t, (over) => setDropCrumb(over ? "root" : null)) : {})} className={clsx("rounded-full px-2 py-1 hover:bg-neutral-100 dark:hover:bg-neutral-800", dropCrumb === "root" && "bg-blue-100 ring-2 ring-inset ring-blue-500 dark:bg-blue-900")}>{view === "shared" || role !== "owner" ? t("drive.sharedWithMe") : t("drive.myDrive")}</button>
+									<button type="button" onClick={() => router.push(rootHref)} {...(role === "owner" ? driveDropHandlers({ kind: "folder", id: null }, () => canDropDrive({ kind: "folder", id: null }), t, (over) => setDropCrumb(over ? "root" : null)) : {})} className={clsx("rounded-full px-2 py-1 hover:bg-neutral-100", dropCrumb === "root" && "bg-blue-100 ring-2 ring-inset ring-blue-500")}>{view === "shared" || role !== "owner" ? t("drive.sharedWithMe") : t("drive.myDrive")}</button>
 									{path.map((crumb, index) => (
 										<span key={crumb.id} className="flex items-center gap-1">
 											<ChevronRight size={18} className="text-neutral-500" />
-											{index === path.length - 1 ? <h1 className="px-2 py-1 font-normal">{crumb.name}</h1> : <button type="button" onClick={() => router.push(`/drive?folder=${encodeURIComponent(crumb.id)}${view === "shared" ? "&view=shared" : ""}`)} {...(role === "owner" ? driveDropHandlers({ kind: "folder", id: crumb.id }, () => canDropDrive({ kind: "folder", id: crumb.id }), t, (over) => setDropCrumb(over ? crumb.id : null)) : {})} className={clsx("rounded-full px-2 py-1 hover:bg-neutral-100 dark:hover:bg-neutral-800", dropCrumb === crumb.id && "bg-blue-100 ring-2 ring-inset ring-blue-500 dark:bg-blue-900")}>{crumb.name}</button>}
+											{index === path.length - 1 ? <h1 className="max-w-[40vw] truncate px-2 py-1 font-normal">{crumb.name}</h1> : <button type="button" onClick={() => router.push(`/drive?folder=${encodeURIComponent(crumb.id)}${view === "shared" ? "&view=shared" : ""}`)} {...(role === "owner" ? driveDropHandlers({ kind: "folder", id: crumb.id }, () => canDropDrive({ kind: "folder", id: crumb.id }), t, (over) => setDropCrumb(over ? crumb.id : null)) : {})} className={clsx("rounded-full px-2 py-1 hover:bg-neutral-100", dropCrumb === crumb.id && "bg-blue-100 ring-2 ring-inset ring-blue-500")}>{crumb.name}</button>}
 										</span>
 									))}
 								</>
@@ -443,20 +473,22 @@ export default function DrivePage() {
 							</span>
 						)}
 					</div>
-					<div className="flex flex-wrap items-center gap-2">
-						{selectedItems.length > 0 && <DriveBulkActions selected={selectedItems} trashView={view === "trash"} starredIds={starredIds} onBulkStar={bulkStar} onDone={() => { setSelectedIds(new Set()); void refresh(); }} />}
-						<DriveTypeFilter value={types} onChange={setTypes} />
-						{view !== "storage" && !loading && <span className="text-xs text-neutral-500 dark:text-neutral-400">{t("drive.itemCount", { count: sorted.length })}</span>}
-						{(types.length > 0 || modifiedFilter !== "any" || ownerFilter !== "any") && (
-							<button type="button" onClick={() => { setTypes([]); setModifiedFilter("any"); setOwnerFilter("any"); }} className="h-8 rounded-full px-3 text-xs font-medium text-blue-700 hover:bg-blue-50 dark:text-blue-300 dark:hover:bg-blue-950">
+					{/* All dropdowns here render in portals, so the sideways scroll on phones cannot clip them. */}
+					<div className="flex flex-wrap items-center gap-2 max-lg:flex-nowrap max-lg:overflow-x-auto max-lg:pb-1 max-lg:[&>*]:shrink-0">
+						{selectedItems.length > 0 && view !== "storage" && <DriveBulkActions selected={selectedItems} trashView={view === "trash"} starredIds={starredIds} onBulkStar={bulkStar} onDone={() => { setSelectedIds(new Set()); void refresh(); }} />}
+						{view !== "storage" && <DriveTypeFilter value={types} onChange={setTypes} />}
+						{view !== "storage" && !loading && <span className="text-xs text-neutral-500">{t("drive.itemCount", { count: sorted.length })}</span>}
+						{filtersActive && view !== "storage" && (
+							<button type="button" onClick={() => { setTypes([]); setModifiedFilter("any"); setOwnerFilter("any"); }} className="h-8 rounded-full px-3 text-xs font-medium text-blue-700 hover:bg-blue-50">
 								{t("drive.clearAllFilters")}
 							</button>
 						)}
+						{view !== "storage" && (<>
 						<Select
 							aria-label={t("drive.filterModified")}
 							value={modifiedFilter}
 							onChange={(e) => setModifiedFilter(e.target.value as "any" | "today" | "week" | "month")}
-							containerClassName="h-8 rounded-full bg-white hover:bg-neutral-50 dark:border-neutral-700 dark:bg-neutral-900 dark:hover:bg-neutral-800" className="h-full px-1 text-xs font-medium text-neutral-700 dark:text-neutral-200"
+							containerClassName="h-8 rounded-full bg-white hover:bg-neutral-50" className="h-full px-1 text-xs font-medium text-neutral-700"
 						>
 							<option value="any">{t("drive.filterModified")}</option>
 							<option value="today">{t("drive.filterToday")}</option>
@@ -467,12 +499,30 @@ export default function DrivePage() {
 							aria-label={t("drive.filterPeople")}
 							value={ownerFilter}
 							onChange={(e) => setOwnerFilter(e.target.value as "any" | "me" | "others")}
-							containerClassName="h-8 rounded-full bg-white hover:bg-neutral-50 dark:border-neutral-700 dark:bg-neutral-900 dark:hover:bg-neutral-800" className="h-full px-1 text-xs font-medium text-neutral-700 dark:text-neutral-200"
+							containerClassName="h-8 rounded-full bg-white hover:bg-neutral-50" className="h-full px-1 text-xs font-medium text-neutral-700"
 						>
 							<option value="any">{t("drive.filterPeople")}</option>
 							<option value="me">{t("drive.filterOwnedByMe")}</option>
 							<option value="others">{t("drive.filterSharedByOthers")}</option>
 						</Select>
+						{viewMode === "grid" && view !== "storage" && (
+							<span className="inline-flex items-center gap-1">
+								<Select
+									aria-label={t("drive.sortBy")}
+									value={sortKey}
+									onChange={(e) => setSortKey(e.target.value as DriveSortKey)}
+									containerClassName="h-8 rounded-full bg-white hover:bg-neutral-50" className="h-full px-1 text-xs font-medium text-neutral-700"
+								>
+									<option value="name">{t("drive.name")}</option>
+									<option value="owner">{attachmentsView ? t("drive.from") : t("drive.owner")}</option>
+									<option value="updatedAt">{t("drive.modified")}</option>
+									<option value="size">{t("drive.fileSize")}</option>
+								</Select>
+								<button type="button" onClick={() => setAscending((value) => !value)} aria-label={t("drive.sortDirection")} title={t("drive.sortDirection")} aria-pressed={!ascending} className="flex h-8 w-8 items-center justify-center rounded-full border border-neutral-200 bg-white text-neutral-700 hover:bg-neutral-100">
+									<SortIcon size={14} />
+								</button>
+							</span>
+						)}
 						<div className="inline-flex items-center overflow-hidden rounded-full border border-neutral-200 bg-white text-xs font-medium">
 							<button
 								type="button"
@@ -501,17 +551,18 @@ export default function DrivePage() {
 								else if (selectedItems[0]) setInspecting(selectedItems[0]);
 								else toast(t("drive.selectForDetails"));
 							}}
-							className={clsx("flex h-8 w-8 items-center justify-center rounded-full border text-neutral-700 hover:bg-neutral-100 dark:text-neutral-200 dark:hover:bg-neutral-800", inspecting ? "border-blue-300 bg-blue-50 dark:border-blue-700 dark:bg-blue-950" : "border-neutral-200 bg-white dark:border-neutral-700 dark:bg-neutral-900")}
+							className={clsx("flex h-8 w-8 items-center justify-center rounded-full border text-neutral-700 hover:bg-neutral-100", inspecting ? "border-blue-300 bg-blue-50" : "border-neutral-200 bg-white")}
 						>
 							<Info size={16} />
 						</button>
+						</>)}
 					</div>
 				</div>
 				{view === "my" && !folder && !query && <DrivePendingUploads onChanged={() => void refresh()} />}
 				{view === "trash" && !folder && (
-					<div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-neutral-200 bg-neutral-50 px-5 py-2 dark:border-neutral-800 dark:bg-neutral-900">
-						<p className="text-xs text-neutral-600 dark:text-neutral-300">{t("drive.trashNotice", { days: 30 })}</p>
-						<Button type="button" variant="outline" size="sm" disabled={sorted.length === 0} onClick={() => void emptyTrash()} className="text-red-600 hover:text-red-700 dark:text-red-400">
+					<div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-neutral-200 bg-neutral-50 px-5 py-2">
+						<p className="text-xs text-neutral-600">{t("drive.trashNotice", { days: 30 })}</p>
+						<Button type="button" variant="outline" size="sm" disabled={sorted.length === 0} onClick={() => void emptyTrash()} className="text-red-600 hover:text-red-700">
 							<Trash2 size={14} />{t("drive.emptyTrashAction")}
 						</Button>
 					</div>
@@ -519,29 +570,38 @@ export default function DrivePage() {
 				{view === "storage" ? (
 					<div className="min-h-0 flex-1 overflow-y-auto overscroll-contain"><DriveStorageView onOpen={(item) => void open(item)} /></div>
 				) : (<>
-				{viewMode === "list" && (
-				<div style={gridStyle} className="grid shrink-0 grid-cols-[2rem_minmax(0,1fr)_2.5rem] items-center gap-x-4 border-b border-neutral-200 px-5 py-2 text-sm md:grid-cols-[var(--drive-columns)]">
+				{viewMode === "list" && (loading || sorted.length > 0) && (
+				<div style={gridStyle} className="grid shrink-0 grid-cols-[2rem_minmax(0,1fr)_2.5rem] items-center gap-x-4 border-b border-neutral-200 px-5 py-2 text-sm md:grid-cols-[2rem_minmax(0,1fr)_9rem_2.5rem] lg:grid-cols-[var(--drive-columns)]">
 					<Checkbox ref={selectAllRef} checked={allSelected} onChange={() => setSelectedIds(allSelected ? new Set() : new Set(selectable.map((item) => item.id)))} disabled={selectable.length === 0} aria-label={t("drive.selectAll")} className="ml-1" />
 					<span className="min-w-0 pl-7">{headerButton("name", t("drive.name"))}</span>
-					<span className="relative hidden min-w-0 md:block">{headerButton("owner", attachmentsView ? t("drive.from") : t("drive.owner"))}<ColumnResizeHandle column="owner" width={columns.widths.owner} onResize={columns.resize} label={t("drive.owner")} /></span>
+					<span className="relative hidden min-w-0 lg:block">{headerButton("owner", attachmentsView ? t("drive.from") : t("drive.owner"))}<ColumnResizeHandle column="owner" width={columns.widths.owner} onResize={columns.resize} label={t("drive.owner")} /></span>
 					<span className="relative hidden min-w-0 md:block">{headerButton("updatedAt", t("drive.modified"))}<ColumnResizeHandle column="updatedAt" width={columns.widths.updatedAt} onResize={columns.resize} label={t("drive.modified")} /></span>
-					<span className="relative hidden min-w-0 md:block">{headerButton("size", t("drive.fileSize"))}<ColumnResizeHandle column="size" width={columns.widths.size} onResize={columns.resize} label={t("drive.fileSize")} /></span>
+					<span className="relative hidden min-w-0 lg:block">{headerButton("size", t("drive.fileSize"))}<ColumnResizeHandle column="size" width={columns.widths.size} onResize={columns.resize} label={t("drive.fileSize")} /></span>
 					<span />
 				</div>
 				)}
-				<div role={!failed && !loading && sorted.length > 0 ? "list" : undefined} aria-label={!failed && !loading && sorted.length > 0 ? t("drive.title") : undefined} className={viewMode === "grid" ? "min-h-0 flex-1 overflow-y-auto overscroll-contain p-4" : "min-h-0 flex-1 overflow-y-auto overscroll-contain px-2 space-y-px pt-px"}>
+				<div role={!failed && !loading && sorted.length > 0 ? "list" : undefined} aria-label={!failed && !loading && sorted.length > 0 ? t("drive.title") : undefined} className={viewMode === "grid" ? "min-h-0 flex-1 overflow-y-auto overscroll-contain p-4 max-md:pb-24" : "min-h-0 flex-1 overflow-y-auto overscroll-contain px-2 space-y-px pt-px max-md:pb-24"}>
 					{failed ? <p className="p-8 text-center text-sm text-neutral-500">{t("drive.loadFailed")}</p>
 						: loading ? Array.from({ length: 8 }, (_, index) => (
-							<div key={index} aria-hidden="true" style={gridStyle} className="grid grid-cols-[2rem_minmax(0,1fr)_2.5rem] items-center gap-x-4 px-3 py-3.5 md:grid-cols-[var(--drive-columns)]">
+							<div key={index} aria-hidden="true" style={gridStyle} className="grid grid-cols-[2rem_minmax(0,1fr)_2.5rem] items-center gap-x-4 px-3 py-3.5 md:grid-cols-[2rem_minmax(0,1fr)_9rem_2.5rem] lg:grid-cols-[var(--drive-columns)]">
 								<Skeleton className="ml-1 h-4 w-4" />
 								<span className="flex items-center gap-3"><Skeleton className="h-4 w-4 shrink-0" /><Skeleton className="h-4" style={{ width: `${45 + ((index * 17) % 40)}%` }} /></span>
-								<Skeleton className="hidden h-6 w-6 rounded-full md:block" />
+								<Skeleton className="hidden h-6 w-6 rounded-full lg:block" />
 								<Skeleton className="hidden h-4 w-24 md:block" />
-								<Skeleton className="hidden h-4 w-14 md:block" />
+								<Skeleton className="hidden h-4 w-14 lg:block" />
 								<span />
 							</div>
 						))
-							: sorted.length === 0 ? <p className="p-12 text-center text-sm text-neutral-500">{emptyText}</p>
+							: sorted.length === 0 ? (
+								<div className="p-12 text-center">
+									<p className="text-sm text-neutral-500">{emptyText}</p>
+									{filtersActive && items.length > 0 && (
+										<button type="button" onClick={() => { setTypes([]); setModifiedFilter("any"); setOwnerFilter("any"); }} className="mt-3 h-8 rounded-full px-3 text-xs font-medium text-blue-700 hover:bg-blue-50">
+											{t("drive.clearAllFilters")}
+										</button>
+									)}
+								</div>
+							)
 								: viewMode === "grid" ? (
 									<div className="grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-4 xl:grid-cols-5">
 										{sorted.map((item) => {
@@ -564,8 +624,9 @@ export default function DrivePage() {
 														</div>
 													</div>
 													<div className="mt-4">
-														<p className="truncate text-sm font-medium text-neutral-900">{item.name}</p>
-														<p className="mt-0.5 text-[11px] text-neutral-500">
+														<p className="truncate text-sm font-medium text-neutral-900" title={item.name}>{driveDisplayName(item)}</p>
+														<p className="mt-0.5 truncate text-[11px] text-neutral-500">
+															{driveTypeLabelKey(item) ? `${t(driveTypeLabelKey(item)!)} · ` : ""}
 															<span title={formatDriveDateTime(locale, item.updatedAt)}>{formatDriveDate(locale, item.updatedAt)}</span> {item.kind === "file" ? `· ${formatDriveSize(item.size)}` : ""}
 														</p>
 													</div>
@@ -581,38 +642,39 @@ export default function DrivePage() {
 										? driveDropHandlers({ kind: "folder", id: item.id }, () => canDropDrive({ kind: "folder", id: item.id }), t, (over) => setDropFolder((current) => (over ? item.id : current === item.id ? null : current)))
 										: {};
 									return (
-										<div key={item.id} role="listitem" style={gridStyle} draggable={isDriveDraggable(item)} onDragStart={(event) => onItemDragStart(event, item)} onDragEnd={onItemDragEnd} {...dropTarget} className={clsx("group grid grid-cols-[2rem_minmax(0,1fr)_2.5rem] items-center gap-x-4 rounded-lg px-3 text-sm md:grid-cols-[var(--drive-columns)]", dropFolder === item.id ? "bg-blue-100 ring-2 ring-inset ring-blue-500" : selectedIds.has(item.id) ? "bg-blue-50" : "hover:bg-neutral-50", movingIds.has(item.id) && "opacity-50")}>
+										<div key={item.id} role="listitem" style={gridStyle} draggable={isDriveDraggable(item)} onDragStart={(event) => onItemDragStart(event, item)} onDragEnd={onItemDragEnd} {...dropTarget} className={clsx("group grid grid-cols-[2rem_minmax(0,1fr)_2.5rem] items-center gap-x-4 rounded-lg px-3 text-sm md:grid-cols-[2rem_minmax(0,1fr)_9rem_2.5rem] lg:grid-cols-[var(--drive-columns)]", dropFolder === item.id ? "bg-blue-100 ring-2 ring-inset ring-blue-500" : selectedIds.has(item.id) ? "bg-blue-50" : "hover:bg-neutral-50", movingIds.has(item.id) && "opacity-50")}>
 											<Checkbox checked={selectedIds.has(item.id)} onChange={() => toggleItem(item.id)} disabled={!selectableIds.has(item.id)} aria-label={t("drive.selectItem", { name: item.name })} className={clsx("ml-1", !selectableIds.has(item.id) && "invisible")} />
 											<span className="flex min-w-0 items-center gap-1">
 												<button type="button" onClick={() => open(item)} aria-disabled={item.trashedAt ? true : undefined} className="flex min-w-0 flex-1 items-center gap-3 py-3 text-left aria-disabled:cursor-default">
 													<Icon size={16} className={clsx("shrink-0", className)} fill="currentColor" stroke="transparent" />
-													<span className="truncate text-neutral-900 dark:text-neutral-50">{item.name}</span>
+													<span className="truncate text-neutral-900" title={item.name}>{driveDisplayName(item)}</span>
+													{driveTypeLabelKey(item) && <span className="hidden shrink-0 text-xs text-neutral-500 lg:inline">{t(driveTypeLabelKey(item)!)}</span>}
 													{starredIds.has(item.id) && <Star size={12} className="shrink-0 fill-amber-400 text-amber-500" aria-label={t("drive.starredAdded")} />}
 													{item.shared && item.role === "owner" && <Share2 size={12} className="shrink-0 text-neutral-500" aria-label={t("drive.share")} />}
 												</button>
 												{!item.trashedAt && (
 													<span className="hidden shrink-0 items-center gap-0.5 group-hover:flex group-focus-within:flex [@media(hover:none)]:hidden">
 														{!item.source && (
-															<button type="button" onClick={() => void toggleStar(item)} aria-label={starredIds.has(item.id) ? t("drive.removeStar") : t("drive.addStar")} title={starredIds.has(item.id) ? t("drive.removeStar") : t("drive.addStar")} className="flex h-8 w-8 items-center justify-center rounded-full text-neutral-600 hover:bg-neutral-200 dark:text-neutral-300 dark:hover:bg-neutral-700">
+															<button type="button" onClick={() => void toggleStar(item)} aria-label={starredIds.has(item.id) ? t("drive.removeStar") : t("drive.addStar")} title={starredIds.has(item.id) ? t("drive.removeStar") : t("drive.addStar")} className="flex h-8 w-8 items-center justify-center rounded-full text-neutral-600 hover:bg-neutral-200">
 																<Star size={15} className={starredIds.has(item.id) ? "fill-amber-400 text-amber-500" : ""} />
 															</button>
 														)}
 														{item.role === "owner" && (
-															<button type="button" onClick={() => setSharing(item)} aria-label={t("drive.share")} title={t("drive.share")} className="flex h-8 w-8 items-center justify-center rounded-full text-neutral-600 hover:bg-neutral-200 dark:text-neutral-300 dark:hover:bg-neutral-700">
+															<button type="button" onClick={() => setSharing(item)} aria-label={t("drive.share")} title={t("drive.share")} className="flex h-8 w-8 items-center justify-center rounded-full text-neutral-600 hover:bg-neutral-200">
 																<Share2 size={15} />
 															</button>
 														)}
 														{!item.source && (
-															<button type="button" onClick={() => setInspecting(item)} aria-label={t("drive.viewDetails")} title={t("drive.viewDetails")} className="flex h-8 w-8 items-center justify-center rounded-full text-neutral-600 hover:bg-neutral-200 dark:text-neutral-300 dark:hover:bg-neutral-700">
+															<button type="button" onClick={() => setInspecting(item)} aria-label={t("drive.viewDetails")} title={t("drive.viewDetails")} className="flex h-8 w-8 items-center justify-center rounded-full text-neutral-600 hover:bg-neutral-200">
 																<Info size={15} />
 															</button>
 														)}
 													</span>
 												)}
 											</span>
-											<span className="hidden md:block"><DriveOwnerAvatar item={item} /></span>
+											<span className="hidden lg:block"><DriveOwnerAvatar item={item} /></span>
 											<span className="hidden text-neutral-600 md:block" title={formatDriveDateTime(locale, item.updatedAt)}>{formatDriveDate(locale, item.updatedAt)}</span>
-											<span className="hidden text-neutral-600 md:block">{item.kind === "file" ? formatDriveSize(item.size) : "—"}</span>
+											<span className="hidden text-neutral-600 lg:block">{item.kind === "file" ? formatDriveSize(item.size) : "—"}</span>
 											<DropdownMenu.Root modal={false}>
 												<DropdownMenu.Trigger asChild>
 													<button type="button" aria-label={t("drive.actions")} className="flex h-9 w-9 items-center justify-center rounded-full text-neutral-600 hover:bg-neutral-200"><MoreVertical size={16} /></button>
@@ -620,7 +682,8 @@ export default function DrivePage() {
 												<DropdownMenu.Portal>
 													<DropdownMenu.Content align="end" sideOffset={4} className="z-[200] min-w-52 rounded-xl border border-neutral-200 bg-white p-1.5 shadow-xl">
 														{!item.trashedAt && <DropdownMenu.Item className={menuItemClass} onSelect={() => open(item)}>{t("drive.open")}</DropdownMenu.Item>}
-														{item.kind === "file" && !(item.source && item.trashedAt) && <DropdownMenu.Item asChild className={menuItemClass}><a href={driveFileUrl(item, true)} onClick={(event) => void downloadAttachment(event, item)}><Download size={16} />{t("drive.download")}</a></DropdownMenu.Item>}
+														{item.kind === "file" && !(item.source && item.trashedAt) && <DropdownMenu.Item asChild className={menuItemClass}><a href={driveFileUrl(item, true)} onClick={(event) => void downloadAttachment(event, item)}><Download size={16} />{driveExportExtension(item) ? t("drive.downloadOriginal") : t("drive.download")}</a></DropdownMenu.Item>}
+														{driveExportExtension(item) && !item.trashedAt && <DropdownMenu.Item className={menuItemClass} onSelect={() => void downloadDriveExport(item).catch(() => toast.error(t("drive.exportFailed")))}><Download size={16} />{t("drive.exportAs", { format: driveExportExtension(item)! })}</DropdownMenu.Item>}
 														{item.source && !item.trashedAt && <DropdownMenu.Item asChild className={menuItemClass}><a href={emailUrl(item.source)} target="_blank" rel="noopener noreferrer"><Mail size={16} />{t("drive.openEmail")}<span className="sr-only"> ({t("common.opensInNewTab")})</span></a></DropdownMenu.Item>}
 														{!item.trashedAt && !item.source && <DropdownMenu.Item className={menuItemClass} onSelect={() => void toggleStar(item)}><Star size={16} className={starredIds.has(item.id) ? "fill-amber-400 text-amber-500" : ""} />{starredIds.has(item.id) ? t("drive.removeStar") : t("drive.addStar")}</DropdownMenu.Item>}
 														{!item.trashedAt && !item.source && <DropdownMenu.Item className={menuItemClass} onSelect={() => window.setTimeout(() => setInspecting(item), 0)}><Info size={16} />{t("drive.details")}</DropdownMenu.Item>}
@@ -638,6 +701,14 @@ export default function DrivePage() {
 								})}
 				</div>
 				</>)}
+			</div>
+			<DriveDetailsDrawer
+				item={inspecting}
+				location={path.length ? path.map((crumb) => crumb.name).join(" / ") : title}
+				onClose={() => setInspecting(null)}
+				onShare={(item) => setSharing(item)}
+				onChanged={() => void refresh()}
+			/>
 			</div>
 			{dragging && <div className="pointer-events-none absolute inset-2 z-20 flex items-center justify-center rounded-2xl border-2 border-dashed border-blue-500 bg-blue-50/80 text-blue-700"><UploadCloud size={28} /><span className="ml-3 text-base font-medium">{t("drive.fileUpload")}</span></div>}
 
@@ -697,17 +768,9 @@ export default function DrivePage() {
 				</div>
 			)}
 
-			<DriveUploadPanel uploads={uploads} onClose={() => setUploads((list) => list.filter((entry) => entry.status === "queued" || entry.status === "uploading"))} />
+			<DriveUploadPanel uploads={uploads} onClose={closeUploadPanel} />
 
 			<DriveShareDialog item={sharing} onClose={() => setSharing(null)} onChanged={() => void refresh()} />
-
-			<DriveDetailsDrawer
-				item={inspecting}
-				location={path.length ? path.map((crumb) => crumb.name).join(" / ") : title}
-				onClose={() => setInspecting(null)}
-				onShare={(item) => setSharing(item)}
-				onChanged={() => void refresh()}
-			/>
 		</div>
 	);
 }

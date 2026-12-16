@@ -11,7 +11,7 @@ const fixture = await loadFixture({
 	mocks: {
 		"next/link": "export default function Link({href,children,...p}){return globalThis.davPanelH('a',{href,...p},children)}",
 		"@/components/language-provider": "export function useLanguage(){return {t:(key,vars)=>key+(vars?JSON.stringify(vars):'')}}",
-		"@/components/icons": "export const Copy=()=>null; export const ChevronDown=()=>null;",
+		"@/components/icons": "export const Copy=()=>null; export const ChevronDown=()=>null; export const HelpCircle=()=>null;",
 		"@/design-system": "export function Button({children,...p}){return globalThis.davPanelH('button',p,children)}",
 	},
 });

@@ -36,7 +36,15 @@ if (typeof window !== "undefined") window.addEventListener(AUTH_SESSION_CHANGED_
  * what it showed before rather than hiding things on a failed request.
  */
 export function useVisibleApps(accountKey?: string | null): MenuApp[] | null {
-	const [apps, setApps] = useState<MenuApp[] | null>(null);
+	return useVisibleAppsState(accountKey).apps;
+}
+
+/**
+ * As useVisibleApps, but tells "still loading" apart from "could not be read", so a gate can
+ * wait for the answer instead of flashing a disabled module's screen and then replacing it.
+ */
+export function useVisibleAppsState(accountKey?: string | null): { apps: MenuApp[] | null; failed: boolean } {
+	const [state, setState] = useState<{ apps: MenuApp[] | null; failed: boolean }>({ apps: null, failed: false });
 	useEffect(() => {
 		let active = true;
 		// A different account may see different apps. Only a change of account forgets the answer, so the screens
@@ -47,12 +55,14 @@ export function useVisibleApps(accountKey?: string | null): MenuApp[] | null {
 		}
 		loadApps()
 			.then((list) => {
-				if (active) setApps(list);
+				if (active) setState({ apps: list, failed: false });
 			})
-			.catch(() => undefined);
+			.catch(() => {
+				if (active) setState({ apps: null, failed: true });
+			});
 		return () => {
 			active = false;
 		};
 	}, [accountKey]);
-	return apps;
+	return state;
 }

@@ -9,6 +9,7 @@ import type { Branding } from "@/lib/branding/types";
 import { NewMessagePopup } from "@/components/new-message-popup";
 import { PwaServiceWorker } from "@/components/pwa-service-worker";
 import { ThemeSync } from "@/components/theme-sync";
+import { RouteTitle } from "@/components/route-title";
 import { useMessagePolling } from "@/hooks/use-message-polling";
 import { clearMessageClientState } from "@/hooks/utils";
 import { clearMessageDetailCache } from "@/lib/messages/detail-cache";
@@ -54,6 +55,7 @@ export function Providers({ children, initialBranding }: { children: React.React
 		<QueryClientProvider client={client}>
 			<BrandingProvider initialBranding={initialBranding}>
 				<PwaServiceWorker />
+				<RouteTitle />
 				{children}
 				<ThemeSync />
 				<ConfirmDialogHost />

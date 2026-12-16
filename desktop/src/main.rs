@@ -11,8 +11,7 @@ mod updater;
 
 use config::{
     default_drive_letter, default_sync_dir, delete_token, load_config, read_token, save_config,
-    store_token,
-    AccountConfig, DesktopConfig, NotificationPrefs, SyncMode, UpdateCheckInterval,
+    store_token, AccountConfig, DesktopConfig, NotificationPrefs, SyncMode, UpdateCheckInterval,
 };
 use eframe::egui::{self, Color32, Margin, RichText, Rounding, Stroke, Vec2};
 use notifications::{AccountRegistry, DesktopNotificationItem};
@@ -90,10 +89,16 @@ struct OpenWorkspaceDesktopApp {
     /// Token presence per account id, refreshed on demand (keyring reads
     /// are not free and must not run per frame).
     token_present: HashMap<String, bool>,
+    /// Status line of the last theme.css load (Settings -> Vzhled).
+    theme_status: String,
 }
 
 impl OpenWorkspaceDesktopApp {
     fn new(cc: &eframe::CreationContext<'_>) -> Self {
+        // User theme (theme.css) before the first frame; creates the
+        // sample file on first run. Invalid content falls back to the
+        // built-in palette, see theme::load_user_theme.
+        let theme_report = theme::load_user_theme(true);
         theme::apply_workspace_theme(&cc.egui_ctx);
 
         let rt = tokio::runtime::Runtime::new().expect("tokio runtime");
@@ -184,6 +189,7 @@ impl OpenWorkspaceDesktopApp {
             mounted_cache: Arc::new(Mutex::new(HashMap::new())),
             last_tray_tooltip: String::new(),
             token_present: HashMap::new(),
+            theme_status: theme_report.summary(),
         };
         app.spawn_mounted_probe(cc.egui_ctx.clone());
         // Re-assert the autostart registration: the exe may have moved
@@ -206,7 +212,7 @@ impl OpenWorkspaceDesktopApp {
     fn save_cfg(&self) {
         if let Err(e) = save_config(&self.cfg) {
             self.set_banner(
-                theme::RED,
+                theme::palette().danger,
                 "Nastavení se nepodařilo uložit",
                 Some(format!(
                     "Změny platí jen do ukončení aplikace. Podrobnosti: {e}"
@@ -223,7 +229,7 @@ impl OpenWorkspaceDesktopApp {
         if let Err(error) = open::that(target) {
             set_banner_shared(
                 banner,
-                theme::RED,
+                theme::palette().danger,
                 format!("Nepodařilo se {action}"),
                 Some(error.to_string()),
             );
@@ -234,7 +240,7 @@ impl OpenWorkspaceDesktopApp {
         if let Err(error) = std::fs::create_dir_all(path) {
             set_banner_shared(
                 banner,
-                theme::RED,
+                theme::palette().danger,
                 "Složku se nepodařilo otevřít",
                 Some(error.to_string()),
             );
@@ -322,7 +328,7 @@ impl OpenWorkspaceDesktopApp {
     fn open_primary_drive_folder(&self, ctx: &egui::Context) {
         let Some(acc) = self.primary_account() else {
             self.set_banner(
-                theme::AMBER,
+                theme::palette().warning,
                 "Nejdřív připojte účet",
                 Some("Bez účtu není co otevřít. Připojení najdete v Nastavení.".to_string()),
             );
@@ -332,12 +338,16 @@ impl OpenWorkspaceDesktopApp {
             SyncMode::WebDavStream => {
                 let letter = acc.drive_letter_char();
                 if self.is_mounted(letter) {
-                    Self::open_external(&self.banner, &format!("{letter}:\\"), "otevřít disk v Průzkumníku");
+                    Self::open_external(
+                        &self.banner,
+                        &format!("{letter}:\\"),
+                        "otevřít disk v Průzkumníku",
+                    );
                 } else {
                     // Mount in the background: `net use` can block for tens
                     // of seconds and must never freeze the window.
                     self.set_banner(
-                        theme::BLUE,
+                        theme::palette().primary,
                         format!("Připojuji disk {letter}:…"),
                         Some("Může to chvíli trvat.".to_string()),
                     );
@@ -357,7 +367,7 @@ impl OpenWorkspaceDesktopApp {
                 let _ = std::fs::create_dir_all(&acc.local_dir);
                 if open::that(&acc.local_dir).is_err() {
                     self.set_banner(
-                        theme::RED,
+                        theme::palette().danger,
                         "Složku se nepodařilo otevřít",
                         Some(acc.local_dir.clone()),
                     );
@@ -368,7 +378,11 @@ impl OpenWorkspaceDesktopApp {
 
     fn mount_account(&self, acc: AccountConfig, ctx: &egui::Context, open_explorer: bool) {
         let letter = acc.drive_letter_char();
-        self.set_banner(theme::BLUE, format!("Připojuji disk {letter}:…"), None);
+        self.set_banner(
+            theme::palette().primary,
+            format!("Připojuji disk {letter}:…"),
+            None,
+        );
         spawn_mount(
             self.rt.handle(),
             self.http.clone(),
@@ -391,7 +405,7 @@ impl OpenWorkspaceDesktopApp {
             let res = tokio::task::spawn_blocking(move || sync::unmount_webdav_drive(&acc_c)).await;
             match res {
                 Ok(Ok(msg)) => {
-                    set_banner_shared(&banner, theme::AMBER, msg, None);
+                    set_banner_shared(&banner, theme::palette().warning, msg, None);
                     if let Ok(mut map) = statuses.lock() {
                         map.insert(
                             acc.id.clone(),
@@ -403,12 +417,15 @@ impl OpenWorkspaceDesktopApp {
                         );
                     }
                 }
-                Ok(Err(err)) => {
-                    set_banner_shared(&banner, theme::RED, "Odpojení se nezdařilo", Some(err))
-                }
+                Ok(Err(err)) => set_banner_shared(
+                    &banner,
+                    theme::palette().danger,
+                    "Odpojení se nezdařilo",
+                    Some(err),
+                ),
                 Err(_) => set_banner_shared(
                     &banner,
-                    theme::RED,
+                    theme::palette().danger,
                     "Odpojení se nezdařilo",
                     Some("Neočekávaná chyba.".to_string()),
                 ),
@@ -420,7 +437,7 @@ impl OpenWorkspaceDesktopApp {
     fn trigger_sync_all(&self, ctx: &egui::Context) {
         if self.cfg.sync_paused {
             self.set_banner(
-                theme::AMBER,
+                theme::palette().warning,
                 "Synchronizace je pozastavená",
                 Some("Obnovíte ji tlačítkem „Obnovit\" nahoře nebo v nabídce u hodin.".to_string()),
             );
@@ -449,7 +466,7 @@ impl OpenWorkspaceDesktopApp {
                 *f = false;
             }
             self.set_banner(
-                theme::AMBER,
+                theme::palette().warning,
                 "Není připojený žádný účet",
                 Some("Připojte účet v Nastavení.".to_string()),
             );
@@ -504,7 +521,7 @@ impl OpenWorkspaceDesktopApp {
             *busy = true;
         }
         self.set_banner(
-            theme::BLUE,
+            theme::palette().primary,
             "Čekám na přihlášení v prohlížeči…",
             Some(
                 "Dokončete přihlášení (SSO, passkey nebo heslo) v otevřené kartě prohlížeče. \
@@ -529,7 +546,7 @@ impl OpenWorkspaceDesktopApp {
                     if let Err(e) = store_token(&id, &res.token) {
                         set_banner_shared(
                             &banner,
-                            theme::RED,
+                            theme::palette().danger,
                             "Přihlašovací údaje se nepodařilo uložit",
                             Some(format!("Zabezpečené úložiště Windows hlásí: {e}")),
                         );
@@ -564,14 +581,19 @@ impl OpenWorkspaceDesktopApp {
                         }
                         set_banner_shared(
                             &banner,
-                            theme::GREEN,
+                            theme::palette().success,
                             format!("Účet {} je připojený", res.email),
                             None,
                         );
                     }
                 }
                 Err(err) => {
-                    set_banner_shared(&banner, theme::RED, "Přihlášení se nezdařilo", Some(err));
+                    set_banner_shared(
+                        &banner,
+                        theme::palette().danger,
+                        "Přihlášení se nezdařilo",
+                        Some(err),
+                    );
                 }
             }
             if let Ok(mut b) = busy.lock() {
@@ -623,7 +645,12 @@ impl OpenWorkspaceDesktopApp {
                     if let Ok(mut p) = progress.lock() {
                         *p = Some(UpdateProgress::Failed(err.clone()));
                     }
-                    set_banner_shared(&banner, theme::RED, "Aktualizace se nezdařila", Some(err));
+                    set_banner_shared(
+                        &banner,
+                        theme::palette().danger,
+                        "Aktualizace se nezdařila",
+                        Some(err),
+                    );
                     if let Ok(mut b) = busy.lock() {
                         *b = false;
                     }
@@ -697,34 +724,38 @@ impl OpenWorkspaceDesktopApp {
     /// Overall state for the header/sidebar/tray tooltip.
     fn overall_state(&self) -> (Color32, &'static str) {
         if self.cfg.accounts.is_empty() {
-            return (theme::AMBER, "Nepřipojeno");
+            return (theme::palette().warning, "Nepřipojeno");
         }
         if self.cfg.sync_paused {
-            return (theme::AMBER, "Pozastaveno");
+            return (theme::palette().warning, "Pozastaveno");
         }
         if *self
             .sync_in_flight
             .lock()
             .unwrap_or_else(|e| e.into_inner())
         {
-            return (theme::BLUE, "Synchronizuji…");
+            return (theme::palette().primary, "Synchronizuji…");
         }
         let statuses = self.sync_statuses.lock().ok();
         let mut any_ok = false;
         if let Some(map) = statuses.as_ref() {
             for acc in self.cfg.accounts.iter().filter(|a| a.enabled) {
                 match map.get(&acc.id).map(|s| s.health) {
-                    Some(SyncHealth::Error) => return (theme::RED, "Vyžaduje pozornost"),
-                    Some(SyncHealth::Working) => return (theme::BLUE, "Synchronizuji…"),
+                    Some(SyncHealth::Error) => {
+                        return (theme::palette().danger, "Vyžaduje pozornost")
+                    }
+                    Some(SyncHealth::Working) => {
+                        return (theme::palette().primary, "Synchronizuji…")
+                    }
                     Some(SyncHealth::Ok) => any_ok = true,
                     _ => {}
                 }
             }
         }
         if any_ok {
-            (theme::GREEN, "Vše je aktuální")
+            (theme::palette().success, "Vše je aktuální")
         } else {
-            (theme::TEXT_MUTED, "Připojeno")
+            (theme::palette().text_muted, "Připojeno")
         }
     }
 }
@@ -800,7 +831,7 @@ fn spawn_mount(
         match res {
             Ok(Ok(msg)) => {
                 if announce {
-                    set_banner_shared(&banner, theme::GREEN, msg.clone(), None);
+                    set_banner_shared(&banner, theme::palette().success, msg.clone(), None);
                 }
                 if let Ok(mut map) = statuses.lock() {
                     map.insert(
@@ -843,7 +874,7 @@ fn spawn_mount(
                 if announce {
                     if let Ok(mut b) = banner.lock() {
                         *b = Some(Banner {
-                            color: theme::RED,
+                            color: theme::palette().danger,
                             title: "Disk se nepodařilo připojit".to_string(),
                             body: Some(detail.clone()),
                             action: webclient_suspect.then_some(BannerAction::WebClientHelp),
@@ -946,7 +977,7 @@ impl eframe::App for OpenWorkspaceDesktopApp {
             })
             .frame(
                 egui::Frame::none()
-                    .fill(theme::BG_SHELL)
+                    .fill(theme::palette().bg_shell)
                     .inner_margin(Margin::symmetric(20.0, 12.0)),
             )
             .show(ctx, |ui| {
@@ -958,25 +989,29 @@ impl eframe::App for OpenWorkspaceDesktopApp {
                             RichText::new("Open Workspace")
                                 .size(17.0)
                                 .strong()
-                                .color(theme::TEXT_PRIMARY),
+                                .color(theme::palette().text_primary),
                         );
                         ui.horizontal(|ui| {
                             theme::state_dot(ui, state_color);
                             ui.label(
                                 RichText::new(state_label)
                                     .size(11.5)
-                                    .color(theme::TEXT_MUTED),
+                                    .color(theme::palette().text_muted),
                             );
                         });
                     });
-                    ui.add_space(if ctx.screen_rect().width() < 900.0 { 12.0 } else { 28.0 });
+                    ui.add_space(if ctx.screen_rect().width() < 900.0 {
+                        12.0
+                    } else {
+                        28.0
+                    });
 
                     // Search opens Drive on the web; disabled without an
                     // account instead of being a dead control.
                     let search_enabled = primary_account.is_some();
                     egui::Frame::none()
-                        .fill(theme::BG_CARD)
-                        .rounding(Rounding::same(22.0))
+                        .fill(theme::palette().bg_card)
+                        .rounding(Rounding::same(theme::palette().radius_canvas))
                         .inner_margin(Margin::symmetric(14.0, 6.0))
                         .show(ui, |ui| {
                             ui.add_enabled_ui(search_enabled, |ui| {
@@ -1008,7 +1043,11 @@ impl eframe::App for OpenWorkspaceDesktopApp {
                                                 urlencoding::encode(q)
                                             )
                                         };
-                                        Self::open_external(&self.banner, &url, "otevřít Disk v prohlížeči");
+                                        Self::open_external(
+                                            &self.banner,
+                                            &url,
+                                            "otevřít Disk v prohlížeči",
+                                        );
                                     }
                                 }
                             });
@@ -1033,9 +1072,9 @@ impl eframe::App for OpenWorkspaceDesktopApp {
                                 .strong()
                                 .size(12.5),
                         )
-                        .fill(theme::BLUE_SOLID)
+                        .fill(theme::palette().primary_solid)
                         .stroke(Stroke::NONE)
-                        .rounding(Rounding::same(18.0))
+                        .rounding(Rounding::same(theme::palette().radius_card))
                         .min_size(Vec2::splat(36.0));
                         let hover = primary_account
                             .as_ref()
@@ -1050,19 +1089,19 @@ impl eframe::App for OpenWorkspaceDesktopApp {
                         let settings_btn = egui::Button::new(
                             RichText::new("⚙  Nastavení")
                                 .color(if settings_active {
-                                    theme::NAV_ACTIVE_FG
+                                    theme::palette().nav_active_fg
                                 } else {
-                                    theme::TEXT_PRIMARY
+                                    theme::palette().text_primary
                                 })
                                 .size(13.0),
                         )
                         .fill(if settings_active {
-                            theme::NAV_ACTIVE_BG
+                            theme::palette().nav_active_bg
                         } else {
-                            theme::BG_CARD
+                            theme::palette().bg_card
                         })
                         .stroke(Stroke::NONE)
-                        .rounding(Rounding::same(18.0));
+                        .rounding(Rounding::same(theme::palette().radius_card));
                         if ui.add(settings_btn).clicked() {
                             self.tab = Tab::Settings;
                         }
@@ -1075,15 +1114,15 @@ impl eframe::App for OpenWorkspaceDesktopApp {
                         let pause_btn = egui::Button::new(
                             RichText::new(pause_label)
                                 .color(if self.cfg.sync_paused {
-                                    theme::AMBER
+                                    theme::palette().warning
                                 } else {
-                                    theme::TEXT_PRIMARY
+                                    theme::palette().text_primary
                                 })
                                 .size(13.0),
                         )
-                        .fill(theme::BG_CARD)
+                        .fill(theme::palette().bg_card)
                         .stroke(Stroke::NONE)
-                        .rounding(Rounding::same(18.0));
+                        .rounding(Rounding::same(theme::palette().radius_card));
                         if ui
                             .add(pause_btn)
                             .on_hover_text(if self.cfg.sync_paused {
@@ -1109,7 +1148,7 @@ impl eframe::App for OpenWorkspaceDesktopApp {
             .exact_width(232.0)
             .frame(
                 egui::Frame::none()
-                    .fill(theme::BG_SHELL)
+                    .fill(theme::palette().bg_shell)
                     .inner_margin(Margin::symmetric(14.0, 10.0)),
             )
             .show(ctx, |ui| {
@@ -1126,13 +1165,13 @@ impl eframe::App for OpenWorkspaceDesktopApp {
                 };
                 let open_btn = egui::Button::new(
                     RichText::new(open_label)
-                        .color(theme::TEXT_PRIMARY)
+                        .color(theme::palette().text_primary)
                         .size(14.0)
                         .strong(),
                 )
-                .fill(theme::BG_ELEVATED)
-                .stroke(Stroke::new(1.0_f32, theme::BORDER_SUBTLE))
-                .rounding(Rounding::same(16.0))
+                .fill(theme::palette().bg_elevated)
+                .stroke(Stroke::new(1.0_f32, theme::palette().border))
+                .rounding(Rounding::same(theme::palette().radius_card))
                 .min_size(Vec2::new(ui.available_width(), 48.0));
                 if ui.add(open_btn).clicked() {
                     self.open_primary_drive_folder(ctx);
@@ -1155,19 +1194,19 @@ impl eframe::App for OpenWorkspaceDesktopApp {
                     let btn = egui::Button::new(
                         RichText::new(text)
                             .color(if active {
-                                theme::NAV_ACTIVE_FG
+                                theme::palette().nav_active_fg
                             } else {
-                                theme::TEXT_PRIMARY
+                                theme::palette().text_primary
                             })
                             .size(13.5),
                     )
                     .fill(if active {
-                        theme::NAV_ACTIVE_BG
+                        theme::palette().nav_active_bg
                     } else {
                         Color32::TRANSPARENT
                     })
                     .stroke(Stroke::NONE)
-                    .rounding(Rounding::same(20.0))
+                    .rounding(Rounding::same(theme::palette().radius_card))
                     .min_size(Vec2::new(ui.available_width(), 40.0));
                     if ui.add(btn).clicked() {
                         if tab_id == Tab::Accounts {
@@ -1183,12 +1222,12 @@ impl eframe::App for OpenWorkspaceDesktopApp {
                         ui.label(
                             RichText::new(&acc.server_url)
                                 .size(11.0)
-                                .color(theme::TEXT_FAINT),
+                                .color(theme::palette().text_faint),
                         );
                         ui.label(
                             RichText::new(&acc.email)
                                 .size(12.0)
-                                .color(theme::TEXT_MUTED),
+                                .color(theme::palette().text_muted),
                         );
                         ui.horizontal(|ui| {
                             theme::state_dot(ui, state_color);
@@ -1196,7 +1235,7 @@ impl eframe::App for OpenWorkspaceDesktopApp {
                                 RichText::new(&acc.name)
                                     .size(13.0)
                                     .strong()
-                                    .color(theme::TEXT_PRIMARY),
+                                    .color(theme::palette().text_primary),
                             );
                         });
                         ui.separator();
@@ -1204,7 +1243,7 @@ impl eframe::App for OpenWorkspaceDesktopApp {
                     ui.label(
                         RichText::new(format!("Verze {}", env!("CARGO_PKG_VERSION")))
                             .size(11.0)
-                            .color(theme::TEXT_FAINT),
+                            .color(theme::palette().text_faint),
                     );
                 });
             });
@@ -1213,7 +1252,7 @@ impl eframe::App for OpenWorkspaceDesktopApp {
         egui::CentralPanel::default()
             .frame(
                 egui::Frame::none()
-                    .fill(theme::BG_SHELL)
+                    .fill(theme::palette().bg_shell)
                     .inner_margin(Margin {
                         left: 4.0,
                         right: 20.0,
@@ -1257,7 +1296,7 @@ impl OpenWorkspaceDesktopApp {
                     130,
                 ),
             ))
-            .rounding(Rounding::same(16.0))
+            .rounding(Rounding::same(theme::palette().radius_card))
             .inner_margin(Margin::symmetric(16.0, 12.0))
             .show(ui, |ui| {
                 // Reserve a fixed column for the buttons so long body text
@@ -1275,11 +1314,11 @@ impl OpenWorkspaceDesktopApp {
                                 RichText::new(&banner.title)
                                     .strong()
                                     .size(13.5)
-                                    .color(theme::TEXT_PRIMARY),
+                                    .color(theme::palette().text_primary),
                             );
                             if let Some(body) = &banner.body {
                                 ui.label(
-                                    RichText::new(body).size(12.5).color(theme::TEXT_MUTED),
+                                    RichText::new(body).size(12.5).color(theme::palette().text_muted),
                                 );
                             }
                         },
@@ -1327,9 +1366,14 @@ impl OpenWorkspaceDesktopApp {
         }
 
         egui::Frame::none()
-            .fill(Color32::from_rgba_unmultiplied(52, 168, 83, 26))
-            .stroke(Stroke::new(1.0_f32, theme::GREEN_SOLID))
-            .rounding(Rounding::same(16.0))
+            .fill(Color32::from_rgba_unmultiplied(
+                theme::palette().success_solid.r(),
+                theme::palette().success_solid.g(),
+                theme::palette().success_solid.b(),
+                26,
+            ))
+            .stroke(Stroke::new(1.0_f32, theme::palette().success_solid))
+            .rounding(Rounding::same(theme::palette().radius_card))
             .inner_margin(Margin::symmetric(16.0, 12.0))
             .show(ui, |ui| {
                 if busy {
@@ -1337,7 +1381,7 @@ impl OpenWorkspaceDesktopApp {
                         .as_ref()
                         .map(|p| p.label())
                         .unwrap_or_else(|| "Aktualizuji…".to_string());
-                    ui.label(RichText::new(label).strong().color(theme::TEXT_PRIMARY));
+                    ui.label(RichText::new(label).strong().color(theme::palette().text_primary));
                     ui.add_space(6.0);
                     let fraction = progress.as_ref().and_then(|p| p.fraction());
                     match fraction {
@@ -1351,7 +1395,7 @@ impl OpenWorkspaceDesktopApp {
                     ui.label(
                         RichText::new("Aplikace se po dokončení sama restartuje. Vaše účty a nastavení zůstanou zachované.")
                             .size(12.0)
-                            .color(theme::TEXT_MUTED),
+                            .color(theme::palette().text_muted),
                     );
                 } else if let Some(info) = &info {
                     ui.horizontal(|ui| {
@@ -1362,21 +1406,21 @@ impl OpenWorkspaceDesktopApp {
                                     info.latest, info.current
                                 ))
                                 .strong()
-                                .color(theme::TEXT_PRIMARY),
+                                .color(theme::palette().text_primary),
                             );
                             ui.label(
                                 RichText::new(
                                     "Aktualizace proběhne přímo v aplikaci, bez instalátoru, a aplikace se sama restartuje.",
                                 )
                                 .size(12.0)
-                                .color(theme::TEXT_MUTED),
+                                .color(theme::palette().text_muted),
                             );
                         });
                         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                             if theme::text_button(ui, "Co je nového").clicked() {
                                 Self::open_external(&self.banner, &info.download_url, "otevřít stránku vydání");
                             }
-                            if theme::accent_button(ui, "Aktualizovat a restartovat", theme::GREEN_SOLID)
+                            if theme::accent_button(ui, "Aktualizovat a restartovat", theme::palette().success_solid)
                                 .clicked()
                             {
                                 self.start_self_update(ctx);
@@ -1400,16 +1444,26 @@ impl OpenWorkspaceDesktopApp {
 
     fn health_pill(&self, ui: &mut egui::Ui, acc: &AccountConfig, status: &SyncStatus) {
         if !acc.enabled {
-            theme::status_pill(ui, "Pozastavený účet", theme::TEXT_MUTED);
+            theme::status_pill(ui, "Pozastavený účet", theme::palette().text_muted);
         } else if self.cfg.sync_paused {
-            theme::status_pill(ui, "Synchronizace pozastavena", theme::AMBER);
+            theme::status_pill(ui, "Synchronizace pozastavena", theme::palette().warning);
         } else {
             match status.health {
-                SyncHealth::Ok => theme::status_pill(ui, "Vše je aktuální", theme::GREEN),
-                SyncHealth::Working => theme::status_pill(ui, "Synchronizuji…", theme::BLUE),
-                SyncHealth::Error => theme::status_pill(ui, "Vyžaduje pozornost", theme::RED),
-                SyncHealth::Paused => theme::status_pill(ui, "Pozastaveno", theme::AMBER),
-                SyncHealth::Unknown => theme::status_pill(ui, "Připojeno", theme::TEXT_MUTED),
+                SyncHealth::Ok => {
+                    theme::status_pill(ui, "Vše je aktuální", theme::palette().success)
+                }
+                SyncHealth::Working => {
+                    theme::status_pill(ui, "Synchronizuji…", theme::palette().primary)
+                }
+                SyncHealth::Error => {
+                    theme::status_pill(ui, "Vyžaduje pozornost", theme::palette().danger)
+                }
+                SyncHealth::Paused => {
+                    theme::status_pill(ui, "Pozastaveno", theme::palette().warning)
+                }
+                SyncHealth::Unknown => {
+                    theme::status_pill(ui, "Připojeno", theme::palette().text_muted)
+                }
             }
         }
     }
@@ -1438,12 +1492,12 @@ impl OpenWorkspaceDesktopApp {
                             })
                             .size(17.0)
                             .strong()
-                            .color(theme::TEXT_PRIMARY),
+                            .color(theme::palette().text_primary),
                         );
                         ui.label(
                             RichText::new(format!("{} · {}", acc.email, acc.server_url))
                                 .size(12.0)
-                                .color(theme::TEXT_MUTED),
+                                .color(theme::palette().text_muted),
                         );
                     });
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
@@ -1454,7 +1508,7 @@ impl OpenWorkspaceDesktopApp {
                 ui.label(
                     RichText::new(&status.detail)
                         .size(13.5)
-                        .color(theme::TEXT_PRIMARY),
+                        .color(theme::palette().text_primary),
                 );
                 ui.label(
                     RichText::new(match acc.sync_mode {
@@ -1469,7 +1523,7 @@ impl OpenWorkspaceDesktopApp {
                         ),
                     })
                     .size(12.0)
-                    .color(theme::TEXT_MUTED),
+                    .color(theme::palette().text_muted),
                 );
                 ui.add_space(12.0);
                 ui.horizontal_wrapped(|ui| {
@@ -1481,7 +1535,11 @@ impl OpenWorkspaceDesktopApp {
                                 if theme::primary_button(ui, &format!("Otevřít disk {letter}:"))
                                     .clicked()
                                 {
-                                    Self::open_external(&self.banner, &format!("{letter}:\\"), "otevřít disk v Průzkumníku");
+                                    Self::open_external(
+                                        &self.banner,
+                                        &format!("{letter}:\\"),
+                                        "otevřít disk v Průzkumníku",
+                                    );
                                 }
                                 if theme::outline_button(ui, "Odpojit disk").clicked() {
                                     self.unmount_account(acc.clone(), ctx);
@@ -1503,7 +1561,8 @@ impl OpenWorkspaceDesktopApp {
                         }
                     }
                     if theme::outline_button(ui, "Otevřít Disk na webu").clicked() {
-                        Self::open_external(&self.banner, 
+                        Self::open_external(
+                            &self.banner,
                             &format!("{}/drive", acc.server_base()),
                             "otevřít Disk v prohlížeči",
                         );
@@ -1531,14 +1590,14 @@ impl OpenWorkspaceDesktopApp {
                 if let Some(acc) = &primary {
                     let base = acc.server_base().to_string();
                     let apps: [(&str, &str, Color32); 8] = [
-                        ("✉  Pošta", "/inbox", theme::RED),
-                        ("📄  Dokumenty", "/docs", theme::BLUE_SOLID),
-                        ("📊  Tabulky", "/sheets", theme::GREEN_SOLID),
-                        ("📽  Prezentace", "/slides", theme::AMBER),
-                        ("🗒  Poznámky", "/keep", theme::AMBER),
-                        ("💬  Chat", "/chat", theme::CYAN),
-                        ("🎥  Meet", "/meet", theme::GREEN_SOLID),
-                        ("📝  Formuláře", "/forms", theme::VIOLET),
+                        ("✉  Pošta", "/inbox", theme::palette().danger),
+                        ("📄  Dokumenty", "/docs", theme::palette().primary_solid),
+                        ("📊  Tabulky", "/sheets", theme::palette().success_solid),
+                        ("📽  Prezentace", "/slides", theme::palette().warning),
+                        ("🗒  Poznámky", "/keep", theme::palette().warning),
+                        ("💬  Chat", "/chat", theme::palette().cyan),
+                        ("🎥  Meet", "/meet", theme::palette().success_solid),
+                        ("📝  Formuláře", "/forms", theme::palette().violet),
                     ];
                     // Two-column grid of app tiles.
                     for pair in apps.chunks(2) {
@@ -1552,10 +1611,14 @@ impl OpenWorkspaceDesktopApp {
                                 )
                                 .fill(*color)
                                 .stroke(Stroke::NONE)
-                                .rounding(Rounding::same(14.0))
+                                .rounding(Rounding::same(theme::palette().radius_card * 0.7))
                                 .min_size(Vec2::new(cols[i].available_width(), 42.0));
                                 if cols[i].add(btn).clicked() {
-                                    Self::open_external(&banner, &format!("{base}{path}"), "otevřít aplikaci v prohlížeči");
+                                    Self::open_external(
+                                        &banner,
+                                        &format!("{base}{path}"),
+                                        "otevřít aplikaci v prohlížeči",
+                                    );
                                 }
                             }
                         });
@@ -1593,7 +1656,7 @@ impl OpenWorkspaceDesktopApp {
                                 ui.label(
                                     RichText::new(&item.title)
                                         .size(13.0)
-                                        .color(theme::TEXT_PRIMARY),
+                                        .color(theme::palette().text_primary),
                                 );
                             });
                             ui.add_space(4.0);
@@ -1619,7 +1682,6 @@ impl OpenWorkspaceDesktopApp {
         }
     }
 
-
     /// First-run wizard shown until the first account is fully set up.
     fn render_wizard(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
         let step_no = match self.wizard_step {
@@ -1637,13 +1699,13 @@ impl OpenWorkspaceDesktopApp {
                     RichText::new("Vítejte v Open Workspace")
                         .size(24.0)
                         .strong()
-                        .color(theme::TEXT_PRIMARY),
+                        .color(theme::palette().text_primary),
                 );
                 ui.add_space(4.0);
                 ui.label(
                     RichText::new(format!("Krok {step_no} ze 3"))
                         .size(12.5)
-                        .color(theme::TEXT_MUTED),
+                        .color(theme::palette().text_muted),
                 );
                 // Progress dots.
                 ui.add_space(8.0);
@@ -1651,9 +1713,9 @@ impl OpenWorkspaceDesktopApp {
                     ui.add_space((ui.available_width() - 54.0) / 2.0);
                     for i in 1..=3 {
                         let color = if i <= step_no {
-                            theme::BLUE_SOLID
+                            theme::palette().primary_solid
                         } else {
-                            theme::BORDER_SUBTLE
+                            theme::palette().border
                         };
                         let (rect, _) =
                             ui.allocate_exact_size(Vec2::splat(10.0), egui::Sense::hover());
@@ -1670,14 +1732,14 @@ impl OpenWorkspaceDesktopApp {
                             "Přihlaste se ke svému serveru Open Workspace. Disk se vám pak                              objeví jako síťový disk ve Windows a budete dostávat oznámení                              o nových e-mailech, zprávách a událostech.",
                         )
                         .size(13.5)
-                        .color(theme::TEXT_MUTED),
+                        .color(theme::palette().text_muted),
                     );
                     ui.add_space(14.0);
                     ui.label(
                         RichText::new("Adresa serveru")
                             .size(13.0)
                             .strong()
-                            .color(theme::TEXT_PRIMARY),
+                            .color(theme::palette().text_primary),
                     );
                     ui.add_space(4.0);
                     ui.add(
@@ -1692,7 +1754,7 @@ impl OpenWorkspaceDesktopApp {
                         ui.label(
                             RichText::new("Adresa musí začínat https://")
                                 .size(12.5)
-                                .color(theme::AMBER),
+                                .color(theme::palette().warning),
                         );
                     }
                     ui.add_space(16.0);
@@ -1723,7 +1785,7 @@ impl OpenWorkspaceDesktopApp {
                             "Otevře se prohlížeč, kde se přihlásíte jako obvykle (SSO, passkey                              nebo heslo). Heslo aplikace nikdy neuvidí; uloží si jen přístupový                              token do zabezpečeného úložiště Windows.",
                         )
                         .size(12.5)
-                        .color(theme::TEXT_MUTED),
+                        .color(theme::palette().text_muted),
                     );
                 }
                 WizardStep::DriveChoice => {
@@ -1736,14 +1798,14 @@ impl OpenWorkspaceDesktopApp {
                             ))
                             .size(14.0)
                             .strong()
-                            .color(theme::TEXT_PRIMARY),
+                            .color(theme::palette().text_primary),
                         );
                     }
                     ui.add_space(8.0);
                     ui.label(
                         RichText::new("Jak má být Disk dostupný v tomto počítači?")
                             .size(13.5)
-                            .color(theme::TEXT_MUTED),
+                            .color(theme::palette().text_muted),
                     );
                     ui.add_space(10.0);
                     ui.radio_value(
@@ -1754,7 +1816,7 @@ impl OpenWorkspaceDesktopApp {
                     if self.wizard_mode == SyncMode::WebDavStream {
                         ui.horizontal(|ui| {
                             ui.add_space(24.0);
-                            ui.label(RichText::new("Písmeno disku").color(theme::TEXT_MUTED));
+                            ui.label(RichText::new("Písmeno disku").color(theme::palette().text_muted));
                             ui.add(
                                 egui::TextEdit::singleline(&mut self.wizard_letter)
                                     .desired_width(36.0)
@@ -1805,7 +1867,7 @@ impl OpenWorkspaceDesktopApp {
             RichText::new("Účty")
                 .size(22.0)
                 .strong()
-                .color(theme::TEXT_PRIMARY),
+                .color(theme::palette().text_primary),
         );
         ui.add_space(4.0);
         ui.label(
@@ -1813,7 +1875,7 @@ impl OpenWorkspaceDesktopApp {
                 "Připojené účty, jejich přihlášení a stav Disku. Hlavní účet se používá                  pro hledání a tlačítko Otevřít disk.",
             )
             .size(13.0)
-            .color(theme::TEXT_MUTED),
+            .color(theme::palette().text_muted),
         );
         ui.add_space(16.0);
 
@@ -1855,7 +1917,7 @@ impl OpenWorkspaceDesktopApp {
                         .to_uppercase();
                     let (rect, _) =
                         ui.allocate_exact_size(Vec2::splat(40.0), egui::Sense::hover());
-                    ui.painter().circle_filled(rect.center(), 20.0, theme::BLUE_SOLID);
+                    ui.painter().circle_filled(rect.center(), 20.0, theme::palette().primary_solid);
                     ui.painter().text(
                         rect.center(),
                         egui::Align2::CENTER_CENTER,
@@ -1873,19 +1935,19 @@ impl OpenWorkspaceDesktopApp {
                                 })
                                 .size(16.0)
                                 .strong()
-                                .color(theme::TEXT_PRIMARY),
+                                .color(theme::palette().text_primary),
                             );
                             if index == 0 {
-                                theme::status_pill(ui, "Hlavní účet", theme::BLUE);
+                                theme::status_pill(ui, "Hlavní účet", theme::palette().primary);
                             }
                             if !acc.enabled {
-                                theme::status_pill(ui, "Pozastavený", theme::TEXT_MUTED);
+                                theme::status_pill(ui, "Pozastavený", theme::palette().text_muted);
                             }
                         });
                         ui.label(
                             RichText::new(format!("{} · {}", acc.email, acc.server_url))
                                 .size(12.0)
-                                .color(theme::TEXT_MUTED),
+                                .color(theme::palette().text_muted),
                         );
                     });
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
@@ -1895,9 +1957,9 @@ impl OpenWorkspaceDesktopApp {
                 ui.add_space(10.0);
                 ui.horizontal_wrapped(|ui| {
                     if token_ok {
-                        theme::status_pill(ui, "Přihlášení uloženo", theme::GREEN);
+                        theme::status_pill(ui, "Přihlášení uloženo", theme::palette().success);
                     } else {
-                        theme::status_pill(ui, "Chybí přihlášení — přihlaste se znovu", theme::RED);
+                        theme::status_pill(ui, "Chybí přihlášení — přihlaste se znovu", theme::palette().danger);
                     }
                     theme::status_pill(
                         ui,
@@ -1907,7 +1969,7 @@ impl OpenWorkspaceDesktopApp {
                             }
                             SyncMode::Mirror => "Offline složka".to_string(),
                         },
-                        theme::TEXT_MUTED,
+                        theme::palette().text_muted,
                     );
                 });
                 ui.add_space(6.0);
@@ -1916,7 +1978,7 @@ impl OpenWorkspaceDesktopApp {
                         "Platnost přihlášení řídí server; když token vyprší nebo ho správce                          zruší, aplikace to pozná při synchronizaci a nabídne nové přihlášení.",
                     )
                     .size(12.0)
-                    .color(theme::TEXT_FAINT),
+                    .color(theme::palette().text_faint),
                 );
                 ui.add_space(10.0);
                 ui.horizontal_wrapped(|ui| {
@@ -1939,7 +2001,7 @@ impl OpenWorkspaceDesktopApp {
                         toggle_enabled = Some(acc.id.clone());
                     }
                     if self.confirm_remove_id.as_deref() == Some(acc.id.as_str()) {
-                        if theme::accent_button(ui, "Opravdu odebrat", theme::RED_SOLID).clicked()
+                        if theme::accent_button(ui, "Opravdu odebrat", theme::palette().danger_solid).clicked()
                         {
                             remove_id = Some(acc.id.clone());
                             self.confirm_remove_id = None;
@@ -1958,7 +2020,7 @@ impl OpenWorkspaceDesktopApp {
                             "Účet se odpojí, síťový disk se odpojí a uložený token se smaže.                              Soubory na serveru zůstanou nedotčené.",
                         )
                         .size(12.5)
-                        .color(theme::AMBER),
+                        .color(theme::palette().warning),
                     );
                 }
             });
@@ -1992,7 +2054,7 @@ impl OpenWorkspaceDesktopApp {
             self.cfg.accounts.retain(|a| a.id != id);
             self.refresh_token_presence();
             self.save_cfg();
-            self.set_banner(theme::AMBER, "Účet byl odebrán", None);
+            self.set_banner(theme::palette().warning, "Účet byl odebrán", None);
         }
 
         // Add another account.
@@ -2004,7 +2066,11 @@ impl OpenWorkspaceDesktopApp {
             );
             ui.add_space(12.0);
             ui.horizontal(|ui| {
-                ui.label(RichText::new("Adresa serveru").color(theme::TEXT_MUTED).size(13.0));
+                ui.label(
+                    RichText::new("Adresa serveru")
+                        .color(theme::palette().text_muted)
+                        .size(13.0),
+                );
                 ui.add(
                     egui::TextEdit::singleline(&mut self.new_server_url)
                         .desired_width(if ctx.screen_rect().width() < 900.0 {
@@ -2047,7 +2113,7 @@ impl OpenWorkspaceDesktopApp {
                             RichText::new(state_label)
                                 .size(20.0)
                                 .strong()
-                                .color(theme::TEXT_PRIMARY),
+                                .color(theme::palette().text_primary),
                         );
                     });
                     let last = self
@@ -2060,7 +2126,7 @@ impl OpenWorkspaceDesktopApp {
                     ui.label(
                         RichText::new(format!("Naposledy ověřeno: {last}"))
                             .size(12.5)
-                            .color(theme::TEXT_MUTED),
+                            .color(theme::palette().text_muted),
                     );
                 });
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
@@ -2104,14 +2170,14 @@ impl OpenWorkspaceDesktopApp {
                         RichText::new(&acc.email)
                             .size(14.0)
                             .strong()
-                            .color(theme::TEXT_PRIMARY),
+                            .color(theme::palette().text_primary),
                     );
                     self.health_pill(ui, &acc, &status);
                 });
                 ui.label(
                     RichText::new(&status.detail)
                         .size(12.5)
-                        .color(theme::TEXT_MUTED),
+                        .color(theme::palette().text_muted),
                 );
                 if status.synced_files > 0 || status.conflicts > 0 {
                     ui.label(
@@ -2120,20 +2186,28 @@ impl OpenWorkspaceDesktopApp {
                             status.synced_files, status.conflicts
                         ))
                         .size(12.0)
-                        .color(theme::TEXT_FAINT),
+                        .color(theme::palette().text_faint),
                     );
                 }
                 ui.add_space(8.0);
                 if !status.recent_items.is_empty() {
                     any_items = true;
                     ui.columns(3, |cols| {
-                        cols[0].label(RichText::new("Soubor").size(11.5).color(theme::TEXT_FAINT));
+                        cols[0].label(
+                            RichText::new("Soubor")
+                                .size(11.5)
+                                .color(theme::palette().text_faint),
+                        );
                         cols[1].label(
                             RichText::new("Velikost")
                                 .size(11.5)
-                                .color(theme::TEXT_FAINT),
+                                .color(theme::palette().text_faint),
                         );
-                        cols[2].label(RichText::new("Stav").size(11.5).color(theme::TEXT_FAINT));
+                        cols[2].label(
+                            RichText::new("Stav")
+                                .size(11.5)
+                                .color(theme::palette().text_faint),
+                        );
                     });
                     ui.separator();
                     for item in &status.recent_items {
@@ -2141,17 +2215,17 @@ impl OpenWorkspaceDesktopApp {
                             cols[0].label(
                                 RichText::new(&item.name)
                                     .size(13.0)
-                                    .color(theme::TEXT_PRIMARY),
+                                    .color(theme::palette().text_primary),
                             );
                             cols[1].label(
                                 RichText::new(&item.size_label)
                                     .size(12.5)
-                                    .color(theme::TEXT_MUTED),
+                                    .color(theme::palette().text_muted),
                             );
                             let color = if item.status.contains("Konflikt") {
-                                theme::AMBER
+                                theme::palette().warning
                             } else {
-                                theme::GREEN
+                                theme::palette().success
                             };
                             cols[2].label(RichText::new(&item.status).size(12.5).color(color));
                         });
@@ -2179,7 +2253,7 @@ impl OpenWorkspaceDesktopApp {
                         RichText::new("Oznámení")
                             .size(20.0)
                             .strong()
-                            .color(theme::TEXT_PRIMARY),
+                            .color(theme::palette().text_primary),
                     );
                     ui.label(
                         RichText::new(if self.cfg.dnd {
@@ -2188,7 +2262,7 @@ impl OpenWorkspaceDesktopApp {
                             "Oznámení z Pošty, Chatu, Kalendáře, Úkolů, Disku a Formulářů."
                         })
                         .size(12.5)
-                        .color(theme::TEXT_MUTED),
+                        .color(theme::palette().text_muted),
                     );
                 });
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
@@ -2240,7 +2314,7 @@ impl OpenWorkspaceDesktopApp {
                                 RichText::new(&item.title)
                                     .strong()
                                     .size(14.0)
-                                    .color(theme::TEXT_PRIMARY),
+                                    .color(theme::palette().text_primary),
                             );
                             ui.with_layout(
                                 egui::Layout::right_to_left(egui::Align::Center),
@@ -2251,13 +2325,13 @@ impl OpenWorkspaceDesktopApp {
                                             item.time, item.account_email
                                         ))
                                         .size(11.5)
-                                        .color(theme::TEXT_FAINT),
+                                        .color(theme::palette().text_faint),
                                     );
                                 },
                             );
                         });
                         ui.add_space(4.0);
-                        ui.label(RichText::new(&item.body).size(13.0).color(theme::TEXT_MUTED));
+                        ui.label(RichText::new(&item.body).size(13.0).color(theme::palette().text_muted));
                         ui.add_space(6.0);
                         if theme::text_button(ui, "Otevřít v prohlížeči →").clicked() {
                             Self::open_external(&self.banner, &item.url, "otevřít oznámení v prohlížeči");
@@ -2273,7 +2347,7 @@ impl OpenWorkspaceDesktopApp {
                             total
                         ))
                         .size(12.0)
-                        .color(theme::TEXT_FAINT),
+                        .color(theme::palette().text_faint),
                     );
                 }
             }
@@ -2296,11 +2370,11 @@ fn category_label(category: &str) -> &'static str {
 
 fn category_color(category: &str) -> Color32 {
     match category {
-        "mail" => theme::RED,
-        "chat" => theme::CYAN,
-        "drive" => theme::GREEN,
-        "calendar" | "tasks" => theme::BLUE,
-        _ => theme::VIOLET,
+        "mail" => theme::palette().danger,
+        "chat" => theme::palette().cyan,
+        "drive" => theme::palette().success,
+        "calendar" | "tasks" => theme::palette().primary,
+        _ => theme::palette().violet,
     }
 }
 
@@ -2310,13 +2384,13 @@ impl OpenWorkspaceDesktopApp {
             RichText::new("Nastavení a účty")
                 .size(22.0)
                 .strong()
-                .color(theme::TEXT_PRIMARY),
+                .color(theme::palette().text_primary),
         );
         ui.add_space(4.0);
         ui.label(
             RichText::new("Účty, způsob připojení Disku, oznámení a aktualizace.")
                 .size(13.0)
-                .color(theme::TEXT_MUTED),
+                .color(theme::palette().text_muted),
         );
         ui.add_space(16.0);
 
@@ -2334,12 +2408,16 @@ impl OpenWorkspaceDesktopApp {
             ui.horizontal(|ui| {
                 ui.label(
                     RichText::new("Adresa serveru")
-                        .color(theme::TEXT_MUTED)
+                        .color(theme::palette().text_muted)
                         .size(13.0),
                 );
                 ui.add(
                     egui::TextEdit::singleline(&mut self.new_server_url)
-                        .desired_width(if ctx.screen_rect().width() < 900.0 { 180.0 } else { 340.0 })
+                        .desired_width(if ctx.screen_rect().width() < 900.0 {
+                            180.0
+                        } else {
+                            340.0
+                        })
                         .hint_text("https://workspace.example.eu"),
                 );
                 let is_busy = *self.auth_busy.lock().unwrap_or_else(|e| e.into_inner());
@@ -2367,7 +2445,7 @@ impl OpenWorkspaceDesktopApp {
                 ui.label(
                     RichText::new("Adresa musí začínat https:// nebo http://")
                         .size(12.5)
-                        .color(theme::AMBER),
+                        .color(theme::palette().warning),
                 );
             }
         });
@@ -2409,12 +2487,12 @@ impl OpenWorkspaceDesktopApp {
                             RichText::new(if acc.name.is_empty() { &acc.email } else { &acc.name })
                                 .size(16.0)
                                 .strong()
-                                .color(theme::TEXT_PRIMARY),
+                                .color(theme::palette().text_primary),
                         );
                         ui.label(
                             RichText::new(format!("{} · {}", acc.email, acc.server_url))
                                 .size(12.0)
-                                .color(theme::TEXT_MUTED),
+                                .color(theme::palette().text_muted),
                         );
                     });
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
@@ -2422,7 +2500,7 @@ impl OpenWorkspaceDesktopApp {
                             if theme::text_button(ui, "Zrušit").clicked() {
                                 self.confirm_remove_id = None;
                             }
-                            if theme::accent_button(ui, "Opravdu odebrat", theme::RED_SOLID)
+                            if theme::accent_button(ui, "Opravdu odebrat", theme::palette().danger_solid)
                                 .clicked()
                             {
                                 remove_id = Some(acc.id.clone());
@@ -2441,7 +2519,7 @@ impl OpenWorkspaceDesktopApp {
                              Soubory na serveru zůstanou nedotčené.",
                         )
                         .size(12.5)
-                        .color(theme::AMBER),
+                        .color(theme::palette().warning),
                     );
                 }
                 ui.add_space(10.0);
@@ -2460,7 +2538,7 @@ impl OpenWorkspaceDesktopApp {
                     RichText::new("Jak má být Disk dostupný?")
                         .strong()
                         .size(13.5)
-                        .color(theme::TEXT_PRIMARY),
+                        .color(theme::palette().text_primary),
                 );
                 ui.add_space(4.0);
                 ui.horizontal_wrapped(|ui| {
@@ -2492,7 +2570,7 @@ impl OpenWorkspaceDesktopApp {
                     let mounted = self.is_mounted(letter);
                     ui.add_space(8.0);
                     ui.horizontal(|ui| {
-                        ui.label(RichText::new("Písmeno disku").color(theme::TEXT_MUTED));
+                        ui.label(RichText::new("Písmeno disku").color(theme::palette().text_muted));
                         let resp = ui.add(
                             egui::TextEdit::singleline(&mut acc.drive_letter)
                                 .desired_width(36.0)
@@ -2508,7 +2586,7 @@ impl OpenWorkspaceDesktopApp {
                             changed = true;
                         }
                         if mounted {
-                            theme::status_pill(ui, &format!("Disk {letter}: je připojený"), theme::GREEN);
+                            theme::status_pill(ui, &format!("Disk {letter}: je připojený"), theme::palette().success);
                             if theme::outline_button(ui, "Otevřít").clicked() {
                                 Self::open_external(&self.banner, &format!("{letter}:\\"), "otevřít disk v Průzkumníku");
                             }
@@ -2516,7 +2594,7 @@ impl OpenWorkspaceDesktopApp {
                                 unmount_req = Some(acc.clone());
                             }
                         } else {
-                            theme::status_pill(ui, &format!("Disk {letter}: není připojený"), theme::AMBER);
+                            theme::status_pill(ui, &format!("Disk {letter}: není připojený"), theme::palette().warning);
                             if theme::primary_button(ui, &format!("Připojit disk {letter}:"))
                                 .clicked()
                             {
@@ -2526,12 +2604,12 @@ impl OpenWorkspaceDesktopApp {
                     });
                     if status.health == SyncHealth::Error {
                         ui.add_space(6.0);
-                        ui.label(RichText::new(&status.detail).size(12.5).color(theme::RED));
+                        ui.label(RichText::new(&status.detail).size(12.5).color(theme::palette().danger));
                     }
                 } else {
                     ui.add_space(8.0);
                     ui.horizontal(|ui| {
-                        ui.label(RichText::new("Složka v počítači").color(theme::TEXT_MUTED));
+                        ui.label(RichText::new("Složka v počítači").color(theme::palette().text_muted));
                         changed |= ui
                             .add(
                                 egui::TextEdit::singleline(&mut acc.local_dir)
@@ -2550,7 +2628,7 @@ impl OpenWorkspaceDesktopApp {
                     RichText::new("Oznámení z tohoto účtu")
                         .strong()
                         .size(13.5)
-                        .color(theme::TEXT_PRIMARY),
+                        .color(theme::palette().text_primary),
                 );
                 ui.add_space(4.0);
                 ui.horizontal_wrapped(|ui| {
@@ -2587,7 +2665,7 @@ impl OpenWorkspaceDesktopApp {
                 map.remove(&id);
             }
             changed = true;
-            self.set_banner(theme::AMBER, "Účet byl odebrán", None);
+            self.set_banner(theme::palette().warning, "Účet byl odebrán", None);
         }
         if changed {
             self.save_cfg();
@@ -2635,8 +2713,65 @@ impl OpenWorkspaceDesktopApp {
                      Úplně ji ukončíte pravým kliknutím na ikonu u hodin → Ukončit.",
                 )
                 .size(12.5)
-                .color(theme::TEXT_MUTED),
+                .color(theme::palette().text_muted),
             );
+        });
+        ui.add_space(14.0);
+
+        // --- Appearance: user theme (theme.css) ---
+        theme::card().show(ui, |ui| {
+            theme::section_title(
+                ui,
+                "Vzhled",
+                Some(
+                    "Vlastní barvy a zaoblení si můžete nastavit v souboru theme.css \
+                     (stejné tokeny jako webové UI, např. --background a --primary). Změny se projeví po \
+                     opětovném načtení, bez restartu aplikace.",
+                ),
+            );
+            ui.add_space(10.0);
+            ui.label(
+                RichText::new(theme::theme_css_path().display().to_string())
+                    .size(12.0)
+                    .monospace()
+                    .color(theme::palette().text_muted),
+            );
+            ui.add_space(8.0);
+            ui.horizontal_wrapped(|ui| {
+                if theme::outline_button(ui, "Otevřít složku tématu").clicked() {
+                    // Make sure there is a sample to edit even if the
+                    // user deleted it since startup.
+                    match theme::ensure_theme_file() {
+                        Ok(true) => {
+                            self.theme_status =
+                                "Vytvořen vzorový soubor theme.css s výchozím vzhledem."
+                                    .to_string();
+                        }
+                        Ok(false) => {}
+                        Err(e) => {
+                            self.theme_status =
+                                format!("Soubor theme.css se nepodařilo vytvořit: {e}");
+                        }
+                    }
+                    if let Some(dir) = theme::theme_css_path().parent() {
+                        Self::open_local_folder(&self.banner, &dir.display().to_string());
+                    }
+                }
+                if theme::primary_button(ui, "Znovu načíst téma").clicked() {
+                    let report = theme::load_user_theme(false);
+                    theme::apply_workspace_theme(ctx);
+                    ctx.request_repaint();
+                    self.theme_status = report.summary();
+                }
+            });
+            if !self.theme_status.is_empty() {
+                ui.add_space(8.0);
+                ui.label(
+                    RichText::new(&self.theme_status)
+                        .size(12.5)
+                        .color(theme::palette().text_muted),
+                );
+            }
         });
         ui.add_space(14.0);
 
@@ -2655,7 +2790,7 @@ impl OpenWorkspaceDesktopApp {
                     self.cfg.update_interval.label()
                 ))
                 .size(13.0)
-                .color(theme::TEXT_MUTED),
+                .color(theme::palette().text_muted),
             );
             ui.add_space(8.0);
             let mut iv_changed = false;
@@ -2688,7 +2823,7 @@ impl OpenWorkspaceDesktopApp {
             });
             if matches!(self.cfg.update_interval, UpdateCheckInterval::CustomHours(_)) {
                 ui.horizontal(|ui| {
-                    ui.label(RichText::new("Kontrolovat každých").color(theme::TEXT_MUTED));
+                    ui.label(RichText::new("Kontrolovat každých").color(theme::palette().text_muted));
                     if ui
                         .add(egui::DragValue::new(&mut self.cfg.custom_update_hours).range(1..=720))
                         .changed()
@@ -2698,7 +2833,7 @@ impl OpenWorkspaceDesktopApp {
                         );
                         iv_changed = true;
                     }
-                    ui.label(RichText::new("hodin").color(theme::TEXT_MUTED));
+                    ui.label(RichText::new("hodin").color(theme::palette().text_muted));
                 });
             }
             if iv_changed {
@@ -2714,7 +2849,7 @@ impl OpenWorkspaceDesktopApp {
             ui.horizontal_wrapped(|ui| {
                 if info.as_ref().map(|i| i.has_update).unwrap_or(false) {
                     ui.add_enabled_ui(!busy, |ui| {
-                        if theme::accent_button(ui, "Aktualizovat a restartovat", theme::GREEN_SOLID)
+                        if theme::accent_button(ui, "Aktualizovat a restartovat", theme::palette().success_solid)
                             .clicked()
                         {
                             self.start_self_update(ctx);
@@ -2732,7 +2867,7 @@ impl OpenWorkspaceDesktopApp {
                                 if res.has_update {
                                     set_banner_shared(
                                         &banner_c,
-                                        theme::GREEN,
+                                        theme::palette().success,
                                         format!("Je dostupná nová verze {}", res.latest),
                                         Some(
                                             "Nainstalujete ji tlačítkem „Aktualizovat a restartovat\"."
@@ -2742,7 +2877,7 @@ impl OpenWorkspaceDesktopApp {
                                 } else {
                                     set_banner_shared(
                                         &banner_c,
-                                        theme::GREEN,
+                                        theme::palette().success,
                                         format!("Máte aktuální verzi ({})", res.current),
                                         None,
                                     );
@@ -2754,7 +2889,7 @@ impl OpenWorkspaceDesktopApp {
                             Err(err) => {
                                 set_banner_shared(
                                     &banner_c,
-                                    theme::RED,
+                                    theme::palette().danger,
                                     "Kontrola aktualizací selhala",
                                     Some(err),
                                 );

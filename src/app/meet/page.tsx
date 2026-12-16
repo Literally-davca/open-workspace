@@ -29,7 +29,7 @@ export default function MeetLobbyPage() {
 	return (
 		<div className="min-h-dvh bg-canvas text-fg">
 			<AppHeader
-				className="lg:pr-14"
+				className="lg:pr-[calc(var(--ep-right-rail-width)+0.5rem)] transition-[padding-right] duration-200 motion-reduce:transition-none"
 				icon={WORKSPACE_APP_ICONS.meet}
 				title={t("apps.meet")}
 				href="/launch"

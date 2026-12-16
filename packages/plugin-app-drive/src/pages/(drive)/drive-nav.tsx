@@ -250,7 +250,7 @@ export function DriveNav({ onNavigate }: { onNavigate?: () => void }) {
 			<div className="min-h-0 flex-1 overflow-y-auto px-3 pt-1">
 				<DropdownMenu.Root modal={false}>
 					<DropdownMenu.Trigger asChild>
-						<button type="button" aria-label={t("drive.new")} className={clsx("mb-4 flex h-14 items-center gap-3 rounded-2xl bg-white text-sm font-medium text-neutral-800 shadow-md transition-shadow hover:shadow-lg", compact ? "w-14 justify-center" : "w-fit px-5")}>
+						<button type="button" aria-label={t("drive.new")} className={clsx("mb-4 flex h-14 items-center gap-3 rounded-2xl [@media(max-height:640px)]:mb-2 [@media(max-height:640px)]:h-11 bg-white text-sm font-medium text-neutral-800 shadow-md transition-shadow hover:shadow-lg", compact ? "w-14 justify-center" : "w-fit px-5")}>
 							<Plus size={22} />{!compact && t("drive.new")}
 						</button>
 					</DropdownMenu.Trigger>
@@ -286,7 +286,7 @@ export function DriveNav({ onNavigate }: { onNavigate?: () => void }) {
 						// Attachments takes trashed attachments back.
 						const target: DriveDropTarget | null = key === "my" ? { kind: "folder", id: null } : key === "trash" ? { kind: "trash" } : key === "attachments" ? { kind: "attachments" } : null;
 						return (
-							<Link key={key} href={href} onClick={onNavigate} {...(target ? dropProps(key, target) : {})} aria-current={active ? "page" : undefined} title={compact ? label : undefined} className={clsx("flex h-10 items-center gap-3 rounded-full text-sm", compact ? "w-10 justify-center" : "px-4", dropKey === key ? dropHighlight : active ? "bg-blue-100 font-medium text-blue-900" : "text-neutral-700 hover:bg-neutral-200/60")}>
+							<Link key={key} href={href} onClick={onNavigate} {...(target ? dropProps(key, target) : {})} aria-current={active ? "page" : undefined} title={compact ? label : undefined} className={clsx("flex h-10 items-center gap-3 rounded-full text-sm [@media(max-height:640px)]:h-9", compact ? "w-10 justify-center" : "px-4", dropKey === key ? dropHighlight : active ? "bg-blue-100 font-medium text-blue-900" : "text-neutral-700 hover:bg-neutral-200/60")}>
 								<Icon size={16} />{!compact && label}
 							</Link>
 						);
@@ -357,7 +357,7 @@ export function DriveNav({ onNavigate }: { onNavigate?: () => void }) {
 				)}
 			</div>
 			{!compact && (
-				<div className="shrink-0 border-t border-neutral-200/70 px-4 py-3">
+				<div className="shrink-0 border-t border-neutral-200/70 px-4 py-3 [@media(max-height:640px)]:py-2">
 					<Link href="/drive?view=storage" onClick={onNavigate} aria-current={view === "storage" ? "page" : undefined} className="mb-1 block rounded-lg px-1 py-1 hover:bg-neutral-200/60">
 						<span className="mb-1 block text-xs font-medium text-neutral-700">{t("drive.storage")}</span>
 					{storage && (
@@ -371,7 +371,7 @@ export function DriveNav({ onNavigate }: { onNavigate?: () => void }) {
 						) : <p className="mb-2 text-xs text-neutral-600">{t("drive.storageUsed", { size: formatDriveSize(storage.used) })}</p>
 					)}
 					</Link>
-					<PoweredBy className="" />
+					<PoweredBy className="[@media(max-height:640px)]:hidden" />
 				</div>
 			)}
 			<Dialog open={creating} onOpenChange={(open) => { if (!saving) setCreating(open); }}>

@@ -8,6 +8,7 @@ import type { MouseEvent } from "react";
 import { Archive, Calendar04, ChevronDown, ChevronLeft, ChevronRight, ListFilter, Mail, MailOpen, Star, Trash2 } from "@mailflare/plugin-sdk/host/components/icons";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@mailflare/plugin-sdk/host/design-system";
 import { useLanguage } from "@mailflare/plugin-sdk/host/components/language-provider";
+import { useBranding } from "@mailflare/plugin-sdk/host/components/branding-provider";
 import { Button } from "@mailflare/plugin-sdk/host/components/ui/button";
 import { Checkbox } from "@mailflare/plugin-sdk/host/components/ui/checkbox";
 import { Tooltip } from "@mailflare/plugin-sdk/host/components/ui/tooltip";
@@ -51,7 +52,6 @@ import {
 	getUnreadFlipCount,
 	isMessageListRowUnread,
 	formatEmailPageTitle,
-	getMailboxAddress,
 	runBulkMessageAction,
 	emptyMessageFolder,
 } from "@mailflare/plugin-sdk/host/components/messages/utils";
@@ -432,6 +432,7 @@ export function MessageFolderPage({
 	selectedMessageId,
 }: MessageFolderPageProps) {
 	const { t } = useLanguage();
+	const { appName } = useBranding();
 	const title = config.titleKey ? t(config.titleKey) : config.title;
 	const { selectedMailbox, isLoading: mailboxesLoading } = useSelectedMailbox();
 	const { counts, isLoading: countsLoading } = useMessageCounts(selectedMailbox?.id, !mailboxesLoading);
@@ -484,7 +485,9 @@ export function MessageFolderPage({
 	const setUnreadOnly = listState?.setUnreadOnly ?? setInternalUnreadOnly;
 	// The split-view list scrolls continuously; the full-width list is paged.
 	const lazy = compact;
-	const categoriesActive = config.folder === "inbox" && !config.folderId && !config.labelId && hasActivePromotions(counts.promotionModes);
+	// The server only sends category counts for mailboxes with categories on, so their
+	// presence is as good a signal as the mode map (which a stale counts cache may lack).
+	const categoriesActive = config.folder === "inbox" && !config.folderId && !config.labelId && (hasActivePromotions(counts.promotionModes) || counts.categories !== undefined);
 	const listFilters = {
 		category: categoriesActive ? inboxCategory : undefined,
 		query,
@@ -554,7 +557,6 @@ export function MessageFolderPage({
 		: counts.folders[config.folder];
 	const titleTotal = folderCount?.total ?? total;
 	const titleUnread = folderCount?.unread ?? 0;
-	const mailboxAddress = getMailboxAddress(selectedMailbox);
 	const currentAccountName = selectedMailbox?.displayName ?? selectedMailbox?.localPart;
 	const selectedIds = useMemo(
 		() => selectedMessages.map((message) => message.id),
@@ -601,9 +603,10 @@ export function MessageFolderPage({
 			inbox: config.folder === "inbox" && !config.folderId,
 			total: titleTotal,
 			unread: titleUnread,
-			emailAddress: mailboxAddress,
+			moduleLabel: t("module.mail"),
+			appName,
 		});
-	}, [title, config.folder, config.folderId, mailboxAddress, mailboxesLoading, titleTotal, titleUnread]);
+	}, [title, config.folder, config.folderId, mailboxesLoading, titleTotal, titleUnread, t, appName]);
 
 	useEffect(() => {
 		if (isLoading) return;

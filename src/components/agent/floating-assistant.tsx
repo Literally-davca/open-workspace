@@ -41,7 +41,7 @@ export function FloatingAssistant() {
 						"fixed z-40",
 						fullSize
 							? "inset-4"
-							: "bottom-36 right-4 h-[min(640px,calc(100dvh-11rem))] w-[min(390px,calc(100vw-2rem))] lg:bottom-24 lg:right-16",
+							: "bottom-36 right-4 h-[min(640px,calc(100dvh-11rem))] w-[min(390px,calc(100vw-2rem))] lg:bottom-24 lg:right-[calc(var(--ep-right-rail-width)+1rem)]",
 					)}
 				>
 					<MailboxProvider>
@@ -67,7 +67,7 @@ export function FloatingAssistant() {
 				aria-label={open ? t("agent.assistant.close") : t("agent.assistant.open")}
 				title={open ? t("agent.assistant.close") : t("agent.assistant.open")}
 				className={cn(
-					"fixed bottom-20 right-4 z-40 flex h-12 w-12 items-center justify-center rounded-full border border-[var(--ep-border-subtle)] bg-surface/95 shadow-lg backdrop-blur-xs transition-colors hover:bg-surface-muted lg:bottom-6 lg:right-16",
+					"fixed bottom-20 right-4 z-40 flex h-12 w-12 items-center justify-center rounded-full border border-[var(--ep-border-subtle)] bg-surface/95 shadow-lg backdrop-blur-xs transition-[right,background-color,color] duration-200 motion-reduce:transition-none hover:bg-surface-muted lg:bottom-6 lg:right-[calc(var(--ep-right-rail-width)+1rem)]",
 					open ? "text-blue-700" : "text-fg-muted hover:text-fg",
 				)}
 			>

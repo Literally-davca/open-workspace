@@ -86,7 +86,7 @@ export function SharedDrivesClient() {
 	}
 
 	return (
-		<div className="min-h-dvh overflow-x-clip bg-canvas text-fg lg:pr-12">
+		<div className="min-h-dvh overflow-x-clip bg-canvas text-fg lg:pr-(--ep-right-rail-width) transition-[padding-right] duration-200 motion-reduce:transition-none">
 			<AppHeader
 				sticky
 				icon={WORKSPACE_APP_ICONS.sharedDrives}

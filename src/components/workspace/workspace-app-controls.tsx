@@ -1,8 +1,11 @@
 "use client";
 
 import Link from "next/link";
-import { useState } from "react";
-import { HelpCircle, Settings } from "@/components/icons";
+import { usePathname } from "next/navigation";
+import { Suspense, useState } from "react";
+import { HelpCircle } from "@/components/icons";
+import { MailboxProvider } from "@/components/mailbox-provider";
+import { SettingsModal } from "@/components/settings/settings-modal";
 import { AppsMenu } from "@/components/apps-menu";
 import { useLanguage } from "@/components/language-provider";
 import { useCurrentUser } from "@/hooks/use-current-user";
@@ -16,6 +19,7 @@ import { getAvatarColorStyle } from "@/lib/avatar-colors";
  */
 export function WorkspaceAppControls() {
 	const { t } = useLanguage();
+	const pathname = usePathname() ?? "/launch";
 	const user = useCurrentUser();
 	const [avatarFailed, setAvatarFailed] = useState(false);
 	const initials = (user?.name || user?.email || "U").trim().charAt(0).toUpperCase();
@@ -31,17 +35,15 @@ export function WorkspaceAppControls() {
 			>
 				<HelpCircle size={20} />
 			</Link>
-			<Link
-				href="/settings"
-				title={t("account.settings")}
-				aria-label={t("account.settings")}
-				className="flex h-10 w-10 items-center justify-center rounded-full text-fg-secondary transition-colors hover:bg-surface-strong"
-			>
-				<Settings size={20} />
-			</Link>
+			{/* General settings open as a modal over this module, not over the inbox. */}
+			<MailboxProvider>
+				<Suspense fallback={null}>
+					<SettingsModal />
+				</Suspense>
+			</MailboxProvider>
 			<AppsMenu user={user ?? null} />
 			<Link
-				href="/settings"
+				href={`${pathname}?settings=account`}
 				title={user ? `${user.name} (${user.email})` : t("workspace.controls.account")}
 				aria-label={t("workspace.controls.accountSettings")}
 				className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full transition-colors hover:bg-surface-strong"

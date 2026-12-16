@@ -93,12 +93,14 @@ export function ContactsPage() {
 						<Download className="h-4 w-4" />
 						Export CSV
 					</Button>
-					<Button type="button" className={mobilePrimaryActionClass} onClick={openCreate} disabled={!mailboxId}>
+					<Button type="button" className={mobilePrimaryActionClass} onClick={openCreate} disabled={!mailboxId} title={!mailboxId ? t("contacts.addNeedsMailbox") : undefined} aria-describedby={!mailboxId ? "contacts-add-hint" : undefined}>
 						<Plus className="h-4 w-4" />
 						{t("contacts.add")}
 					</Button>
 				</div>
 			</div>
+
+			{!mailboxId && <p id="contacts-add-hint" className="text-sm text-fg-muted">{t("contacts.addNeedsMailbox")}</p>}
 
 			<div className="flex items-center gap-2">
 				<button

@@ -11,7 +11,7 @@ export function RouteTitle() {
 	const { t } = useLanguage();
 	const { appName } = useBranding();
 	const key = getRouteTitleKey(pathname);
-	const title = key ? `${t(key)} - ${appName}` : null;
+	const title = key ? `${t(key)} – ${appName}` : null;
 
 	useEffect(() => {
 		if (title) document.title = title;

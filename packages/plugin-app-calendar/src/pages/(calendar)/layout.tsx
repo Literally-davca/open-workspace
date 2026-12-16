@@ -49,7 +49,7 @@ export default function CalendarLayout({ children }: { children: React.ReactNode
             <MailSearchProvider>
               <ShortcutsProvider>
                 <RouteTitle />
-              <div className="safe-area grid h-dvh grid-cols-[minmax(0,1fr)] overflow-hidden bg-[#f6f8fc]">
+              <div className="safe-area grid h-dvh grid-cols-[minmax(0,1fr)] overflow-hidden bg-[#f6f8fc] transition-[padding-right] duration-200 motion-reduce:transition-none lg:pr-(--ep-right-rail-width)">
                 <SkipToContent />
                 <SidebarAside className="md:hidden"><CalendarMobileUpcoming /></SidebarAside>
                 <div className="flex min-h-0 min-w-0 flex-col">
@@ -61,8 +61,8 @@ export default function CalendarLayout({ children }: { children: React.ReactNode
                       <CalendarLogoBlock />
                       <div className="min-w-0 flex-1 basis-0 md:hidden" />
                     </>}
-                    searchClassName="gap-3 md:overflow-x-auto max-md:contents"
-                    search={<div id="calendar-header-slot" className="flex min-w-0 flex-1 items-center md:min-w-max max-md:order-last max-md:basis-full max-md:pl-3 max-md:empty:hidden" />}
+                    searchClassName="gap-3 md:min-w-0 max-md:contents"
+                    search={<div id="calendar-header-slot" className="flex min-w-0 flex-1 items-center max-md:order-last max-md:basis-full max-md:pl-3 max-md:empty:hidden" />}
                     actions={<LicenseIndicator />}
                     controls={(
                       <div className="flex shrink-0 items-center gap-1">
@@ -78,7 +78,7 @@ export default function CalendarLayout({ children }: { children: React.ReactNode
                         <div key={pathname} className="page-transition-enter h-full min-h-0"><AppPageGate app={pathname?.startsWith("/booking") ? "app-booking" : "app-calendar"}>{children}</AppPageGate></div>
                       </main>
                     </AssistantOpenContext.Provider>
-                    <aside className={clsx(assistantFullSize ? "pl-0" : "pl-4", "min-h-0 min-w-0 shrink-0 overflow-hidden pb-2 pr-2 max-md:p-0 transition-[width] duration-300 ease-in-out motion-reduce:transition-none", assistantVisible ? "" : "opacity-0")} style={{ width: assistantVisible ? assistantFullSize ? "100%" : "min(390px, 100%)" : "0px" }} aria-hidden={!assistantVisible} inert={!assistantVisible}>
+                    <aside className={clsx("min-h-0 min-w-0 shrink-0 overflow-hidden max-md:p-0 transition-[width,padding] duration-300 ease-in-out motion-reduce:transition-none", assistantVisible ? (assistantFullSize ? "pb-2 pr-2" : "pb-2 pl-4 pr-2") : "p-0 opacity-0")} style={{ width: assistantVisible ? assistantFullSize ? "100%" : "min(390px, 100%)" : "0px" }} aria-hidden={!assistantVisible} inert={!assistantVisible}>
                       {assistantEnabled && <AgentPanel open={assistantVisible} fullSize={assistantFullSize} onToggleFullSize={() => setAssistantFullSize((current) => !current)} onClose={() => { setAssistantOpen(false); setAssistantFullSize(false); }} />}
                     </aside>
                   </div>

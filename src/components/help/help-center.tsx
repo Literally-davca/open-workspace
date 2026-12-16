@@ -2,7 +2,8 @@
 
 import Link from "next/link";
 import { useMemo, useState } from "react";
-import { ChevronRight, HelpCircle, Search } from "@/components/icons";
+import { ArrowLeft, ChevronRight, HelpCircle, Search } from "@/components/icons";
+import { useBranding } from "@/components/branding-provider";
 import { useLanguage } from "@/components/language-provider";
 import {
 	HELP_CATEGORIES,
@@ -38,13 +39,23 @@ function ArticleRow({ article, lang }: { article: HelpArticle; lang: HelpLocale 
 /** Help center home: search across titles/keywords, then articles by category. */
 export function HelpCenter() {
 	const { t } = useLanguage();
+	const branding = useBranding();
 	const lang = useHelpLocale();
 	const [query, setQuery] = useState("");
 	const searching = query.trim().length > 0;
 	const results = useMemo(() => searchHelpArticles(query), [query]);
 
 	return (
-		<div className="mx-auto w-full max-w-3xl px-4 pb-16 pt-10 sm:pt-14">
+		<div className="mx-auto w-full max-w-3xl px-4 pb-16 pt-6 sm:pt-10">
+			<header className="mb-10 flex items-center gap-3">
+				<Link href="/launch" aria-label={t("workspace.moduleDisabled.backToLauncher")} title={t("workspace.moduleDisabled.backToLauncher")} className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-fg-secondary transition-colors hover:bg-surface-muted">
+					<ArrowLeft aria-hidden="true" className="h-5 w-5 rtl:rotate-180" />
+				</Link>
+				<img src={branding.iconUrl} alt="" className="h-8 w-8 shrink-0" />
+				<span className="truncate text-lg font-semibold tracking-tight text-fg">{branding.appName}</span>
+				<span aria-hidden="true" className="h-5 w-px shrink-0 bg-line" />
+				<span className="truncate text-lg text-fg-muted">{t("help.title")}</span>
+			</header>
 			<h1 className="text-center text-3xl font-medium text-fg sm:text-4xl">{t("help.heading")}</h1>
 
 			<div className="relative mx-auto mt-7 max-w-xl">

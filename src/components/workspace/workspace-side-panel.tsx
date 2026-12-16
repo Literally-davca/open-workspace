@@ -124,6 +124,13 @@ export function WorkspaceSidePanel() {
 	);
 
 	const hidden = pathname === "/" || HIDDEN_PREFIXES.some((p) => pathname.startsWith(p));
+
+	// Layouts reserve right padding via --ep-right-rail-width; when the rail is
+	// hidden (or absent on this route) the reservation must go too, otherwise a
+	// 3rem empty strip stays and the content never expands into it.
+	useEffect(() => {
+		document.documentElement.style.setProperty("--ep-right-rail-width", hidden || railHidden ? "0px" : "3rem");
+	}, [hidden, railHidden]);
 	const hasBottomActionBar = pathname.startsWith("/chat") || pathname.startsWith("/meet") || pathname.startsWith("/compose");
 
 	const loadTab = useCallback(async (active: RailTab, q = "") => {
@@ -285,7 +292,7 @@ export function WorkspaceSidePanel() {
 					onClick={() => toggleRailHidden(false)}
 					title={t("workspace.panel.show")}
 					aria-label={t("workspace.panel.show")}
-					className={`fixed right-0 z-20 flex h-10 w-6 items-center justify-center rounded-l-full border border-r-0 border-[var(--ep-border-subtle)] bg-surface/95 text-fg-muted shadow-md transition-all hover:w-8 hover:text-fg ${hasBottomActionBar ? "bottom-20 lg:bottom-4" : "bottom-4"}`}
+					className={`fixed right-[env(safe-area-inset-right)] z-30 flex h-11 w-7 items-center justify-center rounded-l-full border border-r-0 border-[var(--ep-border-subtle)] bg-surface text-fg-muted shadow-md transition-[width,color] hover:w-9 hover:text-fg ${hasBottomActionBar ? "bottom-20 lg:bottom-4" : "bottom-4"}`}
 				>
 					<ChevronLeft size={15} />
 				</button>
@@ -455,9 +462,11 @@ export function WorkspaceSidePanel() {
 				</section>
 			)}
 
-			{/* Companion drawer (z-30, strictly BELOW all popups/modals/Ctrl+K) */}
+			{/* Companion drawer (z-30, strictly BELOW all popups/modals/Ctrl+K). Starts
+			    below the 4rem app header on desktop too, so it never covers the header
+			    controls (settings / apps / avatar) it would otherwise sit on. */}
 			{tab && !railHidden && (
-				<section className="ep-drawer-in fixed inset-x-3 top-16 bottom-18 z-30 flex flex-col rounded-2xl border border-[var(--ep-border-subtle)] bg-surface shadow-xl lg:inset-x-auto lg:right-12 lg:top-0 lg:bottom-0 lg:w-80 lg:rounded-none lg:border-y-0 lg:border-r-0 lg:border-l">
+			<section className="ep-drawer-in fixed inset-x-3 top-16 bottom-18 z-30 flex flex-col rounded-2xl border border-[var(--ep-border-subtle)] bg-surface shadow-xl lg:inset-x-auto lg:right-12 lg:top-16 lg:bottom-0 lg:w-80 lg:rounded-none lg:border-b-0 lg:border-r-0">
 					<header className="flex h-16 shrink-0 items-center justify-between border-b border-line px-4">
 						<div className="flex items-center gap-2">
 							<img src={RAIL_META[tab].icon} alt="" className="h-5 w-5" />

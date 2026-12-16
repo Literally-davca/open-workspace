@@ -279,6 +279,7 @@
 	"lib/push/server",
 	"lib/realtime/utils",
 	"lib/runtime",
+	"lib/scanning/archive",
 	"lib/scanning/service",
 	"lib/scanning/store",
 	"lib/search/conditions",

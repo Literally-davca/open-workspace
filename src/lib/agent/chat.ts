@@ -60,7 +60,7 @@ function storedToolOutput(output: unknown): string {
 	return (output as { status?: unknown } | null)?.status === "pending_approval" ? content : content.slice(0, 12_000);
 }
 
-export async function createAgentChatStream(context: AgentToolContext, text: string, conversationId?: string, signal?: AbortSignal, timeZone?: string, currentMessageId?: string, temporaryMcpServers?: McpTemporaryServer[], resume?: boolean, files: AgentChatFile[] = []) {
+export async function createAgentChatStream(context: AgentToolContext, text: string, conversationId?: string, signal?: AbortSignal, timeZone?: string, currentMessageId?: string, temporaryMcpServers?: McpTemporaryServer[], resume?: boolean, files: AgentChatFile[] = [], locale?: string) {
 	// The browser already hides pasted MCP tokens; this keeps them from the history and the provider regardless.
 	text = hideSecrets(parseMcpText(text).redacted);
 	timeZone = normalizeTimeZone(timeZone ?? context.timeZone);
@@ -160,11 +160,11 @@ export async function createAgentChatStream(context: AgentToolContext, text: str
 						await db.insert(agentChatMessages).values({ id: recordId, conversationId: id, role: "tool", toolName: part.toolName, content: storedToolOutput(part.output) });
 						emit({ type: "tool", id: part.toolCallId, name: part.toolName, state: "complete", result: part.output, recordId });
 					} else if (part.type === "tool-error") {
-						const message = agentProviderErrorMessage(part.error);
+						const message = agentProviderErrorMessage(part.error, locale);
 						await db.insert(agentChatMessages).values({ id: newId("chat"), conversationId: id, role: "tool", toolName: part.toolName, content: message });
 						emit({ type: "tool", id: part.toolCallId, name: part.toolName, state: "failed", result: message });
 					} else if (part.type === "error") {
-						emit({ type: "error", message: agentProviderErrorMessage(part.error) });
+						emit({ type: "error", message: agentProviderErrorMessage(part.error, locale) });
 					}
 				}
 				await saveReasoning();
@@ -174,7 +174,7 @@ export async function createAgentChatStream(context: AgentToolContext, text: str
 			} catch (error) {
 				await saveReasoning();
 				if (response.trim()) await db.insert(agentChatMessages).values({ id: newId("chat"), conversationId: id, role: "assistant", content: response });
-				emit({ type: "error", message: agentProviderErrorMessage(error) });
+				emit({ type: "error", message: agentProviderErrorMessage(error, locale) });
 			} finally {
 				controller.close();
 			}

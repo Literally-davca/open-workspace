@@ -1,7 +1,9 @@
 import { createReadStream, existsSync, statSync } from "node:fs";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { extname, join, resolve, sep } from "node:path";
-import { getCraftBundleHeaders } from "../../src/lib/security/headers";
+// The explicit extension lets the node:test suite load this file directly.
+// @ts-expect-error TS5097: allowImportingTsExtensions is off
+import { getCraftBundleHeaders } from "../../src/lib/security/headers.ts";
 
 /**
  * Serves the Craft WebAssembly bundles (`/craft-bundles/<app>/…`) before Next.

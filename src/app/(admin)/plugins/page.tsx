@@ -6,6 +6,7 @@ import { useLanguage } from "@/components/language-provider";
 import { TextStateSwap } from "@/components/ui/micro-interactions";
 import { Alert, Badge, List, ListRow, PageHeader, SkeletonRows, Switch, Checkbox } from "@/design-system";
 import { authFetch } from "@/lib/auth/client";
+import { MODULE_ID_TO_WORKSPACE_ICON, WORKSPACE_APP_ICONS } from "@/lib/apps/workspace-icons";
 
 type ModuleItem = {
 	id: string;
@@ -137,7 +138,8 @@ export default function PluginsPage() {
 						<List>
 							{modules.map((mod) => (
 								<ListRow key={mod.id} className="items-center justify-between gap-4">
-									<div className="min-w-0">
+									<img src={MODULE_ID_TO_WORKSPACE_ICON[mod.id] ?? WORKSPACE_APP_ICONS.overview} alt="" className="h-10 w-10 shrink-0" />
+									<div className="min-w-0 flex-1">
 										<div className="flex items-center gap-2">
 											<p className="font-medium text-fg">{mod.name}</p>
 											{mod.defaultEnabled && <Badge>Default</Badge>}

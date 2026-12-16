@@ -82,7 +82,7 @@ export default function FormsHubPage() {
 	}
 
 	return (
-		<div className="min-h-dvh bg-canvas text-fg lg:pr-12">
+		<div className="min-h-dvh bg-canvas text-fg lg:pr-(--ep-right-rail-width) transition-[padding-right] duration-200 motion-reduce:transition-none">
 			<AppHeader
 				sticky
 				icon={WORKSPACE_APP_ICONS.forms}

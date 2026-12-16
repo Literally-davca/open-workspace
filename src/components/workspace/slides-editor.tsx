@@ -423,7 +423,7 @@ export function SlidesEditor({ fileId }: { fileId: string }) {
 					{error}
 				</div>
 			) : mode === "collabora" && meta?.collaboraUrl ? (
-				<main className="relative min-h-0 flex-1 lg:pr-12">
+				<main className="relative min-h-0 flex-1 lg:pr-(--ep-right-rail-width) transition-[padding-right] duration-200 motion-reduce:transition-none">
 					<div className="flex items-center justify-between border-b border-line bg-surface-subtle px-4 py-1.5 text-xs text-fg-muted">
 						<span>{t("slides.collaboraProxy")}</span>
 						<div className="flex items-center gap-2">
@@ -453,7 +453,7 @@ export function SlidesEditor({ fileId }: { fileId: string }) {
 					/>
 				</main>
 			) : (
-				<div className="flex min-h-0 flex-1 overflow-hidden lg:pr-12">
+				<div className="flex min-h-0 flex-1 overflow-hidden lg:pr-(--ep-right-rail-width) transition-[padding-right] duration-200 motion-reduce:transition-none">
 					{/* Left slide filmstrip */}
 					<aside className="flex w-52 shrink-0 flex-col border-r border-line bg-surface-subtle">
 						<div className="flex items-center justify-between border-b border-line px-3 py-2">

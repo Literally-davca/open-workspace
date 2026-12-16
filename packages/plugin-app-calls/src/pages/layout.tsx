@@ -32,7 +32,7 @@ export default function VideoCallsLayout({ children }: { children: ReactNode }) 
 	return (
 		<AuthGuard>
 			<MailboxProvider>
-				<div className="safe-area flex h-dvh flex-col overflow-hidden bg-[#f6f8fc]">
+				<div className="safe-area flex h-dvh flex-col overflow-hidden bg-[#f6f8fc] transition-[padding-right] duration-200 motion-reduce:transition-none lg:pr-(--ep-right-rail-width)">
 					<SkipToContent />
 					<AppHeader
 						brand={<Brand />}

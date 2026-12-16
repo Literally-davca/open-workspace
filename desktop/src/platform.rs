@@ -85,6 +85,22 @@ mod win {
             data_len: u32,
         ) -> i32;
         fn RegCloseKey(key: isize) -> i32;
+        fn RegOpenKeyExW(
+            key: isize,
+            sub_key: *const u16,
+            options: u32,
+            desired_access: u32,
+            result: *mut isize,
+        ) -> i32;
+        fn RegQueryValueExW(
+            key: isize,
+            value_name: *const u16,
+            reserved: *mut u32,
+            value_type: *mut u32,
+            data: *mut u8,
+            data_len: *mut u32,
+        ) -> i32;
+        fn RegDeleteValueW(key: isize, value_name: *const u16) -> i32;
     }
 
     #[repr(C)]
@@ -115,6 +131,7 @@ mod win {
             item1: *const std::ffi::c_void,
             item2: *const std::ffi::c_void,
         );
+        fn SHUpdateImageW(hash_item: *const u16, index: i32, flags: u32, image_index: i32);
     }
 
     fn wide(s: &str) -> Vec<u16> {
@@ -263,15 +280,30 @@ mod win {
     }
 
     const HKEY_CURRENT_USER: isize = -2_147_483_647; // 0x8000_0001 sign-extended
+    const HKEY_LOCAL_MACHINE: isize = -2_147_483_646; // 0x8000_0002 sign-extended
+    const KEY_READ: u32 = 0x0002_0019;
     const KEY_WRITE: u32 = 0x0002_0006;
     const REG_SZ: u32 = 1;
+    const REG_EXPAND_SZ: u32 = 2;
 
-    fn reg_set_string(key_path: &str, value_name: Option<&str>, value: &str) -> Result<(), String> {
+    fn hive_handle(hive: super::RegHive) -> isize {
+        match hive {
+            super::RegHive::CurrentUser => HKEY_CURRENT_USER,
+            super::RegHive::LocalMachine => HKEY_LOCAL_MACHINE,
+        }
+    }
+
+    fn reg_set_string(
+        hive: super::RegHive,
+        key_path: &str,
+        value_name: Option<&str>,
+        value: &str,
+    ) -> Result<(), String> {
         let key_path_w = wide(key_path);
         let mut key: isize = 0;
         let rc = unsafe {
             RegCreateKeyExW(
-                HKEY_CURRENT_USER,
+                hive_handle(hive),
                 key_path_w.as_ptr(),
                 0,
                 std::ptr::null_mut(),
@@ -308,47 +340,220 @@ mod win {
         Ok(())
     }
 
-    /// Sets the Explorer label (and icon) of a mapped network drive.
-    /// Explorer derives the label from the last UNC path segment ("webdav")
-    /// unless HKCU\...\Explorer\MountPoints2\<unc-with-#>\<_LabelFromReg>
-    /// overrides it — the same value Explorer itself writes when the user
-    /// renames a network drive. Per-user only, no admin rights needed.
+    /// Reads a string value (default value when `value_name` is None).
+    /// `None` on any error (missing key/value, wrong type, …).
+    fn reg_get_string(
+        hive: super::RegHive,
+        key_path: &str,
+        value_name: Option<&str>,
+    ) -> Option<String> {
+        let key_path_w = wide(key_path);
+        let mut key: isize = 0;
+        let rc = unsafe {
+            RegOpenKeyExW(
+                hive_handle(hive),
+                key_path_w.as_ptr(),
+                0,
+                KEY_READ,
+                &mut key,
+            )
+        };
+        if rc != 0 {
+            return None;
+        }
+        let name_w = value_name.map(wide);
+        let name_ptr = name_w.as_ref().map_or(std::ptr::null(), |n| n.as_ptr());
+        let mut value_type: u32 = 0;
+        let mut data_len: u32 = 0;
+        let rc = unsafe {
+            RegQueryValueExW(
+                key,
+                name_ptr,
+                std::ptr::null_mut(),
+                &mut value_type,
+                std::ptr::null_mut(),
+                &mut data_len,
+            )
+        };
+        if rc != 0 || (value_type != REG_SZ && value_type != REG_EXPAND_SZ) || data_len == 0 {
+            unsafe { RegCloseKey(key) };
+            return None;
+        }
+        let mut buf = vec![0u16; (data_len as usize).div_ceil(2)];
+        let rc = unsafe {
+            RegQueryValueExW(
+                key,
+                name_ptr,
+                std::ptr::null_mut(),
+                &mut value_type,
+                buf.as_mut_ptr().cast::<u8>(),
+                &mut data_len,
+            )
+        };
+        unsafe { RegCloseKey(key) };
+        if rc != 0 {
+            return None;
+        }
+        let units = (data_len as usize / 2).min(buf.len());
+        let text = String::from_utf16_lossy(&buf[..units]);
+        Some(text.trim_end_matches('\0').to_string())
+    }
+
+    fn reg_delete_value(
+        hive: super::RegHive,
+        key_path: &str,
+        value_name: Option<&str>,
+    ) -> Result<(), String> {
+        let key_path_w = wide(key_path);
+        let mut key: isize = 0;
+        let rc = unsafe {
+            RegOpenKeyExW(
+                hive_handle(hive),
+                key_path_w.as_ptr(),
+                0,
+                KEY_WRITE,
+                &mut key,
+            )
+        };
+        if rc != 0 {
+            return Err(format!("RegOpenKeyExW selhalo (chyba {rc}) pro {key_path}"));
+        }
+        let name_w = value_name.map(wide);
+        let rc = unsafe {
+            RegDeleteValueW(
+                key,
+                name_w.as_ref().map_or(std::ptr::null(), |n| n.as_ptr()),
+            )
+        };
+        unsafe { RegCloseKey(key) };
+        if rc != 0 {
+            return Err(format!(
+                "RegDeleteValueW selhalo (chyba {rc}) pro {key_path}"
+            ));
+        }
+        Ok(())
+    }
+
+    /// Tells Explorer to re-read drive icons/labels. `SHCNE_UPDATEDIR`
+    /// alone (the old code) only refreshes a folder listing — it does
+    /// not invalidate the cached drive icon. `SHCNE_ASSOCCHANGED` is
+    /// the documented "icon associations changed" broadcast and
+    /// `SHUpdateImage` drops the specific icon from the shell image
+    /// list; `SHCNE_DRIVEADD`/`DRIVEREMOVED` refresh the drive entry
+    /// itself in This PC / the navigation pane.
+    fn notify_drive_icon_changed(
+        drive_root: Option<&str>,
+        icon_path: Option<&std::path::Path>,
+        added: bool,
+    ) {
+        const SHCNE_DRIVEREMOVED: i32 = 0x0000_0080;
+        const SHCNE_DRIVEADD: i32 = 0x0000_0100;
+        const SHCNE_UPDATEDIR: i32 = 0x0000_1000;
+        const SHCNE_ASSOCCHANGED: i32 = 0x0800_0000;
+        const SHCNF_IDLIST: u32 = 0x0000;
+        const SHCNF_PATHW: u32 = 0x0005;
+        unsafe {
+            if let Some(root) = drive_root {
+                let root_w = wide(root);
+                let ptr = root_w.as_ptr().cast::<std::ffi::c_void>();
+                SHChangeNotify(
+                    if added {
+                        SHCNE_DRIVEADD
+                    } else {
+                        SHCNE_DRIVEREMOVED
+                    },
+                    SHCNF_PATHW,
+                    ptr,
+                    std::ptr::null(),
+                );
+                SHChangeNotify(SHCNE_UPDATEDIR, SHCNF_PATHW, ptr, std::ptr::null());
+            }
+            if let Some(icon) = icon_path {
+                let icon_w = wide(&icon.display().to_string());
+                SHUpdateImageW(icon_w.as_ptr(), 0, 0, 0);
+            }
+            SHChangeNotify(
+                SHCNE_ASSOCCHANGED,
+                SHCNF_IDLIST,
+                std::ptr::null(),
+                std::ptr::null(),
+            );
+        }
+    }
+
+    /// Sets the Explorer label and icon of a mapped network drive.
+    ///
+    /// The label comes from `HKCU\...\Explorer\MountPoints2\<unc-with-#>`
+    /// (`_LabelFromReg`, the value Explorer itself writes on rename) —
+    /// that part always worked. The icon did not: modern Explorer does
+    /// not read `DefaultIcon` from the MountPoints2 UNC key (that only
+    /// ever applied to volume-GUID keys). The documented drive-icon
+    /// location is per drive *letter*:
+    /// `HKLM\...\Explorer\DriveIcons\<letter>\DefaultIcon`, which needs
+    /// admin rights, plus the per-user equivalent
+    /// `HKCU\Software\Classes\Applications\Explorer.exe\Drives\<letter>\DefaultIcon`.
+    /// We therefore write every relevant shape (see
+    /// `super::drive_icon_targets`): all MountPoints2 UNC variants, the
+    /// per-user letter keys, and best-effort the HKLM key (silently
+    /// skipped without admin rights). The icon value points at a
+    /// standalone `.ico` in the config directory
+    /// (`super::ensure_drive_icon_file`), quoted, so spaces/diacritics
+    /// in the profile path and exe relocation cannot break it.
     /// Best-effort: callers must not fail the mount when this fails.
     pub fn set_network_drive_label(
         remote_unc: &str,
         label: &str,
-        icon_exe: Option<&std::path::Path>,
+        icon_path: Option<&std::path::Path>,
         drive_root: Option<&str>,
     ) -> Result<(), String> {
-        let key = format!(
-            r"Software\Microsoft\Windows\CurrentVersion\Explorer\MountPoints2\{}",
-            super::mount_points2_key(remote_unc)
-        );
-        reg_set_string(&key, Some("_LabelFromReg"), label)?;
-        if let Some(exe) = icon_exe {
-            // DefaultIcon default value: "<path to exe>,<icon index>".
-            let _ = reg_set_string(
-                &format!(r"{key}\DefaultIcon"),
-                None,
-                &format!("{},0", exe.display()),
+        let letter = drive_root.and_then(super::drive_letter_from_root);
+        let mut label_ok = false;
+        let mut last_err = String::new();
+        for variant in super::mount_points2_variants(remote_unc) {
+            let key = format!(
+                r"Software\Microsoft\Windows\CurrentVersion\Explorer\MountPoints2\{variant}"
             );
-        }
-        if let Some(root) = drive_root {
-            // Ask Explorer to refresh the drive entry so the new label
-            // shows without waiting for a new Explorer window.
-            const SHCNE_UPDATEDIR: i32 = 0x0000_1000;
-            const SHCNF_PATHW: u32 = 0x0005;
-            let root_w = wide(root);
-            unsafe {
-                SHChangeNotify(
-                    SHCNE_UPDATEDIR,
-                    SHCNF_PATHW,
-                    root_w.as_ptr().cast::<std::ffi::c_void>(),
-                    std::ptr::null(),
-                );
+            match reg_set_string(
+                super::RegHive::CurrentUser,
+                &key,
+                Some("_LabelFromReg"),
+                label,
+            ) {
+                Ok(()) => label_ok = true,
+                Err(e) => last_err = e,
             }
         }
-        Ok(())
+        if let Some(icon) = icon_path {
+            let value = super::icon_registry_value(icon);
+            for target in super::drive_icon_targets(remote_unc, letter) {
+                // HKLM without admin rights fails here — expected and
+                // harmless, the per-user keys above carry the icon.
+                let _ = reg_set_string(target.hive, &target.key, None, &value);
+            }
+        }
+        notify_drive_icon_changed(drive_root, icon_path, true);
+        if label_ok {
+            Ok(())
+        } else {
+            Err(last_err)
+        }
+    }
+
+    /// Removes our drive-letter icon overrides after unmount, so the
+    /// letter does not keep showing the Open Workspace icon when it is
+    /// later reused by an unrelated drive. Only values that still
+    /// point at our icon/exe are deleted — a user's own customisation
+    /// is left alone. The MountPoints2 UNC entries stay: they are tied
+    /// to our remote and make the next mount show label+icon at once.
+    pub fn clear_network_drive_icon(letter: char) {
+        for target in super::drive_letter_icon_targets(letter) {
+            if let Some(value) = reg_get_string(target.hive, &target.key, None) {
+                if super::is_our_icon_value(&value) {
+                    let _ = reg_delete_value(target.hive, &target.key, None);
+                }
+            }
+        }
+        notify_drive_icon_changed(Some(&format!("{letter}:\\")), None, false);
     }
 
     /// Runs `program` elevated via the UAC prompt (ShellExecute "runas")
@@ -421,8 +626,9 @@ mod win {
 
 #[cfg(target_os = "windows")]
 pub use win::{
-    activate_existing_instance, decode_console_bytes, release_single_instance,
-    run_elevated_and_wait, set_network_drive_label, show_main_window, try_acquire_single_instance,
+    activate_existing_instance, clear_network_drive_icon, decode_console_bytes,
+    release_single_instance, run_elevated_and_wait, set_network_drive_label, show_main_window,
+    try_acquire_single_instance,
 };
 
 // ---------------------------------------------------------------------------
@@ -521,6 +727,9 @@ mod fallback {
     }
 
     #[allow(dead_code)]
+    pub fn clear_network_drive_icon(_letter: char) {}
+
+    #[allow(dead_code)]
     pub fn run_elevated_and_wait(
         _program: &std::path::Path,
         _args: &[String],
@@ -533,9 +742,11 @@ mod fallback {
 }
 
 #[cfg(not(target_os = "windows"))]
+#[allow(unused_imports)] // re-exported for Windows parity; unused off Windows
 pub use fallback::{
-    activate_existing_instance, decode_console_bytes, release_single_instance,
-    run_elevated_and_wait, set_network_drive_label, show_main_window, try_acquire_single_instance,
+    activate_existing_instance, clear_network_drive_icon, decode_console_bytes,
+    release_single_instance, run_elevated_and_wait, set_network_drive_label, show_main_window,
+    try_acquire_single_instance,
 };
 
 /// Why an elevated (UAC) helper run did not produce an exit code.
@@ -554,6 +765,183 @@ pub enum ElevatedRunError {
 #[allow(dead_code)] // Windows build + tests
 pub fn mount_points2_key(remote_unc: &str) -> String {
     remote_unc.trim().trim_end_matches('\\').replace('\\', "#")
+}
+
+/// Registry hive a drive-icon value is written to.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[allow(dead_code)] // Windows build + tests
+pub enum RegHive {
+    CurrentUser,
+    LocalMachine,
+}
+
+/// One `DefaultIcon` registry key (its default value holds the icon).
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[allow(dead_code)] // Windows build + tests
+pub struct DriveIconTarget {
+    pub hive: RegHive,
+    pub key: String,
+}
+
+/// All `MountPoints2` subkey names Explorer may use for one WebDAV
+/// remote. The exact shape depends on how the mapping was created and
+/// read back (`DavWWWRoot` present or not, host case), and Explorer
+/// only honours the key that matches its own bookkeeping — so write
+/// the label/icon under every plausible variant. Order: as-reported
+/// first, then lower-cased host, then DavWWWRoot toggled.
+#[allow(dead_code)] // Windows build + tests
+pub fn mount_points2_variants(remote_unc: &str) -> Vec<String> {
+    let segments: Vec<&str> = remote_unc
+        .trim()
+        .split('\\')
+        .filter(|seg| !seg.is_empty())
+        .collect();
+    if segments.is_empty() {
+        return Vec::new();
+    }
+    let mut variants: Vec<Vec<String>> = Vec::new();
+    let mut push = |segs: Vec<String>| {
+        if !segs.is_empty() && !variants.contains(&segs) {
+            variants.push(segs);
+        }
+    };
+    let base: Vec<String> = segments.iter().map(|s| s.to_string()).collect();
+    push(base.clone());
+    let mut lower_host = base.clone();
+    lower_host[0] = lower_host[0].to_lowercase();
+    push(lower_host.clone());
+    // Toggle the DavWWWRoot segment WebClient inserts for WebDAV.
+    for segs in [base, lower_host] {
+        if segs.len() > 1 && segs[1].eq_ignore_ascii_case("DavWWWRoot") {
+            let mut without = segs.clone();
+            without.remove(1);
+            push(without);
+        } else if segs.len() > 1 {
+            let mut with = segs.clone();
+            with.insert(1, "DavWWWRoot".to_string());
+            push(with);
+        }
+    }
+    variants
+        .iter()
+        .map(|segs| format!("##{}", segs.join("#")))
+        .collect()
+}
+
+/// Drive letter from a root path like `W:\\` (upper-case, ASCII only).
+#[allow(dead_code)] // Windows build + tests
+pub fn drive_letter_from_root(drive_root: &str) -> Option<char> {
+    drive_root
+        .chars()
+        .next()
+        .filter(|c| c.is_ascii_alphabetic())
+        .map(|c| c.to_ascii_uppercase())
+}
+
+/// Per-letter `DefaultIcon` keys. Explorer resolves a drive's icon by
+/// letter, not by UNC: `HKLM\...\Explorer\DriveIcons\<letter>` is the
+/// documented location (admin rights), the
+/// `HKCU\Software\Classes\Applications\Explorer.exe\Drives\<letter>`
+/// key is its per-user equivalent, and the HKCU `DriveIcons` /
+/// `MountPoints2\<letter>` shapes are read by some Explorer builds.
+/// All are written; whichever this Windows honours wins.
+#[allow(dead_code)] // Windows build + tests
+pub fn drive_letter_icon_targets(letter: char) -> Vec<DriveIconTarget> {
+    let letter = letter.to_ascii_uppercase();
+    vec![
+        DriveIconTarget {
+            hive: RegHive::CurrentUser,
+            key: format!(r"Software\Classes\Applications\Explorer.exe\Drives\{letter}\DefaultIcon"),
+        },
+        DriveIconTarget {
+            hive: RegHive::CurrentUser,
+            key: format!(
+                r"Software\Microsoft\Windows\CurrentVersion\Explorer\DriveIcons\{letter}\DefaultIcon"
+            ),
+        },
+        DriveIconTarget {
+            hive: RegHive::CurrentUser,
+            key: format!(
+                r"Software\Microsoft\Windows\CurrentVersion\Explorer\MountPoints2\{letter}\DefaultIcon"
+            ),
+        },
+        DriveIconTarget {
+            hive: RegHive::LocalMachine,
+            key: format!(
+                r"Software\Microsoft\Windows\CurrentVersion\Explorer\DriveIcons\{letter}\DefaultIcon"
+            ),
+        },
+    ]
+}
+
+/// Every `DefaultIcon` key written for a mounted drive: the
+/// MountPoints2 UNC variants (harmless if ignored, correct on builds
+/// that do read them) plus the per-letter keys that actually drive
+/// the icon in This PC.
+#[allow(dead_code)] // Windows build + tests
+pub fn drive_icon_targets(remote_unc: &str, letter: Option<char>) -> Vec<DriveIconTarget> {
+    let mut targets: Vec<DriveIconTarget> = mount_points2_variants(remote_unc)
+        .into_iter()
+        .map(|variant| DriveIconTarget {
+            hive: RegHive::CurrentUser,
+            key: format!(
+                r"Software\Microsoft\Windows\CurrentVersion\Explorer\MountPoints2\{variant}\DefaultIcon"
+            ),
+        })
+        .collect();
+    if let Some(letter) = letter {
+        for target in drive_letter_icon_targets(letter) {
+            if !targets.contains(&target) {
+                targets.push(target);
+            }
+        }
+    }
+    targets
+}
+
+/// `DefaultIcon` default value: quoted icon path + zero-based index.
+/// The quotes matter — profile paths routinely contain spaces and
+/// diacritics (`C:\\Users\\Jan Novák\\…`), and an unquoted value is
+/// parsed by the shell only up to the first space on some builds.
+#[allow(dead_code)] // Windows build + tests
+pub fn icon_registry_value(icon_path: &std::path::Path) -> String {
+    format!("\"{}\",0", icon_path.display())
+}
+
+/// True when a `DefaultIcon` value is one we wrote (standalone
+/// `drive-icon.ico`, or the old exe-based value), so unmount cleanup
+/// never deletes a user's own drive icon.
+#[allow(dead_code)] // Windows build + tests
+pub fn is_our_icon_value(value: &str) -> bool {
+    let lower = value.to_lowercase();
+    lower.contains("drive-icon.ico") || lower.contains("open-workspace-desktop")
+}
+
+/// The app icon as a standalone `.ico`, embedded at build time.
+#[cfg_attr(not(target_os = "windows"), allow(dead_code))]
+const DRIVE_ICON_ICO: &[u8] = include_bytes!("../assets/icon.ico");
+
+/// Writes the embedded app icon to `drive-icon.ico` in the config
+/// directory (next to `config.json`) and returns its path. A stable
+/// standalone file beats pointing Explorer into the exe: the exe path
+/// changes across installs/self-updates, and Explorer loading an icon
+/// resource from a binary that is being replaced is exactly the kind
+/// of race that leaves a generic icon behind. Rewritten only when the
+/// content differs (app update with a new icon).
+#[cfg_attr(not(target_os = "windows"), allow(dead_code))]
+pub fn ensure_drive_icon_file() -> Option<std::path::PathBuf> {
+    let mut path = crate::config::config_path();
+    path.set_file_name("drive-icon.ico");
+    if std::fs::read(&path).is_ok_and(|existing| existing == DRIVE_ICON_ICO) {
+        return Some(path);
+    }
+    if let Some(parent) = path.parent() {
+        std::fs::create_dir_all(parent).ok()?;
+    }
+    let tmp = path.with_extension("ico.tmp");
+    std::fs::write(&tmp, DRIVE_ICON_ICO).ok()?;
+    std::fs::rename(&tmp, &path).ok()?;
+    Some(path)
 }
 
 /// Quotes one argument for a Windows command line (CommandLineToArgvW
@@ -671,6 +1059,99 @@ mod tests {
             mount_points2_key(r"\\host@SSL@8443\DavWWWRoot\webdav\"),
             "##host@SSL@8443#DavWWWRoot#webdav"
         );
+    }
+
+    #[test]
+    fn mount_points2_variants_cover_unc_shapes() {
+        assert_eq!(
+            mount_points2_variants(r"\\Workspace.Example.EU@SSL\DavWWWRoot\webdav"),
+            vec![
+                "##Workspace.Example.EU@SSL#DavWWWRoot#webdav",
+                "##workspace.example.eu@ssl#DavWWWRoot#webdav",
+                "##Workspace.Example.EU@SSL#webdav",
+                "##workspace.example.eu@ssl#webdav",
+            ]
+        );
+        // Without DavWWWRoot as reported: the with-DavWWWRoot shape is added.
+        assert_eq!(
+            mount_points2_variants(r"\\host@SSL@8443\webdav\"),
+            vec![
+                "##host@SSL@8443#webdav",
+                "##host@ssl@8443#webdav",
+                "##host@SSL@8443#DavWWWRoot#webdav",
+                "##host@ssl@8443#DavWWWRoot#webdav",
+            ]
+        );
+        // Already lower-case: no duplicate variants.
+        assert_eq!(
+            mount_points2_variants(r"\\host\share"),
+            vec!["##host#share", "##host#DavWWWRoot#share"]
+        );
+        assert!(mount_points2_variants("").is_empty());
+        assert!(mount_points2_variants(r"\\").is_empty());
+    }
+
+    #[test]
+    fn drive_icon_targets_include_letter_keys() {
+        let targets = drive_icon_targets(r"\\host@SSL\DavWWWRoot\webdav", Some('w'));
+        let keys: Vec<(&RegHive, &str)> =
+            targets.iter().map(|t| (&t.hive, t.key.as_str())).collect();
+        // MountPoints2 UNC variants first (label key shape).
+        assert!(keys.contains(&(
+            &RegHive::CurrentUser,
+            r"Software\Microsoft\Windows\CurrentVersion\Explorer\MountPoints2\##host@SSL#DavWWWRoot#webdav\DefaultIcon"
+        )));
+        // Per-user letter key (the one that works without admin rights).
+        assert!(keys.contains(&(
+            &RegHive::CurrentUser,
+            r"Software\Classes\Applications\Explorer.exe\Drives\W\DefaultIcon"
+        )));
+        assert!(keys.contains(&(
+            &RegHive::CurrentUser,
+            r"Software\Microsoft\Windows\CurrentVersion\Explorer\DriveIcons\W\DefaultIcon"
+        )));
+        assert!(keys.contains(&(
+            &RegHive::CurrentUser,
+            r"Software\Microsoft\Windows\CurrentVersion\Explorer\MountPoints2\W\DefaultIcon"
+        )));
+        // Documented machine-wide key, best-effort.
+        assert!(keys.contains(&(
+            &RegHive::LocalMachine,
+            r"Software\Microsoft\Windows\CurrentVersion\Explorer\DriveIcons\W\DefaultIcon"
+        )));
+        // No duplicates.
+        let mut dedup = targets.clone();
+        dedup.dedup();
+        assert_eq!(dedup.len(), targets.len());
+        // Without a letter only the UNC variants are written.
+        let no_letter = drive_icon_targets(r"\\host\share", None);
+        assert!(no_letter.iter().all(|t| t.key.contains(r"MountPoints2\##")));
+    }
+
+    #[test]
+    fn icon_value_is_quoted_with_index() {
+        assert_eq!(
+            icon_registry_value(std::path::Path::new(
+                r"C:\Users\Jan Novák\AppData\Roaming\OpenWorkspaceDesktop\drive-icon.ico"
+            )),
+            r#""C:\Users\Jan Novák\AppData\Roaming\OpenWorkspaceDesktop\drive-icon.ico",0"#
+        );
+    }
+
+    #[test]
+    fn our_icon_value_recognition() {
+        assert!(is_our_icon_value(r#""C:\Users\x\drive-icon.ico",0"#));
+        assert!(is_our_icon_value(r"C:\Apps\open-workspace-desktop.exe,0"));
+        assert!(!is_our_icon_value(r"C:\Icons\my-drive.ico,0"));
+        assert!(!is_our_icon_value(""));
+    }
+
+    #[test]
+    fn drive_letter_from_root_parsing() {
+        assert_eq!(drive_letter_from_root(r"W:\"), Some('W'));
+        assert_eq!(drive_letter_from_root("w:"), Some('W'));
+        assert_eq!(drive_letter_from_root(""), None);
+        assert_eq!(drive_letter_from_root(r"\\host\share"), None);
     }
 
     #[test]

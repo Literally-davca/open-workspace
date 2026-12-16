@@ -10,8 +10,10 @@ import { listUsableMcpServers, resolveMcpSecret, setMcpAllowedTools } from "./mc
 import type { McpTemporaryServer } from "./mcp/types";
 import { applyChange, CHANGE_TOOL_NAMES } from "./change-tools";
 import type { AgentChangeToolName } from "./types";
+import { activeTools, auditToolCall } from "@/lib/tools/registry";
 
-const proposalSchema = z.discriminatedUnion("action", [
+// A plain union, tried in order: the last entry is the generic registry-tool proposal, whose action is not a literal.
+const proposalSchema = z.union([
 	z.object({ action: z.literal("move_email"), status: z.literal("pending_approval"), emailIds: z.array(z.string()).length(1), destination: z.enum(["inbox", "archived", "trash", "spam"]) }),
 	z.object({ action: z.literal("move_emails"), status: z.literal("pending_approval"), emailIds: z.array(z.string()).min(1).max(20), destination: z.enum(["inbox", "archived", "trash", "spam"]) }),
 	z.object({ action: z.literal("mark_email_read"), status: z.literal("pending_approval"), emailId: z.string(), read: z.boolean() }),
@@ -19,6 +21,9 @@ const proposalSchema = z.discriminatedUnion("action", [
 	z.object({ action: z.literal("discard_draft"), status: z.literal("pending_approval"), draftId: z.string(), expectedRevision: z.number().int().positive() }),
 	z.object({ action: z.literal("mcp_call_tool"), status: z.literal("pending_approval"), serverId: z.string(), serverUrl: z.string(), tool: z.string(), changes: z.record(z.string(), z.unknown()) }),
 	z.object({ action: z.enum(CHANGE_TOOL_NAMES as [AgentChangeToolName, ...AgentChangeToolName[]]), status: z.literal("pending_approval"), input: z.record(z.string(), z.unknown()) }),
+	// Registry tools flagged confirmInChat (Drive trash, Keep/Tasks/Forms delete, Chat send, contact delete).
+	// The action name is checked against the live registry below, so only those tools can ever run this way.
+	z.object({ action: z.string().min(1).max(80), status: z.literal("pending_approval"), input: z.record(z.string(), z.unknown()), changes: z.record(z.string(), z.unknown()) }),
 ]);
 
 type McpProposal = Extract<z.infer<typeof proposalSchema>, { action: "mcp_call_tool" }>;
@@ -47,13 +52,24 @@ export async function confirmAgentAction(env: CloudflareEnv, user: SessionUser, 
 	if (!claimed.length) throw new Error("Action is already being processed");
 	try {
 		if (proposal.data.action === "mcp_call_tool") {
-			const { isError, text } = options.deny ? { isError: false, text: "The user declined to run this tool." } : await runMcpProposal(env, user, proposal.data, options);
+			const { isError, text } = options.deny ? { isError: false, text: "The user declined to run this tool." } : await runMcpProposal(env, user, proposal.data as McpProposal, options);
 			const updated = { ...JSON.parse(row.message.content), status: options.deny ? "denied" : isError ? "failed" : "approved", text };
 			await db.update(agentChatMessages).set({ content: JSON.stringify(updated) }).where(eq(agentChatMessages.id, toolMessageId));
 			return updated;
 		}
+		if ("input" in proposal.data && "changes" in proposal.data) {
+			// A confirmInChat registry tool the user just approved. It must still be offered to this account
+			// (module on, account allowed) and still flagged, and it re-checks ownership when it runs.
+			const tool = (await activeTools(env, user)).find((candidate) => candidate.name === proposal.data.action && candidate.confirmInChat);
+			if (!tool) throw new Error("Action is unavailable or already approved");
+			auditToolCall("assistant", tool.name, user.id, row.conversation.mailboxId ?? undefined);
+			const result = await (tool.run as (context: unknown, input: unknown) => Promise<unknown>)({ env, user, mailboxId: row.conversation.mailboxId ?? "", origin: "auto" }, proposal.data.input);
+			const updated = { ...JSON.parse(row.message.content), status: "approved", result };
+			await db.update(agentChatMessages).set({ content: JSON.stringify(updated) }).where(eq(agentChatMessages.id, toolMessageId));
+			return updated;
+		}
 		if ("input" in proposal.data) {
-			await applyChange({ env, user, mailboxId: row.conversation.mailboxId ?? "", origin: "chat" }, proposal.data.action, proposal.data.input);
+			await applyChange({ env, user, mailboxId: row.conversation.mailboxId ?? "", origin: "chat" }, proposal.data.action as AgentChangeToolName, proposal.data.input);
 			// An unsubscribe page the user still has to finish themselves.
 			const updated = { ...JSON.parse(row.message.content), status: "approved", ...(proposal.data.action === "unsubscribe_sender" && options.link ? { link: options.link } : {}) };
 			await db.update(agentChatMessages).set({ content: JSON.stringify(updated) }).where(eq(agentChatMessages.id, toolMessageId));
@@ -63,7 +79,7 @@ export async function confirmAgentAction(env: CloudflareEnv, user: SessionUser, 
 			: proposal.data.action === "move_emails" ? { emailIds: proposal.data.emailIds, destination: proposal.data.destination }
 			: proposal.data.action === "mark_email_read" ? { emailId: proposal.data.emailId, read: proposal.data.read }
 			: proposal.data.action === "edit_draft" ? proposal.data.edit
-			: { draftId: proposal.data.draftId, expectedRevision: proposal.data.expectedRevision };
+			: { draftId: (proposal.data as { draftId: string }).draftId, expectedRevision: (proposal.data as { expectedRevision: number }).expectedRevision };
 		const result = await runEmailTool({ env, user, mailboxId: row.conversation.mailboxId ?? "", origin: "mcp" }, proposal.data.action as EmailToolName, input);
 		// An applied edit lifts the new revision to the top, where the panel offers to review and send it.
 		const updated = { ...JSON.parse(row.message.content), status: "approved", result, ...(proposal.data.action === "edit_draft" ? { draftId: proposal.data.edit.draftId, revision: (result as { revision: number }).revision } : {}) };

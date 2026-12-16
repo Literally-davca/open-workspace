@@ -3,8 +3,6 @@
 import { Skeleton } from "@/components/ui/skeleton";
 import { useLanguage } from "@/components/language-provider";
 import { useSelectedMailbox } from "@/components/mailbox-provider";
-import { isHtmlSignature } from "@/components/compose/rich-text-utils";
-import { EmailHtmlRenderer } from "@/components/messages/email-html-renderer";
 import { EditableRow } from "@/design-system";
 import { updateMailboxSignature } from "./utils";
 
@@ -38,15 +36,6 @@ export function MailboxSignatureForm() {
 				disabled={!canManage}
 				onSave={save}
 			/>
-			{isHtmlSignature(signature) && (
-				<div className="space-y-2">
-					<p className="text-xs font-medium text-neutral-500">{t("settings.signature.preview")}</p>
-					<EmailHtmlRenderer
-						className="rounded-md border border-neutral-200 bg-white p-4 text-sm text-neutral-900"
-						html={signature}
-					/>
-				</div>
-			)}
 		</div>
 	);
 }

@@ -31,6 +31,7 @@ import { UndoToasts } from "../../system/components/messages/undo-toasts";
 import { AppToaster } from "@mailflare/plugin-sdk/host/components/app-toaster";
 import { PromotionToast } from "../../system/components/messages/promotion-toast";
 import { SettingsModal } from "@mailflare/plugin-sdk/host/components/settings/settings-modal";
+import { AppPageGate } from "@mailflare/plugin-sdk/host/plugins/app-page-gate";
 
 export default function DashboardLayout({
   children,
@@ -61,7 +62,8 @@ export default function DashboardLayout({
             <MailSearchProvider>
               <ShortcutsProvider>
                 <RouteTitle />
-                <div className="safe-area grid h-dvh grid-cols-[minmax(0,1fr)] overflow-hidden bg-[#f6f8fc] transition-[grid-template-columns] md:grid-cols-[var(--sidebar-width)_minmax(0,1fr)] lg:pr-12" style={{ transitionDuration: "var(--sidebar-transition-duration)" }}>
+                <AppPageGate app="app-email">
+                <div className="safe-area grid h-dvh grid-cols-[minmax(0,1fr)] overflow-hidden bg-[#f6f8fc] transition-[grid-template-columns,padding-right] md:grid-cols-[var(--sidebar-width)_minmax(0,1fr)] lg:pr-(--ep-right-rail-width)" style={{ transitionDuration: "var(--sidebar-transition-duration)" }}>
                   <SkipToContent />
                   <SidebarAside>
                     <div className="h-full">
@@ -91,7 +93,7 @@ export default function DashboardLayout({
                           {children}
                         </main>
                       </AssistantOpenContext.Provider>
-                      <aside className={clsx(assistantFullSize ? "pl-0" : "pl-4", `min-h-0 min-w-0 shrink-0 overflow-hidden transition-[width] duration-300 ease-in-out motion-reduce:transition-none pr-2 pb-2 max-md:p-0`, assistantVisible ? "" : "opacity-0")} style={{ width: assistantVisible ? assistantFullSize ? "100%" : "min(390px, 100%)" : "0px" }} aria-hidden={!assistantVisible} inert={!assistantVisible}>
+                      <aside className={clsx("min-h-0 min-w-0 shrink-0 overflow-hidden transition-[width,padding] duration-300 ease-in-out motion-reduce:transition-none max-md:p-0", assistantVisible ? (assistantFullSize ? "pb-2 pr-2" : "pb-2 pl-4 pr-2") : "p-0 opacity-0")} style={{ width: assistantVisible ? assistantFullSize ? "100%" : "min(390px, 100%)" : "0px" }} aria-hidden={!assistantVisible} inert={!assistantVisible}>
                         {assistantEnabled && <AgentPanel open={assistantVisible} fullSize={assistantFullSize} onToggleFullSize={() => setAssistantFullSize((current) => !current)} onClose={() => { setAssistantOpen(false); setAssistantFullSize(false); }} />}
                       </aside>
                     </div>
@@ -101,6 +103,7 @@ export default function DashboardLayout({
                   <AppToaster />
                   <PromotionToast />
                 </div>
+                </AppPageGate>
               </ShortcutsProvider>
             </MailSearchProvider>
           </ComposeProvider>

@@ -4,6 +4,8 @@ import { requireSessionUser } from "@/lib/api/auth";
 import { isPrimaryAdmin } from "@/lib/auth/admin";
 import { listCloudflareAgentModels, listCompatibleAgentModels } from "@/lib/agent/provider-models";
 import { hasValidSessionMutationOrigin } from "@/lib/auth/origin";
+import { agentProviderError } from "@/lib/agent/errors";
+import { getRequestLocale } from "@/lib/i18n/server";
 
 const requestSchema = z.object({
 	provider: z.enum(["cloudflare", "compatible"]),
@@ -24,6 +26,11 @@ export async function POST(request: Request) {
 		const result = parsed.data.provider === "cloudflare" ? await listCloudflareAgentModels(env) : await listCompatibleAgentModels(env, parsed.data);
 		return Response.json(result, { headers: { "Cache-Control": "no-store" } });
 	} catch (error) {
-		return Response.json({ error: error instanceof Error ? error.message : "Unable to load models" }, { status: 400 });
+		const message = error instanceof Error ? error.message : "";
+		if (message.startsWith("Enter an API key") || message === "Provider returned no models") {
+			return Response.json({ error: message }, { status: 400 });
+		}
+		const providerError = agentProviderError(error, await getRequestLocale());
+		return Response.json({ error: providerError.message, code: providerError.code }, { status: 400 });
 	}
 }

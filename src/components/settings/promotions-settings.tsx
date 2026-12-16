@@ -42,7 +42,7 @@ const MODE_HELP = {
 
 export function PromotionsSettings() {
 	const { t } = useLanguage();
-	const { mailboxes, isLoading } = useSelectedMailbox();
+	const { mailboxes, isLoading, loadError } = useSelectedMailbox();
 	const [states, setStates] = useState<Record<string, MailboxState>>({});
 	const mailboxIds = mailboxes.map((mailbox) => mailbox.id).join(",");
 	const statesRef = useRef(states);
@@ -107,6 +107,15 @@ export function PromotionsSettings() {
 		}
 	}
 
+	if (!isLoading && mailboxes.length === 0 && loadError) {
+		// The list could not be read (e.g. the Mail module is off); that is not "no mailboxes".
+		return (
+			<p role="alert" className="flex flex-wrap items-center gap-3 text-sm text-red-600">
+				{t("settings.promotions.loadFailed")}
+				<Button type="button" variant="outline" size="sm" onClick={() => window.location.reload()}>{t("settings.promotions.reload")}</Button>
+			</p>
+		);
+	}
 	if (!isLoading && mailboxes.length === 0) return <p className="text-sm text-neutral-500">{t("settings.promotions.noMailboxes")}</p>;
 
 	return (

@@ -43,8 +43,8 @@ export function AppsMenu({ user }: AppsMenuProps) {
 		<div ref={ref} className="relative">
 			<ToolbarButton label={t("account.openApps")} icon={<More01 strokeWidth={5} size={20} />} className={headerButtonClass} onClick={() => setOpen((value) => !value)} aria-expanded={open} />
 			{open && (
-				<div className="ep-popover-in origin-top-right absolute right-0 top-12 z-90 w-80 max-w-[calc(100vw-2rem)] rounded-2xl border border-line bg-surface p-2 shadow-2xl">
-					<div className="grid grid-cols-3 gap-2">
+				<div className="ep-popover-in origin-top-right absolute right-0 top-12 z-90 flex max-h-[calc(100dvh-5rem)] w-80 max-w-[calc(100vw-2rem)] flex-col rounded-2xl border border-line bg-surface p-2 shadow-2xl">
+					<div className="grid min-h-0 grid-cols-3 gap-2 overflow-y-auto overscroll-contain pr-1">
 						{items.filter((app) => app.menu).map(({ href, labelKey, icon }) => (
 							<Link
 								key={href}
@@ -53,11 +53,11 @@ export function AppsMenu({ user }: AppsMenuProps) {
 								className="flex flex-col items-center rounded-lg px-1 pt-3 pb-4 text-center text-xs font-medium text-fg-body transition-[transform,background-color] duration-150 ease-[var(--ep-ease-out)] hover:bg-surface-muted active:scale-[0.97]"
 							>
 								<AppIcon src={icon} className="size-12" />
-								<span className="mt-1 truncate max-w-full">{t(labelKey as TranslationKey)}</span>
+								<span className="mt-1 max-w-full break-words leading-tight">{t(labelKey as TranslationKey)}</span>
 							</Link>
 						))}
 					</div>
-					<hr className="my-2 border-line" />
+					<hr className="my-2 shrink-0 border-line" />
 					<a
 						href="https://github.com/Literally-davca/open-workspace/issues"
 						target="_blank"

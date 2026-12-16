@@ -13,7 +13,7 @@ import { getSessionTokenFromRequestHeaders } from "@/lib/auth/session";
 import { consumeStepUpGrant } from "@/lib/auth/webauthn/grants";
 import { authError } from "@/lib/http/auth-error";
 
-const createSchema = z.object({ name: z.string().trim().min(1).max(100), mailboxIds: z.array(z.string()).max(30), stepUpToken: z.string().min(8).max(200).optional(), scopes: z.array(z.enum(["mcp:read", "mcp:draft", "mcp:organize", "mcp:request-send", "mcp:calendar-read", "mcp:calendar-write"])).min(1) });
+const createSchema = z.object({ name: z.string().trim().min(1).max(100), mailboxIds: z.array(z.string()).max(30), stepUpToken: z.string().min(8).max(200).optional(), scopes: z.array(z.enum(["mcp:read", "mcp:draft", "mcp:organize", "mcp:request-send", "mcp:calendar-read", "mcp:calendar-write", "mcp:drive-read", "mcp:drive-write", "mcp:workspace-read", "mcp:workspace-write"])).min(1) });
 const updateSchema = z.object({
 	id: z.string().min(1),
 	canApproveOwnSends: z.boolean(),

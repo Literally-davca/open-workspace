@@ -22,6 +22,17 @@ export function parseByteRange(header: string | null, size: number): { start: nu
 	return start >= size || start > end ? "invalid" : { start, end };
 }
 
+/**
+ * Whole-file bytes for server-side inspection (archive preview). Quarantine is the
+ * caller's check, same as streamDriveFile; returns null when the object is gone and
+ * throws the drive encryption error when the key cannot decrypt it.
+ */
+export async function loadDriveFileBytes(env: CloudflareEnv, item: DriveRow): Promise<Uint8Array | null> {
+	const object = await env.BUCKET.get(item.r2Key ?? driveObjectKey(item.ownerId, item.id));
+	if (!object) return null;
+	return decryptDriveBytes(new Uint8Array(await object.arrayBuffer()), env);
+}
+
 /** Streams a stored file with support for resumable downloads and seeking (`Range` / `If-Range`). */
 export async function streamDriveFile(env: CloudflareEnv, request: Request, item: DriveRow, download: boolean): Promise<Response> {
 	if (item.kind !== "file") return new Response("Not a file", { status: 400 });

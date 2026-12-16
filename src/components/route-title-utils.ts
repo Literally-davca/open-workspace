@@ -19,10 +19,23 @@ const staticRouteTitles: Array<[string, TranslationKey]> = [
 	["/branding", "admin.nav.branding"],
 	["/licenses", "admin.nav.licenses"],
 	["/ai-usage", "aiUsage.title"],
-	["/calendar", "account.calendar"],
-	["/booking", "booking.title"],
+	["/calendar", "module.calendar"],
+	["/booking", "module.booking"],
+	["/calls", "module.calls"],
 	["/drive", "drive.title"],
-	["/contacts", "navigation.contacts"],
+	["/shared-drives", "apps.sharedDrives"],
+	["/docs", "module.docs"],
+	["/sheets", "module.sheets"],
+	["/slides", "module.slides"],
+	["/contacts", "module.contacts"],
+	["/chat", "module.chat"],
+	["/meet", "module.meet"],
+	["/forms", "module.forms"],
+	["/keep", "module.keep"],
+	["/tasks", "module.tasks"],
+	["/overview", "overview.title"],
+	["/launch", "launcher.title"],
+	["/help", "help.title"],
 	["/subscriptions", "navigation.subscriptions"],
 	["/compose", "compose.pageTitle"],
 ];
@@ -33,6 +46,8 @@ const routeTitles: Array<[string, TranslationKey]> = [
 ];
 
 export function getRouteTitleKey(pathname: string): TranslationKey | null {
+	// A help article titles itself ("<article> – Help – <app>") in its metadata.
+	if (pathname.startsWith("/help/")) return null;
 	let best: [string, TranslationKey] | null = null;
 	for (const entry of routeTitles) {
 		const [path] = entry;

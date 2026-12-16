@@ -1,13 +1,14 @@
 import assert from "node:assert/strict";
 import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import test, { after } from "node:test";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { build } from "esbuild";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
-const outDir = mkdtempSync(join(tmpdir(), "mailflare-i18n-"));
+// Bundle inside the repo so Node resolves node_modules (css-tree loads its data
+// files with a relative require that breaks when the bundle lives in /tmp).
+const outDir = mkdtempSync(join(root, ".tmp-i18n-"));
 after(() => rmSync(outDir, { recursive: true, force: true }));
 const outfile = join(outDir, "i18n.mjs");
 
@@ -55,7 +56,10 @@ async function bundleI18n(outfile, extraLocale = false) {
 		target: "node22",
 		logLevel: "silent",
 		alias: { "@": join(root, "src") },
-		banner: { js: 'import { createRequire } from "node:module"; const require = createRequire(import.meta.url);' },
+		// css-tree requires its data files relative to its own location; bundling
+		// it breaks that require, so let Node load it from node_modules instead.
+		external: ["css-tree"],
+		banner: { js: 'import { createRequire as __bannerCreateRequire } from "node:module"; const require = __bannerCreateRequire(import.meta.url);' },
 		plugins: [{
 			name: "layout-runtime-stubs",
 			setup(builder) {

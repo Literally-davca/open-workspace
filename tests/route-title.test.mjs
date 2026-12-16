@@ -31,8 +31,15 @@ test("pages are titled with the most specific matching route", () => {
 	assert.equal(getRouteTitleKey("/settings/api-keys"), "settings.nav.apiKeys");
 	assert.equal(getRouteTitleKey("/accounts/abc/permissions"), "admin.nav.accounts");
 	assert.equal(getRouteTitleKey("/domains"), "admin.nav.domains");
+	assert.equal(getRouteTitleKey("/calendar"), "module.calendar");
+	assert.equal(getRouteTitleKey("/contacts"), "module.contacts");
+	assert.equal(getRouteTitleKey("/chat"), "module.chat");
+	assert.equal(getRouteTitleKey("/meet/room-1"), "module.meet");
+	assert.equal(getRouteTitleKey("/forms"), "module.forms");
+	assert.equal(getRouteTitleKey("/help"), "help.title");
+	assert.equal(getRouteTitleKey("/launch"), "launcher.title");
 });
 
 test("routes that set their own title are left alone", () => {
-	for (const path of ["/inbox", "/inbox/msg_1", "/sent", "/folders/f1", "/login", "/domainsx"]) assert.equal(getRouteTitleKey(path), null);
+	for (const path of ["/inbox", "/inbox/msg_1", "/sent", "/folders/f1", "/login", "/domainsx", "/help/mail-categories"]) assert.equal(getRouteTitleKey(path), null);
 });

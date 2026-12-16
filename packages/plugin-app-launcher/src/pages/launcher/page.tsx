@@ -53,16 +53,17 @@ export default function LauncherPage() {
 	usePageLoading(!apps);
 	const assistant = useAssistantAvailability() === true;
 	const [chatting, setChatting] = useState(false);
-	const chat = assistant && chatting;
+	const [assistantHidden, setAssistantHidden] = useState(false);
+	const chat = assistant && chatting && !assistantHidden;
 	// The top bar belongs to the layout, so the assistant's header is sent there.
 	const headerSlot = useSyncExternalStore(noChanges, () => document.getElementById("launcher-header-slot"), () => null);
 	return (
 		<div className="relative h-full">
 			<div className={`overflow-y-auto transition duration-300 motion-reduce:transition-none h-full ${chat ? "pointer-events-none -translate-y-12 opacity-0" : ""}`} inert={chat}>
-				<div className="mx-auto max-w-2xl px-4 py-8">
+				<div className="mx-auto max-w-2xl px-4 py-8 [@media(max-height:560px)]:py-3">
 					<h1 className="sr-only">{t("launcher.title")}</h1>
 					{/* Keyed, so the grid animates in again once the apps replace the placeholders. */}
-				<ul key={apps ? "apps" : "loading"} className="launcher-grid grid grid-cols-3 gap-4 sm:grid-cols-3 md:grid-cols-4">
+				<ul key={apps ? "apps" : "loading"} className="launcher-grid grid grid-cols-3 gap-4 sm:grid-cols-3 md:grid-cols-4 [@media(max-height:560px)]:gap-2">
 						{apps?.filter((app) => app.menu).map((app) => (
 							<li key={app.id}>
 								<Link href={app.href} className="group flex flex-col items-center gap-1 rounded-2xl p-2 text-center text-sm font-medium text-fg-body focus-visible:outline-2 focus-visible:outline-focus">
@@ -76,9 +77,9 @@ export default function LauncherPage() {
 						))}
 					</ul>
 				</div>
-				{assistant && <div className="h-1/2" />}
+				{assistant && !assistantHidden && <div aria-hidden="true" className="h-[calc(40%+8rem)]" />}
 			</div>
-			{assistant && (
+			{assistant && !assistantHidden && (
 				// Always the whole screen; the panel itself moves the message box from the middle to the bottom.
 				<div className="pointer-events-none absolute inset-0">
 					<div
@@ -91,6 +92,17 @@ export default function LauncherPage() {
 						</Suspense>
 					</div>
 				</div>
+			)}
+			{assistant && !chat && (
+				<button
+					type="button"
+					onClick={() => { setAssistantHidden((hidden) => !hidden); setChatting(false); }}
+					aria-label={assistantHidden ? t("agent.assistant.open") : t("agent.assistant.close")}
+					title={assistantHidden ? t("agent.assistant.open") : t("agent.assistant.close")}
+					className="absolute right-3 top-3 z-10 flex h-8 w-8 items-center justify-center rounded-full text-fg-muted transition-colors hover:bg-surface-muted hover:text-fg focus-visible:outline-2 focus-visible:outline-focus"
+				>
+					<span aria-hidden="true" className="text-base leading-none">{assistantHidden ? "✦" : "×"}</span>
+				</button>
 			)}
 		</div>
 	);

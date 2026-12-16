@@ -112,7 +112,10 @@ export type EmailPageTitleInput = {
 	location: string;
 	total: number;
 	unread: number;
-	emailAddress: string | null;
+	emailAddress?: string | null;
 	/** Set for the Inbox, which shows only the unread count. */
 	inbox?: boolean;
+	/** The module name shown for the Inbox ("Mail"), and the app name after the en dash. */
+	moduleLabel?: string;
+	appName?: string;
 };

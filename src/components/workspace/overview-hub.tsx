@@ -275,6 +275,15 @@ export function OverviewHub() {
 		return visibleItems.filter((item) => item.kind === filter);
 	}, [visibleItems, filter]);
 
+	useEffect(() => {
+		if (!newMenuOpen) return;
+		const onKeyDown = (event: KeyboardEvent) => {
+			if (event.key === "Escape") setNewMenuOpen(false);
+		};
+		window.addEventListener("keydown", onKeyDown);
+		return () => window.removeEventListener("keydown", onKeyDown);
+	}, [newMenuOpen]);
+
 	const templates = TEMPLATES.filter((tpl) => moduleOn(KIND_APP_ID[tpl.kind]));
 	const showKeep = moduleOn("app-keep") && notes !== null;
 	const showTasks = moduleOn("app-tasks") && tasks !== null;
@@ -374,7 +383,7 @@ export function OverviewHub() {
 		<div className="min-h-dvh bg-canvas text-fg">
 			<AppHeader
 				sticky
-				className="lg:pr-14"
+				className="lg:pr-[calc(var(--ep-right-rail-width)+0.5rem)] transition-[padding-right] duration-200 motion-reduce:transition-none"
 				icon={WORKSPACE_APP_ICONS.overview}
 				title={t("overview.title")}
 				href="/launch"
@@ -401,8 +410,9 @@ export function OverviewHub() {
 										className="fixed inset-0 z-30 cursor-default"
 									/>
 									<div
+										id="overview-new-menu"
 										role="menu"
-										className="ep-popover-in absolute right-0 z-40 mt-2 w-56 max-w-[calc(100vw-2rem)] overflow-hidden rounded-2xl border border-line bg-surface p-1.5 shadow-xl"
+										className="ep-popover-in absolute right-0 top-full z-40 mt-2 w-56 max-h-[calc(100dvh-6rem)] overflow-y-auto max-w-[calc(100vw-2rem)] overflow-hidden rounded-2xl border border-line bg-surface p-1.5 shadow-xl"
 									>
 										{newMenuItems.map((item) => (
 											<button

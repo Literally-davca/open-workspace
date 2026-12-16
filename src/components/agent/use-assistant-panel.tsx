@@ -39,7 +39,7 @@ export function useAssistantPanel(panelClassName?: string) {
 	const button = enabled && <AssistantButton open={assistantOpen} onToggle={() => { setAssistantOpen((current) => !current); setAssistantFullSize(false); }} />;
 
 	const panel = (
-		<aside className={clsx("min-h-0 min-w-0 shrink-0 overflow-hidden transition-[width] duration-300 ease-in-out motion-reduce:transition-none pr-2 pb-2 max-md:p-0", assistantFullSize ? "pl-0" : "pl-4", !visible && "opacity-0", panelClassName)} style={{ width: visible ? assistantFullSize ? "100%" : "min(390px, 100%)" : "0px" }} aria-hidden={!visible} inert={!visible}>
+		<aside className={clsx("min-h-0 min-w-0 shrink-0 overflow-hidden transition-[width,padding] duration-300 ease-in-out motion-reduce:transition-none max-md:p-0", visible ? (assistantFullSize ? "pb-2 pr-2" : "pb-2 pl-4 pr-2") : "p-0 opacity-0", panelClassName)} style={{ width: visible ? assistantFullSize ? "100%" : "min(390px, 100%)" : "0px" }} aria-hidden={!visible} inert={!visible}>
 			{enabled && <AgentPanel open={visible} fullSize={assistantFullSize} onToggleFullSize={() => setAssistantFullSize((current) => !current)} onClose={() => { setAssistantOpen(false); setAssistantFullSize(false); }} />}
 		</aside>
 	);

@@ -63,7 +63,7 @@ export function Tooltip({ label, children, className, placement = "auto", closeO
 					<span
 						ref={tooltipRef}
 						role="tooltip"
-						className="pointer-events-none fixed z-[100] max-w-[min(20rem,calc(100vw-1rem))] rounded-md bg-neutral-900 px-2 py-1 text-center text-xs font-medium text-white shadow-lg"
+						className="ep-popover-in pointer-events-none fixed z-[100] max-w-[min(20rem,calc(100vw-1rem))] rounded-md bg-neutral-900 px-2 py-1 text-center text-xs font-medium text-white shadow-lg"
 						style={{
 							left: position?.left ?? 0,
 							top: position?.top ?? 0,

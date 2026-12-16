@@ -43,7 +43,7 @@ export function SettingsNav({ section: activeSection, getHref, query, onQueryCha
 				<Input type="search" value={query} onChange={(event) => onQueryChange(event.target.value)} aria-label={t("admin.search")} placeholder={t("common.search")} className="pl-9" />
 			</div>
 			<div className="flex min-h-0 items-center md:flex-1 md:flex-col md:items-stretch">
-			<div className="flex min-h-0 min-w-0 flex-1 gap-4 overflow-x-auto py-3 pl-4 pr-2 md:flex-col md:gap-7 md:overflow-y-auto md:px-4 md:pb-6 md:pt-6">
+			<div className="flex min-h-0 min-w-0 flex-1 gap-4 overflow-x-auto py-3 pl-4 pr-2 [scrollbar-gutter:stable] md:flex-col md:gap-7 md:overflow-y-auto md:px-4 md:pb-6 md:pt-6 md:[mask-image:linear-gradient(to_bottom,black_calc(100%-20px),transparent)]">
 				{sections.map((section) => (
 					<div key={section.labelKey} className="shrink-0 md:space-y-3">
 						<h2 className="hidden px-3 text-sm font-semibold text-fg-muted md:block">
@@ -62,7 +62,7 @@ export function SettingsNav({ section: activeSection, getHref, query, onQueryCha
 										aria-current={active ? "page" : undefined}
 										className={cn(
 											"flex items-center gap-2 whitespace-nowrap rounded-full px-3 py-1.5 text-sm font-medium transition-colors",
-											active ? "bg-accent-selected" : "hover:bg-surface-muted",
+											active ? "bg-accent-selected font-semibold" : "hover:bg-surface-muted",
 										)}
 									>
 										<Icon aria-hidden="true" weight={active ? "fill" : undefined} className="h-4 w-4 shrink-0" />
@@ -88,7 +88,7 @@ export function SettingsNav({ section: activeSection, getHref, query, onQueryCha
 										aria-current={active ? "page" : undefined}
 										className={cn(
 											"flex items-center gap-2 whitespace-nowrap rounded-full px-3 py-1.5 text-sm font-medium transition-colors",
-											active ? "bg-accent-selected" : "hover:bg-surface-muted",
+											active ? "bg-accent-selected font-semibold" : "hover:bg-surface-muted",
 										)}
 									>
 										<Puzzle aria-hidden="true" weight={active ? "fill" : undefined} className="h-4 w-4 shrink-0" />

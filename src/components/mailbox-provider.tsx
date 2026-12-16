@@ -50,6 +50,8 @@ type MailboxContextValue = {
 	setSelectedMailbox: (mb: MailboxOption | null) => void;
 	mailboxes: MailboxOption[];
 	isLoading: boolean;
+	/** The mailbox list could not be read (for example the Mail module is off), as opposed to there being none. */
+	loadError: boolean;
 };
 
 const MailboxContext = createContext<MailboxContextValue | null>(null);
@@ -64,6 +66,7 @@ export function MailboxProvider({ children }: { children: ReactNode }) {
 	const [mailboxes, setMailboxes] = useState<MailboxOption[]>([]);
 	const [selectedMailbox, setSelectedMailboxState] = useState<MailboxOption | null>(null);
 	const [isLoading, setIsLoading] = useState(true);
+	const [loadError, setLoadError] = useState(false);
 
 	const loadId = useRef(0);
 
@@ -74,6 +77,7 @@ export function MailboxProvider({ children }: { children: ReactNode }) {
 
 		fetchMailboxOptions(false, true)
 			.then((items) => {
+				if (isCurrent()) setLoadError(false);
 				if (!isCurrent()) return;
 				setMailboxes(items);
 
@@ -92,7 +96,9 @@ export function MailboxProvider({ children }: { children: ReactNode }) {
 					localStorage.setItem(SELECTED_MAILBOX_STORAGE_KEY, primary.id);
 				}
 			})
-			.catch(() => {})
+			.catch(() => {
+				if (isCurrent()) setLoadError(true);
+			})
 			.finally(() => {
 				if (isCurrent()) setIsLoading(false);
 			});
@@ -110,6 +116,7 @@ export function MailboxProvider({ children }: { children: ReactNode }) {
 		function resetMailboxState(event: Event) {
 			setMailboxes([]);
 			setSelectedMailboxState(null);
+			setLoadError(false);
 			setIsLoading(true);
 			// Signing out has no mailboxes to load.
 			if ((event as CustomEvent<AuthSessionChangedDetail>).detail?.authenticated === false) return;
@@ -164,7 +171,7 @@ export function MailboxProvider({ children }: { children: ReactNode }) {
 	}, []);
 
 	return (
-		<MailboxContext.Provider value={{ selectedMailbox, setSelectedMailbox, mailboxes, isLoading }}>
+		<MailboxContext.Provider value={{ selectedMailbox, setSelectedMailbox, mailboxes, isLoading, loadError }}>
 			{children}
 		</MailboxContext.Provider>
 	);

@@ -20,12 +20,12 @@ import { useConversationView } from "@mailflare/plugin-sdk/host/components/messa
 import { useReadingPaneMode } from "@mailflare/plugin-sdk/host/components/messages/use-two-column-reading";
 import type { MessageListStateControl, MessageSplitLayoutProps, SelectedMessage } from "@mailflare/plugin-sdk/host/components/messages/types";
 
-/** Below this width there is no room for both columns. */
-const TWO_COLUMN_MIN_WIDTH = 700;
-const READER_MIN_WIDTH = 400;
+/** Below this width there is no room for both columns (list 240 + reader 320). */
+const TWO_COLUMN_MIN_WIDTH = 560;
+const READER_MIN_WIDTH = 320;
 /** Below this height a bottom pane would squeeze both list and reader. */
-const BOTTOM_PANE_MIN_HEIGHT = 480;
-const READER_MIN_HEIGHT = 240;
+const BOTTOM_PANE_MIN_HEIGHT = 340;
+const READER_MIN_HEIGHT = 180;
 const LIST_HEIGHT_KEY = "open-workspace:message-list-height";
 
 export function MessageSplitLayout({
@@ -57,8 +57,8 @@ export function MessageSplitLayout({
 	const twoColumns = readingPaneMode === "right" && !narrowViewport && containerWidth >= TWO_COLUMN_MIN_WIDTH;
 	const bottomPane = readingPaneMode === "bottom" && !narrowViewport && containerHeight >= BOTTOM_PANE_MIN_HEIGHT;
 	const splitPane = twoColumns || bottomPane;
-	const renderedListWidth = Math.max(250, Math.min(listWidth, (containerWidth || 1000) - READER_MIN_WIDTH));
-	const renderedListHeight = Math.max(180, Math.min(listHeight, Math.max(180, (containerHeight || 800) - READER_MIN_HEIGHT)));
+	const renderedListWidth = Math.max(240, Math.min(listWidth, (containerWidth || 1000) - READER_MIN_WIDTH));
+	const renderedListHeight = Math.max(140, Math.min(listHeight, Math.max(140, (containerHeight || 800) - READER_MIN_HEIGHT)));
 	listHeightRef.current = renderedListHeight;
 	const hasSelectedMessage = Boolean(selectedMessageId);
 	const grouped = conversationView && config.folder !== "drafts";

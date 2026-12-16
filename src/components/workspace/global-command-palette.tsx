@@ -32,10 +32,10 @@ type QuickAction = {
 
 const SCOPES: { id: SearchScope; labelKey: TranslationKey; appId?: string }[] = [
 	{ id: "all", labelKey: "workspace.palette.all" },
-	{ id: "mail", labelKey: "apps.email" },
-	{ id: "drive", labelKey: "workspace.palette.openDrive" },
-	{ id: "calendar", labelKey: "workspace.palette.openCal" },
-	{ id: "contacts", labelKey: "workspace.palette.openContacts" },
+	{ id: "mail", labelKey: "apps.email", appId: "app-email" },
+	{ id: "drive", labelKey: "workspace.palette.openDrive", appId: "app-drive" },
+	{ id: "calendar", labelKey: "workspace.palette.openCal", appId: "app-calendar" },
+	{ id: "contacts", labelKey: "workspace.palette.openContacts", appId: "app-contacts" },
 	{ id: "keep", labelKey: "apps.keep", appId: "app-keep" },
 	{ id: "tasks", labelKey: "apps.tasks", appId: "app-tasks" },
 	{ id: "forms", labelKey: "apps.forms", appId: "app-forms" },
@@ -122,13 +122,23 @@ export function GlobalCommandPalette() {
 			{ id: "act-sheet", appId: "app-sheets", title: t("workspace.palette.newSpreadsheet"), subtitle: t("workspace.palette.newSpreadsheetHint"), icon: "/icons/apps/sheets.svg", run: () => createAndOpen("sheet") },
 			{ id: "act-slide", appId: "app-slides", title: t("workspace.palette.newPresentation"), subtitle: t("workspace.palette.newPresentationHint"), icon: "/icons/apps/slides.svg", run: () => createAndOpen("slide") },
 			{ id: "act-mail", appId: "app-email", title: t("workspace.palette.composeEmail"), subtitle: t("workspace.palette.composeEmailHint"), icon: "/icons/apps/mail.svg", run: () => { setOpen(false); router.push("/compose"); } },
-			{ id: "act-drive", appId: "app-drive", title: t("workspace.palette.openDriveAction"), subtitle: t("workspace.palette.openDriveHint"), icon: "/icons/apps/drive.svg", run: () => { setOpen(false); router.push("/drive"); } },
-			{ id: "act-cal", appId: "app-calendar", title: t("workspace.palette.openCalendar"), subtitle: t("workspace.palette.openCalendarHint"), icon: "/icons/apps/calendar.svg", run: () => { setOpen(false); router.push("/calendar"); } },
-			{ id: "act-contacts", appId: "app-contacts", title: t("workspace.palette.openContactsAction"), subtitle: t("workspace.palette.openContactsHint"), icon: "/icons/apps/contacts.svg", run: () => { setOpen(false); router.push("/contacts"); } },
 		];
-		if (!enabledAppIds) return all.filter((a) => a.appId === "app-drive");
-		return all.filter((a) => enabledAppIds.has(a.appId));
-	}, [createAndOpen, enabledAppIds, router, t]);
+		if (!enabledAppIds || !visibleApps) return all.filter((a) => a.appId === "app-drive" && enabledAppIds?.has(a.appId));
+		const creates = all.filter((a) => enabledAppIds.has(a.appId));
+		// Every app the launcher/apps menu shows is reachable here too, and only those:
+		// a disabled module gets no dead link.
+		const opens: QuickAction[] = visibleApps
+			.filter((app) => app.menu)
+			.map((app) => ({
+				id: `open-${app.id}`,
+				appId: app.id,
+				title: t("workspace.palette.openApp", { name: t(app.labelKey as TranslationKey) }),
+				subtitle: app.href,
+				icon: app.icon,
+				run: () => { setOpen(false); router.push(app.href); },
+			}));
+		return [...creates, ...opens];
+	}, [createAndOpen, enabledAppIds, router, t, visibleApps]);
 
 	const filteredActions = useMemo(() => {
 		const q = query.trim().toLowerCase();
@@ -235,7 +245,7 @@ export function GlobalCommandPalette() {
 				</div>
 
 				<div className="flex flex-wrap items-center gap-1.5 border-b border-neutral-100 bg-neutral-50/70 px-4 py-2">
-					{SCOPES.filter((s) => !s.appId || !enabledAppIds || enabledAppIds.has(s.appId)).map((s) => (
+					{SCOPES.filter((s) => !s.appId || enabledAppIds?.has(s.appId)).map((s) => (
 						<button
 							key={s.id}
 							type="button"

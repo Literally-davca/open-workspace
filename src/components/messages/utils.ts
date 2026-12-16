@@ -78,10 +78,14 @@ export function getEmailPageTitleCount(total: number, unread: number): number {
 	return unread > 0 ? unread : total;
 }
 
-export function formatEmailPageTitle({ location, total, unread, emailAddress, inbox = location === "Inbox" }: EmailPageTitleInput): string {
-	if (inbox) return unread > 0 ? `${location} (${unread})` : location;
+/** "<Module or folder> (<count>) – <app>", the same shape as every other module's tab title. */
+export function formatEmailPageTitle({ location, total, unread, inbox = location === "Inbox", moduleLabel, appName }: EmailPageTitleInput): string {
+	const suffix = appName ? ` – ${appName}` : "";
+	if (inbox) {
+		const name = moduleLabel ?? location;
+		return `${unread > 0 ? `${name} (${unread})` : name}${suffix}`;
+	}
 	const count = getEmailPageTitleCount(total, unread);
-	const suffix = emailAddress ? ` - ${emailAddress}` : "";
 	return `${location} (${count})${suffix}`;
 }
 

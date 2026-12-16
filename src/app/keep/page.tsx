@@ -589,7 +589,7 @@ export default function KeepPage() {
 		<div className="flex min-h-dvh flex-col bg-canvas text-fg">
 			<AppHeader
 				sticky
-				className="lg:pr-14"
+				className="lg:pr-[calc(var(--ep-right-rail-width)+0.5rem)] transition-[padding-right] duration-200 motion-reduce:transition-none"
 				leading={(
 					<button
 						type="button"
@@ -629,7 +629,7 @@ export default function KeepPage() {
 				)}
 			/>
 
-			<div className="flex min-h-0 flex-1 lg:pr-12">
+			<div className="flex min-h-0 flex-1 lg:pr-(--ep-right-rail-width) transition-[padding-right] duration-200 motion-reduce:transition-none">
 				{sidebarOpen && (
 					<aside className="w-60 shrink-0 py-3 pr-3">
 						<nav aria-label={t("keep.sections")} className="space-y-0.5">

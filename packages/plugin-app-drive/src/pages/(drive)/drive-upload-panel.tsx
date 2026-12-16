@@ -1,23 +1,46 @@
 "use client";
 
+import { useEffect, useState } from "react";
 import clsx from "clsx";
-import { AlertCircle, CheckCircle2, X } from "@mailflare/plugin-sdk/host/components/icons";
+import { AlertCircle, CheckCircle2, ChevronDown, ChevronUp, X } from "@mailflare/plugin-sdk/host/components/icons";
 import { useLanguage } from "@mailflare/plugin-sdk/host/components/language-provider";
 import type { DriveUploadEntry } from "./drive-upload-types";
 
-// Every upload of the session stacked in one card: a row per file with its bar and percentage.
+/**
+ * Every upload of the session stacked in one card: a row per file with its bar
+ * and percentage. The card can be minimized to its header while uploads run;
+ * once everything finished without failures it closes itself after a few
+ * seconds. Failures stay visible until the user dismisses them.
+ */
 export function DriveUploadPanel({ uploads, onClose }: { uploads: DriveUploadEntry[]; onClose: () => void }) {
 	const { t } = useLanguage();
-	if (!uploads.length) return null;
+	const [minimized, setMinimized] = useState(false);
 	const active = uploads.filter((entry) => entry.status === "queued" || entry.status === "uploading").length;
 	const done = uploads.filter((entry) => entry.status === "done").length;
+	const failed = uploads.filter((entry) => entry.status === "failed").length;
+	const finishedCleanly = uploads.length > 0 && active === 0 && failed === 0;
 
+	useEffect(() => {
+		if (!finishedCleanly) return;
+		const timer = window.setTimeout(onClose, 7000);
+		return () => window.clearTimeout(timer);
+	}, [finishedCleanly, uploads, onClose]);
+
+	if (!uploads.length) return null;
+
+	// Positioned clear of the right rail on lg+ and of the companion pill / FAB row on phones.
 	return (
-		<section aria-label={t("drive.uploads")} className="fixed bottom-4 right-4 z-[90] w-[min(360px,calc(100vw-2rem))] overflow-hidden rounded-2xl border border-neutral-200 bg-white shadow-xl">
+		<section aria-label={t("drive.uploads")} className="fixed bottom-20 right-4 z-[90] w-[min(360px,calc(100vw-2rem))] overflow-hidden rounded-2xl border border-neutral-200 bg-white shadow-xl transition-[right] duration-200 motion-reduce:transition-none lg:bottom-4 lg:right-[calc(var(--ep-right-rail-width)+1rem)]">
 			<header className="flex items-center justify-between gap-3 bg-neutral-50 px-4 py-2.5 text-sm font-medium text-neutral-800">
-				<span aria-live="polite">{active ? t("drive.uploadingCount", { count: active }) : t("drive.uploaded", { count: done })}</span>
-				<button type="button" onClick={onClose} disabled={active > 0} aria-label={t("navigation.close")} className="flex h-8 w-8 items-center justify-center rounded-full text-neutral-600 hover:bg-neutral-200 disabled:invisible"><X size={16} /></button>
+				<span aria-live="polite" className="min-w-0 truncate">{active ? t("drive.uploadingCount", { count: active }) : t("drive.uploaded", { count: done })}</span>
+				<span className="flex shrink-0 items-center gap-1">
+					<button type="button" onClick={() => setMinimized((value) => !value)} aria-expanded={!minimized} aria-label={t(minimized ? "drive.expandUploads" : "drive.minimizeUploads")} title={t(minimized ? "drive.expandUploads" : "drive.minimizeUploads")} className="flex h-8 w-8 items-center justify-center rounded-full text-neutral-600 hover:bg-neutral-200">
+						{minimized ? <ChevronUp size={16} /> : <ChevronDown size={16} />}
+					</button>
+					<button type="button" onClick={onClose} disabled={active > 0} aria-label={t("navigation.close")} className="flex h-8 w-8 items-center justify-center rounded-full text-neutral-600 hover:bg-neutral-200 disabled:invisible"><X size={16} /></button>
+				</span>
 			</header>
+			{!minimized && (
 			<ul className="max-h-64 divide-y divide-neutral-100 overflow-y-auto">
 				{uploads.map((entry) => (
 					<li key={entry.id} className="px-4 py-2.5 text-sm">
@@ -38,6 +61,7 @@ export function DriveUploadPanel({ uploads, onClose }: { uploads: DriveUploadEnt
 					</li>
 				))}
 			</ul>
+			)}
 		</section>
 	);
 }

@@ -1,7 +1,16 @@
 import { File as FileIcon, FileArchive, FileAudio, FileCode, FileImage, FileSpreadsheet, FileText, FileVideo, Folder, Presentation } from "@mailflare/plugin-sdk/host/components/icons";
 import type { DriveItemDto } from "@mailflare/plugin-sdk/host/lib/drive/types";
-import { classifyDriveFile, workspaceFileUrl } from "@mailflare/plugin-sdk/host/lib/workspace/files";
-import type { WorkspaceFileKind } from "@mailflare/plugin-sdk/host/lib/workspace/files";
+import { authFetch } from "@mailflare/plugin-sdk/host/lib/auth/client";
+import {
+	classifyDriveFile,
+	createDocxFromHtml,
+	createXlsxFromWorkbookJson,
+	NATIVE_EXPORT_EXTENSION,
+	nativeWorkspaceKind,
+	workspaceDisplayName,
+	workspaceFileUrl,
+} from "@mailflare/plugin-sdk/host/lib/workspace/files";
+import type { NativeWorkspaceKind, WorkspaceFileKind } from "@mailflare/plugin-sdk/host/lib/workspace/files";
 
 const extensionOf = (name: string) => name.slice(name.lastIndexOf(".") + 1).toLowerCase();
 const SPREADSHEET = /spreadsheet|ms-excel|csv/;
@@ -12,6 +21,11 @@ const CODE_EXTENSIONS = new Set(["js", "ts", "tsx", "jsx", "json", "html", "css"
 // One colour per kind of file. Palette classes, not hex, so the dark theme remaps them.
 export function driveIconFor(item: Pick<DriveItemDto, "kind" | "contentType" | "name">) {
 	if (item.kind === "folder") return { Icon: Folder, className: "text-amber-500" };
+	// Native Open Workspace files (.epdoc/.epsheet) get their editor's icon and
+	// colour instead of the generic file icon their MIME type would fall to.
+	const native = nativeWorkspaceKind(item.name, item.contentType);
+	if (native === "doc") return { Icon: FileText, className: "text-blue-600" };
+	if (native === "sheet") return { Icon: FileSpreadsheet, className: "text-green-600" };
 	const type = item.contentType;
 	const extension = extensionOf(item.name);
 	if (type.startsWith("image/")) return { Icon: FileImage, className: "text-rose-500" };
@@ -100,4 +114,66 @@ export function formatDriveDate(locale: string, iso: string): string {
 
 export function formatDriveDateTime(locale: string, iso: string): string {
 	return new Intl.DateTimeFormat(locale, { year: "numeric", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }).format(new Date(iso));
+}
+
+/** Native Open Workspace kind of a Drive item, or null for folders, attachments and foreign files. */
+export function driveNativeKind(item: Pick<DriveItemDto, "kind" | "name" | "contentType" | "source">): NativeWorkspaceKind | null {
+	if (item.kind !== "file" || item.source) return null;
+	return nativeWorkspaceKind(item.name, item.contentType);
+}
+
+/** Name shown in listings: native `.epdoc`/`.epsheet` extensions are hidden (the stored name keeps them). */
+export function driveDisplayName(item: Pick<DriveItemDto, "kind" | "name" | "contentType" | "source">): string {
+	return driveNativeKind(item) ? workspaceDisplayName(item.name, item.contentType) : item.name;
+}
+
+/**
+ * i18n key of the human-readable type label shown next to the name, or null
+ * when the extension already says it. Presentations are real .pptx files, so
+ * they are labelled plainly "Presentation" — a native deck cannot be told
+ * apart from an uploaded one in a listing.
+ */
+export function driveTypeLabelKey(item: Pick<DriveItemDto, "kind" | "name" | "contentType" | "source">): "drive.typeDocument" | "drive.typeSpreadsheet" | "drive.typePresentation" | null {
+	const native = driveNativeKind(item);
+	if (native === "doc") return "drive.typeDocument";
+	if (native === "sheet") return "drive.typeSpreadsheet";
+	if (item.kind === "file" && !item.source && classifyDriveFile(item.name, item.contentType) === "slide") return "drive.typePresentation";
+	return null;
+}
+
+/** Office extension a native file exports to ("docx"/"xlsx"), or null when no export applies. */
+export function driveExportExtension(item: Pick<DriveItemDto, "kind" | "name" | "contentType" | "source">): string | null {
+	const native = driveNativeKind(item);
+	return native ? NATIVE_EXPORT_EXTENSION[native] : null;
+}
+
+/**
+ * Downloads a native file converted to its Office format (.docx/.xlsx) so it
+ * opens outside Open Workspace. Conversion runs in the browser from the
+ * file's own content; the original stays untouched. Throws on failure so the
+ * caller can toast.
+ */
+export async function downloadDriveExport(item: Pick<DriveItemDto, "id" | "kind" | "name" | "contentType" | "source">): Promise<void> {
+	const native = driveNativeKind(item);
+	if (!native) throw new Error("Not a native Open Workspace file");
+	const response = await authFetch(contentUrl(item.id));
+	if (!response.ok) throw new Error(`Export download failed (${response.status})`);
+	const text = await response.text();
+	const bytes = native === "doc" ? createDocxFromHtml(text) : createXlsxFromWorkbookJson(text);
+	const extension = NATIVE_EXPORT_EXTENSION[native];
+	const mime =
+		native === "doc"
+			? "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+			: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
+	const url = URL.createObjectURL(new Blob([bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer], { type: mime }));
+	try {
+		const anchor = document.createElement("a");
+		anchor.href = url;
+		anchor.download = `${driveDisplayName(item)}.${extension}`;
+		document.body.appendChild(anchor);
+		anchor.click();
+		anchor.remove();
+	} finally {
+		window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+	}
 }

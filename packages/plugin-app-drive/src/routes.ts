@@ -18,6 +18,7 @@ import * as r16 from "./routes/shared-files/[id]/route";
 import * as r17 from "./routes/drive/items/[id]/copy/route";
 import * as r18 from "./routes/drive/trash/route";
 import * as r19 from "./routes/drive/storage/route";
+import * as r20 from "./routes/drive/items/[id]/archive/route";
 
 /** Route handlers by the path they answer under /api, picked up by the build's generated app registry. */
 export default {
@@ -41,4 +42,5 @@ export default {
 	"drive/items/[id]/copy": r17,
 	"drive/trash": r18,
 	"drive/storage": r19,
+	"drive/items/[id]/archive": r20,
 };

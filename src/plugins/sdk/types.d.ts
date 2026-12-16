@@ -255,6 +255,12 @@ export type ToolEntry = {
 	assistant?: boolean;
 	/** Needs a selected mailbox: hidden from an Assistant chat that has none (Mail app off, or no mailbox). */
 	mailbox?: boolean;
+	/**
+	 * Destructive or sending in the Assistant chat: `run` with origin "chat" only proposes the action
+	 * (`{ action, status: "pending_approval", input, changes }`) and the system runs it again with origin
+	 * "auto" after the user approves. Only tools with this flag can be confirmed that way.
+	 */
+	confirmInChat?: boolean;
 	/** Offered over MCP under `name` (or `mcp.name`), for keys that hold `scope`. Absent: not offered over MCP. */
 	mcp?: {
 		name?: string;

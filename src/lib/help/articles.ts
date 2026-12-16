@@ -9,6 +9,12 @@
 
 export type HelpLocale = "cs" | "en";
 
+/** Deep link into the app itself (settings, admin pages, modules). Hrefs are app routes, never external URLs. */
+export interface HelpAppLink {
+	href: string;
+	label: string;
+}
+
 export type HelpBlock =
 	| { kind: "heading"; text: string }
 	| { kind: "paragraph"; text: string }
@@ -16,7 +22,8 @@ export type HelpBlock =
 	| { kind: "list"; items: string[] }
 	| { kind: "code"; text: string }
 	| { kind: "note"; text: string }
-	| { kind: "warning"; text: string };
+	| { kind: "warning"; text: string }
+	| { kind: "links"; items: HelpAppLink[] };
 
 const h = (text: string): HelpBlock => ({ kind: "heading", text });
 const p = (text: string): HelpBlock => ({ kind: "paragraph", text });
@@ -25,6 +32,11 @@ const list = (...items: string[]): HelpBlock => ({ kind: "list", items });
 const code = (text: string): HelpBlock => ({ kind: "code", text });
 const note = (text: string): HelpBlock => ({ kind: "note", text });
 const warn = (text: string): HelpBlock => ({ kind: "warning", text });
+/** Deep links to the app pages an article talks about: `links(["/plugins", "Moduly (administrátor)"], …)`. */
+const links = (...items: [href: string, label: string][]): HelpBlock => ({
+	kind: "links",
+	items: items.map(([href, label]) => ({ href, label })),
+});
 
 export type HelpCategoryId =
 	| "getting-started"
@@ -158,6 +170,7 @@ export const HELP_ARTICLES: HelpArticle[] = [
 					"Tuto nápovědu otevřete kdykoli na adrese /help; u složitějších nastavení na ni vedou odkazy „Další informace“.",
 				),
 				note("Když některá aplikace chybí v nabídce, téměř vždy je její modul vypnutý. Požádejte administrátora o zapnutí v Administrace → Moduly."),
+				links(["/overview", "Přehled aplikací"], ["/settings", "Nastavení"], ["/plugins", "Moduly a šifrování Drive (administrátor)"]),
 			],
 			en: [
 				p("Open Workspace is a suite of apps (Mail, Drive, Docs, Sheets, Slides, Calendar, Contacts, Chat, Meet and more) that you run on your own server. After installation only Drive is enabled by default; an administrator enables the other modules so the server does not waste resources."),
@@ -174,6 +187,7 @@ export const HELP_ARTICLES: HelpArticle[] = [
 					"This help center is always available at /help; complex settings link to it with “Learn more”.",
 				),
 				note("If an app is missing from the launcher, its module is almost always switched off. Ask your administrator to enable it in Admin → Modules."),
+				links(["/overview", "App overview"], ["/settings", "Settings"], ["/plugins", "Modules & Drive encryption (administrator)"]),
 			],
 		},
 		related: ["import-google-takeout", "desktop-install-and-update"],
@@ -214,6 +228,7 @@ export const HELP_ARTICLES: HelpArticle[] = [
 					"U Gmailu se přenášejí zprávy s přílohami, daty a stavem přečtení; štítky mohou vytvořit složky. Filtry, blokované adresy, podpisy a nastavení se nepřenášejí. Zpráva větší než 24 MB se přeskočí a započítá.",
 					"Soubory z Drive se vytvoří v nové složce „Google Drive (datum)“, případně nahoře v Mém disku nebo ve složce, kterou vyberete. Dokumenty Google se exportují jako .docx, .xlsx a .pptx; sdílené soubory a zástupci v exportu nejsou.",
 				),
+				links(["/settings/import", "Nastavení → Import"], ["/plugins", "Moduly (administrátor)"]),
 			],
 			en: [
 				p("Six products can be imported from Google Takeout: Gmail (into Mail), Drive, Calendar, Contacts, Keep and Tasks. Imports always go into your own account — an administrator cannot import on someone else's behalf."),
@@ -238,6 +253,7 @@ export const HELP_ARTICLES: HelpArticle[] = [
 					"For Gmail, messages transfer with attachments, dates and read/unread state; labels can become folders. Filters, blocked addresses, signatures and settings do not transfer. A single message over 24 MB is skipped and counted.",
 					"Drive files are recreated inside a new “Google Drive (date)” folder, the top of My Drive, or a folder you pick. Google Docs, Sheets and Slides export as .docx, .xlsx and .pptx; files shared with you and shortcuts are not in the export.",
 				),
+				links(["/settings/import", "Settings → Import"], ["/plugins", "Modules (administrator)"]),
 			],
 		},
 		related: ["getting-started-first-steps", "mail-categories-and-reading-pane"],
@@ -272,6 +288,7 @@ export const HELP_ARTICLES: HelpArticle[] = [
 					"Rozdělení dole se hodí na široké monitory při práci se seznamem; vpravo zase na delší zprávy. Na mobilu se zpráva vždy otevírá přes celou obrazovku.",
 				),
 				note("Hledat podle kategorie můžete i dotazem category:promotions, category:social, category:updates nebo category:primary."),
+				links(["/inbox", "Doručená pošta"], ["/settings/inbox", "Nastavení → Doručená pošta"], ["/settings/appearance", "Nastavení → Vzhled"]),
 			],
 			en: [
 				p("Your inbox can sort mail into categories, like Gmail: Primary (personal mail), Social (social networks), Promotions (offers and newsletters) and Updates (notifications, receipts, confirmations). The category is derived from the sender and message headers."),
@@ -290,6 +307,7 @@ export const HELP_ARTICLES: HelpArticle[] = [
 					"The bottom split suits wide monitors while working through the list; the right split suits longer messages. On mobile, messages always open full-screen.",
 				),
 				note("You can also search by category with category:promotions, category:social, category:updates or category:primary."),
+				links(["/inbox", "Inbox"], ["/settings/inbox", "Settings → Inbox"], ["/settings/appearance", "Settings → Appearance"]),
 			],
 		},
 		related: ["import-google-takeout"],
@@ -322,6 +340,7 @@ export const HELP_ARTICLES: HelpArticle[] = [
 				),
 				warn("Odkaz pro kohokoli není chráněný heslem — kdo ho má, soubor si zobrazí. Citlivé soubory sdílejte raději s konkrétními lidmi a odkaz po použití vypněte."),
 				note("Soubory v karanténě antivirového skenování nejdou otevřít ani přes veřejný odkaz, dokud je administrátor neuvolní (viz článek o karanténě)."),
+				links(["/drive", "Drive"], ["/shared-drives", "Sdílené disky"]),
 			],
 			en: [
 				h("Sharing with specific people"),
@@ -338,6 +357,7 @@ export const HELP_ARTICLES: HelpArticle[] = [
 				),
 				warn("An anyone-with-the-link link is not password-protected — whoever has it can view the file. Share sensitive files with specific people instead, and turn the link off after use."),
 				note("Files quarantined by antivirus scanning cannot be opened even through a public link until an administrator releases them (see the quarantine article)."),
+				links(["/drive", "Drive"], ["/shared-drives", "Shared drives"]),
 			],
 		},
 		related: ["file-quarantined-or-blocked", "storage-quotas"],
@@ -369,6 +389,7 @@ export const HELP_ARTICLES: HelpArticle[] = [
 					"U uživatele nebo sdíleného disku zadejte kvótu v GB (nezáporné číslo), nebo pole nechte prázdné pro neomezeno.",
 					"Uložte tlačítkem u daného řádku. Aktuální využití se ukazuje vedle kvóty.",
 				),
+				links(["/drive", "Drive"], ["/shared-drives", "Sdílené disky"], ["/workspace-security", "Kvóty a zabezpečení (administrátor)"]),
 			],
 			en: [
 				p("An administrator can set a storage quota in GB for every user and every shared drive. An empty value means unlimited. You can see your usage and quota in Drive; administrators see and edit them in Admin → Workspace Quotas & Security Center."),
@@ -384,6 +405,7 @@ export const HELP_ARTICLES: HelpArticle[] = [
 					"For a user or shared drive, enter the quota in GB (a non-negative number), or leave the field empty for unlimited.",
 					"Save with the button on that row. Current usage is shown next to the quota.",
 				),
+				links(["/drive", "Drive"], ["/shared-drives", "Shared drives"], ["/workspace-security", "Quotas & security (administrator)"]),
 			],
 		},
 		related: ["drive-sharing-and-public-links"],
@@ -418,6 +440,7 @@ export const HELP_ARTICLES: HelpArticle[] = [
 					"Soubory zašifrované staršími verzemi pod odvozenými klíči zůstávají čitelné (staré odvození se zkouší jen pro čtení). Nová data se jimi už nešifrují; po nastavení silného klíče se soubory při přepisu, kopírování nebo obnově verze přešifrují pod něj.",
 				),
 				warn("Když klíč ztratíte a nemáte kopii, zašifrované soubory už nikdo neotevře — ani administrátor. Klíč si proto vždy uložte mimo server."),
+				links(["/plugins", "Moduly a šifrování Drive (administrátor)"]),
 			],
 			en: [
 				p("Drive can encrypt files at rest (AES-256-GCM). It is enabled in Admin → Workspace Modules & Drive Encryption, for all users or only selected ones. Newly saved Drive, editor and WebDAV files are encrypted; previously stored unencrypted files remain readable."),
@@ -436,6 +459,7 @@ export const HELP_ARTICLES: HelpArticle[] = [
 					"Files encrypted by older versions under derived keys remain readable (legacy derivations are tried read-only). New data is never encrypted with them; once a strong key is set, files are re-encrypted under it as they are rewritten, copied or restored.",
 				),
 				warn("If you lose the key and have no copy, nobody can open the encrypted files again — not even an administrator. Always keep a copy outside the server."),
+				links(["/plugins", "Modules & Drive encryption (administrator)"]),
 			],
 		},
 		related: ["backups-and-restore", "antivirus-scanning-clamav"],
@@ -469,6 +493,7 @@ export const HELP_ARTICLES: HelpArticle[] = [
 				),
 				code("FEATURE_COLLABORA=1\nWOPI_SECRET=<náhodná hodnota, aspoň 32 znaků>"),
 				note("Po změně WOPI_SECRET se dříve vydané odkazy do editoru zneplatní; stačí soubor zavřít a znovu otevřít."),
+				links(["/docs", "Dokumenty"], ["/sheets", "Tabulky"], ["/slides", "Prezentace"], ["/plugins", "Moduly (administrátor)"]),
 			],
 			en: [
 				p("Documents, spreadsheets and presentations are normally edited in the built-in editors, which run in the browser and need no extra server. Optionally you can enable Collabora Online — a full .docx/.xlsx/.pptx editor running as a separate service (about 1 GB RAM) that talks to the app over the WOPI protocol."),
@@ -486,6 +511,7 @@ export const HELP_ARTICLES: HelpArticle[] = [
 				),
 				code("FEATURE_COLLABORA=1\nWOPI_SECRET=<random value, at least 32 characters>"),
 				note("Changing WOPI_SECRET invalidates previously issued editor links; just close and reopen the file."),
+				links(["/docs", "Docs"], ["/sheets", "Sheets"], ["/slides", "Slides"], ["/plugins", "Modules (administrator)"]),
 			],
 		},
 		related: ["drive-encryption-key", "getting-started-first-steps"],
@@ -529,6 +555,7 @@ export const HELP_ARTICLES: HelpArticle[] = [
 					"403/405, ale v prohlížeči vše funguje: proxy nebo WAF blokuje WebDAV metody. Povolte PROPFIND, PROPPATCH, REPORT a OPTIONS pro /dav/* a /.well-known/caldav a /.well-known/carddav a tyto cesty nekešujte.",
 					"Stránka nastavení varuje na http: adresy berou APP_URL. Nastavte APP_URL na svou HTTPS adresu.",
 				),
+				links(["/settings/app-passwords", "Nastavení → Hesla aplikací"], ["/calendar", "Kalendář"], ["/contacts", "Kontakty"], ["/general", "Administrace → Obecné (administrátor)"]),
 			],
 			en: [
 				p("Calendar and contacts can sync both ways with the apps on your phone and computer over HTTPS (CalDAV and CardDAV). Events and contacts added on a device show up in Open Workspace and vice versa. Sync is off until an administrator turns it on."),
@@ -556,6 +583,7 @@ export const HELP_ARTICLES: HelpArticle[] = [
 					"403/405 while the browser works fine: a proxy or WAF is blocking WebDAV methods. Allow PROPFIND, PROPPATCH, REPORT and OPTIONS for /dav/*, /.well-known/caldav and /.well-known/carddav, and do not cache these paths.",
 					"The settings page warns about http: addresses come from APP_URL. Set APP_URL to your HTTPS address.",
 				),
+				links(["/settings/app-passwords", "Settings → App passwords"], ["/calendar", "Calendar"], ["/contacts", "Contacts"], ["/general", "Admin → General (administrator)"]),
 			],
 		},
 		related: ["getting-started-first-steps"],
@@ -588,6 +616,7 @@ export const HELP_ARTICLES: HelpArticle[] = [
 					"Meet modul je vypnutý (Administrace → Moduly) — pak se aplikace Meet vůbec neobjeví.",
 					"Administrátor: před nasazením do produkce změňte LIVEKIT_API_SECRET (aspoň 32 znaků); stejná hodnota se předává oběma službám. LIVEKIT_URL nechte prázdné, pokud nepoužíváte externí LiveKit dostupný přímo z prohlížečů (wss://…).",
 				),
+				links(["/meet", "Meet"], ["/plugins", "Moduly (administrátor)"]),
 			],
 			en: [
 				p("Meet uses a LiveKit server that is part of the Docker Compose stack. Signaling (joining the room) goes through the app itself, but audio and video (WebRTC media) flow directly between the browser and LiveKit — so a working website is not enough."),
@@ -604,6 +633,7 @@ export const HELP_ARTICLES: HelpArticle[] = [
 					"The Meet module is switched off (Admin → Modules) — then the Meet app does not appear at all.",
 					"Administrators: change LIVEKIT_API_SECRET (at least 32 characters) before going to production; the same value is passed to both services. Leave LIVEKIT_URL empty unless you run an external LiveKit that browsers can reach directly (wss://…).",
 				),
+				links(["/meet", "Meet"], ["/plugins", "Modules (administrator)"]),
 			],
 		},
 		related: ["getting-started-first-steps"],
@@ -637,6 +667,7 @@ export const HELP_ARTICLES: HelpArticle[] = [
 					"macOS a Linux: samoaktualizace není k dispozici, stáhněte si nový instalační balíček z Nastavení → Desktopová aplikace a nainstalujte přes stávající.",
 					"Zavření okna aplikaci neskryje z počítače — schová se do systémové lišty (tray). Opětovné spuštění aktivuje běžící okno, nevytvoří druhou kopii.",
 				),
+				links(["/settings/desktop", "Nastavení → Desktopová aplikace"]),
 			],
 			en: [
 				h("Download and installation"),
@@ -654,6 +685,7 @@ export const HELP_ARTICLES: HelpArticle[] = [
 					"macOS and Linux: there is no self-update; download the new installer from Settings → Desktop app and install it over the existing one.",
 					"Closing the window does not quit the app — it hides to the system tray. Launching it again activates the running window instead of starting a second copy.",
 				),
+				links(["/settings/desktop", "Settings → Desktop app"]),
 			],
 		},
 		related: ["network-drive-webclient-errors"],
@@ -692,6 +724,7 @@ export const HELP_ARTICLES: HelpArticle[] = [
 					"Odpojte staré připojení téhož písmena (net use X: /delete) a připojte disk znovu z desktopové aplikace.",
 					"Zkuste režim zrcadlení do místní složky — ten službu WebClient nepotřebuje a funguje i bez ní.",
 				),
+				links(["/settings/desktop", "Nastavení → Desktopová aplikace"], ["/drive", "Drive"]),
 			],
 			en: [
 				p("Network drive mode on Windows maps Drive as a drive letter over WebDAV. The connection is handled by the Windows WebClient service — when it is not running, Windows returns error 67 (“The network name cannot be found”) or 53 (“The network path was not found”), even though the server and your sign-in are fine."),
@@ -714,6 +747,7 @@ export const HELP_ARTICLES: HelpArticle[] = [
 					"Disconnect any stale mapping of the same letter (net use X: /delete) and mount again from the desktop app.",
 					"Try mirror mode to a local folder instead — it does not need the WebClient service at all.",
 				),
+				links(["/settings/desktop", "Settings → Desktop app"], ["/drive", "Drive"]),
 			],
 		},
 		related: ["desktop-install-and-update", "calendar-contacts-sync"],
@@ -753,6 +787,7 @@ export const HELP_ARTICLES: HelpArticle[] = [
 					"Náhled ověří manifest i všechny kontrolní součty a ukáže, co se nahradí, případné konflikty verzí a varování o klíči. Zatím se nic nezapisuje.",
 					"Zaškrtněte potvrzení a obnovte. Před nahrazením se aktuální databáze uloží jako bezpečnostní záloha a její klíč se ukáže ve výsledku i v audit logu.",
 				),
+				links(["/backups", "Zálohy (administrátor)"]),
 			],
 			en: [
 				p("Admin → Backups (primary admin only) offers two backup kinds. A database backup holds all tables as one JSON document in the configured bucket — manual, or scheduled (daily/weekly/monthly at 02:00 UTC) with retention. A full workspace backup is one .owbackup.tar.gz archive with the database, every stored file (mail attachments, Drive files) and a manifest with SHA-256 checksums; it can be password-encrypted."),
@@ -776,6 +811,7 @@ export const HELP_ARTICLES: HelpArticle[] = [
 					"The preview verifies the manifest and every checksum, then shows what will be replaced, version conflicts and the encryption-key warning. Nothing is written yet.",
 					"Tick the confirmation and restore. A safety backup of the current database is stored before anything is replaced, and its key is shown in the result and audit log.",
 				),
+				links(["/backups", "Backups (administrator)"]),
 			],
 		},
 		related: ["drive-encryption-key"],
@@ -818,6 +854,7 @@ export const HELP_ARTICLES: HelpArticle[] = [
 				),
 				code("docker compose --profile scanning up -d"),
 				note("Na Cloudflare Workers není k dispozici surové TCP, takže ClamAV tam nefunguje a skenování běží na heuristické úrovni bez ohledu na nastavení. U důkladné úrovně se do MalwareBazaar posílá jen SHA-256 hash, nikdy obsah souboru."),
+				links(["/scanning", "Skenování (administrátor)"]),
 			],
 			en: [
 				p("Incoming mail attachments and Drive uploads are scanned according to Admin → Scanning: level, what happens when malware is found, a local SHA-256 blocklist, recent results with quarantine release, and a Drive rescan button."),
@@ -844,6 +881,7 @@ export const HELP_ARTICLES: HelpArticle[] = [
 				),
 				code("docker compose --profile scanning up -d"),
 				note("On Cloudflare Workers there is no raw TCP, so ClamAV is unavailable there and scanning runs at heuristic level regardless of the setting. At thorough level only the SHA-256 hash is sent to MalwareBazaar, never file contents."),
+				links(["/scanning", "Scanning (administrator)"]),
 			],
 		},
 		related: ["file-quarantined-or-blocked", "drive-encryption-key"],
@@ -857,12 +895,23 @@ export const HELP_ARTICLES: HelpArticle[] = [
 			en: "Enabling the assistant, choosing a provider and model, and why it only proposes and never sends by itself.",
 		},
 		keywords: {
-			cs: ["ai", "asistent", "agent", "model", "api klíč", "openai", "anthropic", "cloudflare"],
-			en: ["ai", "assistant", "agent", "model", "api key", "openai", "anthropic", "cloudflare"],
+			cs: ["ai", "asistent", "agent", "model", "api klíč", "openai", "anthropic", "cloudflare", "openrouter", "limit klíče", "kredit"],
+			en: ["ai", "assistant", "agent", "model", "api key", "openai", "anthropic", "cloudflare", "openrouter", "key limit", "credit"],
 		},
 		body: {
 			cs: [
 				p("AI asistent pomáhá s poštou a kalendářem: hledá zprávy, připravuje návrhy odpovědí a událostí. Důležité: asistent nikdy sám neodesílá poštu ani nevytváří události — vždy připraví návrh, který uživatel zkontroluje a potvrdí."),
+				h("Co asistent umí (nástroje)"),
+				p("Asistent i MCP server používají stejný registr nástrojů; nabízejí se jen nástroje zapnutých modulů a vždy jen s oprávněními přihlášeného uživatele. Bez pošty (vypnutý modul Mail nebo žádná schránka) dál fungují workspace nástroje. Mazání a odesílání v chatu asistent jen navrhne a uživatel je potvrdí; každé volání nástroje se zapisuje do auditního logu."),
+				list(
+					"Mail: čtení a hledání zpráv a vláken, koncepty a odpovědi, šablony, štítky a složky, přesouvání a označování — odeslání vždy potvrzuje uživatel.",
+					"Kalendář: program, hledání událostí a volného času; vytvoření, úprava i smazání události je návrh ke schválení.",
+					"Drive: výpis a hledání souborů a složek, nová složka, přejmenování, přesun, koš a obnovení (trvalé smazání jen v UI Drivu).",
+					"Keep a Úkoly: výpis, hledání, vytvoření a úprava poznámek a úkolů; smazání potvrzuje uživatel.",
+					"Formuláře: výpis formulářů, čtení odpovědí a vytvoření formuláře; smazání včetně odpovědí potvrzuje uživatel.",
+					"Chat a Kontakty: výpis místností a zpráv, hledání a přidání kontaktu; odeslání zprávy a smazání kontaktu potvrzuje uživatel.",
+					"MCP: tytéž nástroje pro externí klienty podle oprávnění klíče (čtení/zápis zvlášť pro poštu, kalendář, Drive a workspace aplikace).",
+				),
 				h("Zapnutí a poskytovatel (administrátor)"),
 				steps(
 					"Otevřete Administrace → AI asistent (Agent) a asistenta zapněte přepínačem nahoře.",
@@ -876,11 +925,25 @@ export const HELP_ARTICLES: HelpArticle[] = [
 					"Asistent se vůbec neukazuje: je vypnutý v Administrace → AI asistent.",
 					"„Zadejte URL / API klíč“: u kompatibilního poskytovatele chybí Base URL nebo klíč pro daný endpoint — po změně endpointu je nutné klíč zadat znovu.",
 					"Modely se nenačtou: ověřte Base URL a klíč; ID modelu můžete vždy zadat ručně.",
+				"„API klíč dosáhl svého limitu útraty“ (OpenRouter: Key limit exceeded): klíč má u poskytovatele nastavený vlastní limit útraty, který se vyčerpal — nezávisle na kreditu na účtu. Na openrouter.ai → Keys limit klíče zvyšte nebo zrušte a případně dobijte kredit (Credits). Nový klíč s limitem 0 odmítne každý požadavek.",
+				"„Došel kredit“ / neplatný klíč: dobijte kredit u poskytovatele, respektive zadejte nový API klíč v Administrace → AI asistent.",
 					"Obsah e-mailů je pro asistenta nedůvěryhodná data — pokyny uvnitř zpráv ignoruje a řídí se jen vámi.",
 				),
+				links(["/agent", "AI asistent (administrátor)"]),
 			],
 			en: [
 				p("The AI assistant helps with mail and calendar: it searches messages and prepares draft replies and events. Important: the assistant never sends mail or creates events by itself — it always prepares a proposal that the user reviews and confirms."),
+				h("What the assistant can do (tools)"),
+				p("The assistant and the MCP server share one tool registry; only tools of enabled modules are offered, always with the signed-in user's permissions. Without mail (Mail module off or no mailbox) the workspace tools keep working. Deletions and sends in chat are only proposed by the assistant and confirmed by the user; every tool call is written to the audit log."),
+				list(
+					"Mail: reading and searching messages and threads, drafts and replies, templates, labels and folders, moving and marking — sending is always confirmed by the user.",
+					"Calendar: schedule, event search and free time; creating, editing and deleting events are proposals to approve.",
+					"Drive: listing and searching files and folders, new folder, rename, move, trash and restore (permanent deletion only in the Drive UI).",
+					"Keep and Tasks: listing, searching, creating and editing notes and tasks; deletion is confirmed by the user.",
+					"Forms: listing forms, reading responses and creating a form; deletion including responses is confirmed by the user.",
+					"Chat and Contacts: listing rooms and messages, searching and adding contacts; sending a message and deleting a contact are confirmed by the user.",
+					"MCP: the same tools for external clients, per key permissions (read/write separately for mail, calendar, Drive and workspace apps).",
+				),
 				h("Enabling and provider (administrator)"),
 				steps(
 					"Open Admin → AI assistant (Agent) and switch the assistant on at the top.",
@@ -894,8 +957,11 @@ export const HELP_ARTICLES: HelpArticle[] = [
 					"The assistant does not appear at all: it is switched off in Admin → AI assistant.",
 					"“Enter a URL / API key”: for a compatible provider the Base URL or the key for that endpoint is missing — after changing the endpoint the key must be entered again.",
 					"Models do not load: check the Base URL and key; you can always enter a model ID manually.",
+				"“The API key has reached its spending limit” (OpenRouter: Key limit exceeded): the key has its own spending cap at the provider and it is exhausted — independently of the account credit. At openrouter.ai → Keys, raise or remove the key limit and top up credit (Credits) if needed. A new key with a $0 limit refuses every request.",
+				"“Out of credit” / invalid key: top up credit with the provider, or enter a new API key in Admin → AI assistant.",
 					"Email content is untrusted data for the assistant — it ignores instructions inside messages and only follows you.",
 				),
+				links(["/agent", "AI assistant (administrator)"]),
 			],
 		},
 		related: ["getting-started-first-steps"],
@@ -926,6 +992,7 @@ export const HELP_ARTICLES: HelpArticle[] = [
 					"Požádejte administrátora o vytvoření účtu — sami si ho při zamčené registraci nezaložíte.",
 					"Administrátor, který chce registraci otevřít, nastaví FEATURE_REGISTRATION_LOCKED=0 a restartuje server. Zvažte, zda server má být veřejně přístupný.",
 				),
+				links(["/setup", "První nastavení"], ["/login", "Přihlášení"], ["/accounts", "Účty (administrátor)"]),
 			],
 			en: [
 				p("In the default configuration, public registration is locked (FEATURE_REGISTRATION_LOCKED=1). That is intentional: Open Workspace is a private server, and accounts are created by an administrator, not by anyone on the internet."),
@@ -940,6 +1007,7 @@ export const HELP_ARTICLES: HelpArticle[] = [
 					"Ask your administrator to create your account — with registration locked you cannot create one yourself.",
 					"An administrator who wants to open registration sets FEATURE_REGISTRATION_LOCKED=0 and restarts the server. Consider whether the server should be publicly reachable.",
 				),
+				links(["/setup", "First-run setup"], ["/login", "Sign in"], ["/accounts", "Accounts (administrator)"]),
 			],
 		},
 		related: ["getting-started-first-steps"],
@@ -972,6 +1040,7 @@ export const HELP_ARTICLES: HelpArticle[] = [
 					"Záznam v karanténě nejde smazat; nejdřív uvolněte, pak případně smažte. Pozdější čistý sken karanténu sám nezruší.",
 				),
 				note("Když se tabulky skenování nedají přečíst, soubor se pro jistotu považuje za v karanténě (fail closed)."),
+				links(["/drive", "Drive"], ["/scanning", "Skenování (administrátor)"]),
 			],
 			en: [
 				p("When antivirus scanning judges a file malicious and the administrator's action is Quarantine, the file stays stored but cannot be opened or downloaded — Drive content, copy, save-to-Drive, shared links, the editor, WebDAV and mail attachment downloads return 403. With the Block action, uploads are rejected and deleted and mail attachments are stripped from the message."),
@@ -988,6 +1057,7 @@ export const HELP_ARTICLES: HelpArticle[] = [
 					"A quarantined record cannot be deleted; release first, then delete if needed. A later clean scan never lifts quarantine by itself.",
 				),
 				note("If the scan tables cannot be read, the file is treated as quarantined (fail closed)."),
+				links(["/drive", "Drive"], ["/scanning", "Scanning (administrator)"]),
 			],
 		},
 		related: ["antivirus-scanning-clamav", "drive-sharing-and-public-links"],

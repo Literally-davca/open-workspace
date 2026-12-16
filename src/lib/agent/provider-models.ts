@@ -57,7 +57,12 @@ export async function listCompatibleAgentModels(env: CloudflareEnv, input: { pre
 	const guarded = input.preset === "custom" && !isOperatorAgentEndpoint(env, baseUrl);
 	if (guarded) await assertPublicAgentEndpoint(baseUrl);
 	const response = await (guarded ? publicFetch : fetch)(`${baseUrl}/models${anthropic ? "?limit=1000" : ""}`, { headers, signal: AbortSignal.timeout(10_000), redirect: "manual" });
-	if (!response.ok) throw new Error(`Model list request failed (${response.status})`);
+	if (!response.ok) {
+		// Carry status + body so the route can map it to a plain-language message
+		// (invalid key, key limit, no credit…) instead of a raw provider error.
+		const responseBody = await response.text().catch(() => "");
+		throw Object.assign(new Error(`Model list request failed (${response.status})`), { statusCode: response.status, responseBody });
+	}
 	const json = await response.json() as { data?: { id?: unknown; name?: unknown; display_name?: unknown; pricing?: unknown }[] };
 	const models = (json.data ?? []).filter((item) => typeof item.id === "string" && item.id.length <= 200).map((item) => ({ id: item.id as string, name: typeof item.name === "string" ? item.name : typeof item.display_name === "string" ? item.display_name : item.id as string, rates: input.preset === "openrouter" ? openRouterRates(item.pricing) : undefined })).slice(0, 2_000).sort((a, b) => a.name.localeCompare(b.name));
 	if (!models.length) throw new Error("Provider returned no models");

@@ -487,7 +487,7 @@ export function SheetsEditor({ fileId }: { fileId: string }) {
 					{error}
 				</div>
 			) : (
-				<div className="min-h-0 flex-1 w-full lg:pr-12">
+				<div className="min-h-0 flex-1 w-full lg:pr-(--ep-right-rail-width) transition-[padding-right] duration-200 motion-reduce:transition-none">
 					<div ref={containerRef} className="h-full w-full" />
 				</div>
 			)}

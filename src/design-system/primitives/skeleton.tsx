@@ -11,7 +11,7 @@ export function Skeleton({ className, ...props }: SkeletonProps) {
 	return (
 		<div
 			aria-hidden="true"
-			className={cn("animate-pulse rounded-md bg-neutral-200/80", className)}
+			className={cn("ep-skeleton rounded-md", className)}
 			{...props}
 		/>
 	);

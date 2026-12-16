@@ -41,6 +41,10 @@
 	--ep-ease-out: cubic-bezier(0.22, 1, 0.36, 1);
 	--ep-ease-in-out: cubic-bezier(0.65, 0, 0.35, 1);
 	--ep-ease-exit: cubic-bezier(0.32, 0, 0.67, 0);
+	/* Width layouts reserve for the fixed right rail (WorkspaceSidePanel). The panel
+	   sets this to 0px on <html> when hidden (or on routes without a rail), so page
+	   content expands into the freed strip instead of keeping a phantom gutter. */
+	--ep-right-rail-width: 3rem;
 }
 
 .dark {
@@ -951,3 +955,110 @@ button {
 	.ep-no-print { display: none !important; }
 	.ep-doc-paper { box-shadow: none !important; border: 0 !important; margin: 0 !important; padding: 0 !important; }
 }
+
+/* --- Motion (web-craft mini): tokens + shared micro-animations ---
+   Ease-out entrances, ease-in-out moves, exits ~20% shorter, GPU-only
+   (transform/opacity). Reduced motion is handled globally above. */
+:root {
+	--ep-duration-fast: 120ms;
+	--ep-duration-popover: 180ms;
+	--ep-duration-exit: 140ms;
+	--ep-duration-move: 220ms;
+	--ep-stagger-step: 30ms;
+}
+
+/* Radix popper surfaces (Select, menus, date/time popovers): grow from the
+   trigger via the transform-origin Radix exposes. */
+@keyframes ep-popper-in {
+	from { opacity: 0; transform: scale(0.95); }
+	to { opacity: 1; transform: scale(1); }
+}
+@keyframes ep-popper-out {
+	from { opacity: 1; transform: scale(1); }
+	to { opacity: 0; transform: scale(0.97); }
+}
+.ep-popper[data-state="open"] {
+	transform-origin: var(--radix-popper-transform-origin, center);
+	animation: ep-popper-in var(--ep-duration-popover) var(--ep-ease-out) both;
+}
+.ep-popper[data-state="closed"] {
+	transform-origin: var(--radix-popper-transform-origin, center);
+	animation: ep-popper-out var(--ep-duration-exit) var(--ep-ease-exit) both;
+}
+
+/* Chevron rotation for dropdown triggers. */
+.ep-chevron { transition: transform var(--ep-duration-fast) var(--ep-ease-in-out); }
+[data-state="open"] > .ep-chevron,
+[data-state="open"] .ep-chevron { transform: rotate(180deg); }
+
+/* Press feedback for clickable cards/rows that are not <Button>. */
+.ep-pressable {
+	transition: transform var(--ep-duration-fast) var(--ep-ease-out),
+		background-color 150ms var(--ep-ease-out), box-shadow 150ms var(--ep-ease-out);
+}
+.ep-pressable:active { transform: scale(0.97); }
+@media (hover: hover) {
+	.ep-pressable:hover { box-shadow: 0 2px 8px oklch(0.25 0.05 var(--ep-hue) / 0.10); }
+}
+
+/* Staggered list entrance: add .ep-stagger to the container; first 12
+   children cascade at 30ms steps, the rest appear together. */
+@keyframes ep-row-in {
+	from { opacity: 0; transform: translateY(4px); }
+	to { opacity: 1; transform: translateY(0); }
+}
+.ep-stagger > * { animation: ep-row-in 200ms var(--ep-ease-out) both; }
+.ep-stagger > *:nth-child(2) { animation-delay: calc(var(--ep-stagger-step) * 1); }
+.ep-stagger > *:nth-child(3) { animation-delay: calc(var(--ep-stagger-step) * 2); }
+.ep-stagger > *:nth-child(4) { animation-delay: calc(var(--ep-stagger-step) * 3); }
+.ep-stagger > *:nth-child(5) { animation-delay: calc(var(--ep-stagger-step) * 4); }
+.ep-stagger > *:nth-child(6) { animation-delay: calc(var(--ep-stagger-step) * 5); }
+.ep-stagger > *:nth-child(7) { animation-delay: calc(var(--ep-stagger-step) * 6); }
+.ep-stagger > *:nth-child(8) { animation-delay: calc(var(--ep-stagger-step) * 7); }
+.ep-stagger > *:nth-child(9) { animation-delay: calc(var(--ep-stagger-step) * 8); }
+.ep-stagger > *:nth-child(10) { animation-delay: calc(var(--ep-stagger-step) * 9); }
+.ep-stagger > *:nth-child(11) { animation-delay: calc(var(--ep-stagger-step) * 10); }
+.ep-stagger > *:nth-child(12) { animation-delay: calc(var(--ep-stagger-step) * 11); }
+.ep-stagger > *:nth-child(n + 13) { animation-delay: calc(var(--ep-stagger-step) * 12); }
+
+/* Skeleton shimmer (transform-only sweep over a muted base). */
+.ep-skeleton {
+	position: relative;
+	overflow: hidden;
+	background: var(--ep-surface-2);
+}
+.ep-skeleton::after {
+	content: "";
+	position: absolute;
+	inset: 0;
+	background: linear-gradient(90deg, transparent, oklch(1 0 0 / 0.35), transparent);
+	transform: translateX(-100%);
+	animation: ep-shimmer 1.4s var(--ep-ease-in-out) infinite;
+}
+@keyframes ep-shimmer {
+	to { transform: translateX(100%); }
+}
+
+/* Checkbox/radio check pop (native input, accent-color kept). */
+.ep-check { transition: transform var(--ep-duration-fast) var(--ep-ease-out); }
+.ep-check:active { transform: scale(0.9); }
+@keyframes ep-check-pop {
+	0% { transform: scale(0.8); }
+	60% { transform: scale(1.12); }
+	100% { transform: scale(1); }
+}
+.ep-check:checked { animation: ep-check-pop 180ms var(--ep-ease-out); }
+
+/* Tab / segmented-control content crossfade. */
+@keyframes ep-tab-in {
+	from { opacity: 0; transform: translateY(3px); }
+	to { opacity: 1; transform: translateY(0); }
+}
+.ep-tab-in { animation: ep-tab-in 160ms var(--ep-ease-out) both; }
+
+/* Right panel slide (drawer variant with exit). */
+@keyframes ep-panel-out {
+	from { opacity: 1; transform: translateX(0); }
+	to { opacity: 0; transform: translateX(12px); }
+}
+.ep-panel-out { animation: ep-panel-out var(--ep-duration-exit) var(--ep-ease-exit) both; }

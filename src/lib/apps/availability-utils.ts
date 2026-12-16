@@ -35,11 +35,11 @@ export function visibleApps(catalog: Catalog, built: ReadonlySet<string>, states
 		{ id: "app-forms", href: "/forms", labelKey: "apps.forms", icon: WORKSPACE_APP_ICONS.forms, menu: true, order: 56 },
 		{ id: "app-keep", href: "/keep", labelKey: "apps.keep", icon: WORKSPACE_APP_ICONS.keep, menu: true, order: 60 },
 		{ id: "app-tasks", href: "/tasks", labelKey: "apps.tasks", icon: WORKSPACE_APP_ICONS.tasks, menu: true, order: 62 },
-		{ id: "app-pdfcraft", href: "/craft/pdfcraft", labelKey: "apps.pdfcraft", icon: WORKSPACE_APP_ICONS.docs, menu: true, order: 70 },
-		{ id: "app-figcraft", href: "/craft/figcraft", labelKey: "apps.figcraft", icon: WORKSPACE_APP_ICONS.slides, menu: true, order: 72 },
-		{ id: "app-photocraft", href: "/craft/photocraft", labelKey: "apps.photocraft", icon: WORKSPACE_APP_ICONS.drive, menu: true, order: 74 },
-		{ id: "app-vectorcraft", href: "/craft/vectorcraft", icon: WORKSPACE_APP_ICONS.slides, labelKey: "apps.vectorcraft", menu: true, order: 76 },
-		{ id: "app-designcraft", href: "/craft/designcraft", labelKey: "apps.designcraft", icon: WORKSPACE_APP_ICONS.forms, menu: true, order: 78 },
+		{ id: "app-pdfcraft", href: "/craft/pdfcraft", labelKey: "apps.pdfcraft", icon: WORKSPACE_APP_ICONS.pdfcraft, menu: true, order: 70 },
+		{ id: "app-figcraft", href: "/craft/figcraft", labelKey: "apps.figcraft", icon: WORKSPACE_APP_ICONS.figcraft, menu: true, order: 72 },
+		{ id: "app-photocraft", href: "/craft/photocraft", labelKey: "apps.photocraft", icon: WORKSPACE_APP_ICONS.photocraft, menu: true, order: 74 },
+		{ id: "app-vectorcraft", href: "/craft/vectorcraft", icon: WORKSPACE_APP_ICONS.vectorcraft, labelKey: "apps.vectorcraft", menu: true, order: 76 },
+		{ id: "app-designcraft", href: "/craft/designcraft", labelKey: "apps.designcraft", icon: WORKSPACE_APP_ICONS.designcraft, menu: true, order: 78 },
 	);
 	return apps.sort((a, b) => a.order - b.order);
 }

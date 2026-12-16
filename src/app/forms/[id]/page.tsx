@@ -174,7 +174,7 @@ export default function FormBuilderPage() {
 	const publicUrl = typeof window !== "undefined" ? `${window.location.origin}/f/${formId}` : `/f/${formId}`;
 
 	return (
-		<div className="min-h-dvh bg-canvas text-fg lg:pr-12">
+		<div className="min-h-dvh bg-canvas text-fg lg:pr-(--ep-right-rail-width) transition-[padding-right] duration-200 motion-reduce:transition-none">
 			<header className="sticky top-0 z-20 border-b border-line bg-surface px-4 py-2 sm:px-6">
 				<div className="flex flex-wrap items-center justify-between gap-3">
 					<div className="flex min-w-0 items-center gap-2.5">

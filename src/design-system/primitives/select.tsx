@@ -115,7 +115,7 @@ export const Select = React.forwardRef<HTMLButtonElement, SelectProps>(
               <SelectPrimitive.Value placeholder={placeholder} />
             </span>
             <SelectPrimitive.Icon asChild>
-              <ChevronDown aria-hidden="true" size={16} className="shrink-0 text-neutral-500" />
+              <ChevronDown aria-hidden="true" size={16} className="ep-chevron shrink-0 text-neutral-500" />
             </SelectPrimitive.Icon>
           </SelectPrimitive.Trigger>
           <SelectPrimitive.Portal>
@@ -124,7 +124,7 @@ export const Select = React.forwardRef<HTMLButtonElement, SelectProps>(
               align="end"
               sideOffset={4}
               collisionPadding={8}
-              className="z-[300] max-h-(--radix-select-content-available-height) min-w-(--radix-select-trigger-width) overflow-hidden rounded-lg border border-neutral-200 bg-white text-sm text-neutral-900 shadow-lg"
+              className="ep-popper z-[300] max-h-(--radix-select-content-available-height) min-w-(--radix-select-trigger-width) overflow-hidden rounded-lg border border-neutral-200 bg-white text-sm text-neutral-900 shadow-lg"
             >
               <SelectPrimitive.Viewport className="max-h-[inherit] overflow-y-auto p-1">
                 {options.map((option) => (

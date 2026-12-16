@@ -7,19 +7,27 @@ import type { McpPrincipal } from "@/lib/mcp/types";
 import { activePlugins } from "@/lib/apps/registers";
 import { ToolFailure } from "./errors";
 import type { ToolRunContext } from "./types";
+import { workspaceTools } from "./workspace-tools";
 
 /*
- * Tools belong to the plugins that offer them (`registers.tools`). This is the one place that turns them into what the
- * chat Assistant and MCP serve, per request: only plugins that are built and on, only what the account may see.
+ * One registry for every tool: plugins offer theirs (`registers.tools`), the core workspace modules (Keep, Tasks,
+ * Forms, Chat) offer theirs from `./workspace-tools.ts`. This is the one place that turns them into what the chat
+ * Assistant and MCP serve, per request: only modules that are on, only what the account may see. The same
+ * definition (name, schema, run) backs both surfaces; `assistant`/`mcp` on an entry only say where it is offered.
  */
 
 const run = (tool: ToolEntry) => tool.run as (context: unknown, input: unknown) => Promise<unknown>;
 
-/** The tools of every active plugin that this account may see, in plugin order. */
+/** The tools of every active plugin and enabled core module that this account may see, in plugin order. */
 export async function activeTools(env: CloudflareEnv, user: SessionUser): Promise<ToolEntry[]> {
 	const plugins = await activePlugins(env, (plugin) => !!plugin.registers?.tools);
-	const lists = await Promise.all(plugins.map((plugin) => plugin.registers!.tools!()));
+	const lists = await Promise.all([...plugins.map((plugin) => plugin.registers!.tools!()), workspaceTools(env)]);
 	return lists.flat().filter((tool) => !tool.available || tool.available(user));
+}
+
+/** One line per tool call, on either surface, so reads and writes done by an agent can be traced afterwards. */
+export function auditToolCall(surface: "assistant" | "mcp", tool: string, userId: string, mailboxId?: string) {
+	console.info(JSON.stringify({ audit: surface, tool, userId, ...(mailboxId ? { mailboxId } : {}) }));
 }
 
 /**
@@ -32,7 +40,7 @@ export async function assistantPluginTools(env: CloudflareEnv, context: ToolRunC
 	for (const tool of await activeTools(env, context.user)) {
 		if (tool.assistant === false) continue;
 		if (!context.mailboxId && (tool.mailbox || tool.mcp?.mailbox)) continue;
-		out[tool.name] = { description: tool.description, inputSchema: tool.inputSchema as z.ZodType, execute: async (input: unknown) => run(tool)(context, input) } as ToolSet[string];
+		out[tool.name] = { description: tool.description, inputSchema: tool.inputSchema as z.ZodType, execute: async (input: unknown) => { auditToolCall("assistant", tool.name, context.user.id, context.mailboxId || undefined); return run(tool)(context, input); } } as ToolSet[string];
 	}
 	return out;
 }
@@ -44,9 +52,8 @@ function untrusted(value: unknown) {
 	return value && typeof value === "object" && !Array.isArray(value) ? { contentTrust: "untrusted_third_party_content", ...value } : value;
 }
 
-/** One line per tool call so reads and writes done through an MCP key can be traced afterwards. */
 function audit(principal: McpPrincipal, tool: string, mailboxId?: string) {
-	console.info(JSON.stringify({ audit: "mcp", tool, userId: principal.user.id, mailboxId }));
+	auditToolCall("mcp", tool, principal.user.id, mailboxId);
 }
 
 /** Registers the plugin tools offered over MCP. Scope and mailbox checks happen here, before a tool runs. */
