@@ -16,6 +16,7 @@ import { LicenseIndicator } from "@mailflare/plugin-sdk/host/components/license-
 import { MailSearchProvider } from "@mailflare/plugin-sdk/host/components/mail-search/mail-search-context";
 import { MailboxProvider } from "@mailflare/plugin-sdk/host/components/mailbox-provider";
 import { MailboxSelector } from "@mailflare/plugin-sdk/host/components/mailbox-selector";
+import { AppHeader } from "@mailflare/plugin-sdk/host/components/app-header";
 import { SidebarAside, MobileMenuButton } from "@mailflare/plugin-sdk/host/components/sidebar-aside";
 import { SidebarProvider } from "@mailflare/plugin-sdk/host/components/sidebar-state";
 import { ShortcutsProvider } from "@mailflare/plugin-sdk/host/components/shortcuts";
@@ -52,20 +53,25 @@ export default function CalendarLayout({ children }: { children: React.ReactNode
                 <SkipToContent />
                 <SidebarAside className="md:hidden"><CalendarMobileUpcoming /></SidebarAside>
                 <div className="flex min-h-0 min-w-0 flex-col">
-                  <header className="flex h-16 w-full shrink-0 items-center gap-3 pr-4 text-sm max-md:h-auto max-md:flex-wrap max-md:gap-x-2 max-md:gap-y-2 max-md:pb-2 max-md:pr-2 max-md:pt-1">
-                    <MobileMenuButton className="ml-1" />
-                    <CalendarLogoBlock />
-                    <div className="min-w-0 flex-1 basis-0 md:hidden" />
-                    <div className="flex min-w-0 flex-1 items-center gap-3 md:overflow-x-auto max-md:contents">
-                      <div id="calendar-header-slot" className="flex min-w-0 flex-1 items-center md:min-w-max max-md:order-last max-md:basis-full max-md:pl-3 max-md:empty:hidden" />
-                    </div>
-                    <LicenseIndicator />
-                    <div className="flex shrink-0 items-center gap-1">
-                      <Suspense fallback={null}><SettingsModal /></Suspense>
-                      {assistantEnabled && <AssistantButton open={assistantOpen} onToggle={() => { setAssistantOpen((current) => !current); setAssistantFullSize(false); }} />}
-                      <MailboxSelector />
-                    </div>
-                  </header>
+                  <AppHeader
+                    padded={false}
+                    className="pr-4 max-md:h-auto max-md:flex-wrap max-md:gap-x-2 max-md:gap-y-2 max-md:pb-2 max-md:pr-2 max-md:pt-1"
+                    leading={<>
+                      <MobileMenuButton className="ml-1" />
+                      <CalendarLogoBlock />
+                      <div className="min-w-0 flex-1 basis-0 md:hidden" />
+                    </>}
+                    searchClassName="gap-3 md:overflow-x-auto max-md:contents"
+                    search={<div id="calendar-header-slot" className="flex min-w-0 flex-1 items-center md:min-w-max max-md:order-last max-md:basis-full max-md:pl-3 max-md:empty:hidden" />}
+                    actions={<LicenseIndicator />}
+                    controls={(
+                      <div className="flex shrink-0 items-center gap-1">
+                        <Suspense fallback={null}><SettingsModal /></Suspense>
+                        {assistantEnabled && <AssistantButton open={assistantOpen} onToggle={() => { setAssistantOpen((current) => !current); setAssistantFullSize(false); }} />}
+                        <MailboxSelector />
+                      </div>
+                    )}
+                  />
                   <div className="flex min-h-0 min-w-0 flex-1 overflow-hidden">
                     <AssistantOpenContext.Provider value={assistantVisible}>
                       <main id="main-content" tabIndex={-1} className="focus:outline-none min-h-0 min-w-0 flex-1 overflow-hidden bg-[#f6f8fc] overscroll-contain scrollbar-gutter-stable" aria-hidden={assistantVisible && assistantFullSize} inert={assistantVisible && assistantFullSize}>

@@ -3,6 +3,7 @@
 import { useParams } from "next/navigation";
 import { useEffect, useState } from "react";
 import { useLanguage } from "@/components/language-provider";
+import { Select, Checkbox, Radio } from "@/design-system";
 import type { FormField } from "@/lib/workspace/forms";
 
 type PublicForm = {
@@ -147,8 +148,7 @@ export default function PublicFormResponderPage() {
 										<div className="space-y-2">
 											{(field.options ?? []).map((opt) => (
 												<label key={opt} className="flex cursor-pointer items-center gap-2.5 text-sm text-fg-body">
-													<input
-														type="radio"
+													<Radio
 														name={field.id}
 														required={field.required}
 														checked={answers[field.id] === opt}
@@ -162,8 +162,7 @@ export default function PublicFormResponderPage() {
 										<div className="space-y-2">
 											{(field.options ?? []).map((opt) => (
 												<label key={opt} className="flex cursor-pointer items-center gap-2.5 text-sm text-fg-body">
-													<input
-														type="checkbox"
+													<Checkbox
 														checked={Array.isArray(answers[field.id]) && (answers[field.id] as string[]).includes(opt)}
 														onChange={() => toggleCheckbox(field.id, opt)}
 													/>
@@ -172,17 +171,17 @@ export default function PublicFormResponderPage() {
 											))}
 										</div>
 									) : field.type === "dropdown" ? (
-										<select
+										<Select
 											required={field.required}
 											value={typeof answers[field.id] === "string" ? (answers[field.id] as string) : ""}
 											onChange={(e) => setAnswers((prev) => ({ ...prev, [field.id]: e.target.value }))}
-											className="w-full rounded-lg border border-line bg-surface-subtle px-3 py-2 text-sm text-fg outline-none focus:border-violet-500"
+											containerClassName="w-full bg-surface-subtle" className="h-10 px-1 text-sm"
 										>
 											<option value="">{t("forms.public.choose")}</option>
 											{(field.options ?? []).map((opt) => (
 												<option key={opt} value={opt}>{opt}</option>
 											))}
-										</select>
+										</Select>
 									) : (
 										<div>
 											<div className="flex flex-wrap items-center gap-2">

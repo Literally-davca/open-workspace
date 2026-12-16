@@ -6,8 +6,8 @@ export async function GET(request: Request) {
 	const env = getEnv();
 	const user = await getCurrentUser(env, request);
 	if (!user) return Response.json({ error: "Unauthorized" }, { status: 401 });
-	const mailboxId = new URL(request.url).searchParams.get("mailboxId");
-	if (!mailboxId) return Response.json({ error: "Mailbox required" }, { status: 400 });
+	// No mailboxId lists the workspace chats (Mail app off, or no mailbox selected).
+	const mailboxId = new URL(request.url).searchParams.get("mailboxId") ?? "";
 	try {
 		return Response.json({ conversations: await listAgentConversations({ env, user, mailboxId, origin: "chat" }) });
 	} catch {

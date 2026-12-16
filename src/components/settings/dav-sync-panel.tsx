@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { HelpLink } from "@/components/help/help-link";
 import { useLanguage } from "@/components/language-provider";
 import { ChevronDown } from "@/components/icons";
 import { Field } from "./app-password-field";
@@ -36,7 +37,7 @@ export function DavSyncPanel({ dav, origin, onCopy, copied }: Props) {
 			<div className="mt-3 space-y-3">
 			{!dav.enabled ? (
 				<div className="space-y-2 text-sm text-fg-secondary">
-					<p>{t("appPasswords.dav.off")}</p>
+					<p>{t("appPasswords.dav.off")} <HelpLink slug="calendar-contacts-sync" /></p>
 					{dav.isAdmin && (
 						<p>
 							{t("appPasswords.dav.offAdmin")}{" "}
@@ -46,7 +47,7 @@ export function DavSyncPanel({ dav, origin, onCopy, copied }: Props) {
 				</div>
 			) : (
 				<>
-					<p className="text-sm text-fg-secondary">{t("appPasswords.dav.intro")}</p>
+					<p className="text-sm text-fg-secondary">{t("appPasswords.dav.intro")} <HelpLink slug="calendar-contacts-sync" /></p>
 					{dav.calendarSync && !dav.calendarEnabled && <p className="text-sm text-warning">{t("appPasswords.dav.noCalendar")}</p>}
 					{insecure && <p className="text-sm text-warning">{t("appPasswords.dav.needsHttps")}</p>}
 					{urls && (

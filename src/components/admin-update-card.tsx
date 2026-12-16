@@ -6,6 +6,7 @@ import { useLanguage } from "@/components/language-provider";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Switch } from "@/components/ui/switch";
 import { Skeleton } from "@/components/ui/skeleton";
+import { Select } from "@/design-system";
 import {
 	applyDatabaseMigrations,
 	getApplicationUpdateStatus,
@@ -157,15 +158,15 @@ export function AdminUpdateCard() {
 						<li className="flex items-center gap-3 px-4 py-3 text-sm">
 							<label htmlFor="update-channel" className="text-neutral-800">{t("update.channel")}</label>
 							<span className="relative ml-auto inline-flex items-center">
-								<select
+								<Select
 									id="update-channel"
 									value={status.channel ?? "release"}
 									onChange={(event) => handleSettings({ channel: event.target.value as "release" | "commit" })}
-									className="cursor-pointer appearance-none bg-transparent p-0 pr-5 text-right text-sm text-neutral-700 focus:outline-none"
+									containerClassName="border-0 px-0" className="cursor-pointer text-sm text-neutral-700"
 								>
 									<option value="release">{t("update.channelRelease")}</option>
 									<option value="commit">{t("update.channelCommit")}</option>
-								</select>
+								</Select>
 								<ChevronDown className="pointer-events-none absolute right-0 h-4 w-4 text-neutral-500" />
 							</span>
 						</li>

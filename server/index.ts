@@ -10,6 +10,7 @@ import { processAgentDraftJob } from "@/lib/agent/jobs/utils";
 import { processOutboundQueue, type OutboundQueueMessage } from "@/lib/email/send";
 import { processWebhookRetry, type WebhookRetryMessage } from "@/lib/email/webhooks";
 import { processImportJob } from "@/lib/import/jobs";
+import { handleCraftBundleRequest, isCraftBundlePath } from "./runtime/craft-bundles";
 import { handleDavRequest, isDavPath } from "@/lib/dav/handler";
 import { handleDriveWebDavRequest, isDriveWebDavPath } from "@/lib/drive/webdav";
 import { guardMtaStsHost, hostnameOf, isMtaStsHost } from "@/lib/deliverability/mta-sts";
@@ -110,6 +111,8 @@ async function main() {
 			proxyHttpRequest(request, response, proxyTarget);
 			return;
 		}
+		// Craft WASM bundles: served precompressed (the .wasm files are 30–115 MB uncompressed).
+		if (isCraftBundlePath(parsedUrl.pathname ?? "") && handleCraftBundleRequest(request, response, parsedUrl.pathname ?? "")) return;
 		// CalDAV/CardDAV & Drive WebDAV: PROPFIND/MKCOL cannot be Next route handlers, so they are served before Next.
 		if (isDavPath(parsedUrl.pathname ?? "")) return void serveFetch(handleDavRequest, request, response, env);
 		if (isDriveWebDavPath(parsedUrl.pathname ?? "")) return void serveFetch(handleDriveWebDavRequest, request, response, env);

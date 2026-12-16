@@ -44,6 +44,7 @@ export function AgentPanel({ open, fullSize, onClose, onToggleFullSize, variant 
 	const [availableModels, setAvailableModels] = useState<string[]>([]);
 	const [reviewers, setReviewers] = useState<{ id: string; name: string; email: string }[]>([]);
 	const [canManage, setCanManage] = useState(false);
+	const [canConfigureProvider, setCanConfigureProvider] = useState(false);
 	const [providerConfigured, setProviderConfigured] = useState(false);
 	const [autoReplyEnabled, setAutoReplyEnabled] = useState(false);
 	const [conversationId, setConversationId] = useState<string | null>(null);
@@ -79,11 +80,16 @@ export function AgentPanel({ open, fullSize, onClose, onToggleFullSize, variant 
 	const fileInputRef = useRef<HTMLInputElement | null>(null);
 	// An approval answered while a reply is still streaming resumes once it ends.
 	const resumeRef = useRef(false);
-	const mailboxId = selectedMailbox?.id;
+	// No selected mailbox (Mail app off, or none on the account) is a workspace chat, not a dead panel.
+	const mailboxId = selectedMailbox?.id ?? "";
+	const scopeKey = mailboxId || "workspace";
+	const mailboxQuery = mailboxId ? `?mailboxId=${encodeURIComponent(mailboxId)}` : "";
 	const selectedMessageId = pathname.match(/^\/(?:inbox|sent|archived|spam|trash|starred|snoozed|folders\/[^/]+)\/([^/]+)/)?.[1] ?? null;
 	const openEmailIdRef = useRef<string | null>(null);
 	const welcomePrompts = [
-		...(selectedMessageId ? [
+		...(!mailboxId ? [
+			{ label: t("agent.welcome.workspace"), detail: t("agent.welcome.workspaceDetail"), prompt: "What can you help me with in this workspace? List the tools you have.", icon: Sparkles },
+		] : selectedMessageId ? [
 			{ label: t("agent.welcome.actionsThis"), detail: t("agent.welcome.actionsThisDetail"), prompt: `Read the thread containing email ${selectedMessageId} and list the action items.`, icon: ListChecks },
 		] : [
 			{ label: t("agent.welcome.actions"), detail: t("agent.welcome.actionsDetail"), prompt: "Find action items in my recent email.", icon: ListChecks },
@@ -108,11 +114,10 @@ export function AgentPanel({ open, fullSize, onClose, onToggleFullSize, variant 
 	// A collapsed panel is only the message box: it needs the settings, not the chats or the jobs.
 	const collapsedRef = useRef(collapsed);
 	const refresh = useCallback(async (replaceSettings = false) => {
-		if (!mailboxId) return;
 		const [settingsResponse, conversationsResponse, jobsResponse] = await Promise.all([
-			authFetch(`/api/agent/settings?mailboxId=${encodeURIComponent(mailboxId)}`),
-			collapsedRef.current ? null : authFetch(`/api/agent/conversations?mailboxId=${encodeURIComponent(mailboxId)}`),
-			collapsedRef.current ? null : authFetch(`/api/agent/jobs?mailboxId=${encodeURIComponent(mailboxId)}`),
+			authFetch(`/api/agent/settings${mailboxQuery}`),
+			collapsedRef.current ? null : authFetch(`/api/agent/conversations${mailboxQuery}`),
+			collapsedRef.current ? null : authFetch(`/api/agent/jobs${mailboxQuery}`),
 		]);
 		if (!settingsResponse.ok) {
 			const data = await settingsResponse.json().catch(() => ({})) as AgentErrorResponse;
@@ -124,13 +129,14 @@ export function AgentPanel({ open, fullSize, onClose, onToggleFullSize, variant 
 			if (replaceSettings || viewRef.current !== "settings") setSettings(data.settings);
 			setAvailableModels(data.models ?? []);
 			setCanManage(data.canManage);
+			setCanConfigureProvider(data.canConfigureProvider);
 			setProviderConfigured(data.providerConfigured);
 			setAutoReplyEnabled(data.autoReplyEnabled);
 			setReviewers(data.reviewers ?? []);
 		}
 		if (conversationsResponse?.ok) setConversations(((await conversationsResponse.json()) as AgentConversationsResponse).conversations ?? []);
 		if (jobsResponse?.ok) setJobs(((await jobsResponse.json()) as AgentJobsResponse).jobs ?? []);
-	}, [mailboxId, t]);
+	}, [mailboxQuery, t]);
 
 	// Opening the box fetches what was skipped. Kept above the loading effect so the ref is current when it runs.
 	useEffect(() => {
@@ -153,7 +159,7 @@ export function AgentPanel({ open, fullSize, onClose, onToggleFullSize, variant 
 		setTemporaryMcp([]); setFiles([]);
 		setQueuedMessages([]);
 		setBusy(false);
-		if (!open || !mailboxId) return;
+		if (!open) return;
 		let cancelled = false;
 		stickToBottomRef.current = true;
 		setConversationId(null);
@@ -164,12 +170,12 @@ export function AgentPanel({ open, fullSize, onClose, onToggleFullSize, variant 
 		setError(null);
 		void refresh(true).catch(() => { if (!cancelled) setError(t("agent.panel.settingsLoadFailed")); });
 		// The full page starts on its home screen, with the earlier chats listed there.
-		const savedId = variant === "page" ? null : readAgentConversationId(mailboxId);
+		const savedId = variant === "page" ? null : readAgentConversationId(scopeKey);
 		selectedConversationRef.current = savedId;
 		setLoadingConversation(Boolean(savedId));
-		if (savedId) void authFetch(`/api/agent/conversations/${encodeURIComponent(savedId)}?mailboxId=${encodeURIComponent(mailboxId)}`).then(async (response) => {
+		if (savedId) void authFetch(`/api/agent/conversations/${encodeURIComponent(savedId)}${mailboxQuery}`).then(async (response) => {
 			if (cancelled || selectedConversationRef.current !== savedId) return;
-			if (!response.ok) { saveAgentConversationId(mailboxId, null); selectedConversationRef.current = null; setLoadingConversation(false); return; }
+			if (!response.ok) { saveAgentConversationId(scopeKey, null); selectedConversationRef.current = null; setLoadingConversation(false); return; }
 			const history = await response.json() as AgentHistoryResponse;
 			if (cancelled || selectedConversationRef.current !== savedId) return;
 			setConversationId(savedId);
@@ -178,7 +184,7 @@ export function AgentPanel({ open, fullSize, onClose, onToggleFullSize, variant 
 			if (!cancelled && selectedConversationRef.current === savedId) setLoadingConversation(false);
 		});
 		return () => { cancelled = true; abort.current?.abort(); };
-	}, [mailboxId, open, variant, refresh, setTemporaryMcp, setFiles]);
+	}, [scopeKey, mailboxQuery, open, variant, refresh, setTemporaryMcp, setFiles]);
 
 	useEffect(() => {
 		const closeMenu = (event: PointerEvent) => {
@@ -223,7 +229,6 @@ export function AgentPanel({ open, fullSize, onClose, onToggleFullSize, variant 
 	}, [open, collapsed, refresh]);
 
 	async function selectConversation(id: string) {
-		if (!mailboxId) return;
 		abort.current?.abort();
 		abort.current = null;
 		runningRef.current = false;
@@ -235,14 +240,14 @@ export function AgentPanel({ open, fullSize, onClose, onToggleFullSize, variant 
 		setTemporaryMcp([]); setFiles([]);
 		resumeRef.current = false;
 		stickToBottomRef.current = true;
-		saveAgentConversationId(mailboxId, id);
+		saveAgentConversationId(scopeKey, id);
 		setConversationId(id);
 		setMessages([]);
 		setLoadingConversation(true);
 		setView("chat");
 		if (menuRef.current) menuRef.current.open = false;
 		try {
-			const response = await authFetch(`/api/agent/conversations/${id}?mailboxId=${encodeURIComponent(mailboxId)}`);
+			const response = await authFetch(`/api/agent/conversations/${id}${mailboxQuery}`);
 			if (!response.ok) throw new Error(t("agent.panel.conversationLoadFailed"));
 			const history = await response.json() as AgentHistoryResponse;
 			if (selectedConversationRef.current === id) setMessages(normalizeAgentHistory(history.messages ?? []));
@@ -265,7 +270,7 @@ export function AgentPanel({ open, fullSize, onClose, onToggleFullSize, variant 
 		setTemporaryMcp([]); setFiles([]);
 		resumeRef.current = false;
 		stickToBottomRef.current = true;
-		if (mailboxId) saveAgentConversationId(mailboxId, null);
+		saveAgentConversationId(scopeKey, null);
 		setConversationId(null);
 		setMessages([]);
 		setLoadingConversation(false);
@@ -293,7 +298,7 @@ export function AgentPanel({ open, fullSize, onClose, onToggleFullSize, variant 
 				selectedConversationRef.current = null;
 				setTemporaryMcp([]); setFiles([]);
 				resumeRef.current = false;
-				if (mailboxId) saveAgentConversationId(mailboxId, null);
+				saveAgentConversationId(scopeKey, null);
 				setConversationId(null);
 				setMessages([]);
 				setLoadingConversation(false);
@@ -306,7 +311,7 @@ export function AgentPanel({ open, fullSize, onClose, onToggleFullSize, variant 
 	}
 
 	async function send(text: string, queued?: QueuedAgentMessage, resume = false) {
-		if (!mailboxId || (!resume && !text.trim()) || runningRef.current || loadingConversation) return;
+		if ((!resume && !text.trim()) || runningRef.current || loadingConversation) return;
 		if (resume && !selectedConversationRef.current) return;
 		const controller = new AbortController();
 		const generation = queueGenerationRef.current;
@@ -322,14 +327,14 @@ export function AgentPanel({ open, fullSize, onClose, onToggleFullSize, variant 
 		setError(null);
 		setMessages((current) => [...current, ...(resume ? [] : [{ id: userMessageId, role: "user" as const, content: text, createdAt: new Date(startedAt).toISOString() }]), { id: assistantMessageId, role: "assistant", content: "", pending: true }]);
 		try {
-			const response = await authFetch("/api/agent/chat", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ mailboxId, ...(selectedConversationRef.current ? { conversationId: selectedConversationRef.current } : {}), ...(openEmailIdRef.current ? { currentMessageId: openEmailIdRef.current } : {}), ...(resume ? { resume: true } : { text }), timeZone: getUserTimeZone(), ...(temporaryMcpRef.current.length ? { mcpServers: temporaryMcpRef.current } : {}), ...(filesRef.current.length ? { files: filesRef.current } : {}) }), signal: controller.signal });
+			const response = await authFetch("/api/agent/chat", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ...(mailboxId ? { mailboxId } : {}), ...(selectedConversationRef.current ? { conversationId: selectedConversationRef.current } : {}), ...(openEmailIdRef.current ? { currentMessageId: openEmailIdRef.current } : {}), ...(resume ? { resume: true } : { text }), timeZone: getUserTimeZone(), ...(temporaryMcpRef.current.length ? { mcpServers: temporaryMcpRef.current } : {}), ...(filesRef.current.length ? { files: filesRef.current } : {}) }), signal: controller.signal });
 			if (!response.ok) throw new Error(((await response.json()) as AgentErrorResponse).error || t("agent.panel.unavailable"));
 			accepted = true;
 			const responseConversationId = response.headers.get("X-Conversation-Id");
-			if (responseConversationId && generation === queueGenerationRef.current) { selectedConversationRef.current = responseConversationId; saveAgentConversationId(mailboxId, responseConversationId); setConversationId(responseConversationId); }
+			if (responseConversationId && generation === queueGenerationRef.current) { selectedConversationRef.current = responseConversationId; saveAgentConversationId(scopeKey, responseConversationId); setConversationId(responseConversationId); }
 			await consumeAgentStream(response, (event: AgentEvent) => {
 				if (generation !== queueGenerationRef.current) return;
-				if (event.type === "conversation") { selectedConversationRef.current = event.conversationId; saveAgentConversationId(mailboxId, event.conversationId); setConversationId(event.conversationId); }
+				if (event.type === "conversation") { selectedConversationRef.current = event.conversationId; saveAgentConversationId(scopeKey, event.conversationId); setConversationId(event.conversationId); }
 				if (event.type === "text") setMessages((current) => current.map((item) => item.id === assistantMessageId ? { ...item, content: item.content + event.text } : item));
 				if (event.type === "reasoning") setMessages((current) => appendAgentReasoning(current, assistantMessageId, event.text));
 				if (event.type === "reclassify") setMessages((current) => moveAgentTextToNote(current, assistantMessageId, event.text));
@@ -375,7 +380,7 @@ export function AgentPanel({ open, fullSize, onClose, onToggleFullSize, variant 
 	}
 
 	async function submitMessage(raw: string) {
-		if (!mailboxId || !settings || !providerConfigured || loadingConversation) return;
+		if (!settings || !providerConfigured || loadingConversation) return;
 		// Files alone are a message too.
 		if (!raw.trim()) {
 			if (!filesRef.current.length) return;
@@ -512,8 +517,9 @@ export function AgentPanel({ open, fullSize, onClose, onToggleFullSize, variant 
 	}
 
 	const settingsForm = <>
-			{!canManage && <p>{t("agent.panel.needPermission")}</p>}
-			{settings && <>
+			{!mailboxId && <p>{t("agent.panel.noMailboxSettings")}</p>}
+			{mailboxId && !canManage && <p>{t("agent.panel.needPermission")}</p>}
+			{settings && mailboxId && <>
 				<label className="block">{t("agent.panel.reviewer")}<Select containerClassName="mt-2 flex w-full rounded-xl bg-white" className="p-2" value={settings.reviewerUserId ?? ""} disabled={!canManage} onChange={(event) => setSettings({ ...settings, reviewerUserId: event.target.value })}>{reviewers.map((reviewer) => <option key={reviewer.id} value={reviewer.id}>{reviewer.name} ({reviewer.email})</option>)}</Select></label>
 				<label className="block">{t("agent.panel.model")}<Select containerClassName="mt-2 flex w-full rounded-xl bg-white" className="p-2" value={settings.modelId ?? ""} disabled={!canManage || !availableModels.length} onChange={(event) => setSettings({ ...settings, modelId: event.target.value })}>{!availableModels.length && <option value="">{t("agent.panel.noModels")}</option>}{availableModels.map((model) => <option key={model} value={model}>{model}</option>)}</Select></label>
 				<div className="flex items-center justify-between gap-3"><span>{t("agent.panel.autoDraft")}</span><Switch checked={settings.autoDraftEnabled} disabled={!canManage || autoReplyEnabled} onCheckedChange={(checked) => setSettings({ ...settings, autoDraftEnabled: checked })} aria-label={t("agent.panel.autoDraft")} /></div>
@@ -532,7 +538,7 @@ export function AgentPanel({ open, fullSize, onClose, onToggleFullSize, variant 
 		{(view === "chat" || collapsed || page) && <>
 			{!collapsed && <div ref={chatScrollRef} onScroll={(event) => { stickToBottomRef.current = isAgentScrollAtBottom(event.currentTarget); }} className={cn("min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 text-sm sm:px-5", page ? "pt-1" : "py-5")} style={page ? { paddingBottom: dockHeight } : undefined}>
 				<div ref={columnRef} className="mx-auto max-w-3xl space-y-5 pb-10">
-					{settings && !providerConfigured && <p className="rounded-2xl border border-amber-100 bg-amber-50 p-3 text-amber-800">{t("agent.panel.configureProvider")}</p>}
+					{settings && !providerConfigured && <p className="rounded-2xl border border-amber-100 bg-amber-50 p-3 text-amber-800">{t("agent.panel.configureProvider")} {canConfigureProvider ? <a className="font-medium underline" href="/agent">{t("agent.panel.configureProviderLink")}</a> : t("agent.panel.configureProviderAskAdmin")}</p>}
 					{loadingConversation && <ConversationSkeleton />}
 					{!loadingConversation && messages.length === 0 && settings && <div className={page ? undefined : "pt-3"}><label className="agent-welcome-heading mt-1 font-medium leading-tight text-neutral-800">{t("agent.panel.welcome")}</label><div className="mt-7 space-y-2">{welcomePrompts.map((item) => { const Icon = item.icon; return <button key={item.label} type="button" className="agent-welcome-prompt flex w-full items-center gap-3 rounded-2xl bg-[#f0f3f9] px-3 py-3 text-left transition-colors hover:bg-[#e6ecf6] disabled:cursor-not-allowed disabled:opacity-50" disabled={!providerConfigured || busy} onClick={() => void submitMessage(item.prompt)}><span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-white text-neutral-800"><Icon size={18} /></span><span className="min-w-0"><span className="block font-medium text-neutral-800">{item.label}</span><span className="block text-xs text-neutral-500">{item.detail}</span></span></button>; })}</div>{page && conversations.length > 0 && <div className="agent-history mt-7"><p className="pb-2 font-medium leading-tight text-neutral-800">{t("agent.panel.previousChats")}</p>{conversations.map((item) => <div key={item.id} className="group flex items-center gap-1"><Button type="button" variant="ghost" className="-ml-3 min-w-0 flex-1 justify-start gap-3 px-3" onClick={() => void selectConversation(item.id)}><MessageCircle size={15} className="shrink-0 text-fg-muted" aria-hidden="true" /><span className="truncate">{item.title}</span></Button><Tooltip label={t("agent.panel.deleteChat")}><IconButton aria-label={t("agent.panel.deleteChatLabel", { title: item.title })} className="opacity-0 focus-visible:opacity-100 group-hover:opacity-100 group-focus-within:opacity-100 [@media(hover:none)]:opacity-100" disabled={deletingConversationId !== null} onClick={() => void deleteConversation(item.id)}><Trash2 size={15} /></IconButton></Tooltip></div>)}</div>}</div>}
 					{groupAgentMessages(messages).map((turn) => <AgentTurnView key={turn.id} turn={turn} draftActions={draftActions} onOpenDraft={openDraftComposer} onApproveDraft={(draftId, revision) => void startDraftReview(draftId, revision)} onApproveAction={(item, choice) => void confirmAction(item, choice)} onUpdateItem={(id, content) => setMessages((current) => current.map((message) => message.id === id ? { ...message, content } : message))} approvingId={approvingId} />)}

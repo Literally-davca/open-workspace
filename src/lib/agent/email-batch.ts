@@ -51,6 +51,8 @@ export async function applyAgentEmailBatch(env: CloudflareEnv, user: SessionUser
 		await saveBatch(env, request.toolMessageId, content, cancelled);
 		return { batch: cancelled };
 	}
+	// A batch is only proposed from a mailbox chat; without one there is no sender to send or draft from.
+	if (!mailboxId) throw new Error("Emails not found");
 	const current = batch.items.find((item) => item.id === request.item.id);
 	if (!current) throw new Error("Email not found");
 	if (current.status !== "pending" && current.status !== "failed") throw new Error("This email was already handled");

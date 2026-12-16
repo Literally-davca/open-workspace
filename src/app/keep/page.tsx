@@ -1,10 +1,11 @@
 "use client";
 
-import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Archive, Bell, CheckSquare2, ChevronDown, ChevronRight, Image, Menu, Pencil, Plus, RotateCcw, Search, Tag, Trash2, X } from "@/components/icons";
+import { Archive, Bell, CheckSquare2, ChevronDown, ChevronRight, Image, Menu, Pencil, Plus, RotateCcw, Tag, Trash2, X } from "@/components/icons";
 import { useLanguage } from "@/components/language-provider";
-import { WorkspaceAppControls } from "@/components/workspace/workspace-app-controls";
+import { Select, Checkbox, DateTimeField } from "@/design-system";
+import { AppHeader } from "@/components/app-header";
+import { HeaderSearch } from "@/components/header-search";
 import type { TranslationKey } from "@/lib/i18n/types";
 import { WORKSPACE_APP_ICONS } from "@/lib/apps/workspace-icons";
 import { authFetch } from "@/lib/auth/client";
@@ -162,8 +163,7 @@ function KeepNoteBody({
 							onClick={(e) => e.stopPropagation()}
 							className="flex cursor-pointer items-start gap-2 text-sm"
 						>
-							<input
-								type="checkbox"
+							<Checkbox
 								checked={false}
 								onChange={() => onToggleCheck?.(entry.idx)}
 								className="mt-1 shrink-0 rounded"
@@ -201,8 +201,7 @@ function KeepNoteBody({
 						<div className="mt-1.5 space-y-1 pl-0.5">
 							{completed.map((item) => (
 								<label key={item.idx} className="flex cursor-pointer items-start gap-2 text-sm">
-									<input
-										type="checkbox"
+									<Checkbox
 										checked={true}
 										onChange={() => onToggleCheck?.(item.idx)}
 										className="mt-1 shrink-0 rounded"
@@ -588,38 +587,37 @@ export default function KeepPage() {
 
 	return (
 		<div className="flex min-h-dvh flex-col bg-canvas text-fg">
-			<header className="sticky top-0 z-20 flex h-16 items-center justify-between gap-3 border-b border-line bg-canvas px-3 sm:px-4 lg:pr-14">
-				<div className="flex items-center gap-2">
+			<AppHeader
+				sticky
+				className="lg:pr-14"
+				leading={(
 					<button
 						type="button"
 						onClick={() => setSidebarOpen((v) => !v)}
 						aria-label={t("keep.toggleMenu")}
-						className="flex h-10 w-10 items-center justify-center rounded-full text-fg-muted hover:bg-surface-muted hover:text-fg"
+						aria-expanded={sidebarOpen}
+						className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-fg-secondary hover:bg-surface-strong"
 					>
 						<Menu size={20} />
 					</button>
-					<Link href="/keep" className="flex items-center gap-2">
-						<img src={WORKSPACE_APP_ICONS.keep} alt="" className="h-8 w-8" />
-						<span className="text-xl font-medium tracking-tight">{activeLabel ?? t("apps.keep")}</span>
-					</Link>
-				</div>
-
-				<div className="hidden h-11 w-full max-w-xl items-center gap-3 rounded-lg bg-surface-muted px-4 text-sm md:flex">
-					<Search size={18} className="shrink-0 text-fg-muted" />
-					<input
+				)}
+				icon={WORKSPACE_APP_ICONS.keep}
+				title={activeLabel ?? t("apps.keep")}
+				href="/keep"
+				search={(
+					<HeaderSearch
 						value={searchQuery}
-						onChange={(e) => setSearchQuery(e.target.value)}
-						placeholder={t("keep.searchPlaceholder")}
-						className="min-w-0 flex-1 bg-transparent text-sm text-fg outline-none placeholder:text-fg-muted"
+						onChange={setSearchQuery}
+						label={t("keep.searchPlaceholder")}
+						mobileEnd
+						trailing={searchQuery ? (
+							<button type="button" onMouseDown={(event) => event.preventDefault()} onClick={() => setSearchQuery("")} aria-label={t("keep.clearSearch")} className="shrink-0 rounded-full p-1 text-fg-muted hover:bg-surface-strong">
+								<X size={14} />
+							</button>
+						) : null}
 					/>
-					{searchQuery && (
-						<button type="button" onClick={() => setSearchQuery("")} aria-label={t("keep.clearSearch")} className="rounded-full p-1 text-fg-muted hover:bg-surface-strong">
-							<X size={14} />
-						</button>
-					)}
-				</div>
-
-				<div className="flex items-center gap-1.5">
+				)}
+				actions={(
 					<button
 						type="button"
 						onClick={() => setLayoutMode((m) => (m === "grid" ? "list" : "grid"))}
@@ -628,9 +626,8 @@ export default function KeepPage() {
 					>
 						{layoutMode === "grid" ? t("keep.list") : t("keep.grid")}
 					</button>
-					<WorkspaceAppControls />
-				</div>
-			</header>
+				)}
+			/>
 
 			<div className="flex min-h-0 flex-1 lg:pr-12">
 				{sidebarOpen && (
@@ -765,30 +762,29 @@ export default function KeepPage() {
 											className="w-full resize-y bg-transparent text-sm text-fg-body outline-none placeholder:text-fg-muted"
 										/>
 										<div className="flex flex-wrap items-center gap-2 text-xs">
-											<label className="inline-flex items-center gap-1 text-fg-muted">
+											<span className="inline-flex items-center gap-1 text-fg-muted">
 												<Bell size={13} />
-												<input
-													type="datetime-local"
+												<DateTimeField
 												aria-label={t("keep.reminder")}
 													value={createReminder}
 													onChange={(e) => setCreateReminder(e.target.value)}
-													className="rounded border border-line bg-surface px-2 py-0.5 text-[11px] text-fg"
+													containerClassName="w-auto" className="h-7 px-2 text-[11px]"
 												/>
-											</label>
+											</span>
 											{allLabels.length > 0 && (
-												<select
+												<Select
 													value=""
 													onChange={(e) => {
 														const v = e.target.value;
 														if (v && !createLabels.includes(v)) setCreateLabels([...createLabels, v]);
 													}}
-													className="rounded border border-line bg-surface px-2 py-0.5 text-[11px] text-fg"
+													className="py-0.5 text-[11px]"
 												>
 													<option value="">{t("keep.addLabel")}</option>
 													{allLabels.map((l) => (
 														<option key={l} value={l}>{l}</option>
 													))}
-												</select>
+												</Select>
 											)}
 											{createLabels.map((l) => (
 												<span key={l} className="inline-flex items-center gap-1 rounded-full bg-black/5 px-2 py-0.5 text-[11px] dark:bg-white/10">
@@ -1006,30 +1002,29 @@ export default function KeepPage() {
 							/>
 
 							<div className="flex flex-wrap items-center gap-2 text-xs">
-								<label className="inline-flex items-center gap-1 text-fg-muted">
+								<span className="inline-flex items-center gap-1 text-fg-muted">
 									<Bell size={13} />
-									<input
-										type="datetime-local"
+									<DateTimeField
 										aria-label={t("keep.reminder")}
 										value={editReminder}
 										onChange={(e) => setEditReminder(e.target.value)}
-										className="rounded border border-line bg-surface px-2 py-0.5 text-[11px] text-fg"
+										containerClassName="w-auto" className="h-7 px-2 text-[11px]"
 									/>
-								</label>
+								</span>
 								{allLabels.length > 0 && (
-									<select
+									<Select
 										value=""
 										onChange={(e) => {
 											const v = e.target.value;
 											if (v && !editNoteLabels.includes(v)) setEditNoteLabels([...editNoteLabels, v]);
 										}}
-										className="rounded border border-line bg-surface px-2 py-0.5 text-[11px] text-fg"
+										className="py-0.5 text-[11px]"
 									>
 										<option value="">{t("keep.addLabel")}</option>
 										{allLabels.map((l) => (
 											<option key={l} value={l}>{l}</option>
 										))}
-									</select>
+									</Select>
 								)}
 								{editNoteLabels.map((l) => (
 									<span key={l} className="inline-flex items-center gap-1 rounded-full bg-black/5 px-2 py-0.5 text-[11px] dark:bg-white/10">

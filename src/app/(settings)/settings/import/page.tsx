@@ -5,6 +5,7 @@ import { SettingsHeading } from "@/components/settings/settings-heading";
 import type { FormEvent } from "react";
 import { useMemo, useState } from "react";
 import { Upload } from "@/components/icons";
+import { HelpLink } from "@/components/help/help-link";
 import { useLanguage } from "@/components/language-provider";
 import type { TranslationKey } from "@/lib/i18n/types";
 import { useSelectedMailbox } from "@/components/mailbox-provider";
@@ -197,6 +198,7 @@ export default function SettingsImportPage() {
 
       <section className="space-y-4">
         <SettingsHeading title={t("importPage.title")} description={t("importPage.description")} />
+        <p><HelpLink slug="import-google-takeout" /></p>
         <div>
           <CardContent className="space-y-6">
             <SettingRow label={t("importPage.source")} htmlFor="import-source">

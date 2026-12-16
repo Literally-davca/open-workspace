@@ -1,8 +1,8 @@
 use eframe::egui::{self, Color32, Margin, RichText, Rounding, Stroke, Vec2};
 
 // Material 3 dark palette, close to Google Drive for Desktop.
-pub const BG_SHELL: Color32 = Color32::from_rgb(19, 19, 20); // #131314 window background
-pub const BG_SURFACE: Color32 = Color32::from_rgb(30, 31, 32); // #1E1F20 main surface
+pub const BG_SHELL: Color32 = Color32::from_rgb(27, 27, 27); // #1B1B1B — web overview --background (dark)
+pub const BG_SURFACE: Color32 = Color32::from_rgb(32, 33, 36); // #202124 — web --muted (dark)
 pub const BG_CARD: Color32 = Color32::from_rgb(40, 42, 44); // #282A2C cards
 pub const BG_ELEVATED: Color32 = Color32::from_rgb(51, 53, 55); // #333537 hover / raised
 pub const BORDER_SUBTLE: Color32 = Color32::from_rgb(68, 71, 70); // #444746
@@ -13,7 +13,7 @@ pub const TEXT_FAINT: Color32 = Color32::from_rgb(128, 134, 139);
 pub const NAV_ACTIVE_BG: Color32 = Color32::from_rgb(0, 74, 119); // #004A77
 pub const NAV_ACTIVE_FG: Color32 = Color32::from_rgb(194, 231, 255); // #C2E7FF
 
-pub const BLUE: Color32 = Color32::from_rgb(138, 180, 248);
+pub const BLUE: Color32 = Color32::from_rgb(168, 199, 250); // #A8C7FA — web --primary (dark)
 pub const BLUE_SOLID: Color32 = Color32::from_rgb(26, 115, 232);
 pub const GREEN: Color32 = Color32::from_rgb(129, 201, 149);
 pub const GREEN_SOLID: Color32 = Color32::from_rgb(52, 168, 83);
@@ -185,5 +185,42 @@ pub fn section_title(ui: &mut egui::Ui, title: &str, subtitle: Option<&str>) {
     if let Some(sub) = subtitle {
         ui.add_space(2.0);
         ui.label(RichText::new(sub).size(12.5).color(TEXT_MUTED));
+    }
+}
+
+/// The service logo: rounded blue tile with four white squares, matching
+/// public/icons/apps/overview.svg used by the web overview header.
+pub fn logo(ui: &mut egui::Ui, size: f32) {
+    let (rect, _) = ui.allocate_exact_size(Vec2::splat(size), egui::Sense::hover());
+    let painter = ui.painter();
+    // Vertical gradient approximation of the SVG linearGradient.
+    let top = Color32::from_rgb(66, 133, 244);
+    let bottom = Color32::from_rgb(26, 86, 219);
+    let steps = 16;
+    for i in 0..steps {
+        let t = i as f32 / steps as f32;
+        let c = Color32::from_rgb(
+            (top.r() as f32 + (bottom.r() as f32 - top.r() as f32) * t) as u8,
+            (top.g() as f32 + (bottom.g() as f32 - top.g() as f32) * t) as u8,
+            (top.b() as f32 + (bottom.b() as f32 - top.b() as f32) * t) as u8,
+        );
+        let y0 = rect.top() + rect.height() * i as f32 / steps as f32;
+        let y1 = rect.top() + rect.height() * (i + 1) as f32 / steps as f32;
+        painter.rect_filled(
+            egui::Rect::from_min_max(egui::pos2(rect.left(), y0), egui::pos2(rect.right(), y1 + 0.5)),
+            if i == 0 || i == steps - 1 { size * 0.22 } else { 0.0 },
+            c,
+        );
+    }
+    let cell = size * 0.219;
+    let gap = size * 0.062;
+    let start = rect.min + Vec2::splat(size * 0.25);
+    for (row, col, alpha) in [(0, 0, 255u8), (0, 1, 191), (1, 0, 191), (1, 1, 255)] {
+        let min = start + Vec2::new(col as f32 * (cell + gap), row as f32 * (cell + gap));
+        painter.rect_filled(
+            egui::Rect::from_min_size(min, Vec2::splat(cell)),
+            size * 0.055,
+            Color32::from_rgba_unmultiplied(255, 255, 255, alpha),
+        );
     }
 }

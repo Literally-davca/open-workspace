@@ -19,6 +19,7 @@ export type AgentDraftEditInput = {
 export type AgentToolContext = {
 	env: CloudflareEnv;
 	user: SessionUser;
+	/** The selected mailbox, or empty when the chat has none (Mail app off, or no mailbox on the account). */
 	mailboxId: string;
 	origin: "chat" | "auto" | "mcp";
 	mcpKeyId?: string;

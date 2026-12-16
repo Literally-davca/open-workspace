@@ -16,7 +16,8 @@ import {
 	X,
 } from "@/components/icons";
 import { useLanguage } from "@/components/language-provider";
-import { WorkspaceAppControls } from "@/components/workspace/workspace-app-controls";
+import { Select, Checkbox, DateField } from "@/design-system";
+import { AppHeader, HeaderPaletteSearch } from "@/components/app-header";
 import { WORKSPACE_APP_ICONS } from "@/lib/apps/workspace-icons";
 import { authFetch } from "@/lib/auth/client";
 
@@ -310,25 +311,24 @@ export default function TasksPage() {
 								className="w-full rounded-lg border border-line bg-surface px-3 py-1.5 text-sm text-fg outline-none focus:border-accent"
 							/>
 							<div className="flex flex-wrap items-center gap-2">
-								<input
-									type="date"
+								<DateField
 									value={editDraft.dueDate}
 									onChange={(e) => setEditDraft((d) => ({ ...d, dueDate: e.target.value }))}
 									aria-label={t("tasks.dueDate")}
-									className="rounded-lg border border-line bg-surface px-2.5 py-1.5 text-xs text-fg-secondary"
+									containerClassName="w-auto" className="h-8 text-xs text-fg-secondary"
 								/>
-								<select
+								<Select
 									value={editDraft.listName}
 									onChange={(e) => setEditDraft((d) => ({ ...d, listName: e.target.value }))}
 									aria-label={t("tasks.listLabel")}
-									className="rounded-lg border border-line bg-surface px-2.5 py-1.5 text-xs text-fg-secondary"
+									className="py-1.5 text-xs text-fg-secondary"
 								>
 									{lists.map((name) => (
 										<option key={name} value={name}>
 											{listLabel(name)}
 										</option>
 									))}
-								</select>
+								</Select>
 								<button
 									type="submit"
 									className="rounded-full bg-primary px-4 py-1.5 text-xs font-semibold text-on-fill hover:bg-primary-hover"
@@ -371,8 +371,7 @@ export default function TasksPage() {
 								<div className="mt-2 space-y-1 pl-1">
 									{task.subtasks.map((subtask) => (
 										<div key={subtask.id} className="group flex items-center gap-2 text-sm">
-											<input
-												type="checkbox"
+											<Checkbox
 												checked={subtask.done}
 												onChange={() =>
 													void patchTask(task, {
@@ -472,22 +471,14 @@ export default function TasksPage() {
 
 	return (
 		<div className="min-h-dvh bg-canvas text-fg">
-			<header className="sticky top-0 z-20 flex h-16 items-center justify-between gap-4 border-b border-line bg-surface px-4 sm:px-6 lg:pr-14">
-				<Link href="/launch" className="flex shrink-0 items-center gap-2.5">
-					<img src={WORKSPACE_APP_ICONS.tasks} alt="" className="h-9 w-9" />
-					<span className="text-xl font-medium tracking-tight">OpenTasks</span>
-				</Link>
-				<button
-					type="button"
-					onClick={() => window.dispatchEvent(new KeyboardEvent("keydown", { key: "k", ctrlKey: true, bubbles: true }))}
-					className="hidden h-11 w-full max-w-xl items-center gap-3 rounded-full bg-surface-muted px-4 text-sm text-fg-muted hover:bg-surface-strong md:flex"
-				>
-					<Search size={18} />
-					<span>{t("tasks.searchWorkspace")}</span>
-					<kbd className="ml-auto rounded bg-surface px-2 py-0.5 text-xs font-medium text-fg-muted shadow-xs">Ctrl K</kbd>
-				</button>
-				<WorkspaceAppControls />
-			</header>
+			<AppHeader
+				sticky
+				className="lg:pr-14"
+				icon={WORKSPACE_APP_ICONS.tasks}
+				title={t("apps.tasks")}
+				href="/launch"
+				search={<HeaderPaletteSearch placeholder={t("tasks.searchWorkspace")} />}
+			/>
 
 			<div className="mx-auto flex max-w-6xl flex-col gap-4 px-4 py-4 sm:px-6 lg:flex-row lg:gap-6 lg:py-6">
 				<aside aria-label={t("tasks.myLists")} className="lg:w-64 lg:shrink-0">
@@ -599,12 +590,11 @@ export default function TasksPage() {
 								maxLength={300}
 								className="min-w-0 flex-1 basis-48 rounded-lg border border-line bg-surface px-3 py-2 text-sm font-medium text-fg outline-none placeholder:font-normal placeholder:text-fg-subtle focus:border-accent"
 							/>
-							<input
-								type="date"
+							<DateField
 								value={dueDate}
 								onChange={(e) => setDueDate(e.target.value)}
 								aria-label={t("tasks.dueDate")}
-								className="rounded-lg border border-line bg-surface px-2.5 py-2 text-xs text-fg-secondary"
+								containerClassName="w-auto" className="h-9 text-xs text-fg-secondary"
 							/>
 							<button
 								type="submit"

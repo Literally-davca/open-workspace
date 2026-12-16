@@ -12,6 +12,7 @@ import { LicenseIndicator } from "@mailflare/plugin-sdk/host/components/license-
 import { MailSearchProvider } from "@mailflare/plugin-sdk/host/components/mail-search/mail-search-context";
 import { MailboxProvider } from "@mailflare/plugin-sdk/host/components/mailbox-provider";
 import { MailboxSelector } from "@mailflare/plugin-sdk/host/components/mailbox-selector";
+import { AppHeader } from "@mailflare/plugin-sdk/host/components/app-header";
 import { SidebarAside, MobileMenuButton } from "@mailflare/plugin-sdk/host/components/sidebar-aside";
 import { SidebarHeader } from "@mailflare/plugin-sdk/host/components/sidebar-header";
 import { SidebarResizeBoundary } from "@mailflare/plugin-sdk/host/components/sidebar-resize-boundary";
@@ -36,16 +37,20 @@ function DriveFrame({ children }: { children: React.ReactNode }) {
 				<SidebarResizeBoundary />
 			</SidebarAside>
 			<div className="flex min-h-0 min-w-0 flex-col">
-				<header className="flex h-16 w-full shrink-0 items-center gap-3 pr-4 text-sm">
-					<MobileMenuButton className="ml-2" />
-					<div id="drive-header-slot" className="flex min-w-0 flex-1 items-center" />
-					<LicenseIndicator />
-					<div className="flex shrink-0 items-center gap-1">
-					  <Suspense fallback={null}><SettingsModal /></Suspense>
-					  {assistant.button}
-					  <MailboxSelector />
-					</div>
-				</header>
+				<AppHeader
+					padded={false}
+					className="pr-4"
+					leading={<MobileMenuButton className="ml-2" />}
+					search={<div id="drive-header-slot" className="flex min-w-0 flex-1 items-center" />}
+					actions={<LicenseIndicator />}
+					controls={(
+						<div className="flex shrink-0 items-center gap-1">
+							<Suspense fallback={null}><SettingsModal /></Suspense>
+							{assistant.button}
+							<MailboxSelector />
+						</div>
+					)}
+				/>
 				<div className="flex min-h-0 min-w-0 flex-1 overflow-hidden">
 					<AssistantOpenContext.Provider value={assistant.visible}>
 						<main id="main-content" tabIndex={-1} className="focus:outline-none min-h-0 min-w-0 flex-1 overflow-hidden md:pr-4" aria-hidden={assistant.covering} inert={assistant.covering}><AppPageGate app="app-drive">{children}</AppPageGate></main>

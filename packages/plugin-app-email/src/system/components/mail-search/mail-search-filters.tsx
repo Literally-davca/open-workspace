@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { MailOpen, Paperclip, Settings2, Star } from "@mailflare/plugin-sdk/host/components/icons";
 import { useLanguage } from "@mailflare/plugin-sdk/host/components/language-provider";
+import { DateField, Select } from "@mailflare/plugin-sdk/host/design-system";
 
 /**
  * Advanced mail search filters, modelled on Gmail's "Show search options"
@@ -284,7 +285,7 @@ export function MailSearchFilterButton({
 					</div>
 					<div className="flex items-center gap-3">
 						<label htmlFor="mail-filter-category" className={labelClassName}>{t("search.filterCategory")}</label>
-						<select
+						<Select
 							id="mail-filter-category"
 							value={filters.category}
 							onChange={(event) => set("category", event.target.value as MailSearchFilters["category"])}
@@ -295,11 +296,11 @@ export function MailSearchFilterButton({
 							<option value="social">{t("mail.category.social")}</option>
 							<option value="promotions">{t("search.filterCategoryPromotions")}</option>
 							<option value="updates">{t("mail.category.updates")}</option>
-						</select>
+						</Select>
 					</div>
 					<div className="flex items-center gap-3">
 						<label htmlFor="mail-filter-read" className={labelClassName}>{t("search.filterRead")}</label>
-						<select
+						<Select
 							id="mail-filter-read"
 							value={filters.read}
 							onChange={(event) => set("read", event.target.value as MailSearchFilters["read"])}
@@ -308,7 +309,7 @@ export function MailSearchFilterButton({
 							<option value="">{t("search.filterReadAny")}</option>
 							<option value="unread">{t("search.filterUnread")}</option>
 							<option value="read">{t("search.filterReadOnly")}</option>
-						</select>
+						</Select>
 					</div>
 					<div className="flex items-center gap-3">
 						<span className={labelClassName}>{t("search.filterQuick")}</span>
@@ -341,23 +342,21 @@ export function MailSearchFilterButton({
 					</div>
 					<div className="flex items-center gap-3 max-sm:flex-wrap">
 						<label htmlFor="mail-filter-after" className={labelClassName}>{t("search.filterAfter")}</label>
-						<input
+						<DateField
 							id="mail-filter-after"
-							type="date"
 							value={filters.after}
 							onChange={(event) => set("after", event.target.value)}
-							className={inputClassName}
-						/>
+							containerClassName="min-w-0 flex-1" className="h-9"
+							/>
 						<label htmlFor="mail-filter-before" className="shrink-0 text-sm text-neutral-600">
 							{t("search.filterBefore")}
 						</label>
-						<input
+						<DateField
 							id="mail-filter-before"
-							type="date"
 							value={filters.before}
 							onChange={(event) => set("before", event.target.value)}
-							className={inputClassName}
-						/>
+							containerClassName="min-w-0 flex-1" className="h-9"
+							/>
 					</div>
 					<div className="mt-1 flex justify-end gap-2">
 						<button

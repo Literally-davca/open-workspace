@@ -1,4 +1,4 @@
-import { and, asc, desc, eq } from "drizzle-orm";
+import { and, asc, desc, eq, isNull } from "drizzle-orm";
 import { isOthersDraft } from "@/lib/email/draft-access";
 import { streamText, stepCountIs } from "ai";
 import { getDb } from "@/db";
@@ -26,17 +26,27 @@ import { normalizeTimeZone } from "@/lib/time/utils";
 /** Room for a table of emails; ordinary replies stay short because the prompt asks for it. */
 const MAX_OUTPUT_TOKENS = 8_000;
 
+/**
+ * A chat's scope: the selected mailbox, or no mailbox at all (empty id, stored as NULL) when the Mail
+ * app is off or the account has no mailbox. The assistant itself only needs a configured AI provider.
+ */
+function conversationScope(context: AgentToolContext) {
+	return context.mailboxId ? eq(agentConversations.mailboxId, context.mailboxId) : isNull(agentConversations.mailboxId);
+}
+
 export async function getAgentConversation(context: AgentToolContext, conversationId: string) {
 	const db = getDb(context.env);
-	const [conversation] = await db.select().from(agentConversations).where(and(eq(agentConversations.id, conversationId), eq(agentConversations.userId, context.user.id), eq(agentConversations.mailboxId, context.mailboxId))).limit(1);
+	const [conversation] = await db.select().from(agentConversations).where(and(eq(agentConversations.id, conversationId), eq(agentConversations.userId, context.user.id), conversationScope(context))).limit(1);
 	return conversation ?? null;
 }
 
 export async function listAgentConversations(context: AgentToolContext) {
 	const db = getDb(context.env);
-	const access = await getMailboxAccessLevel(db, context.user, context.mailboxId);
-	if (!access?.canRead) throw new Error("Mailbox not found");
-	return db.select().from(agentConversations).where(and(eq(agentConversations.userId, context.user.id), eq(agentConversations.mailboxId, context.mailboxId))).orderBy(desc(agentConversations.updatedAt)).limit(30);
+	if (context.mailboxId) {
+		const access = await getMailboxAccessLevel(db, context.user, context.mailboxId);
+		if (!access?.canRead) throw new Error("Mailbox not found");
+	}
+	return db.select().from(agentConversations).where(and(eq(agentConversations.userId, context.user.id), conversationScope(context))).orderBy(desc(agentConversations.updatedAt)).limit(30);
 }
 
 export async function getAgentChatHistory(context: AgentToolContext, conversationId: string) {
@@ -56,21 +66,25 @@ export async function createAgentChatStream(context: AgentToolContext, text: str
 	timeZone = normalizeTimeZone(timeZone ?? context.timeZone);
 	context = { ...context, timeZone };
 	const db = getDb(context.env);
-	const access = await getMailboxAccessLevel(db, context.user, context.mailboxId);
-	if (!access?.canRead) throw new Error("Mailbox not found");
+	if (context.mailboxId) {
+		const access = await getMailboxAccessLevel(db, context.user, context.mailboxId);
+		if (!access?.canRead) throw new Error("Mailbox not found");
+	}
 	if (!await getAgentEnabled(context.env)) throw new Error("Assistant is disabled");
-	const [settings] = await db.select().from(mailboxAgentSettings).where(eq(mailboxAgentSettings.mailboxId, context.mailboxId)).limit(1);
+	// Mailbox settings (model choice, writing instructions) only exist with a mailbox; without one the
+	// provider's configured model and no extra instructions apply.
+	const [settings] = context.mailboxId ? await db.select().from(mailboxAgentSettings).where(eq(mailboxAgentSettings.mailboxId, context.mailboxId)).limit(1) : [];
 	const selection = await getAgentModel(context.env, settings?.modelId);
 	if (!selection) throw new Error("AI provider is not configured");
 	// Ignored unless it is in this mailbox and visible to the user, matching get_email.
-	const [current] = currentMessageId ? await db.select({ id: messages.id, status: messages.status, userId: messages.userId, privateDraft: messages.privateDraft }).from(messages).where(and(eq(messages.id, currentMessageId), eq(messages.mailboxId, context.mailboxId))).limit(1) : [];
+	const [current] = currentMessageId && context.mailboxId ? await db.select({ id: messages.id, status: messages.status, userId: messages.userId, privateDraft: messages.privateDraft }).from(messages).where(and(eq(messages.id, currentMessageId), eq(messages.mailboxId, context.mailboxId))).limit(1) : [];
 	const openEmailId = current && !isOthersDraft(current, context.user.id) ? current.id : null;
 	let conversation = conversationId ? await getAgentConversation(context, conversationId) : null;
 	if (conversationId && !conversation) throw new Error("Conversation not found");
 	if (resume && !conversation) throw new Error("Conversation not found");
 	if (!conversation) {
 		const id = newId("conv");
-		await db.insert(agentConversations).values({ id, userId: context.user.id, mailboxId: context.mailboxId, title: text.slice(0, 80) });
+		await db.insert(agentConversations).values({ id, userId: context.user.id, mailboxId: context.mailboxId || null, title: text.slice(0, 80) });
 		conversation = await getAgentConversation(context, id);
 	}
 	if (!conversation) throw new Error("Cannot create conversation");
@@ -93,7 +107,7 @@ export async function createAgentChatStream(context: AgentToolContext, text: str
 	prompt.push({ role: "user", content: [resume ? "(The user answered the MCP approval. Continue the earlier request using the outcome below. Do not repeat a declined call.)" : text, ...notes].join("\n\n") });
 	// Email, Calendar, Contacts and any other plugin bring their own tools; only those that are on are listed.
 	const appTools = await assistantPluginTools(context.env, { ...context, openEmailId } as never);
-	const result = streamText({ model: selection.model, system: agentSystemPrompt(settings?.instructions ?? "", timeZone) + mcpSystemPrompt(mcpServers), messages: prompt, tools: { ...appTools, ...docsTools(), ...pluginTools(context), ...(files.length ? fileTools(files) : {}), ...(mcpServers.length ? mcpTools(context, mcpServers) : {}) }, stopWhen: stepCountIs(7), maxOutputTokens: MAX_OUTPUT_TOKENS, abortSignal: signal, onStepFinish: async ({ usage }) => { await recordAiUsage({ env: context.env, details: selection, usage, source: "chat" }); } });
+	const result = streamText({ model: selection.model, system: agentSystemPrompt(settings?.instructions ?? "", timeZone, !!context.mailboxId) + mcpSystemPrompt(mcpServers), messages: prompt, tools: { ...appTools, ...docsTools(), ...pluginTools(context), ...(files.length ? fileTools(files) : {}), ...(mcpServers.length ? mcpTools(context, mcpServers) : {}) }, stopWhen: stepCountIs(7), maxOutputTokens: MAX_OUTPUT_TOKENS, abortSignal: signal, onStepFinish: async ({ usage }) => { await recordAiUsage({ env: context.env, details: selection, usage, source: "chat" }); } });
 	const encoder = new TextEncoder();
 	const id = conversation.id;
 	const stream = new ReadableStream<Uint8Array>({

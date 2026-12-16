@@ -1,4 +1,5 @@
 use crate::config::{read_token, AccountConfig, SyncMode};
+#[cfg_attr(target_os = "linux", allow(unused_imports))]
 use crate::platform::decode_console_bytes;
 use chrono::Local;
 use reqwest::Client;
@@ -463,28 +464,288 @@ fn run_net_use(args: &[&str]) -> Result<std::process::Output, String> {
         .map_err(|e| format!("Nepodařilo se spustit příkaz Windows pro připojení disku: {e}"))
 }
 
-/// What `net use <letter>:` currently reports: the mapped remote path, if any.
+/// A mapped remote reduced to the parts that identify our WebDAV drive,
+/// regardless of which shape Windows reports it in.
+///
+/// `net use` does NOT echo back the `https://host/webdav/` URL we mounted
+/// with: the WebDAV redirector reports the mapping in UNC form,
+/// `\\host@SSL\DavWWWRoot\webdav` (with `@port` for non-default ports, and
+/// without `@SSL` for plain http). Comparing the raw string with the URL
+/// therefore made our own drive look like a foreign mapping after every
+/// restart/update and produced a bogus "letter already used" conflict.
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[cfg_attr(not(target_os = "windows"), allow(dead_code))]
+struct NormalizedMapping {
+    /// Lower-cased host name (no port, no `@SSL` marker).
+    host: String,
+    /// Effective port (scheme default filled in: 443 https / 80 http).
+    port: u16,
+    secure: bool,
+    /// Lower-cased path with a leading `/`, no trailing `/`
+    /// (e.g. `/webdav`); empty for the server root.
+    path: String,
+}
+
+#[cfg_attr(not(target_os = "windows"), allow(dead_code))]
+fn percent_decode(s: &str) -> String {
+    let bytes = s.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == b'%'
+            && i + 2 < bytes.len()
+            && (bytes[i + 1] as char).is_ascii_hexdigit()
+            && (bytes[i + 2] as char).is_ascii_hexdigit()
+        {
+            let hex = std::str::from_utf8(&bytes[i + 1..i + 3]).unwrap_or("0");
+            out.push(u8::from_str_radix(hex, 16).unwrap_or(b'%'));
+            i += 3;
+        } else {
+            out.push(bytes[i]);
+            i += 1;
+        }
+    }
+    String::from_utf8_lossy(&out).into_owned()
+}
+
+#[cfg_attr(not(target_os = "windows"), allow(dead_code))]
+fn normalize_path(raw: &str) -> String {
+    let decoded = percent_decode(raw).replace('\\', "/");
+    let trimmed = decoded.trim().trim_matches('/');
+    if trimmed.is_empty() {
+        String::new()
+    } else {
+        format!("/{}", trimmed.to_lowercase())
+    }
+}
+
+/// Parses every shape a WebDAV mapping can be reported in:
+/// `https://host[:port]/webdav/`, `http://…`,
+/// `\\host@SSL\DavWWWRoot\webdav`, `\\host@SSL@8443\DavWWWRoot\webdav`,
+/// `\\host@8080\DavWWWRoot\webdav`, `\\host\DavWWWRoot\webdav`.
+/// Returns `None` for anything else — in particular a plain SMB share
+/// (`\\host\share`), which must never be mistaken for our drive.
+#[cfg_attr(not(target_os = "windows"), allow(dead_code))]
+fn parse_mapping_target(raw: &str) -> Option<NormalizedMapping> {
+    let raw = raw.trim().trim_matches('"');
+    let lower = raw.to_lowercase();
+
+    // URL form.
+    for (scheme, secure, default_port) in [("https://", true, 443u16), ("http://", false, 80)] {
+        if let Some(rest) = lower.strip_prefix(scheme) {
+            let (authority, path) = match rest.find('/') {
+                Some(pos) => (&rest[..pos], &rest[pos..]),
+                None => (rest, ""),
+            };
+            // Strip any userinfo; the host is what identifies the server.
+            let authority = authority.rsplit('@').next().unwrap_or(authority);
+            let (host, port) = split_host_port(authority, default_port)?;
+            return Some(NormalizedMapping {
+                host,
+                port,
+                secure,
+                path: normalize_path(path),
+            });
+        }
+    }
+
+    // UNC form: \\host[@SSL][@port]\DavWWWRoot\<path>
+    // (the @SSL / @port markers may appear in either order).
+    let unc = raw.replace('/', "\\");
+    let rest = unc.strip_prefix("\\\\")?;
+    let mut segments = rest.split('\\').filter(|s| !s.is_empty());
+    let host_segment = segments.next()?.to_lowercase();
+    let mut host_parts = host_segment.split('@');
+    let host = host_parts.next()?.to_string();
+    if host.is_empty() {
+        return None;
+    }
+    let mut secure = false;
+    let mut explicit_port: Option<u16> = None;
+    let mut has_webdav_marker = false;
+    for marker in host_parts {
+        if marker == "ssl" {
+            secure = true;
+            has_webdav_marker = true;
+        } else if let Ok(port) = marker.parse::<u16>() {
+            explicit_port = Some(port);
+            has_webdav_marker = true;
+        } else {
+            return None;
+        }
+    }
+    let rest_segments: Vec<&str> = segments.collect();
+    let path_segments: &[&str] = if rest_segments
+        .first()
+        .is_some_and(|s| s.eq_ignore_ascii_case("DavWWWRoot"))
+    {
+        has_webdav_marker = true;
+        &rest_segments[1..]
+    } else {
+        &rest_segments
+    };
+    if !has_webdav_marker {
+        // Plain SMB share \\host\share — not a WebDAV mapping.
+        return None;
+    }
+    Some(NormalizedMapping {
+        host,
+        port: explicit_port.unwrap_or(if secure { 443 } else { 80 }),
+        secure,
+        path: normalize_path(&path_segments.join("/")),
+    })
+}
+
+#[cfg_attr(not(target_os = "windows"), allow(dead_code))]
+fn split_host_port(authority: &str, default_port: u16) -> Option<(String, u16)> {
+    if authority.is_empty() {
+        return None;
+    }
+    // IPv6 literal: [::1]:8443
+    if let Some(end) = authority.find(']') {
+        let host = &authority[..=end];
+        let port = match authority[end + 1..].strip_prefix(':') {
+            Some(p) => p.parse().ok()?,
+            None if authority.len() == end + 1 => default_port,
+            None => return None,
+        };
+        return Some((host.to_string(), port));
+    }
+    match authority.rsplit_once(':') {
+        Some((host, port)) if !host.is_empty() => Some((host.to_string(), port.parse().ok()?)),
+        _ => Some((authority.to_string(), default_port)),
+    }
+}
+
+/// How an existing mapping on our letter relates to the drive we want.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[cfg_attr(not(target_os = "windows"), allow(dead_code))]
+enum MappingRelation {
+    /// Our drive, same endpoint: take it over silently.
+    Own,
+    /// Our drive (same host + path) but a stale endpoint — different
+    /// port, or plain http where we now mount https: safe to remap with
+    /// a fresh token.
+    OwnStale,
+    /// Somebody else's mapping: never delete it, report it.
+    Foreign,
+}
+
+#[cfg_attr(not(target_os = "windows"), allow(dead_code))]
+fn classify_mapping(existing_remote: &str, expected_webdav_url: &str) -> MappingRelation {
+    let (Some(existing), Some(expected)) = (
+        parse_mapping_target(existing_remote),
+        parse_mapping_target(expected_webdav_url),
+    ) else {
+        return MappingRelation::Foreign;
+    };
+    if existing.host != expected.host || existing.path != expected.path {
+        return MappingRelation::Foreign;
+    }
+    if existing.port == expected.port && existing.secure == expected.secure {
+        MappingRelation::Own
+    } else {
+        MappingRelation::OwnStale
+    }
+}
+
+/// The UNC form Windows will report for a WebDAV URL, used to derive the
+/// Explorer label registry key when `net use` cannot be re-read.
+#[cfg_attr(not(target_os = "windows"), allow(dead_code))]
+fn webdav_unc_for_url(webdav_url: &str) -> Option<String> {
+    let parsed = parse_mapping_target(webdav_url)?;
+    let mut host_segment = parsed.host.clone();
+    if parsed.secure {
+        host_segment.push_str("@SSL");
+    }
+    if parsed.port != if parsed.secure { 443 } else { 80 } {
+        host_segment.push_str(&format!("@{}", parsed.port));
+    }
+    let path = parsed.path.replace('/', "\\");
+    Some(format!("\\\\{host_segment}\\DavWWWRoot{path}"))
+}
+
+/// What `net use <letter>:` reports about an existing mapping.
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[cfg_attr(not(target_os = "windows"), allow(dead_code))]
+struct CurrentMapping {
+    /// Remote target as Windows reports it (UNC for WebDAV). Empty when
+    /// a mapping exists but its target could not be read from the output.
+    remote: String,
+    /// `net use` status is Disconnected/Unavailable: the letter is
+    /// reserved but the connection is dead (stale token, server was
+    /// down at logon, …) and must be remapped, not taken over.
+    disconnected: bool,
+}
+
+/// Parses `net use <letter>:` output (Czech or English Windows).
+#[cfg_attr(not(target_os = "windows"), allow(dead_code))]
+fn parse_net_use_output(text: &str) -> CurrentMapping {
+    let mut remote = String::new();
+    let mut disconnected = false;
+    for line in text.lines() {
+        let line = line.trim();
+        let lower = line.to_lowercase();
+        if remote.is_empty() {
+            if let Some(pos) = lower.find("http://").or_else(|| lower.find("https://")) {
+                remote = line[pos..].trim().to_string();
+                continue;
+            }
+            if let Some(pos) = line.find("\\\\") {
+                remote = line[pos..].trim().to_string();
+                continue;
+            }
+        }
+        // "Stav                OK" / "Status              Disconnected"
+        if lower.starts_with("stav") || lower.starts_with("status") {
+            let value = lower
+                .trim_start_matches("stav")
+                .trim_start_matches("status")
+                .trim();
+            disconnected = value.contains("disconnect")
+                || value.contains("odpojen")
+                || value.contains("unavailable")
+                || value.contains("nedostup")
+                || value.contains("chyba")
+                || value.contains("error");
+        }
+    }
+    CurrentMapping {
+        remote,
+        disconnected,
+    }
+}
+
+/// What `net use <letter>:` currently reports, if a mapping exists.
 #[cfg(target_os = "windows")]
-fn current_mapping(letter: char) -> Option<String> {
+fn current_mapping(letter: char) -> Option<CurrentMapping> {
     let drive = format!("{letter}:");
     let output = run_net_use(&["use", &drive]).ok()?;
     if !output.status.success() {
         return None;
     }
-    let text = decode_console_bytes(&output.stdout);
-    for line in text.lines() {
-        let line = line.trim();
-        if line.contains("http://") || line.contains("https://") || line.contains("\\\\") {
-            // "Vzdálený název   https://…" / "Remote name   https://…"
-            if let Some(pos) = line.find("http") {
-                return Some(line[pos..].trim().to_string());
-            }
-            if let Some(pos) = line.find("\\\\") {
-                return Some(line[pos..].trim().to_string());
-            }
-        }
-    }
-    Some(String::new())
+    Some(parse_net_use_output(&decode_console_bytes(&output.stdout)))
+}
+
+/// Explorer label for the mounted drive. Without it Explorer shows the
+/// last UNC segment ("webdav") and the raw `\\host@SSL\…` path.
+/// Best-effort: a registry failure must never fail the mount itself.
+#[cfg(target_os = "windows")]
+fn apply_drive_label(letter: char, webdav_url: &str) {
+    let remote_unc = current_mapping(letter)
+        .map(|m| m.remote)
+        .filter(|r| r.starts_with("\\\\"))
+        .or_else(|| webdav_unc_for_url(webdav_url));
+    let Some(remote_unc) = remote_unc else {
+        return;
+    };
+    let exe = std::env::current_exe().ok();
+    let _ = crate::platform::set_network_drive_label(
+        &remote_unc,
+        "Open Workspace",
+        exe.as_deref(),
+        Some(&format!("{letter}:\\")),
+    );
 }
 
 /// Mounts the Drive as a Windows network drive via WebDAV.
@@ -495,6 +756,8 @@ pub fn mount_webdav_drive(account: &AccountConfig, open_explorer: bool) -> Resul
         "Chybí přihlašovací údaje v zabezpečeném úložišti. Připojte účet znovu v Nastavení."
             .to_string()
     })?;
+    #[cfg(not(target_os = "windows"))]
+    let _ = &token;
     let webdav_url = format!("{}/webdav/", account.server_base());
     let letter = account.drive_letter_char();
 
@@ -502,26 +765,36 @@ pub fn mount_webdav_drive(account: &AccountConfig, open_explorer: bool) -> Resul
     {
         let drive = format!("{letter}:");
 
-        // Already mapped to the same server? Nothing to do. The old code
-        // deleted the mapping unconditionally first — including mappings
-        // the user created themselves — and lost them when re-mount failed.
+        // Already mapped? Windows reports our own WebDAV drive in UNC
+        // form (\\host@SSL\DavWWWRoot\webdav), not as the https URL we
+        // mounted with, so compare normalised host+path — a raw string
+        // comparison flagged our own drive as a foreign conflict after
+        // every restart. A foreign mapping is never deleted.
         if let Some(existing) = current_mapping(letter) {
-            let same = existing
-                .trim_end_matches('/')
-                .eq_ignore_ascii_case(webdav_url.trim_end_matches('/'));
-            if same {
-                if open_explorer {
-                    let _ = open::that(format!("{drive}\\"));
+            match classify_mapping(&existing.remote, &webdav_url) {
+                MappingRelation::Own if !existing.disconnected => {
+                    apply_drive_label(letter, &webdav_url);
+                    if open_explorer {
+                        let _ = open::that(format!("{drive}\\"));
+                    }
+                    return Ok(format!("Disk {drive} už je připojený."));
                 }
-                return Ok(format!("Disk {drive} už je připojený."));
+                MappingRelation::Own | MappingRelation::OwnStale => {
+                    // Our drive, but disconnected/stale endpoint: drop the
+                    // dead mapping and remap below with a fresh token.
+                    let _ = run_net_use(&["use", &drive, "/delete", "/yes"]);
+                }
+                MappingRelation::Foreign if !existing.remote.is_empty() => {
+                    return Err(format!(
+                        "Písmeno {drive} už používá jiné připojení ({}), které nepatří Open Workspace, takže jsme ho neodpojili. Zvolte v Nastavení jiné písmeno disku, nebo stávající připojení odpojte v Průzkumníku (Tento počítač → pravé tlačítko na disk → Odpojit).",
+                        existing.remote
+                    ));
+                }
+                MappingRelation::Foreign => {
+                    // Mapping exists but target unreadable: clear and retry.
+                    let _ = run_net_use(&["use", &drive, "/delete", "/yes"]);
+                }
             }
-            if !existing.is_empty() {
-                return Err(format!(
-                    "Písmeno {drive} už používá jiné připojení ({existing}). Zvolte v Nastavení jiné písmeno disku, nebo stávající připojení odpojte v Průzkumníku."
-                ));
-            }
-            // Mapping exists but target unreadable: clear it and retry.
-            let _ = run_net_use(&["use", &drive, "/delete", "/yes"]);
         }
 
         let output = run_net_use(&[
@@ -546,6 +819,7 @@ pub fn mount_webdav_drive(account: &AccountConfig, open_explorer: bool) -> Resul
             return Err(friendly_mount_error(&raw, letter, account.server_base()));
         }
 
+        apply_drive_label(letter, &webdav_url);
         if open_explorer {
             let _ = open::that(format!("{drive}\\"));
         }
@@ -590,8 +864,19 @@ pub fn unmount_webdav_drive(account: &AccountConfig) -> Result<String, String> {
     #[cfg(target_os = "windows")]
     {
         let drive = format!("{letter}:");
-        if current_mapping(letter).is_none() {
+        let Some(existing) = current_mapping(letter) else {
             return Ok(format!("Disk {drive} není připojený."));
+        };
+        // Never tear down somebody else's mapping that happens to sit on
+        // our letter.
+        let webdav_url = format!("{}/webdav/", account.server_base());
+        if !existing.remote.is_empty()
+            && classify_mapping(&existing.remote, &webdav_url) == MappingRelation::Foreign
+        {
+            return Err(format!(
+                "Písmeno {drive} používá jiné připojení ({}), které nepatří Open Workspace, takže jsme ho neodpojili. Odpojit ho můžete v Průzkumníku.",
+                existing.remote
+            ));
         }
         let output = run_net_use(&["use", &drive, "/delete", "/yes"])?;
         if output.status.success() {
@@ -628,6 +913,135 @@ mod tests {
             Some(1326)
         );
         assert_eq!(parse_system_error_code("něco jiného"), None);
+    }
+
+    #[test]
+    fn own_mapping_recognised_in_unc_and_url_forms() {
+        let url = "https://workspace.emptypockets.eu/webdav/";
+        // The exact shape from the field: Windows reports the UNC form.
+        assert_eq!(
+            classify_mapping(r"\\workspace.emptypockets.eu@SSL\DavWWWRoot\webdav", url),
+            MappingRelation::Own
+        );
+        assert_eq!(classify_mapping(url, url), MappingRelation::Own);
+        assert_eq!(
+            classify_mapping("https://WORKSPACE.EmptyPockets.EU/WebDAV", url),
+            MappingRelation::Own
+        );
+        assert_eq!(
+            classify_mapping(r"\\Workspace.EmptyPockets.EU@ssl\DavWWWRoot\WEBDAV\", url),
+            MappingRelation::Own
+        );
+        // Explicit default port is still the same endpoint.
+        assert_eq!(
+            classify_mapping(
+                r"\\workspace.emptypockets.eu@SSL@443\DavWWWRoot\webdav",
+                url
+            ),
+            MappingRelation::Own
+        );
+        assert_eq!(
+            classify_mapping(
+                r"\\workspace.emptypockets.eu@443@SSL\DavWWWRoot\webdav",
+                url
+            ),
+            MappingRelation::Own
+        );
+    }
+
+    #[test]
+    fn own_mapping_with_custom_port_and_http_variant() {
+        let url = "https://example.eu:8443/webdav/";
+        assert_eq!(
+            classify_mapping(r"\\example.eu@SSL@8443\DavWWWRoot\webdav", url),
+            MappingRelation::Own
+        );
+        // Same host+path on the old port: ours, but remap.
+        assert_eq!(
+            classify_mapping(r"\\example.eu@SSL\DavWWWRoot\webdav", url),
+            MappingRelation::OwnStale
+        );
+        // Plain-http mapping of the same drive: ours, but upgrade to https.
+        assert_eq!(
+            classify_mapping(
+                r"\\example.eu\DavWWWRoot\webdav",
+                "https://example.eu/webdav/"
+            ),
+            MappingRelation::OwnStale
+        );
+        assert_eq!(
+            classify_mapping(
+                r"\\example.eu@8080\DavWWWRoot\webdav",
+                "http://example.eu:8080/webdav/"
+            ),
+            MappingRelation::Own
+        );
+        assert_eq!(
+            classify_mapping("http://example.eu/webdav/", "https://example.eu/webdav/"),
+            MappingRelation::OwnStale
+        );
+    }
+
+    #[test]
+    fn foreign_mappings_are_never_ours() {
+        let url = "https://workspace.emptypockets.eu/webdav/";
+        for foreign in [
+            r"\\other.example.eu@SSL\DavWWWRoot\webdav", // different host
+            r"\\workspace.emptypockets.eu@SSL\DavWWWRoot\other", // different path
+            r"\\workspace.emptypockets.eu\webdav",       // plain SMB share
+            r"\\nas\zalohy",                             // SMB share
+            "https://other.example.eu/webdav/",
+            "",
+            "neco uplne jineho",
+        ] {
+            assert_eq!(
+                classify_mapping(foreign, url),
+                MappingRelation::Foreign,
+                "{foreign}"
+            );
+        }
+    }
+
+    #[test]
+    fn webdav_unc_derivation_for_label_key() {
+        assert_eq!(
+            webdav_unc_for_url("https://workspace.emptypockets.eu/webdav/").as_deref(),
+            Some(r"\\workspace.emptypockets.eu@SSL\DavWWWRoot\webdav")
+        );
+        assert_eq!(
+            webdav_unc_for_url("https://example.eu:8443/webdav/").as_deref(),
+            Some(r"\\example.eu@SSL@8443\DavWWWRoot\webdav")
+        );
+        assert_eq!(
+            webdav_unc_for_url("http://example.eu:8080/webdav/").as_deref(),
+            Some(r"\\example.eu@8080\DavWWWRoot\webdav")
+        );
+    }
+
+    #[test]
+    fn parses_net_use_output_czech_and_english() {
+        let cz = "Místní název        W:\r\n\
+                  Vzdálený název      \\\\workspace.emptypockets.eu@SSL\\DavWWWRoot\\webdav\r\n\
+                  Typ prostředku      Disk\r\n\
+                  Stav                OK\r\n\
+                  # Otevření           0\r\n\
+                  # Připojení          1\r\n";
+        let parsed = parse_net_use_output(cz);
+        assert_eq!(
+            parsed.remote,
+            r"\\workspace.emptypockets.eu@SSL\DavWWWRoot\webdav"
+        );
+        assert!(!parsed.disconnected);
+
+        let en_disconnected = "Local name        W:\r\n\
+                               Remote name       \\\\host@SSL\\DavWWWRoot\\webdav\r\n\
+                               Resource type     Disk\r\n\
+                               Status            Disconnected\r\n";
+        assert!(parse_net_use_output(en_disconnected).disconnected);
+
+        let cz_disconnected = "Vzdálený název      \\\\host@SSL\\DavWWWRoot\\webdav\r\n\
+                               Stav                Odpojeno\r\n";
+        assert!(parse_net_use_output(cz_disconnected).disconnected);
     }
 
     #[test]

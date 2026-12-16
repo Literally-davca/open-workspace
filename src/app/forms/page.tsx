@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
 import { Check, Copy, Plus, Trash2 } from "@/components/icons";
 import { useLanguage } from "@/components/language-provider";
-import { WorkspaceAppControls } from "@/components/workspace/workspace-app-controls";
+import { AppHeader, HeaderPaletteSearch } from "@/components/app-header";
 import type { TranslationKey } from "@/lib/i18n/types";
 import { WORKSPACE_APP_ICONS } from "@/lib/apps/workspace-icons";
 import { authFetch } from "@/lib/auth/client";
@@ -83,21 +83,21 @@ export default function FormsHubPage() {
 
 	return (
 		<div className="min-h-dvh bg-canvas text-fg lg:pr-12">
-			<header className="sticky top-0 z-20 flex h-16 items-center justify-between gap-4 border-b border-line bg-surface px-4 sm:px-6">
-				<Link href="/forms" className="flex items-center gap-2.5">
-					<img src={WORKSPACE_APP_ICONS.forms} alt="" className="h-9 w-9" />
-					<span className="text-xl font-medium tracking-tight">{t("apps.forms")}</span>
-				</Link>
-				<div className="flex items-center gap-2">
+			<AppHeader
+				sticky
+				icon={WORKSPACE_APP_ICONS.forms}
+				title={t("apps.forms")}
+				href="/forms"
+				search={<HeaderPaletteSearch />}
+				actions={(
 					<Link
 						href="/drive"
 						className="hidden whitespace-nowrap rounded-full border border-line px-3.5 py-1.5 text-xs font-medium text-fg-body hover:bg-surface-muted sm:inline-flex"
 					>
 						{t("drive.title")}
 					</Link>
-					<WorkspaceAppControls />
-				</div>
-			</header>
+				)}
+			/>
 
 			{/* Start a new form (Google Forms template gallery) */}
 			<section className="border-b border-line bg-surface-subtle px-4 py-8 sm:px-6">

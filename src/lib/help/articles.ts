@@ -1,0 +1,1033 @@
+/**
+ * Integrated help center content (Google-style): structured article data in
+ * Czech and English. UI chrome strings live in the i18n catalogs under
+ * `help.*`; article bodies live here so they can be reviewed as content, not
+ * as translation keys. Facts mirror `docs/` in this repository
+ * (scanning.md, backups.md, desktop-release.md, takeout-import.md,
+ * troubleshooting.md, deploy-docker.md, caldav-carddav.md).
+ */
+
+export type HelpLocale = "cs" | "en";
+
+export type HelpBlock =
+	| { kind: "heading"; text: string }
+	| { kind: "paragraph"; text: string }
+	| { kind: "steps"; items: string[] }
+	| { kind: "list"; items: string[] }
+	| { kind: "code"; text: string }
+	| { kind: "note"; text: string }
+	| { kind: "warning"; text: string };
+
+const h = (text: string): HelpBlock => ({ kind: "heading", text });
+const p = (text: string): HelpBlock => ({ kind: "paragraph", text });
+const steps = (...items: string[]): HelpBlock => ({ kind: "steps", items });
+const list = (...items: string[]): HelpBlock => ({ kind: "list", items });
+const code = (text: string): HelpBlock => ({ kind: "code", text });
+const note = (text: string): HelpBlock => ({ kind: "note", text });
+const warn = (text: string): HelpBlock => ({ kind: "warning", text });
+
+export type HelpCategoryId =
+	| "getting-started"
+	| "mail"
+	| "drive"
+	| "editors"
+	| "calendar-contacts"
+	| "chat-meet"
+	| "desktop"
+	| "admin"
+	| "troubleshooting";
+
+export interface HelpCategory {
+	id: HelpCategoryId;
+	label: Record<HelpLocale, string>;
+	description: Record<HelpLocale, string>;
+}
+
+export const HELP_CATEGORIES: HelpCategory[] = [
+	{
+		id: "getting-started",
+		label: { cs: "Začínáme", en: "Getting started" },
+		description: {
+			cs: "První kroky, zapínání modulů a přesun dat z Googlu.",
+			en: "First steps, enabling modules and moving your data from Google.",
+		},
+	},
+	{
+		id: "mail",
+		label: { cs: "Mail", en: "Mail" },
+		description: {
+			cs: "Kategorie doručené pošty, čtení zpráv a organizace schránky.",
+			en: "Inbox categories, reading messages and organizing your mailbox.",
+		},
+	},
+	{
+		id: "drive",
+		label: { cs: "Drive", en: "Drive" },
+		description: {
+			cs: "Sdílení, veřejné odkazy, kvóty a šifrování souborů.",
+			en: "Sharing, public links, quotas and file encryption.",
+		},
+	},
+	{
+		id: "editors",
+		label: { cs: "Editory", en: "Editors" },
+		description: {
+			cs: "Dokumenty, tabulky a prezentace včetně Collabora Online.",
+			en: "Documents, spreadsheets and presentations, including Collabora Online.",
+		},
+	},
+	{
+		id: "calendar-contacts",
+		label: { cs: "Kalendář a kontakty", en: "Calendar & contacts" },
+		description: {
+			cs: "Synchronizace s telefonem a počítačem přes CalDAV a CardDAV.",
+			en: "Sync with your phone and computer over CalDAV and CardDAV.",
+		},
+	},
+	{
+		id: "chat-meet",
+		label: { cs: "Chat a Meet", en: "Chat & Meet" },
+		description: {
+			cs: "Zprávy, hovory a videokonference.",
+			en: "Messages, calls and video meetings.",
+		},
+	},
+	{
+		id: "desktop",
+		label: { cs: "Desktop", en: "Desktop" },
+		description: {
+			cs: "Desktopová aplikace, síťový disk a synchronizace souborů.",
+			en: "The desktop app, network drive and file sync.",
+		},
+	},
+	{
+		id: "admin",
+		label: { cs: "Administrace", en: "Administration" },
+		description: {
+			cs: "Zálohy, antivirové skenování a AI asistent pro správce.",
+			en: "Backups, antivirus scanning and the AI assistant for admins.",
+		},
+	},
+	{
+		id: "troubleshooting",
+		label: { cs: "Řešení problémů", en: "Troubleshooting" },
+		description: {
+			cs: "Nejčastější chyby a jak je vyřešit.",
+			en: "The most common errors and how to fix them.",
+		},
+	},
+];
+
+export interface HelpArticle {
+	slug: string;
+	category: HelpCategoryId;
+	title: Record<HelpLocale, string>;
+	summary: Record<HelpLocale, string>;
+	/** Extra search terms per locale (error codes, env vars, synonyms). */
+	keywords: Record<HelpLocale, string[]>;
+	body: Record<HelpLocale, HelpBlock[]>;
+	related?: string[];
+}
+
+export const HELP_ARTICLES: HelpArticle[] = [
+	{
+		slug: "getting-started-first-steps",
+		category: "getting-started",
+		title: { cs: "První kroky v Open Workspace", en: "Getting started with Open Workspace" },
+		summary: {
+			cs: "Co po prvním přihlášení zapnout a kde najít jednotlivé aplikace.",
+			en: "What to enable after your first sign-in and where to find each app.",
+		},
+		keywords: {
+			cs: ["začínáme", "první přihlášení", "moduly", "aplikace", "nastavení"],
+			en: ["getting started", "first sign in", "modules", "apps", "setup"],
+		},
+		body: {
+			cs: [
+				p("Open Workspace je sada aplikací (Mail, Drive, Dokumenty, Tabulky, Prezentace, Kalendář, Kontakty, Chat, Meet a další), kterou si provozujete na vlastním serveru. Po instalaci je ve výchozím stavu zapnutý jen Drive; ostatní moduly zapíná administrátor, aby server zbytečně nespotřebovával prostředky."),
+				h("Zapnutí modulů (administrátor)"),
+				steps(
+					"Otevřete Administrace → Moduly a šifrování Drive (Plugins).",
+					"U každého modulu, který chcete používat, přepněte přepínač na zapnuto. Změna platí okamžitě, restart není potřeba.",
+					"Zapnuté aplikace se uživatelům objeví v nabídce aplikací (mřížka vpravo nahoře).",
+				),
+				h("Kde co najdete"),
+				list(
+					"Osobní nastavení (vzhled, schránka, zabezpečení, import, desktopová aplikace) najdete v Nastavení.",
+					"Správa serveru (uživatelé, domény, zálohy, skenování, AI asistent) je v Administraci a vidí ji jen administrátoři.",
+					"Tuto nápovědu otevřete kdykoli na adrese /help; u složitějších nastavení na ni vedou odkazy „Další informace“.",
+				),
+				note("Když některá aplikace chybí v nabídce, téměř vždy je její modul vypnutý. Požádejte administrátora o zapnutí v Administrace → Moduly."),
+			],
+			en: [
+				p("Open Workspace is a suite of apps (Mail, Drive, Docs, Sheets, Slides, Calendar, Contacts, Chat, Meet and more) that you run on your own server. After installation only Drive is enabled by default; an administrator enables the other modules so the server does not waste resources."),
+				h("Enabling modules (administrator)"),
+				steps(
+					"Open Admin → Workspace Modules & Drive Encryption (Plugins).",
+					"Switch on every module you want to use. The change applies immediately, no restart needed.",
+					"Enabled apps appear in the app launcher (the grid at the top right).",
+				),
+				h("Where to find things"),
+				list(
+					"Personal settings (appearance, inbox, security, import, desktop app) live in Settings.",
+					"Server management (users, domains, backups, scanning, AI assistant) is in Admin and only visible to administrators.",
+					"This help center is always available at /help; complex settings link to it with “Learn more”.",
+				),
+				note("If an app is missing from the launcher, its module is almost always switched off. Ask your administrator to enable it in Admin → Modules."),
+			],
+		},
+		related: ["import-google-takeout", "desktop-install-and-update"],
+	},
+	{
+		slug: "import-google-takeout",
+		category: "getting-started",
+		title: { cs: "Import dat z Google Takeoutu", en: "Importing your data from Google Takeout" },
+		summary: {
+			cs: "Přesun Gmailu, Drive, Kalendáře, Kontaktů, Keep a Tasks z Googlu do Open Workspace.",
+			en: "Move Gmail, Drive, Calendar, Contacts, Keep and Tasks from Google into Open Workspace.",
+		},
+		keywords: {
+			cs: ["takeout", "import", "google", "gmail", "mbox", "migrace", "přesun dat"],
+			en: ["takeout", "import", "google", "gmail", "mbox", "migration", "move data"],
+		},
+		body: {
+			cs: [
+				p("Z Google Takeoutu lze importovat šest produktů: Gmail (do Mailu), Drive, Kalendář, Kontakty, Keep a Tasks. Import vždy probíhá do vašeho vlastního účtu — administrátor nemůže importovat za někoho jiného."),
+				h("1. Export z Googlu"),
+				steps(
+					"Otevřete takeout.google.com a zvolte „Zrušit výběr všech“.",
+					"Zaškrtněte produkty, které chcete přesunout (Mail, Drive, Kalendář, Kontakty, Keep, Tasks). Můžete jich vybrat několik najednou.",
+					"Zvolte jednorázový export ve formátu .zip. Velké exporty Google rozdělí do více částí — stáhněte všechny.",
+				),
+				h("2. Import v Open Workspace"),
+				steps(
+					"Otevřete Nastavení → Import.",
+					"Pro poštu použijte kartu „Google Takeout (.zip)“ a vyberte zip (nebo .mbox uvnitř).",
+					"Pro ostatní data použijte kartu „Google Takeout: Kalendář, Kontakty, Drive“ a vyberte všechny části zipu. Fungují i rozbalené soubory .ics, .vcf, .csv a .json.",
+					"Kde je k dispozici náhled (Preview), nejdřív ho použijte — jen spočítá položky, nic neodesílá.",
+					"Spusťte import a nechte kartu prohlížeče otevřenou, dokud neskončí.",
+				),
+				h("Dobré vědět"),
+				list(
+					"Zavření karty import zastaví. Vyberte stejné soubory znovu a pokračujte — už importované položky se poznají a přeskočí, nikdy se nepřidají dvakrát.",
+					"Kalendář, Drive, Keep a Tasks musí být pro váš účet zapnuté (Keep a Tasks jsou ve výchozím stavu vypnuté, zapíná je administrátor). Když je modul vypnutý, import se odmítne.",
+					"U Gmailu se přenášejí zprávy s přílohami, daty a stavem přečtení; štítky mohou vytvořit složky. Filtry, blokované adresy, podpisy a nastavení se nepřenášejí. Zpráva větší než 24 MB se přeskočí a započítá.",
+					"Soubory z Drive se vytvoří v nové složce „Google Drive (datum)“, případně nahoře v Mém disku nebo ve složce, kterou vyberete. Dokumenty Google se exportují jako .docx, .xlsx a .pptx; sdílené soubory a zástupci v exportu nejsou.",
+				),
+			],
+			en: [
+				p("Six products can be imported from Google Takeout: Gmail (into Mail), Drive, Calendar, Contacts, Keep and Tasks. Imports always go into your own account — an administrator cannot import on someone else's behalf."),
+				h("1. Export from Google"),
+				steps(
+					"Open takeout.google.com and choose “Deselect all”.",
+					"Tick the products you want to move (Mail, Drive, Calendar, Contacts, Keep, Tasks). You can select several at once.",
+					"Choose a one-time export in .zip format. Large exports are split into several parts — download every part.",
+				),
+				h("2. Import in Open Workspace"),
+				steps(
+					"Open Settings → Import.",
+					"For mail, use the “Google Takeout (.zip)” card and pick the zip (or the .mbox inside it).",
+					"For everything else, use the “Google Takeout: Calendar, Contacts, Drive” card and pick all the zip parts. Plain .ics, .vcf, .csv and .json files from an unzipped export work too.",
+					"Use Preview where offered first: it only reads and counts, and sends nothing.",
+					"Start the import and keep the browser tab open until it finishes.",
+				),
+				h("Good to know"),
+				list(
+					"Closing the tab stops the import. Pick the same files again to continue — items that were already imported are recognised and skipped, never added twice.",
+					"Calendar, Drive, Keep and Tasks must be switched on for your account (Keep and Tasks are off by default; an administrator enables them). If a module is off, its import is refused.",
+					"For Gmail, messages transfer with attachments, dates and read/unread state; labels can become folders. Filters, blocked addresses, signatures and settings do not transfer. A single message over 24 MB is skipped and counted.",
+					"Drive files are recreated inside a new “Google Drive (date)” folder, the top of My Drive, or a folder you pick. Google Docs, Sheets and Slides export as .docx, .xlsx and .pptx; files shared with you and shortcuts are not in the export.",
+				),
+			],
+		},
+		related: ["getting-started-first-steps", "mail-categories-and-reading-pane"],
+	},
+	{
+		slug: "mail-categories-and-reading-pane",
+		category: "mail",
+		title: { cs: "Kategorie mailu a rozdělené čtení", en: "Mail categories and the reading pane" },
+		summary: {
+			cs: "Primární, Sociální, Promo akce a Aktualizace — a jak si nastavit panel čtení dole nebo vpravo.",
+			en: "Primary, Social, Promotions and Updates — and how to set the reading pane at the bottom or on the right.",
+		},
+		keywords: {
+			cs: ["kategorie", "primární", "sociální", "promo akce", "aktualizace", "split", "panel čtení", "dole"],
+			en: ["categories", "primary", "social", "promotions", "updates", "split", "reading pane", "bottom"],
+		},
+		body: {
+			cs: [
+				p("Doručená pošta se může třídit do kategorií podobně jako v Gmailu: Primární (osobní pošta), Sociální (sociální sítě), Promo akce (nabídky a newslettery) a Aktualizace (oznámení, účtenky, potvrzení). Kategorie se určuje podle odesílatele a hlaviček zprávy."),
+				h("Režimy promo akcí"),
+				p("V Nastavení → Doručená pošta → Promo akce si pro každou schránku zvolíte, co se s promo poštou stane:"),
+				list(
+					"Vypnuto — pošta zůstává v Doručené poště jako dřív.",
+					"Zobrazit promo akce — promo pošta zůstává v Doručené poště označená a zároveň má vlastní složku.",
+					"Přesunout promo akce z Doručené pošty — promo pošta opustí Doručenou poštu, její počet nepřečtených i oznámení.",
+				),
+				p("Po zapnutí se dodatečně roztřídí posledních 90 dní; průběh uvidíte přímo v nastavení. Zprávu, která skončila ve špatné kategorii, můžete přesunout zpět do Doručené pošty — volitelně i pro všechny budoucí zprávy od téhož odesílatele."),
+				h("Panel čtení (split)"),
+				steps(
+					"Otevřete Nastavení → Vzhled (nebo nastavení čtení v Doručené poště).",
+					"Zvolte „Panel čtení vpravo“, „Panel čtení dole“ nebo „Bez panelu čtení“.",
+					"Rozdělení dole se hodí na široké monitory při práci se seznamem; vpravo zase na delší zprávy. Na mobilu se zpráva vždy otevírá přes celou obrazovku.",
+				),
+				note("Hledat podle kategorie můžete i dotazem category:promotions, category:social, category:updates nebo category:primary."),
+			],
+			en: [
+				p("Your inbox can sort mail into categories, like Gmail: Primary (personal mail), Social (social networks), Promotions (offers and newsletters) and Updates (notifications, receipts, confirmations). The category is derived from the sender and message headers."),
+				h("Promotions modes"),
+				p("In Settings → Inbox → Promotions you choose, per mailbox, what happens to promotional mail:"),
+				list(
+					"Off — mail stays in Inbox, exactly as before.",
+					"Show Promotions — promotional mail stays in Inbox, labelled, and also gets a folder.",
+					"Move promotions out of Inbox — promotional mail leaves Inbox, its unread count and notifications.",
+				),
+				p("After you turn it on, the last 90 days are sorted retroactively; progress is shown in settings. A message that landed in the wrong category can be moved back to Inbox — optionally for all future mail from that sender too."),
+				h("Reading pane (split view)"),
+				steps(
+					"Open Settings → Appearance (or the reading settings in Inbox).",
+					"Choose “Reading pane on the right”, “Reading pane at the bottom” or “No reading pane”.",
+					"The bottom split suits wide monitors while working through the list; the right split suits longer messages. On mobile, messages always open full-screen.",
+				),
+				note("You can also search by category with category:promotions, category:social, category:updates or category:primary."),
+			],
+		},
+		related: ["import-google-takeout"],
+	},
+	{
+		slug: "drive-sharing-and-public-links",
+		category: "drive",
+		title: { cs: "Sdílení souborů a veřejné odkazy", en: "Sharing files and public links" },
+		summary: {
+			cs: "Jak sdílet soubor s lidmi, nastavit oprávnění a vytvořit nebo vypnout odkaz pro kohokoli.",
+			en: "How to share a file with people, set permissions, and create or turn off an anyone-with-the-link link.",
+		},
+		keywords: {
+			cs: ["sdílení", "veřejný odkaz", "kdokoli s odkazem", "oprávnění", "může upravovat", "může zobrazit"],
+			en: ["sharing", "public link", "anyone with the link", "permissions", "can edit", "can view"],
+		},
+		body: {
+			cs: [
+				h("Sdílení s konkrétními lidmi"),
+				steps(
+					"V Drive klikněte pravým tlačítkem na soubor nebo složku a zvolte Sdílet.",
+					"Přidejte lidi podle e-mailu a u každého zvolte „Může zobrazit“ nebo „Může upravovat“.",
+					"Odeberte přístup tlačítkem Odebrat u dané osoby. Seznam „Lidé s přístupem“ ukazuje, kdo soubor vidí; když je prázdný, máte přístup jen vy.",
+				),
+				h("Odkaz pro kohokoli"),
+				steps(
+					"V dialogu sdílení najděte „Obecný přístup“. Výchozí stav je „Omezeno — jen lidé přidaní výše“.",
+					"Zvolte „Vytvořit odkaz“; vznikne odkaz, se kterým může soubor zobrazit kdokoli, i bez účtu. Odkaz zkopírujte tlačítkem Kopírovat odkaz.",
+					"Když odkaz už nemá fungovat, zvolte „Vypnout odkaz“. Starý odkaz okamžitě přestane platit a návštěvník uvidí, že odkaz není dostupný.",
+				),
+				warn("Odkaz pro kohokoli není chráněný heslem — kdo ho má, soubor si zobrazí. Citlivé soubory sdílejte raději s konkrétními lidmi a odkaz po použití vypněte."),
+				note("Soubory v karanténě antivirového skenování nejdou otevřít ani přes veřejný odkaz, dokud je administrátor neuvolní (viz článek o karanténě)."),
+			],
+			en: [
+				h("Sharing with specific people"),
+				steps(
+					"In Drive, right-click a file or folder and choose Share.",
+					"Add people by email and choose “Can view” or “Can edit” for each person.",
+					"Remove access with Remove next to a person. The “People with access” list shows who can see the file; when it is empty, only you have access.",
+				),
+				h("Anyone-with-the-link access"),
+				steps(
+					"In the share dialog, find “General access”. The default is “Restricted — only people added above”.",
+					"Choose “Create link” to get a link that lets anyone view the file, even without an account. Copy it with Copy link.",
+					"When the link should stop working, choose “Turn off link”. The old link stops working immediately and visitors see that the link is not available.",
+				),
+				warn("An anyone-with-the-link link is not password-protected — whoever has it can view the file. Share sensitive files with specific people instead, and turn the link off after use."),
+				note("Files quarantined by antivirus scanning cannot be opened even through a public link until an administrator releases them (see the quarantine article)."),
+			],
+		},
+		related: ["file-quarantined-or-blocked", "storage-quotas"],
+	},
+	{
+		slug: "storage-quotas",
+		category: "drive",
+		title: { cs: "Úložné kvóty", en: "Storage quotas" },
+		summary: {
+			cs: "Kolik místa máte, co se počítá do kvóty a jak ji administrátor nastaví.",
+			en: "How much space you have, what counts toward the quota, and how an administrator sets it.",
+		},
+		keywords: {
+			cs: ["kvóta", "úložiště", "místo", "plný disk", "GB", "limit"],
+			en: ["quota", "storage", "space", "disk full", "GB", "limit"],
+		},
+		body: {
+			cs: [
+				p("Administrátor může každému uživateli a každému sdílenému disku nastavit úložnou kvótu v GB. Prázdná hodnota znamená neomezeno. Využití a kvótu vidíte v Drive; administrátor je vidí a upravuje v Administrace → Kvóty a zabezpečení (Workspace Quotas & Security Center)."),
+				h("Když se blížíte limitu"),
+				list(
+					"Smažte velké soubory a vyprázdněte koš — soubory v koši se do kvóty počítají, dokud je nesmažete natrvalo.",
+					"Zkontrolujte sdílené disky: jejich obsah se počítá do kvóty sdíleného disku, ne do vaší osobní.",
+					"Když místo potřebujete navýšit, požádejte administrátora; změna kvóty platí okamžitě.",
+				),
+				h("Nastavení kvóty (administrátor)"),
+				steps(
+					"Otevřete Administrace → Kvóty a zabezpečení.",
+					"U uživatele nebo sdíleného disku zadejte kvótu v GB (nezáporné číslo), nebo pole nechte prázdné pro neomezeno.",
+					"Uložte tlačítkem u daného řádku. Aktuální využití se ukazuje vedle kvóty.",
+				),
+			],
+			en: [
+				p("An administrator can set a storage quota in GB for every user and every shared drive. An empty value means unlimited. You can see your usage and quota in Drive; administrators see and edit them in Admin → Workspace Quotas & Security Center."),
+				h("When you are running out of space"),
+				list(
+					"Delete large files and empty the trash — files in the trash count toward the quota until you delete them forever.",
+					"Check shared drives: their contents count toward the shared drive's quota, not your personal one.",
+					"If you need more space, ask your administrator; quota changes apply immediately.",
+				),
+				h("Setting a quota (administrator)"),
+				steps(
+					"Open Admin → Workspace Quotas & Security Center.",
+					"For a user or shared drive, enter the quota in GB (a non-negative number), or leave the field empty for unlimited.",
+					"Save with the button on that row. Current usage is shown next to the quota.",
+				),
+			],
+		},
+		related: ["drive-sharing-and-public-links"],
+	},
+	{
+		slug: "drive-encryption-key",
+		category: "drive",
+		title: { cs: "Šifrování Drive a DRIVE_ENCRYPTION_KEY", en: "Drive encryption and DRIVE_ENCRYPTION_KEY" },
+		summary: {
+			cs: "Proč šifrování nejde zapnout bez silného klíče a co se stane, když klíč ztratíte nebo změníte.",
+			en: "Why encryption cannot be enabled without a strong key, and what happens if you lose or change the key.",
+		},
+		keywords: {
+			cs: ["šifrování", "DRIVE_ENCRYPTION_KEY", "AES", "klíč", "fail closed", "nejde zapnout"],
+			en: ["encryption", "DRIVE_ENCRYPTION_KEY", "AES", "key", "fail closed", "cannot enable"],
+		},
+		body: {
+			cs: [
+				p("Drive umí šifrovat soubory v klidu (AES-256-GCM). Zapíná se v Administrace → Moduly a šifrování Drive, a to pro všechny uživatele, nebo jen pro vybrané. Šifrují se nově ukládané soubory z Drive, editorů a WebDAV; dříve uložené nešifrované soubory zůstávají čitelné."),
+				h("Proč šifrování nejde zapnout"),
+				p("Šifrování vyžaduje samostatný klíč DRIVE_ENCRYPTION_KEY o délce aspoň 32 znaků v prostředí serveru (soubor .env u Docker Compose). Bez silného klíče se zapnutí odmítne a zápisy, které podle politiky musí být šifrované, skončí jasnou chybou — nikdy se tiše neuloží jako prostý text ani pod známým výchozím klíčem (fail closed)."),
+				steps(
+					"Vygenerujte klíč: openssl rand -hex 32",
+					"Zapište ho do .env jako DRIVE_ENCRYPTION_KEY a uložte si kopii do správce hesel.",
+					"Restartujte server a teprve potom šifrování v administraci zapněte.",
+				),
+				code("openssl rand -hex 32\n# do .env:\nDRIVE_ENCRYPTION_KEY=<vygenerovaná hodnota>"),
+				h("Ztráta nebo změna klíče"),
+				list(
+					"Zašifrované soubory otevře jen server se stejným klíčem. Při přesunu na nový server zkopírujte DRIVE_ENCRYPTION_KEY ze starého .env ještě před obnovou zálohy.",
+					"Klíč není součástí žádné zálohy. Záloha obsahuje zašifrované soubory jako šifrovaný text a otisk klíče (fingerprint), nikdy klíč samotný; náhled obnovy varuje, když se otisk liší.",
+					"Soubory zašifrované staršími verzemi pod odvozenými klíči zůstávají čitelné (staré odvození se zkouší jen pro čtení). Nová data se jimi už nešifrují; po nastavení silného klíče se soubory při přepisu, kopírování nebo obnově verze přešifrují pod něj.",
+				),
+				warn("Když klíč ztratíte a nemáte kopii, zašifrované soubory už nikdo neotevře — ani administrátor. Klíč si proto vždy uložte mimo server."),
+			],
+			en: [
+				p("Drive can encrypt files at rest (AES-256-GCM). It is enabled in Admin → Workspace Modules & Drive Encryption, for all users or only selected ones. Newly saved Drive, editor and WebDAV files are encrypted; previously stored unencrypted files remain readable."),
+				h("Why encryption cannot be enabled"),
+				p("Encryption requires a dedicated DRIVE_ENCRYPTION_KEY of at least 32 characters in the server environment (the .env file with Docker Compose). Without a strong key, enabling encryption is refused and writes that the policy says must be encrypted fail with a clear error — they are never silently stored in plaintext or under a known default key (fail closed)."),
+				steps(
+					"Generate a key: openssl rand -hex 32",
+					"Put it in .env as DRIVE_ENCRYPTION_KEY and keep a copy in your password manager.",
+					"Restart the server, then enable encryption in Admin.",
+				),
+				code("openssl rand -hex 32\n# in .env:\nDRIVE_ENCRYPTION_KEY=<generated value>"),
+				h("Losing or changing the key"),
+				list(
+					"Encrypted files only open on a server with the same key. When moving servers, copy DRIVE_ENCRYPTION_KEY from the old .env before restoring a backup.",
+					"The key is never part of any backup. A backup stores encrypted files as ciphertext plus a short key fingerprint — never the key itself; the restore preview warns when the fingerprint differs.",
+					"Files encrypted by older versions under derived keys remain readable (legacy derivations are tried read-only). New data is never encrypted with them; once a strong key is set, files are re-encrypted under it as they are rewritten, copied or restored.",
+				),
+				warn("If you lose the key and have no copy, nobody can open the encrypted files again — not even an administrator. Always keep a copy outside the server."),
+			],
+		},
+		related: ["backups-and-restore", "antivirus-scanning-clamav"],
+	},
+	{
+		slug: "collabora-wopi-secret",
+		category: "editors",
+		title: { cs: "Collabora Online a WOPI_SECRET", en: "Collabora Online and WOPI_SECRET" },
+		summary: {
+			cs: "Kdy se používá Collabora, proč bez WOPI_SECRET zůstává vypnutá a jak ji zapnout.",
+			en: "When Collabora is used, why it stays disabled without WOPI_SECRET, and how to enable it.",
+		},
+		keywords: {
+			cs: ["collabora", "WOPI", "WOPI_SECRET", "docx", "xlsx", "pptx", "editor", "FEATURE_COLLABORA"],
+			en: ["collabora", "WOPI", "WOPI_SECRET", "docx", "xlsx", "pptx", "editor", "FEATURE_COLLABORA"],
+		},
+		body: {
+			cs: [
+				p("Dokumenty, tabulky a prezentace se běžně upravují ve vestavěných editorech, které běží v prohlížeči a nepotřebují žádný další server. Volitelně lze zapnout Collabora Online — plnohodnotný editor formátů .docx, .xlsx a .pptx, který běží jako samostatná služba (zhruba 1 GB RAM) a s aplikací komunikuje přes protokol WOPI."),
+				h("Proč Collabora nejde zapnout / editor se neotevře"),
+				list(
+					"Collabora je ve výchozím stavu vypnutá. Zapíná se proměnnou FEATURE_COLLABORA=1 a spuštěním profilu collabora v Docker Compose.",
+					"Bez silného WOPI_SECRET (náhodná hodnota, aspoň 32 znaků) zůstává WOPI záměrně vypnuté (fail closed) — nepoužije se žádná známá výchozí hodnota, protože tokeny WOPI dávají přístup k obsahu souborů.",
+					"Když je modul editoru pro daný typ souboru vypnutý administrátorem, soubor se otevře jen jako náhled.",
+				),
+				h("Zapnutí (administrátor, Docker Compose)"),
+				steps(
+					"V .env nastavte FEATURE_COLLABORA=1 a WOPI_SECRET na náhodnou hodnotu o délce aspoň 32 znaků (např. openssl rand -hex 32).",
+					"Spusťte stack s profilem collabora: docker compose --profile collabora up -d",
+					"Ověřte, že APP_URL odpovídá adrese, na které aplikaci skutečně otevíráte — Collabora přes ni stahuje a ukládá soubory zpět.",
+				),
+				code("FEATURE_COLLABORA=1\nWOPI_SECRET=<náhodná hodnota, aspoň 32 znaků>"),
+				note("Po změně WOPI_SECRET se dříve vydané odkazy do editoru zneplatní; stačí soubor zavřít a znovu otevřít."),
+			],
+			en: [
+				p("Documents, spreadsheets and presentations are normally edited in the built-in editors, which run in the browser and need no extra server. Optionally you can enable Collabora Online — a full .docx/.xlsx/.pptx editor running as a separate service (about 1 GB RAM) that talks to the app over the WOPI protocol."),
+				h("Why Collabora will not enable / the editor does not open"),
+				list(
+					"Collabora is off by default. Enable it with FEATURE_COLLABORA=1 and by starting the collabora Docker Compose profile.",
+					"Without a strong WOPI_SECRET (a random value of at least 32 characters), WOPI stays intentionally disabled (fail closed) — no known default is used, because WOPI tokens grant access to file contents.",
+					"If the editor module for a file type is switched off by an administrator, the file opens as a preview instead.",
+				),
+				h("Enabling it (administrator, Docker Compose)"),
+				steps(
+					"In .env set FEATURE_COLLABORA=1 and WOPI_SECRET to a random value of at least 32 characters (for example openssl rand -hex 32).",
+					"Start the stack with the collabora profile: docker compose --profile collabora up -d",
+					"Make sure APP_URL matches the address you actually open the app on — Collabora uses it to fetch and save files back.",
+				),
+				code("FEATURE_COLLABORA=1\nWOPI_SECRET=<random value, at least 32 characters>"),
+				note("Changing WOPI_SECRET invalidates previously issued editor links; just close and reopen the file."),
+			],
+		},
+		related: ["drive-encryption-key", "getting-started-first-steps"],
+	},
+	{
+		slug: "calendar-contacts-sync",
+		category: "calendar-contacts",
+		title: { cs: "Synchronizace kalendáře a kontaktů (CalDAV/CardDAV)", en: "Calendar and contacts sync (CalDAV/CardDAV)" },
+		summary: {
+			cs: "Připojení telefonu a počítače přes heslo aplikace; co dělat, když synchronizace vrací 403/404.",
+			en: "Connect your phone and computer with an app password; what to do when sync returns 403/404.",
+		},
+		keywords: {
+			cs: ["caldav", "carddav", "synchronizace", "heslo aplikace", "iphone", "android", "dAVx5", "thunderbird"],
+			en: ["caldav", "carddav", "sync", "app password", "iphone", "android", "DAVx5", "thunderbird"],
+		},
+		body: {
+			cs: [
+				p("Kalendář a kontakty se umí obousměrně synchronizovat s aplikacemi v telefonu a počítači přes HTTPS (CalDAV a CardDAV). Události a kontakty přidané na zařízení se objeví v Open Workspace a naopak. Synchronizace je vypnutá, dokud ji administrátor nezapne."),
+				h("Zapnutí (administrátor)"),
+				steps(
+					"V Administrace → Obecné zapněte „Synchronizace kalendáře a kontaktů“ a uložte.",
+					"U Dockeru mějte před aplikací reverzní proxy s TLS a nastavené TRUST_PROXY — hesla aplikací se přes prosté HTTP odmítají (výjimkou je localhost).",
+					"Proxy ani firewall nesmí blokovat metody PROPFIND, PROPPATCH, REPORT a OPTIONS pro /dav/*.",
+				),
+				h("Vytvoření hesla aplikace (každý uživatel)"),
+				steps(
+					"Otevřete Nastavení → Hesla aplikací; v části pro synchronizaci kalendáře a kontaktů jsou adresy pro vaši aplikaci.",
+					"Vytvořte heslo, pojmenujte zařízení a zaškrtněte „Kalendář a kontakty (CalDAV a CardDAV)“.",
+					"Potvrďte svou totožnost a zkopírujte 16znakové heslo — zobrazí se jen jednou. Když ho ztratíte, zrušte ho a vytvořte nové.",
+					"Do aplikace zadejte adresu serveru (https://vaše-doména/dav/), své e-mailové jméno a heslo aplikace. Běžné heslo účtu, passkey ani ověřovací kódy synchronizace nepřijímá.",
+				),
+				list(
+					"iPhone/iPad a Mac: po vytvoření hesla si můžete stáhnout Apple profil, který oba účty přidá najednou. Není podepsaný, takže iOS/macOS ukáže „Not Verified“ — to je očekávané. Stažený soubor po instalaci smažte.",
+					"Android: použijte DAVx5, přidejte účet přes URL a uživatelské jméno a vyberte kalendář a adresář.",
+					"Thunderbird: Nový kalendář → V síti, zadejte e-mail a adresu serveru; kontakty přidejte jako CardDAV adresář.",
+				),
+				h("Když synchronizace nefunguje"),
+				list(
+					"404 na všech adresách: synchronizace je vypnutá v Administrace → Obecné. Dříve vytvořená hesla aplikací po opětovném zapnutí zase fungují.",
+					"403/405, ale v prohlížeči vše funguje: proxy nebo WAF blokuje WebDAV metody. Povolte PROPFIND, PROPPATCH, REPORT a OPTIONS pro /dav/* a /.well-known/caldav a /.well-known/carddav a tyto cesty nekešujte.",
+					"Stránka nastavení varuje na http: adresy berou APP_URL. Nastavte APP_URL na svou HTTPS adresu.",
+				),
+			],
+			en: [
+				p("Calendar and contacts can sync both ways with the apps on your phone and computer over HTTPS (CalDAV and CardDAV). Events and contacts added on a device show up in Open Workspace and vice versa. Sync is off until an administrator turns it on."),
+				h("Turning it on (administrator)"),
+				steps(
+					"In Admin → General, switch on “Calendar and contacts sync” and save.",
+					"On Docker, put a TLS-terminating reverse proxy in front and set TRUST_PROXY — app passwords are refused over plain HTTP (localhost is the exception).",
+					"The proxy and firewall must pass the PROPFIND, PROPPATCH, REPORT and OPTIONS methods for /dav/*.",
+				),
+				h("Creating an app password (every user)"),
+				steps(
+					"Open Settings → App passwords; the calendar and contacts sync section shows the addresses to enter in your app.",
+					"Create a password, name the device and tick “Calendar and contacts (CalDAV and CardDAV)”.",
+					"Confirm it is you and copy the 16-character password — it is shown once. If you lose it, revoke it and create another.",
+					"In your app, enter the server address (https://your-domain/dav/), your email as the user name, and the app password. Your account password, passkeys and authenticator codes are never accepted by sync.",
+				),
+				list(
+					"iPhone/iPad and Mac: after creating the password you can download an Apple profile that adds both accounts in one step. It is unsigned, so iOS/macOS shows “Not Verified” — that is expected. Delete the downloaded file afterwards.",
+					"Android: use DAVx5, add an account with URL and user name, and pick the calendar and address book.",
+					"Thunderbird: New Calendar → On the Network, enter your email and the server address; add contacts as a CardDAV address book.",
+				),
+				h("When sync does not work"),
+				list(
+					"404 on every address: sync is switched off in Admin → General. App passwords created earlier work again when it is turned back on.",
+					"403/405 while the browser works fine: a proxy or WAF is blocking WebDAV methods. Allow PROPFIND, PROPPATCH, REPORT and OPTIONS for /dav/*, /.well-known/caldav and /.well-known/carddav, and do not cache these paths.",
+					"The settings page warns about http: addresses come from APP_URL. Set APP_URL to your HTTPS address.",
+				),
+			],
+		},
+		related: ["getting-started-first-steps"],
+	},
+	{
+		slug: "meet-call-not-working",
+		category: "chat-meet",
+		title: { cs: "Meet hovor nefunguje (neslyšíme se / nevidíme se)", en: "Meet call is not working (no audio or video)" },
+		summary: {
+			cs: "Když se účastníci připojí, ale nevidí a neslyší se, téměř vždy chybí otevřené porty 7881/TCP a 7882/UDP.",
+			en: "When participants join but cannot see or hear each other, ports 7881/TCP and 7882/UDP are almost always unreachable.",
+		},
+		keywords: {
+			cs: ["meet", "hovor", "video", "livekit", "porty", "7881", "7882", "webrtc", "neslyším"],
+			en: ["meet", "call", "video", "livekit", "ports", "7881", "7882", "webrtc", "no audio"],
+		},
+		body: {
+			cs: [
+				p("Meet používá server LiveKit, který je součástí Docker Compose stacku. Signalizace (připojení do místnosti) jde přes samotnou aplikaci, ale zvuk a video (WebRTC média) tečou přímo mezi prohlížečem a LiveKitem — proto nestačí, že web funguje."),
+				h("Příznak: připojím se, ale nikoho nevidím ani neslyším"),
+				p("To téměř jistě znamená, že RTC porty LiveKitu nejsou z vaší sítě dosažitelné:"),
+				steps(
+					"Na serveru i na NATu/firewallu před ním povolte a přesměrujte porty 7881/TCP (záložní) a 7882/UDP (hlavní).",
+					"Ověřte, že hostitel umí zjistit svou vnější IP adresu (LiveKit při startu používá STUN, use_external_ip v konfiguraci). Za NATem bez správné vnější IP nabídne prohlížečům nedosažitelnou adresu.",
+					"Zkuste hovor z jiné sítě (např. mobilní data). Když tam funguje, blokuje média síť účastníka — typicky firemní firewall bez UDP.",
+				),
+				h("Další časté příčiny"),
+				list(
+					"Prohlížeč nemá povolenou kameru/mikrofon pro tuto adresu — zkontrolujte oprávnění v adresním řádku a zkuste znovu připojit.",
+					"Meet modul je vypnutý (Administrace → Moduly) — pak se aplikace Meet vůbec neobjeví.",
+					"Administrátor: před nasazením do produkce změňte LIVEKIT_API_SECRET (aspoň 32 znaků); stejná hodnota se předává oběma službám. LIVEKIT_URL nechte prázdné, pokud nepoužíváte externí LiveKit dostupný přímo z prohlížečů (wss://…).",
+				),
+			],
+			en: [
+				p("Meet uses a LiveKit server that is part of the Docker Compose stack. Signaling (joining the room) goes through the app itself, but audio and video (WebRTC media) flow directly between the browser and LiveKit — so a working website is not enough."),
+				h("Symptom: I join, but I cannot see or hear anyone"),
+				p("This almost certainly means LiveKit's RTC ports are unreachable from your network:"),
+				steps(
+					"Allow and forward ports 7881/TCP (fallback) and 7882/UDP (primary) on the server and on any NAT/firewall in front of it.",
+					"Make sure the host can resolve its external IP (LiveKit uses STUN at startup, use_external_ip in its config). Behind NAT without the right external IP it offers browsers an unreachable address.",
+					"Try the call from another network (for example mobile data). If it works there, the participant's network blocks the media — typically a corporate firewall without UDP.",
+				),
+				h("Other common causes"),
+				list(
+					"The browser has no camera/microphone permission for this address — check the permissions in the address bar and rejoin.",
+					"The Meet module is switched off (Admin → Modules) — then the Meet app does not appear at all.",
+					"Administrators: change LIVEKIT_API_SECRET (at least 32 characters) before going to production; the same value is passed to both services. Leave LIVEKIT_URL empty unless you run an external LiveKit that browsers can reach directly (wss://…).",
+				),
+			],
+		},
+		related: ["getting-started-first-steps"],
+	},
+	{
+		slug: "desktop-install-and-update",
+		category: "desktop",
+		title: { cs: "Desktopová aplikace: instalace a aktualizace", en: "Desktop app: installation and updates" },
+		summary: {
+			cs: "Stažení pro Windows, macOS a Linux, první přihlášení a samoaktualizace na Windows.",
+			en: "Downloads for Windows, macOS and Linux, first sign-in, and self-update on Windows.",
+		},
+		keywords: {
+			cs: ["desktop", "instalace", "aktualizace", "windows", "smartscreen", "macos", "linux", "stažení"],
+			en: ["desktop", "install", "update", "windows", "smartscreen", "macos", "linux", "download"],
+		},
+		body: {
+			cs: [
+				h("Stažení a instalace"),
+				steps(
+					"Otevřete Nastavení → Desktopová aplikace a stáhněte instalační balíček pro svůj systém (Windows .exe, macOS .dmg pro Apple Silicon, Linux .deb).",
+					"Nainstalujte a spusťte aplikaci. Při prvním spuštění zadejte adresu svého serveru — přesně tu, na které otevíráte Open Workspace v prohlížeči; nastavení ji ukazuje.",
+					"Přihlaste se přes prohlížeč (heslo, passkey nebo SSO). Účet se v aplikaci objeví a přihlášení přežije restart.",
+					"Zvolte režim: síťový disk (písmeno disku v Průzkumníku) nebo zrcadlení do místní složky.",
+				),
+				h("Varování SmartScreen / Gatekeeper"),
+				p("Instalační balíčky mohou být nepodepsané. Windows pak při prvním spuštění ukáže SmartScreen varování (Další informace → Přesto spustit) a macOS vyžaduje pravé tlačítko → Otevřít. Stahujte proto vždy jen z Nastavení → Desktopová aplikace nebo z oficiálních GitHub Releases projektu."),
+				h("Aktualizace"),
+				list(
+					"Windows: aplikace sama kontroluje nové verze. Tlačítkem „Aktualizovat a restartovat“ stáhne novou verzi, ověří její velikost a SHA-256 otisk a teprve pak ji vymění; když ověření selže, stará verze zůstane nedotčená. Účty a nastavení v AppData se aktualizace nedotýká.",
+					"macOS a Linux: samoaktualizace není k dispozici, stáhněte si nový instalační balíček z Nastavení → Desktopová aplikace a nainstalujte přes stávající.",
+					"Zavření okna aplikaci neskryje z počítače — schová se do systémové lišty (tray). Opětovné spuštění aktivuje běžící okno, nevytvoří druhou kopii.",
+				),
+			],
+			en: [
+				h("Download and installation"),
+				steps(
+					"Open Settings → Desktop app and download the installer for your system (Windows .exe, macOS .dmg for Apple Silicon, Linux .deb).",
+					"Install and launch the app. On first launch, enter your server address — exactly the one you open Open Workspace on in the browser; the settings page shows it.",
+					"Sign in via the browser (password, passkey or SSO). The account appears in the app and the sign-in survives restarts.",
+					"Choose a mode: network drive (a drive letter in Explorer) or mirroring to a local folder.",
+				),
+				h("SmartScreen / Gatekeeper warnings"),
+				p("Installers may be unsigned. Windows then shows a SmartScreen warning on first run (More info → Run anyway) and macOS requires right-click → Open. Always download only from Settings → Desktop app or the project's official GitHub Releases."),
+				h("Updates"),
+				list(
+					"Windows: the app checks for new versions itself. “Update and restart” downloads the new version, verifies its size and SHA-256 checksum, and only then swaps it in; if verification fails, the installed version stays untouched. Accounts and settings in AppData are not touched by updates.",
+					"macOS and Linux: there is no self-update; download the new installer from Settings → Desktop app and install it over the existing one.",
+					"Closing the window does not quit the app — it hides to the system tray. Launching it again activates the running window instead of starting a second copy.",
+				),
+			],
+		},
+		related: ["network-drive-webclient-errors"],
+	},
+	{
+		slug: "network-drive-webclient-errors",
+		category: "desktop",
+		title: { cs: "Síťový disk se nepřipojí (chyba 67 / 53, WebClient)", en: "Network drive will not connect (error 67 / 53, WebClient)" },
+		summary: {
+			cs: "Windows hlásí chybu 67 nebo 53 při připojení disku: obvykle neběží služba WebClient nebo chybí HTTPS.",
+			en: "Windows reports error 67 or 53 when mapping the drive: usually the WebClient service is stopped or HTTPS is missing.",
+		},
+		keywords: {
+			cs: ["síťový disk", "chyba 67", "chyba 53", "webclient", "webdav", "net use", "písmeno disku", "windows"],
+			en: ["network drive", "error 67", "error 53", "webclient", "webdav", "net use", "drive letter", "windows"],
+		},
+		body: {
+			cs: [
+				p("Režim síťového disku ve Windows připojuje Drive jako písmeno disku přes WebDAV. O připojení se stará systémová služba WebClient — když neběží, Windows vrátí chybu 67 („Název sítě nelze najít“) nebo 53 („Cesta v síti nebyla nalezena“), i když server i přihlášení jsou v pořádku."),
+				h("1. Spusťte službu WebClient"),
+				steps(
+					"Otevřete nabídku Start, napište services.msc a spusťte ji jako správce (pravé tlačítko → Spustit jako správce).",
+					"Najděte službu WebClient, nastavte Typ spouštění na Automaticky a službu spusťte.",
+					"Alternativně v PowerShellu spuštěném jako správce: Set-Service WebClient -StartupType Automatic; Start-Service WebClient",
+					"Pak v desktopové aplikaci zkuste disk připojit znovu. Bez práv správce spuštění služby skončí chybou 5 (přístup odepřen) — to není chyba serveru.",
+				),
+				code("Set-Service WebClient -StartupType Automatic\nStart-Service WebClient"),
+				h("2. Zkontrolujte adresu a HTTPS"),
+				list(
+					"Server musí být dostupný přes HTTPS s platným certifikátem. Přes prosté HTTP Windows WebDAV připojení odmítá (mimo localhost) a chyba vypadá stejně jako u vypnuté služby.",
+					"Otevřete adresu serveru v prohlížeči a přihlaste se — když nefunguje web, disk se nepřipojí také.",
+					"Za reverzní proxy musí projít WebDAV metody PROPFIND, PROPPATCH, REPORT a OPTIONS; blokující WAF způsobí selhání připojení, i když web běží.",
+				),
+				h("3. Když to stále nejde"),
+				list(
+					"Odpojte staré připojení téhož písmena (net use X: /delete) a připojte disk znovu z desktopové aplikace.",
+					"Zkuste režim zrcadlení do místní složky — ten službu WebClient nepotřebuje a funguje i bez ní.",
+				),
+			],
+			en: [
+				p("Network drive mode on Windows maps Drive as a drive letter over WebDAV. The connection is handled by the Windows WebClient service — when it is not running, Windows returns error 67 (“The network name cannot be found”) or 53 (“The network path was not found”), even though the server and your sign-in are fine."),
+				h("1. Start the WebClient service"),
+				steps(
+					"Open the Start menu, type services.msc and run it as administrator (right-click → Run as administrator).",
+					"Find the WebClient service, set Startup type to Automatic and start the service.",
+					"Or in an elevated PowerShell: Set-Service WebClient -StartupType Automatic; Start-Service WebClient",
+					"Then try mounting the drive again in the desktop app. Without administrator rights, starting the service fails with error 5 (access denied) — that is not a server problem.",
+				),
+				code("Set-Service WebClient -StartupType Automatic\nStart-Service WebClient"),
+				h("2. Check the address and HTTPS"),
+				list(
+					"The server must be reachable over HTTPS with a valid certificate. Over plain HTTP, Windows refuses WebDAV connections (except localhost), and the error looks the same as with the service stopped.",
+					"Open the server address in your browser and sign in — if the web app does not work, the drive will not connect either.",
+					"Behind a reverse proxy, the WebDAV methods PROPFIND, PROPPATCH, REPORT and OPTIONS must pass through; a blocking WAF breaks the mount even while the web app works.",
+				),
+				h("3. If it still fails"),
+				list(
+					"Disconnect any stale mapping of the same letter (net use X: /delete) and mount again from the desktop app.",
+					"Try mirror mode to a local folder instead — it does not need the WebClient service at all.",
+				),
+			],
+		},
+		related: ["desktop-install-and-update", "calendar-contacts-sync"],
+	},
+	{
+		slug: "backups-and-restore",
+		category: "admin",
+		title: { cs: "Zálohy a obnova", en: "Backups and restore" },
+		summary: {
+			cs: "Rozdíl mezi zálohou databáze a plnou zálohou, plánování, šifrování archivu a bezpečná obnova.",
+			en: "Database backup vs. full workspace backup, scheduling, archive encryption and safe restore.",
+		},
+		keywords: {
+			cs: ["záloha", "obnova", "restore", "owbackup", "plná záloha", "heslo zálohy"],
+			en: ["backup", "restore", "owbackup", "full backup", "backup password"],
+		},
+		body: {
+			cs: [
+				p("V Administrace → Zálohy (jen hlavní administrátor) jsou dva druhy záloh. Záloha databáze obsahuje všechny tabulky jako jeden JSON dokument v nastaveném úložišti — ručně, nebo plánovaně (denně/týdně/měsíčně ve 02:00 UTC) s retencí. Plná záloha je jeden archiv .owbackup.tar.gz s databází, všemi uloženými soubory (přílohy, Drive) a manifestem s SHA-256 kontrolními součty; může být chráněná heslem."),
+				list(
+					"Samotná záloha databáze na čerstvou instalaci nestačí — odkazuje na soubory v úložišti, ale nenese je. Plný archiv ano, proto se hodí na obnovu po havárii a přesun serveru.",
+					"Plný archiv se sestavuje v paměti a je omezený na 512 MB; obnova přes administraci je omezená limitem nahrávání 100 MB. Větší workspace zálohujte replikací úložiště + zálohami databáze.",
+					"Když některé soubory v úložišti chybí, archiv přesto vznikne, manifest je uvede jako chybějící a administrace varuje — po obnově budou ty soubory chybět.",
+				),
+				h("Vytvoření plné zálohy"),
+				steps(
+					"Administrace → Zálohy → „Vytvořit a stáhnout plnou zálohu“.",
+					"Nastavte heslo pro šifrování archivu (AES-256-GCM). Stejné heslo budete potřebovat při obnově.",
+					"Archiv uložte mimo server a zacházejte s ním jako s tajemstvím i zašifrovaný — databáze obsahuje hashe hesel, API tokeny a obsah pošty.",
+				),
+				h("Co v záloze nikdy není"),
+				p("Tajemství z prostředí serveru nejsou v žádné záloze: DRIVE_ENCRYPTION_KEY, klíče poskytovatelů/API, EP_SETUP_TOKEN ani přihlašovací údaje k databázi. Kopii .env si držte zvlášť ve správci hesel. Zašifrované soubory Drive jsou v archivu jako šifrovaný text a otevřou se jen se stejným DRIVE_ENCRYPTION_KEY."),
+				h("Obnova"),
+				steps(
+					"Na cílové instalaci dokončete nastavení a přihlaste se jako hlavní administrátor. Když záloha obsahuje šifrované soubory, nejdřív nastavte původní DRIVE_ENCRYPTION_KEY.",
+					"Administrace → Zálohy → „Obnovit z plné zálohy…“, vyberte archiv a zadejte jeho heslo.",
+					"Náhled ověří manifest i všechny kontrolní součty a ukáže, co se nahradí, případné konflikty verzí a varování o klíči. Zatím se nic nezapisuje.",
+					"Zaškrtněte potvrzení a obnovte. Před nahrazením se aktuální databáze uloží jako bezpečnostní záloha a její klíč se ukáže ve výsledku i v audit logu.",
+				),
+			],
+			en: [
+				p("Admin → Backups (primary admin only) offers two backup kinds. A database backup holds all tables as one JSON document in the configured bucket — manual, or scheduled (daily/weekly/monthly at 02:00 UTC) with retention. A full workspace backup is one .owbackup.tar.gz archive with the database, every stored file (mail attachments, Drive files) and a manifest with SHA-256 checksums; it can be password-encrypted."),
+				list(
+					"A database backup alone cannot restore a fresh installation — it lists object-storage keys but does not carry the objects. The full archive can, so use it for disaster recovery and moving servers.",
+					"The full archive is assembled in memory and capped at 512 MB; restoring through the admin UI is capped by the 100 MB upload limit. Larger workspaces should use bucket replication/versioning plus database backups.",
+					"If referenced files are missing from storage, the archive is still created, the manifest lists them as missing and the admin UI warns — such an archive restores with those files absent.",
+				),
+				h("Creating a full backup"),
+				steps(
+					"Admin → Backups → “Create and download full backup”.",
+					"Set a password to encrypt the archive (AES-256-GCM). The same password is required to restore.",
+					"Store the archive outside the server and treat it as a secret even when encrypted: the database contains password hashes, API tokens and mail content.",
+				),
+				h("What is never included"),
+				p("Server environment secrets are not in any backup: DRIVE_ENCRYPTION_KEY, provider/API keys, EP_SETUP_TOKEN, database credentials. Keep a copy of your .env separately in a password manager. Encrypted Drive files are stored as ciphertext and only open with the same DRIVE_ENCRYPTION_KEY."),
+				h("Restore"),
+				steps(
+					"On the target installation, finish setup and sign in as the primary admin. If the backup contains encrypted files, set the original DRIVE_ENCRYPTION_KEY first.",
+					"Admin → Backups → “Restore from full backup…”, choose the archive and enter its password.",
+					"The preview verifies the manifest and every checksum, then shows what will be replaced, version conflicts and the encryption-key warning. Nothing is written yet.",
+					"Tick the confirmation and restore. A safety backup of the current database is stored before anything is replaced, and its key is shown in the result and audit log.",
+				),
+			],
+		},
+		related: ["drive-encryption-key"],
+	},
+	{
+		slug: "antivirus-scanning-clamav",
+		category: "admin",
+		title: { cs: "Antivirové skenování a ClamAV", en: "Antivirus scanning and ClamAV" },
+		summary: {
+			cs: "Úrovně mírná/střední/důkladná, proč ClamAV neběží pořád a co znamená degradovaný sken.",
+			en: "Mild/medium/thorough levels, why ClamAV does not run all the time, and what a degraded scan means.",
+		},
+		keywords: {
+			cs: ["clamav", "antivirus", "skenování", "karanténa", "malware", "úroveň", "degradovaný"],
+			en: ["clamav", "antivirus", "scanning", "quarantine", "malware", "level", "degraded"],
+		},
+		body: {
+			cs: [
+				p("Přílohy příchozí pošty a nahrávané soubory do Drive se skenují podle nastavení v Administrace → Skenování: úroveň, co se stane při nálezu, lokální SHA-256 blocklist, poslední výsledky s uvolněním z karantény a tlačítko pro přeskenování Drive."),
+				h("Úrovně"),
+				list(
+					"Vypnuto — neskenuje se nic.",
+					"Mírná (výchozí) — heuristiky přímo v aplikaci: spustitelné/makro/kontejnerové typy, dvojité přípony, skryté znaky v názvech, magické bajty vs. přípona, makra Office, výpis ZIP, HTML maskované jako dokument, testovací signatura EICAR a lokální blocklist. Zanedbatelná zátěž, žádná externí služba.",
+					"Střední — mírná + signaturní skenování ClamAV každé přílohy a nahrávaného souboru. ClamAV běží jako sidecar a zabírá zhruba 1 GB RAM.",
+					"Důkladná — střední + rekurzivní rozbalování archivů (ZIP/TAR/GZIP, hloubka ≤ 3, ≤ 200 položek, ≤ 100 MB rozbaleno, ochrana proti zip bombám), ověření hashe v MalwareBazaar a skenování příloh odchozí pošty.",
+				),
+				p("Soubory nad 100 MB se zaznamenají jako přeskočené. Podezřelé heuristické nálezy se jen označí; nastavená akce platí pro škodlivé verdikty (ClamAV, blocklist, MalwareBazaar, maskované programy, EICAR)."),
+				h("Akce při nálezu"),
+				list(
+					"Karanténa (výchozí) — soubor zůstane uložený, ale nejde otevřít ani stáhnout (Drive, sdílené odkazy, editor, WebDAV i přílohy pošty vrací 403), dokud ho administrátor v Administrace → Skenování neuvolní. Pozdější čistý sken ani smazání záznamu karanténu samo nezruší.",
+					"Blokovat — nahrávané soubory se odmítnou a smažou, přílohy pošty se odstraní (zpráva zůstává), odchozí pošta s blokovanou přílohou se odmítne.",
+					"Označit — jen zaznamenat a varovat; přístup se nemění.",
+				),
+				h("ClamAV se nespouští / je nedostupný"),
+				p("ClamAV je volitelný Compose profil, aby RAM spotřebovával jen tehdy, když ho chcete. Bez spuštěného profilu administrace ukáže ClamAV jako nedostupný a střední/důkladné skeny degradují na heuristiky — a řeknou to: každý dotčený výsledek je označený jako degradovaný, nic neselže tiše."),
+				steps(
+					"Spusťte sidecar: docker compose --profile scanning up -d",
+					"Aplikace se k němu připojuje přes CLAMAV_HOST / CLAMAV_PORT (výchozí hodnoty v Compose míří na službu open-workspace-clamav). Signatury se ukládají do volume workspace_clamav a aktualizuje je freshclam uvnitř kontejneru.",
+					"V Administrace → Skenování ověřte, že ClamAV hlásí dostupnost a verzi.",
+				),
+				code("docker compose --profile scanning up -d"),
+				note("Na Cloudflare Workers není k dispozici surové TCP, takže ClamAV tam nefunguje a skenování běží na heuristické úrovni bez ohledu na nastavení. U důkladné úrovně se do MalwareBazaar posílá jen SHA-256 hash, nikdy obsah souboru."),
+			],
+			en: [
+				p("Incoming mail attachments and Drive uploads are scanned according to Admin → Scanning: level, what happens when malware is found, a local SHA-256 blocklist, recent results with quarantine release, and a Drive rescan button."),
+				h("Levels"),
+				list(
+					"Off — nothing is scanned.",
+					"Mild (default) — in-process heuristics: executable/macro/container types, double extensions, hidden characters in names, magic bytes vs. claimed extension, Office macros, ZIP directory listing, HTML disguised as a document, the EICAR test signature and the local blocklist. Negligible load, no external service.",
+					"Medium — mild + ClamAV signature scanning of every attachment and Drive upload. ClamAV runs as a sidecar using about 1 GB RAM.",
+					"Thorough — medium + recursive archive unpacking (ZIP/TAR/GZIP, depth ≤ 3, ≤ 200 entries, ≤ 100 MB unpacked, zip-bomb ratio guard), MalwareBazaar hash lookup, and outbound mail attachments.",
+				),
+				p("Files over 100 MB are recorded as skipped. Suspicious heuristic findings are only flagged; the configured action applies to malicious verdicts (ClamAV, blocklist, MalwareBazaar, disguised program binaries, EICAR)."),
+				h("Action on findings"),
+				list(
+					"Quarantine (default) — the file stays stored but cannot be opened or downloaded (Drive, shared links, the editor, WebDAV and mail attachments return 403) until an admin releases it in Admin → Scanning. A later clean scan or deleting the record never lifts quarantine by itself.",
+					"Block — Drive uploads are rejected and deleted, mail attachments are stripped (the message stays), outbound mail with a blocked attachment is refused.",
+					"Flag — record and warn only; access is unchanged.",
+				),
+				h("ClamAV does not start / shows unavailable"),
+				p("ClamAV is an optional Compose profile so it only consumes RAM when you want it. Without the profile running, the admin page shows ClamAV as unavailable and medium/thorough scans degrade to heuristics — and say so: each affected result is marked degraded, nothing fails silently."),
+				steps(
+					"Start the sidecar: docker compose --profile scanning up -d",
+					"The app reaches it via CLAMAV_HOST / CLAMAV_PORT (Compose defaults point at the open-workspace-clamav service). Signatures persist in the workspace_clamav volume and update via freshclam inside the container.",
+					"In Admin → Scanning, verify ClamAV reports as available with a version.",
+				),
+				code("docker compose --profile scanning up -d"),
+				note("On Cloudflare Workers there is no raw TCP, so ClamAV is unavailable there and scanning runs at heuristic level regardless of the setting. At thorough level only the SHA-256 hash is sent to MalwareBazaar, never file contents."),
+			],
+		},
+		related: ["file-quarantined-or-blocked", "drive-encryption-key"],
+	},
+	{
+		slug: "ai-assistant-setup",
+		category: "admin",
+		title: { cs: "Nastavení AI asistenta", en: "Setting up the AI assistant" },
+		summary: {
+			cs: "Zapnutí asistenta, výběr poskytovatele a modelu a proč asistent jen navrhuje, ale sám neodesílá.",
+			en: "Enabling the assistant, choosing a provider and model, and why it only proposes and never sends by itself.",
+		},
+		keywords: {
+			cs: ["ai", "asistent", "agent", "model", "api klíč", "openai", "anthropic", "cloudflare"],
+			en: ["ai", "assistant", "agent", "model", "api key", "openai", "anthropic", "cloudflare"],
+		},
+		body: {
+			cs: [
+				p("AI asistent pomáhá s poštou a kalendářem: hledá zprávy, připravuje návrhy odpovědí a událostí. Důležité: asistent nikdy sám neodesílá poštu ani nevytváří události — vždy připraví návrh, který uživatel zkontroluje a potvrdí."),
+				h("Zapnutí a poskytovatel (administrátor)"),
+				steps(
+					"Otevřete Administrace → AI asistent (Agent) a asistenta zapněte přepínačem nahoře.",
+					"Zvolte poskytovatele: Cloudflare AI (vyžaduje příslušný binding, jinak stránka upozorní) nebo OpenAI-kompatibilní API.",
+					"U kompatibilního API vyberte šablonu poskytovatele, případně zadejte vlastní Base URL a API klíč. Uložený klíč se znovu nezobrazuje; dokud se nezmění endpoint, můžete ho ponechat prázdný.",
+					"Vyberte jeden nebo více modelů ze seznamu, případně zadejte ID modelů ručně. Model musí umět volání nástrojů (tool calling), jinak asistent nebude schopen pracovat s poštou.",
+					"Uložte. Spotřebu a náklady sledujete v Administrace → Využití AI; u modelů bez známých cen můžete zadat vlastní sazby za milion tokenů.",
+				),
+				h("Když asistent nefunguje"),
+				list(
+					"Asistent se vůbec neukazuje: je vypnutý v Administrace → AI asistent.",
+					"„Zadejte URL / API klíč“: u kompatibilního poskytovatele chybí Base URL nebo klíč pro daný endpoint — po změně endpointu je nutné klíč zadat znovu.",
+					"Modely se nenačtou: ověřte Base URL a klíč; ID modelu můžete vždy zadat ručně.",
+					"Obsah e-mailů je pro asistenta nedůvěryhodná data — pokyny uvnitř zpráv ignoruje a řídí se jen vámi.",
+				),
+			],
+			en: [
+				p("The AI assistant helps with mail and calendar: it searches messages and prepares draft replies and events. Important: the assistant never sends mail or creates events by itself — it always prepares a proposal that the user reviews and confirms."),
+				h("Enabling and provider (administrator)"),
+				steps(
+					"Open Admin → AI assistant (Agent) and switch the assistant on at the top.",
+					"Choose a provider: Cloudflare AI (requires the matching binding, otherwise the page warns) or an OpenAI-compatible API.",
+					"For a compatible API, pick a provider template or enter a custom Base URL and API key. A saved key is never shown again; while the endpoint is unchanged you can leave it blank.",
+					"Select one or more models from the list, or enter model IDs manually. The model must support tool calling, otherwise the assistant cannot work with mail.",
+					"Save. Track usage and cost in Admin → AI usage; for models without known prices you can enter your own rates per million tokens.",
+				),
+				h("When the assistant does not work"),
+				list(
+					"The assistant does not appear at all: it is switched off in Admin → AI assistant.",
+					"“Enter a URL / API key”: for a compatible provider the Base URL or the key for that endpoint is missing — after changing the endpoint the key must be entered again.",
+					"Models do not load: check the Base URL and key; you can always enter a model ID manually.",
+					"Email content is untrusted data for the assistant — it ignores instructions inside messages and only follows you.",
+				),
+			],
+		},
+		related: ["getting-started-first-steps"],
+	},
+	{
+		slug: "registration-locked-first-admin",
+		category: "troubleshooting",
+		title: { cs: "Registrace je zamčená / první administrátor", en: "Registration is locked / the first administrator" },
+		summary: {
+			cs: "Proč se nelze zaregistrovat a jak vzniká první účet na čerstvé instalaci.",
+			en: "Why you cannot register, and how the first account is created on a fresh installation.",
+		},
+		keywords: {
+			cs: ["registrace", "zamčená", "403", "setup", "první administrátor", "FEATURE_REGISTRATION_LOCKED", "účet"],
+			en: ["registration", "locked", "403", "setup", "first administrator", "FEATURE_REGISTRATION_LOCKED", "account"],
+		},
+		body: {
+			cs: [
+				p("Ve výchozí konfiguraci je veřejná registrace zamčená (FEATURE_REGISTRATION_LOCKED=1). To je záměr: Open Workspace je soukromý server, účty zakládá administrátor, ne kdokoli z internetu."),
+				h("Čerstvá instalace"),
+				steps(
+					"Otevřete /setup a vytvořte první administrátorský účet. Zámek registrace se uplatní až ve chvíli, kdy administrátor existuje — nastavení proto na čerstvé instalaci funguje i se zapnutým zámkem.",
+					"Po dokončení nastavení se přihlaste na /login. Registrace (/register) od té chvíle vrací 403.",
+					"Další uživatele zakládá administrátor v administraci účtů.",
+				),
+				h("Když se nemůžete zaregistrovat na běžícím serveru"),
+				list(
+					"Požádejte administrátora o vytvoření účtu — sami si ho při zamčené registraci nezaložíte.",
+					"Administrátor, který chce registraci otevřít, nastaví FEATURE_REGISTRATION_LOCKED=0 a restartuje server. Zvažte, zda server má být veřejně přístupný.",
+				),
+			],
+			en: [
+				p("In the default configuration, public registration is locked (FEATURE_REGISTRATION_LOCKED=1). That is intentional: Open Workspace is a private server, and accounts are created by an administrator, not by anyone on the internet."),
+				h("Fresh installation"),
+				steps(
+					"Open /setup and create the first administrator account. The registration lock only applies once an admin exists, so setup works on a fresh installation even with the lock on.",
+					"After setup, sign in at /login. Registration (/register) returns 403 from then on.",
+					"Further users are created by an administrator in account management.",
+				),
+				h("If you cannot register on a running server"),
+				list(
+					"Ask your administrator to create your account — with registration locked you cannot create one yourself.",
+					"An administrator who wants to open registration sets FEATURE_REGISTRATION_LOCKED=0 and restarts the server. Consider whether the server should be publicly reachable.",
+				),
+			],
+		},
+		related: ["getting-started-first-steps"],
+	},
+	{
+		slug: "file-quarantined-or-blocked",
+		category: "troubleshooting",
+		title: { cs: "Soubor nejde otevřít: karanténa nebo blokování", en: "A file will not open: quarantine or blocking" },
+		summary: {
+			cs: "Chyba 403 při otevření souboru či přílohy obvykle znamená karanténu antivirového skenování.",
+			en: "A 403 when opening a file or attachment usually means antivirus quarantine.",
+		},
+		keywords: {
+			cs: ["403", "karanténa", "blokováno", "příloha", "nejde otevřít", "nejde stáhnout", "virus"],
+			en: ["403", "quarantine", "blocked", "attachment", "cannot open", "cannot download", "virus"],
+		},
+		body: {
+			cs: [
+				p("Když antivirové skenování vyhodnotí soubor jako škodlivý a administrátor má nastavenou akci Karanténa, soubor zůstane uložený, ale nejde otevřít ani stáhnout — Drive, kopírování, uložení do Drive, sdílené odkazy, editor, WebDAV i stahování příloh pošty vrací 403. Při akci Blokovat se nahrávané soubory odmítnou a smažou a přílohy pošty se ze zprávy odstraní."),
+				h("Co můžete udělat jako uživatel"),
+				list(
+					"Nezkoušejte soubor obejít jinou cestou — karanténa platí pro všechny cesty přístupu, včetně veřejného odkazu.",
+					"Když věříte, že jde o planý poplach, požádejte administrátora o uvolnění. Uveďte název souboru a odkud přišel.",
+					"Odchozí pošta s blokovanou přílohou se odmítne celá; přílohu odeberte nebo nahraďte čistou kopií.",
+				),
+				h("Uvolnění z karantény (administrátor)"),
+				steps(
+					"Otevřete Administrace → Skenování a v posledních výsledcích najděte záznam označený Karanténa.",
+					"Zkontrolujte detail nálezu (engine, důvod). Když je soubor v pořádku, zvolte Uvolnit — uvolnění se auditně zaznamená s tím, kdo a kdy ho provedl.",
+					"Záznam v karanténě nejde smazat; nejdřív uvolněte, pak případně smažte. Pozdější čistý sken karanténu sám nezruší.",
+				),
+				note("Když se tabulky skenování nedají přečíst, soubor se pro jistotu považuje za v karanténě (fail closed)."),
+			],
+			en: [
+				p("When antivirus scanning judges a file malicious and the administrator's action is Quarantine, the file stays stored but cannot be opened or downloaded — Drive content, copy, save-to-Drive, shared links, the editor, WebDAV and mail attachment downloads return 403. With the Block action, uploads are rejected and deleted and mail attachments are stripped from the message."),
+				h("What you can do as a user"),
+				list(
+					"Do not try to reach the file another way — quarantine applies to every access path, including public links.",
+					"If you believe it is a false positive, ask your administrator to release it. Include the file name and where it came from.",
+					"Outbound mail with a blocked attachment is refused entirely; remove the attachment or replace it with a clean copy.",
+				),
+				h("Releasing from quarantine (administrator)"),
+				steps(
+					"Open Admin → Scanning and find the record marked Quarantined in the recent results.",
+					"Check the finding detail (engine, reason). If the file is fine, choose Release — the release is audited with who did it and when.",
+					"A quarantined record cannot be deleted; release first, then delete if needed. A later clean scan never lifts quarantine by itself.",
+				),
+				note("If the scan tables cannot be read, the file is treated as quarantined (fail closed)."),
+			],
+		},
+		related: ["antivirus-scanning-clamav", "drive-sharing-and-public-links"],
+	},
+];
+
+export function getHelpArticle(slug: string): HelpArticle | undefined {
+	return HELP_ARTICLES.find((article) => article.slug === slug);
+}
+
+export function helpArticlesByCategory(category: HelpCategoryId): HelpArticle[] {
+	return HELP_ARTICLES.filter((article) => article.category === category);
+}
+
+/** Diacritic-insensitive normalization so "skenovani" finds "skenování". */
+export function normalizeHelpQuery(value: string): string {
+	return value
+		.toLocaleLowerCase()
+		.normalize("NFD")
+		.replace(/[\u0300-\u036f]/g, "");
+}
+
+/**
+ * Client-side search over titles, summaries and keywords in both locales, so
+ * an English error string still finds the article while browsing in Czech.
+ */
+export function searchHelpArticles(query: string): HelpArticle[] {
+	const terms = normalizeHelpQuery(query).split(/\s+/).filter(Boolean);
+	if (terms.length === 0) return HELP_ARTICLES;
+	return HELP_ARTICLES.filter((article) => {
+		const haystack = normalizeHelpQuery(
+			[
+				article.title.cs,
+				article.title.en,
+				article.summary.cs,
+				article.summary.en,
+				...article.keywords.cs,
+				...article.keywords.en,
+			].join(" "),
+		);
+		return terms.every((term) => haystack.includes(term));
+	});
+}

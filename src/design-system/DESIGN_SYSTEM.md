@@ -103,6 +103,29 @@ Dropdown with the native `<option>` API.
 <Select value={value} onChange={(event) => setValue(event.target.value)} aria-label="Retention"><option value="30">30</option></Select>
 ```
 
+### DateField, TimeField, DateTimeField
+Google-style replacements for the native `date` / `time` / `datetime-local` inputs. Values keep the
+native formats and `onChange` receives an event-shaped object, so a call site swaps the tag and keeps
+its handler. Formatting follows the app language (`locale` overrides it).
+
+| Component | Value | Notes |
+| --- | --- | --- |
+| `DateField` | `YYYY-MM-DD` or `""` | Calendar popover; arrows move by day, Home/End to week edges, PageUp/PageDown by month (Shift: year), Enter picks, Escape closes. Footer: unset (`clearLabel`, default "None") and today. |
+| `TimeField` | `HH:MM` or `""` | Type the time (`9`, `9.30`, `0930` all parse) or pick from the dropdown; `stepMinutes` (default 30) sets the list spacing, ArrowUp/Down + Enter work, Escape reverts. |
+| `DateTimeField` | `YYYY-MM-DDTHH:MM` or `""` | Date + time pair; picking a date first defaults the time to 09:00, clearing the date clears the value. |
+
+Shared props: `value` / `defaultValue`, `onChange`, `id`, `name`, `required` (both carried into form
+submission by a hidden input, like `Select`), `disabled`, `placeholder`, `min` / `max` (same format as
+the value; for `DateTimeField` the date part bounds the calendar), `className` (the field),
+`containerClassName` (the wrapper — set widths here), `aria-label` / `aria-labelledby` /
+`aria-describedby` / `aria-invalid`, `onKeyDown` (field and popover, e.g. to stop a surrounding menu).
+`TimeField` also takes `onFocus`.
+
+```tsx
+<DateField value={dueDate} onChange={(event) => setDueDate(event.target.value)} aria-label={t("tasks.dueDate")} containerClassName="w-auto" className="h-9 text-xs" />
+<DateTimeField value={reminder} onChange={(event) => setReminder(event.target.value)} aria-label={t("keep.reminder")} />
+```
+
 ### Checkbox
 Native checkbox. Native input props except `type`.
 
@@ -381,6 +404,7 @@ Each of these exists in the codebase today.
 | --- | --- |
 | Raw `<button className="rounded-full p-2 …">` | `<IconButton>` or `<Button>` |
 | Raw `<input>`, `<textarea>`, `<select>` | `<Input>`, `<Textarea>`, `<Select>` |
+| `<input type="date">`, `type="time"`, `type="datetime-local"`, `type="checkbox"`, `type="radio"` | `<DateField>`, `<TimeField>`, `<DateTimeField>`, `<Checkbox>`, `<Radio>` |
 | Import `@radix-ui/*` in a screen | `@/design-system` |
 | `<Tooltip>` around `<Button variant="round">` in an action row | `<ToolbarButton>` |
 | Copy menu item class strings | `<DropdownMenuItem icon>` |

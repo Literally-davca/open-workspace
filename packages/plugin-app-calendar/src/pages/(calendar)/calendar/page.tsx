@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
-import { confirmDestructive } from "@mailflare/plugin-sdk/host/design-system";
+import { confirmDestructive, DateField, TimeField } from "@mailflare/plugin-sdk/host/design-system";
 import { useRouter, useSearchParams } from "next/navigation";
 import type { DragEvent, PointerEvent as ReactPointerEvent } from "react";
 import { createPortal } from "react-dom";
@@ -788,17 +788,17 @@ export default function CalendarPage() {
                   if (!event.currentTarget.contains(event.relatedTarget)) setDurationOptionsOpen(false);
                 }}>
                   <div className="flex flex-wrap items-center gap-2">
-                    <Input type="date" value={dayKey(startsAt)} onChange={(event) => chooseStartDate(event.target.value)} aria-label={t("calendar.fromLabel")} className={clsx(eventBoxClass, "min-w-44 flex-1")} />
+                    <DateField value={dayKey(startsAt)} onChange={(event) => chooseStartDate(event.target.value)} aria-label={t("calendar.fromLabel")} containerClassName="min-w-44 flex-1" className={eventBoxClass} />
                     {allDay ? (
                       <>
                         <span aria-hidden="true" className="text-neutral-500">–</span>
-                        <Input type="date" min={dayKey(startsAt)} value={allDayLastDay} onChange={(event) => { if (event.target.value && event.target.value >= dayKey(startsAt)) setEndsAt(`${shiftDay(event.target.value, 1)}T00:00`); }} aria-label={t("calendar.toLabel")} className={clsx(eventBoxClass, "min-w-44 flex-1")} />
+                        <DateField min={dayKey(startsAt)} value={allDayLastDay} onChange={(event) => { if (event.target.value && event.target.value >= dayKey(startsAt)) setEndsAt(`${shiftDay(event.target.value, 1)}T00:00`); }} aria-label={t("calendar.toLabel")} containerClassName="min-w-44 flex-1" className={eventBoxClass} />
                       </>
                     ) : (
                       <>
-                        <Input type="time" value={startsAt.slice(11, 16)} onFocus={() => setDurationOptionsOpen(true)} onChange={(event) => { if (event.target.value) setStartsAt(`${dayKey(startsAt)}T${event.target.value}`); }} aria-label={t("calendar.fromLabel")} className={clsx(eventBoxClass, "min-w-28 flex-1")} />
+                        <TimeField value={startsAt.slice(11, 16)} onFocus={() => setDurationOptionsOpen(true)} onChange={(event) => { if (event.target.value) setStartsAt(`${dayKey(startsAt)}T${event.target.value}`); }} aria-label={t("calendar.fromLabel")} containerClassName="min-w-28 flex-1" className={eventBoxClass} />
                         <span aria-hidden="true" className="text-neutral-500">–</span>
-                        <Input type="time" value={endsAt.slice(11, 16)} onFocus={() => setDurationOptionsOpen(true)} onChange={(event) => { if (event.target.value) setEndsAt(`${dayKey(endsAt)}T${event.target.value}`); }} aria-label={t("calendar.toLabel")} className={clsx(eventBoxClass, "min-w-28 flex-1")} />
+                        <TimeField value={endsAt.slice(11, 16)} onFocus={() => setDurationOptionsOpen(true)} onChange={(event) => { if (event.target.value) setEndsAt(`${dayKey(endsAt)}T${event.target.value}`); }} aria-label={t("calendar.toLabel")} containerClassName="min-w-28 flex-1" className={eventBoxClass} />
                       </>
                     )}
                   </div>
@@ -943,7 +943,7 @@ export default function CalendarPage() {
                 <label className="flex items-center gap-3">
                   <Radio name="repeat-ends" checked={customDraft.ends === "on"} onChange={() => setCustomDraft((draft) => ({ ...draft, ends: "on" }))} />
                   <span className="w-12">{t("calendar.customRepeat.on")}</span>
-                  <Input type="date" value={customDraft.endsOn} disabled={customDraft.ends !== "on"} onChange={(event) => setCustomDraft((draft) => ({ ...draft, endsOn: event.target.value }))} aria-label={t("calendar.customRepeat.on")} className="h-9 w-40 px-2 text-sm" />
+                  <DateField value={customDraft.endsOn} disabled={customDraft.ends !== "on"} onChange={(event) => setCustomDraft((draft) => ({ ...draft, endsOn: event.target.value }))} aria-label={t("calendar.customRepeat.on")} containerClassName="w-40" className="h-9 text-sm" />
                 </label>
                 <label className="flex items-center gap-3">
                   <Radio name="repeat-ends" checked={customDraft.ends === "after"} onChange={() => setCustomDraft((draft) => ({ ...draft, ends: "after" }))} />

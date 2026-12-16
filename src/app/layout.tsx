@@ -3,6 +3,7 @@ import { Geist, Geist_Mono } from "next/font/google";
 import { Providers } from "@/components/providers";
 import { GlobalCommandPalette } from "@/components/workspace/global-command-palette";
 import { WorkspaceSidePanel } from "@/components/workspace/workspace-side-panel";
+import { FloatingAssistant } from "@/components/agent/floating-assistant";
 import { LanguageProvider } from "@/components/language-provider";
 import { DEFAULT_LOCALE, getDirection } from "@/lib/i18n/utils";
 import { getRequestLocale, loadServerMessages } from "@/lib/i18n/server";
@@ -83,7 +84,7 @@ export default async function RootLayout({ children }: Readonly<{ children: Reac
 				<link rel="icon" href="/api/branding/icon"></link>
 			</head>
 			<body className={`${geistSans.variable} ${geistMono.variable} antialiased`}>
-				<LanguageProvider initialLocale={locale} initialMessages={messages}><Providers initialBranding={branding}>{children}<GlobalCommandPalette /><WorkspaceSidePanel /></Providers></LanguageProvider>
+				<LanguageProvider initialLocale={locale} initialMessages={messages}><Providers initialBranding={branding}>{children}<GlobalCommandPalette /><WorkspaceSidePanel /><FloatingAssistant /></Providers></LanguageProvider>
 			</body>
 		</html>
 	);

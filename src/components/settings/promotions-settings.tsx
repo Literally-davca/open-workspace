@@ -3,6 +3,7 @@
 import { SettingRow } from "@/design-system";
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { HelpLink } from "@/components/help/help-link";
 import { useLanguage } from "@/components/language-provider";
 import { useSelectedMailbox } from "@/components/mailbox-provider";
 import type { MailboxOption } from "@/components/mailbox-provider";
@@ -124,7 +125,8 @@ export function PromotionsSettings() {
 			<p className="pt-3 text-sm text-neutral-500">
 				<Link href="/subscriptions" className="font-medium text-blue-700 underline-offset-2 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600">
 					{t("settings.promotions.manageSubscriptions")}
-				</Link>
+				</Link>{" "}
+				<HelpLink slug="mail-categories-and-reading-pane" />
 			</p>
 		</div>
 	);

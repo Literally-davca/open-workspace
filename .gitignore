@@ -96,3 +96,6 @@ feed.json
 usage.json
 capture/
 investigation.cany/
+
+# Craft WASM bundles are downloaded at image build time (scripts/fetch-craft-wasm.mjs); never commit them (~550 MB)
+/public/craft-bundles/

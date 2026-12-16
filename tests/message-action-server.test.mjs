@@ -78,22 +78,37 @@ const target = (overrides = {}) => ({
 });
 
 test("token v2 carries the user and nonce and rejects old or tampered payloads", async () => {
+	// Fixed clock: every verify below passes an explicit `now`, so the test
+	// cannot flake on wall-clock movement between signing and verifying.
+	const now = 1_700_000_000_000;
 	const payload = {
 		v: 2,
-		issuedAt: Date.now(),
+		issuedAt: now,
 		action: "read",
 		userId: "user-1",
 		nonce: "nonce-1",
 		records: [record(state(), state({ read: true }))],
 	};
 	const token = await m.signUndoToken("secret", payload);
-	assert.deepEqual(await m.verifyUndoToken("secret", token), payload);
-	assert.equal(await m.verifyUndoToken("other-secret", token), null);
-	assert.equal(await m.verifyUndoToken("secret", `${token.slice(0, -2)}xx`), null);
-	assert.equal(await m.verifyUndoToken("secret", token, payload.issuedAt + 11 * 60_000), null);
+	assert.deepEqual(await m.verifyUndoToken("secret", token, now), payload);
+	assert.equal(await m.verifyUndoToken("other-secret", token, now), null);
+	// Tamper with the first signature character, whose bits are all
+	// significant. Replacing the trailing characters is not a reliable
+	// tamper: a 32-byte HMAC is 43 base64url chars, so the last char carries
+	// padding bits that decoding ignores — a signature ending in "xw"
+	// "tampered" to "xx" decodes to the identical bytes and still verifies
+	// (about 1 run in 1024), which made this test flaky.
+	const [body, signature] = token.split(".");
+	const tampered = `${body}.${signature[0] === "A" ? "B" : "A"}${signature.slice(1)}`;
+	assert.equal(await m.verifyUndoToken("secret", tampered, now), null);
+	// Expired tokens are rejected, as are tokens issued implausibly far in
+	// the future; a small clock skew between issuer and verifier is allowed.
+	assert.equal(await m.verifyUndoToken("secret", token, now + 11 * 60_000), null);
+	assert.equal(await m.verifyUndoToken("secret", token, now - 2 * 60_000), null);
+	assert.deepEqual(await m.verifyUndoToken("secret", token, now - 30_000), payload);
 	// Tokens from the previous format are not accepted.
 	const oldToken = await m.signUndoToken("secret", { ...payload, v: 1 });
-	assert.equal(await m.verifyUndoToken("secret", oldToken), null);
+	assert.equal(await m.verifyUndoToken("secret", oldToken, now), null);
 });
 
 test("a claim nonce is single-use across users and can be released for a retry", async () => {

@@ -9,6 +9,7 @@ import { MessageActionMenu, MessageActionMenuItem } from "./message-actions/acti
 import { Button } from "@mailflare/plugin-sdk/host/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@mailflare/plugin-sdk/host/components/ui/dialog";
 import { Skeleton } from "@mailflare/plugin-sdk/host/components/ui/skeleton";
+import { Checkbox, DateField, Select, TimeField } from "@mailflare/plugin-sdk/host/design-system";
 import { authFetch } from "@mailflare/plugin-sdk/host/lib/auth/client";
 import { cacheAnsweredInvite, fetchInviteCard, getCachedInviteCard } from "../lib/calendar/invite-cache";
 import type { InviteResponse, InviteView } from "../lib/calendar/invite-types";
@@ -451,7 +452,7 @@ export function MessageInviteCard({ messageId, hasCalendarAttachment, className 
 					</div>
 					<div className="mt-2 space-y-2">
 						<label className="flex cursor-pointer items-center gap-2 text-xs text-neutral-700">
-							<input type="checkbox" checked={dialogNotify} onChange={(event) => setDialogNotifyAndPersist(event.target.checked)} className="h-3.5 w-3.5 rounded accent-blue-600" />
+							<Checkbox  checked={dialogNotify} onChange={(event) => setDialogNotifyAndPersist(event.target.checked)} className="h-3.5 w-3.5 rounded accent-blue-600" />
 							{t("invite.notifyByEmail")}
 						</label>
 						<p className="text-[11px] text-neutral-500">{t("invite.notifyHint")}</p>
@@ -477,22 +478,22 @@ export function MessageInviteCard({ messageId, hasCalendarAttachment, className 
 					</div>
 					<label className="flex items-center gap-2 text-sm text-neutral-700">
 						<span>{t("invite.rsvp")}:</span>
-						<select value={proposalRsvp} onChange={(event) => setProposalRsvp(event.target.value as InviteResponse)} className="rounded-lg border border-neutral-200 bg-white px-2 py-1 text-sm text-neutral-900 focus:border-blue-500 focus:outline-none">
+						<Select value={proposalRsvp} onChange={(event) => setProposalRsvp(event.target.value as InviteResponse)} className="py-1 text-sm">
 							<option value="accepted">{t("invite.accept")}</option>
 							<option value="tentative">{t("invite.maybe")}</option>
 							<option value="declined">{t("invite.decline")}</option>
-						</select>
+						</Select>
 					</label>
 					<div className="grid grid-cols-2 gap-2">
 						<label className="space-y-1 text-xs text-neutral-700">
 							<span>{t("invite.starts")}</span>
-							<input type="date" value={proposalStartDate} onChange={(event) => setProposalStartDate(event.target.value)} className="w-full rounded-lg border border-neutral-200 bg-white px-2 py-1 text-sm text-neutral-900 focus:border-blue-500 focus:outline-none" />
-							<input type="time" value={proposalStartTime} onChange={(event) => setProposalStartTime(event.target.value)} className="w-full rounded-lg border border-neutral-200 bg-white px-2 py-1 text-sm text-neutral-900 focus:border-blue-500 focus:outline-none" />
+							<DateField value={proposalStartDate} onChange={(event) => setProposalStartDate(event.target.value)} className="h-8 text-sm" />
+							<TimeField value={proposalStartTime} onChange={(event) => setProposalStartTime(event.target.value)} className="h-8 text-sm" />
 						</label>
 						<label className="space-y-1 text-xs text-neutral-700">
 							<span>{t("invite.ends")}</span>
-							<input type="date" value={proposalEndDate} onChange={(event) => setProposalEndDate(event.target.value)} className="w-full rounded-lg border border-neutral-200 bg-white px-2 py-1 text-sm text-neutral-900 focus:border-blue-500 focus:outline-none" />
-							<input type="time" value={proposalEndTime} onChange={(event) => setProposalEndTime(event.target.value)} className="w-full rounded-lg border border-neutral-200 bg-white px-2 py-1 text-sm text-neutral-900 focus:border-blue-500 focus:outline-none" />
+							<DateField value={proposalEndDate} onChange={(event) => setProposalEndDate(event.target.value)} className="h-8 text-sm" />
+							<TimeField value={proposalEndTime} onChange={(event) => setProposalEndTime(event.target.value)} className="h-8 text-sm" />
 						</label>
 					</div>
 					{proposalError && <p role="alert" className="text-xs text-red-600">{proposalError}</p>}

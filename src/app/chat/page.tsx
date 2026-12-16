@@ -1,9 +1,10 @@
 "use client";
 
-import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import { Plus, Trash2 } from "@/components/icons";
-import { WorkspaceAppControls } from "@/components/workspace/workspace-app-controls";
+import { Select } from "@/design-system";
+import { AppHeader, HeaderPaletteSearch } from "@/components/app-header";
+import { useLanguage } from "@/components/language-provider";
 import { WORKSPACE_APP_ICONS } from "@/lib/apps/workspace-icons";
 import { authFetch } from "@/lib/auth/client";
 
@@ -12,6 +13,7 @@ type ChatUser = { id: string; name: string; email: string };
 type ChatMsg = { id: string; roomId: string; authorName: string; body: string; attachmentUrl: string | null; canDelete: boolean; createdAt: number };
 
 export default function WorkspaceChatPage() {
+	const { t } = useLanguage();
 	const [rooms, setRooms] = useState<ChatRoom[]>([]);
 	const [users, setUsers] = useState<ChatUser[]>([]);
 	const [activeRoom, setActiveRoom] = useState<ChatRoom | null>(null);
@@ -111,28 +113,28 @@ export default function WorkspaceChatPage() {
 	const dms = rooms.filter((r) => r.kind === "dm");
 
 	return (
-		<div className="flex h-dvh flex-col bg-[#f8f9fa] text-neutral-900">
-			<header className="flex h-14 shrink-0 items-center justify-between border-b border-line bg-surface px-4 lg:pr-14">
-				<div className="flex items-center gap-2.5">
+		<div className="flex h-dvh flex-col bg-canvas text-fg">
+			<AppHeader
+				className="lg:pr-14"
+				leading={(
 					<button
 						type="button"
 						onClick={() => setMobileMenuOpen((v) => !v)}
 						aria-label="Toggle channels list"
 						aria-expanded={mobileMenuOpen}
-						className="whitespace-nowrap rounded-full border border-neutral-200 px-3 py-1 text-xs font-medium text-neutral-700 hover:bg-neutral-100 md:hidden"
+						className="whitespace-nowrap rounded-full border border-line px-3 py-1 text-xs font-medium text-fg-body hover:bg-surface-muted md:hidden"
 					>
 						{mobileMenuOpen ? "Close" : "Spaces"}
 					</button>
-					<Link href="/launch" className="flex items-center gap-2.5">
-						<img src={WORKSPACE_APP_ICONS.chat} alt="" className="h-8 w-8" />
-						<span className="text-lg font-medium tracking-tight">OpenChat</span>
-					</Link>
-				</div>
-				<WorkspaceAppControls />
-			</header>
+				)}
+				icon={WORKSPACE_APP_ICONS.chat}
+				title={t("apps.chat")}
+				href="/launch"
+				search={<HeaderPaletteSearch />}
+			/>
 
 			<div className="relative flex min-h-0 flex-1 lg:pr-11">
-				<aside className={`${mobileMenuOpen ? "fixed inset-x-0 top-14 bottom-0 z-30 flex" : "hidden"} flex-col border-r border-neutral-200 bg-white p-3 md:static md:flex md:w-64 md:shrink-0`}>
+				<aside className={`${mobileMenuOpen ? "fixed inset-x-0 top-16 bottom-0 z-30 flex" : "hidden"} flex-col border-r border-neutral-200 bg-white p-3 md:static md:flex md:w-64 md:shrink-0`}>
 					<button
 						type="button"
 						onClick={() => setShowNewRoom((v) => !v)}
@@ -143,26 +145,26 @@ export default function WorkspaceChatPage() {
 
 					{showNewRoom && (
 						<form onSubmit={(e) => void createRoom(e)} className="mb-4 space-y-2 rounded-xl border border-neutral-200 bg-neutral-50 p-2.5">
-							<select
+							<Select
 								value={newRoomKind}
 								onChange={(e) => {
 									setNewRoomKind(e.target.value as "space" | "dm");
 									setRoomError(null);
 								}}
-								className="w-full rounded border border-neutral-200 bg-white px-2 py-1 text-xs"
+								containerClassName="w-full" className="py-1 text-xs"
 							>
 								<option value="space">Space (Channel)</option>
 								<option value="dm">Direct Message</option>
-							</select>
+							</Select>
 							{newRoomKind === "dm" ? (
 								users.length === 0 ? (
 									<p className="text-[11px] text-neutral-500">No other workspace users yet. Add a user in Admin first.</p>
 								) : (
-									<select
+									<Select
 										required
 										value={recipientUserId}
 										onChange={(e) => setRecipientUserId(e.target.value)}
-										className="w-full rounded border border-neutral-200 bg-white px-2 py-1 text-xs"
+										containerClassName="w-full" className="py-1 text-xs"
 									>
 										<option value="">Select recipient…</option>
 										{users.map((u) => (
@@ -170,7 +172,7 @@ export default function WorkspaceChatPage() {
 												{u.name} ({u.email})
 											</option>
 										))}
-									</select>
+									</Select>
 								)
 							) : (
 								<input

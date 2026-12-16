@@ -24,6 +24,13 @@ urlencoding = "2"
 auto-launch = "0.5"
 tray-icon = "0.19"
 
+# Not target-gated: build.rs runs on the build host, and a
+# cfg(windows)-gated build-dependency would be unavailable when
+# cross-compiling to Windows from Linux. build.rs itself no-ops
+# unless the *target* OS is Windows.
+[build-dependencies]
+winresource = "0.1"
+
 [profile.release]
 opt-level = "z"
 lto = true

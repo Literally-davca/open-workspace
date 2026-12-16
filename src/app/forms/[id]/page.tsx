@@ -5,6 +5,7 @@ import { useParams } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
 import { ArrowDown, ArrowUp, Check, Copy, Download, Plus, Trash2 } from "@/components/icons";
 import { useLanguage } from "@/components/language-provider";
+import { Select, Checkbox } from "@/design-system";
 import { WorkspaceAppControls } from "@/components/workspace/workspace-app-controls";
 import { WORKSPACE_APP_ICONS } from "@/lib/apps/workspace-icons";
 import { authFetch } from "@/lib/auth/client";
@@ -294,15 +295,15 @@ export default function FormBuilderPage() {
 										placeholder={t("forms.questionPlaceholder")}
 										className="min-w-0 flex-1 rounded-lg border border-line bg-surface-subtle px-3 py-2 text-sm font-medium text-fg outline-none focus:border-violet-500"
 									/>
-									<select
+									<Select
 										value={field.type}
 										onChange={(e) => updateField(idx, { type: e.target.value as FormFieldType })}
-										className="rounded-lg border border-line bg-surface px-3 py-2 text-xs font-medium text-fg"
+										className="h-9 px-1 text-xs font-medium"
 									>
 										{FIELD_TYPES.map((ft) => (
 											<option key={ft.value} value={ft.value}>{t(ft.labelKey)}</option>
 										))}
-									</select>
+									</Select>
 								</div>
 
 								{(field.type === "multiple_choice" || field.type === "checkboxes" || field.type === "dropdown") && (
@@ -362,8 +363,7 @@ export default function FormBuilderPage() {
 
 								<div className="mt-4 flex items-center justify-between border-t border-line pt-3 text-xs text-fg-muted">
 									<label className="flex cursor-pointer items-center gap-2">
-										<input
-											type="checkbox"
+										<Checkbox
 											checked={field.required}
 											onChange={(e) => updateField(idx, { required: e.target.checked })}
 										/>
@@ -404,8 +404,7 @@ export default function FormBuilderPage() {
 							</div>
 							<div className="flex items-center gap-3">
 								<label className="flex cursor-pointer items-center gap-2 text-xs font-medium text-fg">
-									<input
-										type="checkbox"
+									<Checkbox
 										checked={form.acceptingResponses}
 										onChange={(e) => {
 											const updated = { ...form, acceptingResponses: e.target.checked };

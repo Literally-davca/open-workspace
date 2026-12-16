@@ -1,11 +1,11 @@
 "use client";
 
+import { DateTimeField } from "@mailflare/plugin-sdk/host/design-system";
 import { useState } from "react";
 import { getSnoozePresets, snoozeMessage } from "../messages/message-list-row-actions-utils";
 import { useLanguage } from "@mailflare/plugin-sdk/host/components/language-provider";
 import { Button } from "@mailflare/plugin-sdk/host/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@mailflare/plugin-sdk/host/components/ui/dialog";
-import { Input } from "@mailflare/plugin-sdk/host/components/ui/input";
 import type { MessageSnoozeDialogProps } from "@mailflare/plugin-sdk/host/components/message-actions/types";
 import { getUserTimeZone } from "@mailflare/plugin-sdk/host/lib/time/utils";
 
@@ -46,7 +46,7 @@ export function MessageSnoozeDialog({ messageId, open, onOpenChange }: MessageSn
 					</div>
 					<div className="space-y-2">
 						<label htmlFor={`header-snooze-until-${messageId}`} className="text-sm font-medium text-neutral-700">{t("snooze.selectDateTime", { timeZone: getUserTimeZone() })}</label>
-						<Input id={`header-snooze-until-${messageId}`} type="datetime-local" value={snoozedUntil} onChange={(event) => setSnoozedUntil(event.target.value)} />
+						<DateTimeField id={`header-snooze-until-${messageId}`} value={snoozedUntil} onChange={(event) => setSnoozedUntil(event.target.value)} />
 					</div>
 					{error && <p role="alert" className="text-sm text-red-600">{error}</p>}
 					<Button type="button" onClick={() => void handleSnooze()} disabled={snoozing}>

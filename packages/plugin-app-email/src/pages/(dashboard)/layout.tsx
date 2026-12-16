@@ -10,6 +10,7 @@ import { MailSearchInput } from "../../system/components/mail-search/mail-search
 import { MailSearchProvider } from "@mailflare/plugin-sdk/host/components/mail-search/mail-search-context";
 import { MailboxProvider } from "@mailflare/plugin-sdk/host/components/mailbox-provider";
 import { MailboxSelector } from "@mailflare/plugin-sdk/host/components/mailbox-selector";
+import { AppHeader } from "@mailflare/plugin-sdk/host/components/app-header";
 import { AgentPanel } from "@mailflare/plugin-sdk/host/components/agent/agent-panel";
 import { AssistantButton } from "@mailflare/plugin-sdk/host/components/agent/use-assistant-panel";
 import { AssistantOpenContext } from "@mailflare/plugin-sdk/host/components/agent/assistant-open-state";
@@ -69,23 +70,20 @@ export default function DashboardLayout({
                     <SidebarResizeBoundary />
                   </SidebarAside>
                   <div className="flex min-h-0 min-w-0 flex-col">
-                    <header className="flex h-16 w-full shrink-0 items-center gap-3 pr-4 text-sm">
-                      <MobileMenuButton className="ml-2" />
-                      <MailSearchInput mobileEnd />
-                      {/* <Link
-                        href="/settings/account"
-                        className="flex h-10 w-10 items-center justify-center rounded-full text-neutral-600 hover:bg-neutral-200"
-                        title="Account Settings"
-                      >
-                        <HelpCircle className="h-5 w-5" />
-                      </Link> */}
-                      <LicenseIndicator />
-                      <div className="flex shrink-0 items-center gap-1">
-                        <Suspense fallback={null}><SettingsModal /></Suspense>
-                        {assistantEnabled && <AssistantButton open={assistantOpen} onToggle={() => { setAssistantOpen((current) => !current); setAssistantFullSize(false); }} />}
-                        <MailboxSelector />
-                      </div>
-                    </header>
+                    <AppHeader
+                      padded={false}
+                      className="pr-4"
+                      leading={<MobileMenuButton className="ml-2" />}
+                      search={<MailSearchInput mobileEnd />}
+                      actions={<LicenseIndicator />}
+                      controls={(
+                        <div className="flex shrink-0 items-center gap-1">
+                          <Suspense fallback={null}><SettingsModal /></Suspense>
+                          {assistantEnabled && <AssistantButton open={assistantOpen} onToggle={() => { setAssistantOpen((current) => !current); setAssistantFullSize(false); }} />}
+                          <MailboxSelector />
+                        </div>
+                      )}
+                    />
                     <DnsSkippedBanner />
                     <div className="flex min-h-0 min-w-0 flex-1 overflow-hidden">
                       <AssistantOpenContext.Provider value={assistantVisible}>

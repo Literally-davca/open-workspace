@@ -1,5 +1,6 @@
 "use client";
 
+import { Checkbox } from "@/design-system";
 import { useRef, useState } from "react";
 import { useMutation } from "@tanstack/react-query";
 import { AlertTriangle, DatabaseBackup, Download, Upload } from "@/components/icons";
@@ -116,7 +117,7 @@ export function FullBackupCard() {
 							{t("backup.full.restoreWarning")}
 						</p>
 						<label className="flex items-center gap-2 text-neutral-700 dark:text-neutral-200">
-							<input type="checkbox" checked={confirmed} onChange={(event) => setConfirmed(event.target.checked)} />
+							<Checkbox  checked={confirmed} onChange={(event) => setConfirmed(event.target.checked)} />
 							{t("backup.full.confirm")}
 						</label>
 						<Button variant="destructive" disabled={!confirmed || restore.isPending} onClick={() => restore.mutate()}>

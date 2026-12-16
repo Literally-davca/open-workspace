@@ -330,6 +330,13 @@
       "when": 1796004401183,
       "tag": "0046_ep_workspace_tables",
       "breakpoints": true
+    },
+    {
+      "idx": 47,
+      "version": "7",
+      "when": 1796004402183,
+      "tag": "0047_agent_conversations_mailbox_optional",
+      "breakpoints": true
     }
   ]
 }

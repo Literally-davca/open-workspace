@@ -1,5 +1,6 @@
 "use client";
 
+import { DateTimeField } from "@mailflare/plugin-sdk/host/design-system";
 import { memo, useState } from "react";
 import type { ReactNode } from "react";
 import { Archive, ArchiveRestore, Clock, Inbox, Mail, MailOpen, MoreVertical, ShieldCheck, Tag, Trash2, Undo2 } from "@mailflare/plugin-sdk/host/components/icons";
@@ -8,7 +9,6 @@ import { useLanguage } from "@mailflare/plugin-sdk/host/components/language-prov
 import { Button } from "@mailflare/plugin-sdk/host/components/ui/button";
 import { confirmDestructive } from "@mailflare/plugin-sdk/host/components/ui/confirm-dialog";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@mailflare/plugin-sdk/host/components/ui/dialog";
-import { Input } from "@mailflare/plugin-sdk/host/components/ui/input";
 import { Tooltip } from "@mailflare/plugin-sdk/host/components/ui/tooltip";
 import type { MessageListRowActionsProps } from "@mailflare/plugin-sdk/host/components/messages/types";
 import { MessageUnsubscribeButton } from "./unsubscribe-button";
@@ -273,7 +273,7 @@ function MessageListRowActionsComponent({ message, folder = "inbox", folderId, o
 						</div>
 						<div className="space-y-2">
 							<label htmlFor={`snooze-until-${message.id}`} className="text-sm font-medium text-neutral-700">{t("snooze.selectDateTime", { timeZone: getUserTimeZone() })}</label>
-							<Input id={`snooze-until-${message.id}`} type="datetime-local" value={snoozedUntil} onChange={(event) => setSnoozedUntil(event.target.value)} />
+							<DateTimeField id={`snooze-until-${message.id}`} value={snoozedUntil} onChange={(event) => setSnoozedUntil(event.target.value)} />
 						</div>
 						{error && <p role="alert" className="text-sm text-red-600">{error}</p>}
 						<Button type="button" onClick={() => void handleSnooze()} disabled={snoozing}>

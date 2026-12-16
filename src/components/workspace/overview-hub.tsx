@@ -3,9 +3,9 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { ArrowRight, List, Plus, Search, Star } from "@/components/icons";
+import { ArrowRight, List, Plus, Star } from "@/components/icons";
 import { useLanguage } from "@/components/language-provider";
-import { WorkspaceAppControls } from "@/components/workspace/workspace-app-controls";
+import { AppHeader, HeaderPaletteSearch } from "@/components/app-header";
 import { WORKSPACE_APP_ICONS } from "@/lib/apps/workspace-icons";
 import { authFetch } from "@/lib/auth/client";
 import type { TranslationKey } from "@/lib/i18n/types";
@@ -372,21 +372,14 @@ export function OverviewHub() {
 
 	return (
 		<div className="min-h-dvh bg-canvas text-fg">
-			<header className="sticky top-0 z-20 flex h-16 items-center justify-between gap-4 border-b border-line bg-surface px-4 sm:px-6 lg:pr-14">
-				<Link href="/launch" className="flex shrink-0 items-center gap-2.5">
-					<img src={WORKSPACE_APP_ICONS.overview} alt="" className="h-9 w-9" />
-					<span className="text-xl font-medium tracking-tight">{t("overview.title")}</span>
-				</Link>
-				<button
-					type="button"
-					onClick={() => window.dispatchEvent(new KeyboardEvent("keydown", { key: "k", ctrlKey: true, bubbles: true }))}
-					className="hidden h-11 w-full max-w-xl items-center gap-3 rounded-full bg-surface-muted px-4 text-sm text-fg-muted transition-colors hover:bg-surface-strong md:flex"
-				>
-					<Search size={18} />
-					<span>{t("overview.searchPlaceholder")}</span>
-					<kbd className="ml-auto rounded bg-surface px-2 py-0.5 text-xs font-medium text-fg-muted shadow-xs">Ctrl K</kbd>
-				</button>
-				<div className="flex items-center gap-2">
+			<AppHeader
+				sticky
+				className="lg:pr-14"
+				icon={WORKSPACE_APP_ICONS.overview}
+				title={t("overview.title")}
+				href="/launch"
+				search={<HeaderPaletteSearch placeholder={t("overview.searchPlaceholder")} />}
+				actions={<>
 					{newMenuItems.length > 0 && (
 						<div className="relative">
 							<button
@@ -435,14 +428,13 @@ export function OverviewHub() {
 					{moduleOn("app-drive") && (
 						<Link
 							href="/drive"
-							className="rounded-full border border-line px-3.5 py-1.5 text-xs font-medium text-fg-body transition-colors hover:bg-surface-muted"
+							className="hidden whitespace-nowrap rounded-full border border-line px-3.5 py-1.5 text-xs font-medium text-fg-body transition-colors hover:bg-surface-muted sm:inline-flex"
 						>
 							{t("account.drive")}
 						</Link>
 					)}
-					<WorkspaceAppControls />
-				</div>
-			</header>
+				</>}
+			/>
 
 			{actionError && (
 				<div role="alert" className="mx-auto mt-4 flex max-w-6xl items-center justify-between gap-4 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800 dark:border-red-900/60 dark:bg-red-950/40 dark:text-red-200 sm:mx-6 lg:mx-auto">

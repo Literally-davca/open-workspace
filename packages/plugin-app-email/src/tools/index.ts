@@ -36,6 +36,7 @@ const mailTools: ToolEntry[] = EMAIL_TOOL_NAMES.map((name) => ({
 	description: emailToolDescriptions[name],
 	inputSchema: emailToolSchemas[name],
 	assistant: true,
+	mailbox: true,
 	...(name === "edit_draft" || name === "review_draft_send" ? {} : { mcp: { scope: scopeByTool[name], mailbox: true, untrusted: true, quiet: false } }),
 	run: (context: ToolRunContext, input: unknown) => runEmailTool(context, name, input),
 }));
@@ -113,18 +114,20 @@ const templates = entriesFromToolSet((context) => templateTools({ env: context.e
 	get_template: { mcp: { scope: "mcp:read", readOnly: true, description: "Read a saved email template by title, as text. Fill placeholders such as {{name}} or [Name] with each recipient's own details. Only templates saved under this key's mailboxes are returned." } },
 });
 
-/** Assistant only: what the chat shows and proposes. */
+/** Assistant only: what the chat shows and proposes. All of it works on the selected mailbox. */
 const assistantOnly: ToolEntry[] = [
-	...entriesFromToolSet(readTools),
-	...entriesFromToolSet(changeTools),
+	...entriesFromToolSet(readTools, { mailbox: true }),
+	...entriesFromToolSet(changeTools, { mailbox: true }),
 	{
 		name: "get_current_email",
+		mailbox: true,
 		description: currentEmailTool({} as never, null).description,
 		inputSchema: currentEmailTool({} as never, null).inputSchema,
 		run: (context: ToolRunContext & { openEmailId?: string | null }, input: unknown) => (currentEmailTool(context, context.openEmailId ?? null).execute as (input: unknown) => Promise<unknown>)(input),
 	},
 	{
 		name: "propose_emails",
+		mailbox: true,
 		description: emailBatchTool({} as never).description,
 		inputSchema: emailBatchTool({} as never).inputSchema,
 		run: (context: ToolRunContext, input: unknown) => (emailBatchTool(context).execute as (input: unknown) => Promise<unknown>)(input),

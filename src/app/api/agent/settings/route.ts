@@ -16,7 +16,13 @@ export async function GET(request: Request) {
 	const user = await getCurrentUser(env, request);
 	if (!user) return Response.json({ error: "Unauthorized" }, { status: 401 });
 	const mailboxId = new URL(request.url).searchParams.get("mailboxId");
-	if (!mailboxId) return Response.json({ error: "Mailbox required" }, { status: 400 });
+	if (!mailboxId) {
+		// Workspace chat (Mail app off, or no mailbox selected): no mailbox settings exist, but the panel
+		// still needs the provider state to explain itself. The gate is the AI provider configuration.
+		const agentProvider = await getAgentProviderPublicConfig(env);
+		const provider = agentProvider.configured ? { kind: agentProvider.provider === "cloudflare" ? "Cloudflare Workers AI" : agentProvider.preset === "custom" ? "OpenAI-compatible API" : agentProvider.preset, model: agentProvider.model } : null;
+		return Response.json({ settings: { mailboxId: "", enabled: true, modelId: agentProvider.models[0] ?? null, autoDraftEnabled: false, reviewerUserId: null, instructions: "", dailyLimit: 25 }, models: agentProvider.models, canManage: false, canConfigureProvider: isPrimaryAdmin(user), providerConfigured: agentProvider.configured, provider, autoReplyEnabled: false, reviewers: [] });
+	}
 	const db = getDb(env);
 	const access = await getMailboxAccessLevel(db, user, mailboxId);
 	if (!access?.canRead) return Response.json({ error: "Mailbox not found" }, { status: 404 });

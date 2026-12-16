@@ -10,7 +10,7 @@ blocklist, recent results with quarantine release, and a Drive rescan button.
 | --- | --- | --- |
 | Off | Nothing | — |
 | **Mild** (default) | In-process heuristics: executable/macro/container types, double extensions, hidden characters in names, magic bytes vs. claimed extension, Office macros (`vbaProject.bin`) and embedded objects, ZIP directory listing, HTML disguised as a document, EICAR test signature, local SHA-256 blocklist | Negligible, no external service |
-| Medium | Mild + **ClamAV** signature scanning of every attachment and Drive upload | ClamAV sidecar, ~1 GB RAM while running |
+| Medium | Mild + **ClamAV** signature scanning of every attachment and Drive upload | ClamAV sidecar, ~1.2–1.5 GiB RAM resident (3 GiB container limit, see below) |
 | Thorough | Medium + recursive archive unpacking (ZIP/TAR/GZIP, depth ≤ 3, ≤ 200 entries, ≤ 100 MB unpacked, compression-ratio guard against zip bombs), MalwareBazaar hash lookup, outbound mail attachments | Highest; archive unpacking is CPU-bound |
 
 Files over 100 MB are recorded as skipped. Suspicious heuristic findings are only
@@ -43,6 +43,26 @@ The app reaches it via `CLAMAV_HOST` / `CLAMAV_PORT` (defaults in Compose point 
 and update via freshclam inside the container. When clamd is unreachable, medium and
 thorough scans **degrade to heuristics and say so** — the admin page shows ClamAV as
 unavailable and each affected result is marked degraded. Nothing fails silently.
+
+**RAM requirement.** clamd holds the entire signature set in memory
+(~1.2–1.5 GiB resident) and briefly needs about twice that when it reloads
+updated signatures. Upstream recommends **3 GiB minimum / 4 GiB preferred**
+for the container, so Compose sets `mem_limit: 3g` (override with
+`CLAMAV_MEM_LIMIT`, e.g. `4g`) and `ConcurrentDatabaseReload no`, which halves
+the reload peak at the cost of pausing scans for the seconds a reload takes.
+Do not lower the limit towards the resident size: the container then starts
+fine but gets OOM-killed (exit 137, looks like a plain "exited" container in
+Coolify) at the first daily signature reload. If the host cannot spare ~3 GiB,
+leave the profile off and stay on the mild level.
+
+**First start is slow.** On first start freshclam downloads the full signature
+set (~300 MB) into the volume and clamd then loads it; on a slow link or disk
+that takes several minutes before the container turns healthy (the Compose
+healthcheck allows 10 minutes for this). Subsequent starts reuse the volume
+and only fetch incremental updates. If the container keeps exiting, check
+`docker logs` / `docker inspect` for `OOMKilled` before anything else, and
+note that repeated freshclam downloads from the same IP can be rate-limited
+(HTTP 429) by the ClamAV mirror — the persisted volume avoids re-downloading.
 
 On Cloudflare Workers there is no raw TCP, so ClamAV is unavailable there and scanning
 runs at heuristic level regardless of the setting.

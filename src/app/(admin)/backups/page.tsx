@@ -17,6 +17,7 @@ import {
   Trash2,
   Upload,
 } from "@/components/icons";
+import { HelpLink } from "@/components/help/help-link";
 import { useLanguage } from "@/components/language-provider";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -118,7 +119,8 @@ export default function BackupsPage() {
             {t("backups.title")}
           </h1>
           <p className="mt-1 text-sm text-neutral-500">
-            {t("backups.description")}
+            {t("backups.description")}{" "}
+            <HelpLink slug="backups-and-restore" />
           </p>
         </div>
         <div className="flex items-center gap-2">
@@ -186,7 +188,8 @@ export default function BackupsPage() {
 
       {error && (
         <p className="rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
-          {error instanceof Error ? error.message : t("backups.operationFailed")}
+          {error instanceof Error ? error.message : t("backups.operationFailed")}{" "}
+          <HelpLink slug="backups-and-restore" />
         </p>
       )}
 

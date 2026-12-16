@@ -5,10 +5,10 @@ import { Archive, Trash2, X } from "@/components/icons";
 import {
 	Alert, Badge, Button, Card, CardContent, CardDescription, CardHeader, CardTitle, Checkbox, colorTokens,
 	confirmDestructive, Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle,
-	DialogTrigger, DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger, durationSteps,
+	DateField, DateTimeField, DialogTrigger, DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger, durationSteps,
 	EmptyState, Field, IconButton, InfoRow, Input, Label, List, ListRow, PageHeader, Panel, PanelSection,
 	ProgressBar, radiusSteps, ResizeHandle, Section, SectionGroup, SectionHeading, Select, shadowSteps, Skeleton, SkeletonRows,
-	spacingSteps, Spinner, Switch, Textarea, textSteps, Tooltip, weightSteps, zLayer, easeEmphasized,
+	spacingSteps, Spinner, Switch, Textarea, TimeField, textSteps, Tooltip, weightSteps, zLayer, easeEmphasized,
 	DropdownMenuCheckboxItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuSub,
 	DropdownMenuSubContent, DropdownMenuSubTrigger, Toolbar, ToolbarButton, ToolbarDivider, ToolbarOverflow,
 } from "@/design-system";
@@ -102,7 +102,12 @@ export function Gallery() {
 						<Select aria-label="Select" defaultValue="a" className="h-10 text-sm"><option value="a">Option A</option><option value="b">Option B</option><option value="c" disabled>Disabled</option></Select>
 						<Select aria-label="Disabled select" disabled placeholder="Disabled" className="h-10 text-sm"><option value="a">Option A</option></Select>
 					</Demo>
-					<Demo title="Checkbox and Switch">
+					<Demo title="DateField, TimeField, DateTimeField">
+					<DateField aria-label="Date" containerClassName="w-44" />
+					<TimeField aria-label="Time" containerClassName="w-32" />
+					<DateTimeField aria-label="Date and time" containerClassName="w-72" />
+				</Demo>
+				<Demo title="Checkbox and Switch">
 						<Checkbox aria-label="Checkbox" checked={checked} onChange={(event) => setChecked(event.target.checked)} />
 						<Checkbox aria-label="Disabled checkbox" disabled />
 						<Switch aria-label="Switch" checked={checked} onCheckedChange={setChecked} />

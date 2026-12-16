@@ -13,6 +13,17 @@ Lightweight pure-Rust desktop sync client and native OS notification center for 
 - **Autostart at login.**
 - **Self-update without an installer:** when a new version is available, "Aktualizovat a restartovat" downloads the raw `OpenWorkspaceDesktop-x86_64.exe` asset from the `desktop-latest` GitHub Release, verifies its size and SHA-256 (from `desktop-latest.json` / `SHA256SUMS.txt`), renames the running exe to `.old`, moves the new binary into place, and restarts. Configuration and accounts (in AppData) are preserved; the `.old` file is cleaned up on the next start. If anything fails before the swap, the installed version is left untouched.
 
+## Icon & Windows installer
+The app icon (blue gradient, four white tiles, same motif as the web
+`overview` app icon) lives in `assets/` (`icon.png` 512, `icon.ico`
+16–256, `icon-64.rgba` embedded for tray/window); regenerate it with
+`python3 assets/generate_icon.py`. On Windows, `build.rs` embeds the
+icon and version info into the exe via `winresource`. The Inno Setup
+installer (`installer/windows.iss`) installs per-user by default to
+`%LOCALAPPDATA%\Programs\OpenWorkspace Desktop` without a UAC prompt,
+so the in-app self-update can replace the exe in place; an existing
+installation directory/mode is reused on upgrade.
+
 ## Build locally
 ```bash
 cd desktop

@@ -15,6 +15,7 @@
 	"components/agent/assistant-open-state",
 	"components/agent/chat-files-utils",
 	"components/agent/use-assistant-panel",
+	"components/app-header",
 	"components/app-toaster",
 	"components/auth/auth-guard",
 	"components/branding-provider",

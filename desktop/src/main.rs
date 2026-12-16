@@ -10,7 +10,8 @@ mod tray;
 mod updater;
 
 use config::{
-    default_drive_letter, default_sync_dir, delete_token, load_config, save_config, store_token,
+    default_drive_letter, default_sync_dir, delete_token, load_config, read_token, save_config,
+    store_token,
     AccountConfig, DesktopConfig, NotificationPrefs, SyncMode, UpdateCheckInterval,
 };
 use eframe::egui::{self, Color32, Margin, RichText, Rounding, Stroke, Vec2};
@@ -25,9 +26,19 @@ use updater::{UpdateCheckResult, UpdateProgress};
 #[derive(PartialEq, Eq, Clone, Copy)]
 enum Tab {
     Home,
+    Accounts,
     Activity,
     Notifications,
     Settings,
+}
+
+/// First-run wizard steps (no account connected yet).
+#[derive(PartialEq, Eq, Clone, Copy)]
+enum WizardStep {
+    Server,
+    Login,
+    DriveChoice,
+    Done,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -68,6 +79,17 @@ struct OpenWorkspaceDesktopApp {
     confirm_remove_id: Option<String>,
     tray: Option<TrayController>,
     allow_exit: bool,
+    wizard_step: WizardStep,
+    wizard_letter: String,
+    wizard_mode: SyncMode,
+    /// Cached drive-letter mounted state, probed off the UI thread.
+    /// `Path::exists` on a network drive can block for seconds and was
+    /// called every frame — the main cause of scroll jank.
+    mounted_cache: Arc<Mutex<HashMap<char, bool>>>,
+    last_tray_tooltip: String,
+    /// Token presence per account id, refreshed on demand (keyring reads
+    /// are not free and must not run per frame).
+    token_present: HashMap<String, bool>,
 }
 
 impl OpenWorkspaceDesktopApp {
@@ -156,7 +178,14 @@ impl OpenWorkspaceDesktopApp {
             confirm_remove_id: None,
             tray,
             allow_exit: false,
+            wizard_step: WizardStep::Server,
+            wizard_letter: default_drive_letter(),
+            wizard_mode: SyncMode::WebDavStream,
+            mounted_cache: Arc::new(Mutex::new(HashMap::new())),
+            last_tray_tooltip: String::new(),
+            token_present: HashMap::new(),
         };
+        app.spawn_mounted_probe(cc.egui_ctx.clone());
         // Re-assert the autostart registration: the exe may have moved
         // (self-update, reinstall) since the toggle was last touched.
         app.apply_autostart();
@@ -235,6 +264,61 @@ impl OpenWorkspaceDesktopApp {
             .or_else(|| self.cfg.accounts.first().cloned())
     }
 
+    fn is_mounted(&self, letter: char) -> bool {
+        self.mounted_cache
+            .lock()
+            .ok()
+            .and_then(|m| m.get(&letter).copied())
+            .unwrap_or(false)
+    }
+
+    /// Background probe of mapped drive letters; the UI only reads the
+    /// cache, so scrolling never waits on the network redirector.
+    fn spawn_mounted_probe(&self, ctx: egui::Context) {
+        let cache = Arc::clone(&self.mounted_cache);
+        let letters: Vec<char> = self
+            .cfg
+            .accounts
+            .iter()
+            .filter(|a| a.sync_mode == SyncMode::WebDavStream)
+            .map(|a| a.drive_letter_char())
+            .collect();
+        self.rt.spawn(async move {
+            loop {
+                let letters = letters.clone();
+                let probed = tokio::task::spawn_blocking(move || {
+                    letters
+                        .into_iter()
+                        .map(|l| (l, std::path::Path::new(&format!("{l}:\\")).exists()))
+                        .collect::<Vec<_>>()
+                })
+                .await
+                .unwrap_or_default();
+                let mut changed = false;
+                if let Ok(mut map) = cache.lock() {
+                    for (letter, mounted) in probed {
+                        if map.insert(letter, mounted) != Some(mounted) {
+                            changed = true;
+                        }
+                    }
+                }
+                if changed {
+                    ctx.request_repaint();
+                }
+                tokio::time::sleep(std::time::Duration::from_secs(5)).await;
+            }
+        });
+    }
+
+    fn refresh_token_presence(&mut self) {
+        self.token_present = self
+            .cfg
+            .accounts
+            .iter()
+            .map(|a| (a.id.clone(), read_token(&a.id).is_some()))
+            .collect();
+    }
+
     fn open_primary_drive_folder(&self, ctx: &egui::Context) {
         let Some(acc) = self.primary_account() else {
             self.set_banner(
@@ -247,7 +331,7 @@ impl OpenWorkspaceDesktopApp {
         match acc.sync_mode {
             SyncMode::WebDavStream => {
                 let letter = acc.drive_letter_char();
-                if std::path::Path::new(&format!("{letter}:\\")).exists() {
+                if self.is_mounted(letter) {
                     Self::open_external(&self.banner, &format!("{letter}:\\"), "otevřít disk v Průzkumníku");
                 } else {
                     // Mount in the background: `net use` can block for tens
@@ -696,6 +780,7 @@ fn spawn_listener(
 /// `announce` controls whether success/failure also becomes a banner
 /// (silent for the automatic mount at startup, loud for manual actions —
 /// but a startup failure is still recorded in the account status).
+#[allow(clippy::too_many_arguments)]
 fn spawn_mount(
     rt: &tokio::runtime::Handle,
     http: Client,
@@ -812,15 +897,26 @@ impl eframe::App for OpenWorkspaceDesktopApp {
         // Absorb a newly connected account from the browser login.
         let pending = self.pending_account.lock().ok().and_then(|mut p| p.take());
         if let Some(acc) = pending {
-            let acc_for_mount = acc.clone();
+            let first_account = self.cfg.accounts.is_empty();
             self.cfg.accounts.retain(|a| a.id != acc.id);
             self.cfg.accounts.push(acc);
             self.save_cfg();
-            self.tab = Tab::Home;
-            if acc_for_mount.sync_mode == SyncMode::WebDavStream {
-                self.mount_account(acc_for_mount, ctx, false);
+            self.refresh_token_presence();
+            if first_account {
+                // First run: let the user choose drive letter / offline
+                // folder before mounting anything.
+                self.wizard_step = WizardStep::DriveChoice;
+                self.tab = Tab::Home;
             } else {
-                self.trigger_sync_all(ctx);
+                self.tab = Tab::Accounts;
+                let acc = self.cfg.accounts.last().cloned();
+                if let Some(acc) = acc {
+                    if acc.sync_mode == SyncMode::WebDavStream {
+                        self.mount_account(acc, ctx, false);
+                    } else {
+                        self.trigger_sync_all(ctx);
+                    }
+                }
             }
         }
 
@@ -831,10 +927,14 @@ impl eframe::App for OpenWorkspaceDesktopApp {
         let unread = notification_count.saturating_sub(self.notifications_seen);
         let primary_account = self.primary_account();
         let (state_color, state_label) = self.overall_state();
-        if let Some(tray) = &self.tray {
-            tray.set_tooltip(&format!(
-                "Open Workspace — {state_label}\nKliknutím otevřete aplikaci, pravým tlačítkem zobrazíte nabídku."
-            ));
+        let tooltip = format!(
+            "Open Workspace — {state_label}\nKliknutím otevřete aplikaci, pravým tlačítkem zobrazíte nabídku."
+        );
+        if tooltip != self.last_tray_tooltip {
+            if let Some(tray) = &self.tray {
+                tray.set_tooltip(&tooltip);
+            }
+            self.last_tray_tooltip = tooltip;
         }
 
         // ---- Top bar -----------------------------------------------------
@@ -851,17 +951,8 @@ impl eframe::App for OpenWorkspaceDesktopApp {
             )
             .show(ctx, |ui| {
                 ui.horizontal_wrapped(|ui| {
-                    for c in [
-                        theme::BLUE_SOLID,
-                        theme::GREEN_SOLID,
-                        theme::AMBER,
-                        theme::RED,
-                    ] {
-                        let (rect, _) =
-                            ui.allocate_exact_size(Vec2::splat(7.0), egui::Sense::hover());
-                        ui.painter().circle_filled(rect.center(), 3.5, c);
-                    }
-                    ui.add_space(6.0);
+                    theme::logo(ui, 36.0);
+                    ui.add_space(4.0);
                     ui.vertical(|ui| {
                         ui.label(
                             RichText::new("Open Workspace")
@@ -951,7 +1042,8 @@ impl eframe::App for OpenWorkspaceDesktopApp {
                             .map(|a| format!("{} ({})\nNastavení a účty", a.name, a.email))
                             .unwrap_or_else(|| "Nastavení a účty".to_string());
                         if ui.add(avatar).on_hover_text(hover).clicked() {
-                            self.tab = Tab::Settings;
+                            self.refresh_token_presence();
+                            self.tab = Tab::Accounts;
                         }
 
                         let settings_active = self.tab == Tab::Settings;
@@ -1049,6 +1141,7 @@ impl eframe::App for OpenWorkspaceDesktopApp {
                 ui.add_space(18.0);
                 for (tab_id, icon, label) in [
                     (Tab::Home, "🏠", "Přehled"),
+                    (Tab::Accounts, "👤", "Účty"),
                     (Tab::Activity, "🔄", "Aktivita synchronizace"),
                     (Tab::Notifications, "🔔", "Oznámení"),
                     (Tab::Settings, "⚙", "Nastavení"),
@@ -1077,6 +1170,9 @@ impl eframe::App for OpenWorkspaceDesktopApp {
                     .rounding(Rounding::same(20.0))
                     .min_size(Vec2::new(ui.available_width(), 40.0));
                     if ui.add(btn).clicked() {
+                        if tab_id == Tab::Accounts {
+                            self.refresh_token_presence();
+                        }
                         self.tab = tab_id;
                     }
                 }
@@ -1132,6 +1228,7 @@ impl eframe::App for OpenWorkspaceDesktopApp {
                     .auto_shrink([false, false])
                     .show(ui, |ui| match self.tab {
                         Tab::Home => self.render_home(ui, ctx),
+                        Tab::Accounts => self.render_accounts(ui, ctx),
                         Tab::Activity => self.render_activity(ui, ctx),
                         Tab::Notifications => self.render_notifications(ui),
                         Tab::Settings => self.render_settings(ui, ctx),
@@ -1318,41 +1415,9 @@ impl OpenWorkspaceDesktopApp {
     }
 
     fn render_home(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
-        if self.cfg.accounts.is_empty() {
-            theme::surface_card().show(ui, |ui| {
-                ui.vertical_centered(|ui| {
-                    ui.add_space(24.0);
-                    ui.horizontal(|ui| {
-                        ui.add_space((ui.available_width() - 64.0) / 2.0);
-                        for c in [theme::BLUE_SOLID, theme::GREEN_SOLID, theme::AMBER, theme::RED] {
-                            let (rect, _) =
-                                ui.allocate_exact_size(Vec2::splat(14.0), egui::Sense::hover());
-                            ui.painter().circle_filled(rect.center(), 7.0, c);
-                        }
-                    });
-                    ui.add_space(12.0);
-                    ui.label(
-                        RichText::new("Vítejte v Open Workspace")
-                            .size(24.0)
-                            .strong()
-                            .color(theme::TEXT_PRIMARY),
-                    );
-                    ui.add_space(6.0);
-                    ui.label(
-                        RichText::new(
-                            "Připojte svůj účet a Disk se vám objeví jako síťový disk ve Windows.\n\
-                             Zároveň budete dostávat oznámení o nových e-mailech, zprávách a událostech.",
-                        )
-                        .size(13.5)
-                        .color(theme::TEXT_MUTED),
-                    );
-                    ui.add_space(18.0);
-                    if theme::primary_button(ui, "Připojit účet").clicked() {
-                        self.tab = Tab::Settings;
-                    }
-                    ui.add_space(24.0);
-                });
-            });
+        // First-run wizard: server -> browser sign-in -> drive choice.
+        if self.cfg.accounts.is_empty() || self.wizard_step == WizardStep::DriveChoice {
+            self.render_wizard(ui, ctx);
             return;
         }
 
@@ -1411,7 +1476,7 @@ impl OpenWorkspaceDesktopApp {
                     match acc.sync_mode {
                         SyncMode::WebDavStream => {
                             let letter = acc.drive_letter_char();
-                            let mounted = std::path::Path::new(&format!("{letter}:\\")).exists();
+                            let mounted = self.is_mounted(letter);
                             if mounted {
                                 if theme::primary_button(ui, &format!("Otevřít disk {letter}:"))
                                     .clicked()
@@ -1552,6 +1617,423 @@ impl OpenWorkspaceDesktopApp {
                 render_notif_summary(&mut cols[1], self);
             });
         }
+    }
+
+
+    /// First-run wizard shown until the first account is fully set up.
+    fn render_wizard(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
+        let step_no = match self.wizard_step {
+            WizardStep::Server => 1,
+            WizardStep::Login => 2,
+            WizardStep::DriveChoice => 3,
+            WizardStep::Done => 3,
+        };
+        theme::surface_card().show(ui, |ui| {
+            ui.vertical_centered(|ui| {
+                ui.add_space(16.0);
+                theme::logo(ui, 64.0);
+                ui.add_space(12.0);
+                ui.label(
+                    RichText::new("Vítejte v Open Workspace")
+                        .size(24.0)
+                        .strong()
+                        .color(theme::TEXT_PRIMARY),
+                );
+                ui.add_space(4.0);
+                ui.label(
+                    RichText::new(format!("Krok {step_no} ze 3"))
+                        .size(12.5)
+                        .color(theme::TEXT_MUTED),
+                );
+                // Progress dots.
+                ui.add_space(8.0);
+                ui.horizontal(|ui| {
+                    ui.add_space((ui.available_width() - 54.0) / 2.0);
+                    for i in 1..=3 {
+                        let color = if i <= step_no {
+                            theme::BLUE_SOLID
+                        } else {
+                            theme::BORDER_SUBTLE
+                        };
+                        let (rect, _) =
+                            ui.allocate_exact_size(Vec2::splat(10.0), egui::Sense::hover());
+                        ui.painter().circle_filled(rect.center(), 5.0, color);
+                    }
+                });
+            });
+            ui.add_space(18.0);
+
+            match self.wizard_step {
+                WizardStep::Server | WizardStep::Login => {
+                    ui.label(
+                        RichText::new(
+                            "Přihlaste se ke svému serveru Open Workspace. Disk se vám pak                              objeví jako síťový disk ve Windows a budete dostávat oznámení                              o nových e-mailech, zprávách a událostech.",
+                        )
+                        .size(13.5)
+                        .color(theme::TEXT_MUTED),
+                    );
+                    ui.add_space(14.0);
+                    ui.label(
+                        RichText::new("Adresa serveru")
+                            .size(13.0)
+                            .strong()
+                            .color(theme::TEXT_PRIMARY),
+                    );
+                    ui.add_space(4.0);
+                    ui.add(
+                        egui::TextEdit::singleline(&mut self.new_server_url)
+                            .desired_width(ui.available_width())
+                            .hint_text("https://workspace.example.eu"),
+                    );
+                    let url = self.new_server_url.trim();
+                    let url_ok = url.starts_with("https://") || url.starts_with("http://");
+                    if !url.is_empty() && !url_ok {
+                        ui.add_space(6.0);
+                        ui.label(
+                            RichText::new("Adresa musí začínat https://")
+                                .size(12.5)
+                                .color(theme::AMBER),
+                        );
+                    }
+                    ui.add_space(16.0);
+                    let is_busy = *self.auth_busy.lock().unwrap_or_else(|e| e.into_inner());
+                    ui.horizontal(|ui| {
+                        ui.add_enabled_ui(url_ok && !is_busy, |ui| {
+                            if theme::primary_button(
+                                ui,
+                                if is_busy {
+                                    "Čekám na přihlášení v prohlížeči…"
+                                } else {
+                                    "Přihlásit se v prohlížeči"
+                                },
+                            )
+                            .clicked()
+                            {
+                                self.wizard_step = WizardStep::Login;
+                                self.start_browser_login(ctx);
+                            }
+                        });
+                        if is_busy {
+                            ui.add(egui::Spinner::new());
+                        }
+                    });
+                    ui.add_space(8.0);
+                    ui.label(
+                        RichText::new(
+                            "Otevře se prohlížeč, kde se přihlásíte jako obvykle (SSO, passkey                              nebo heslo). Heslo aplikace nikdy neuvidí; uloží si jen přístupový                              token do zabezpečeného úložiště Windows.",
+                        )
+                        .size(12.5)
+                        .color(theme::TEXT_MUTED),
+                    );
+                }
+                WizardStep::DriveChoice => {
+                    let acc = self.cfg.accounts.first().cloned();
+                    if let Some(acc) = &acc {
+                        ui.label(
+                            RichText::new(format!(
+                                "Přihlášeno jako {} ({}).",
+                                acc.name, acc.email
+                            ))
+                            .size(14.0)
+                            .strong()
+                            .color(theme::TEXT_PRIMARY),
+                        );
+                    }
+                    ui.add_space(8.0);
+                    ui.label(
+                        RichText::new("Jak má být Disk dostupný v tomto počítači?")
+                            .size(13.5)
+                            .color(theme::TEXT_MUTED),
+                    );
+                    ui.add_space(10.0);
+                    ui.radio_value(
+                        &mut self.wizard_mode,
+                        SyncMode::WebDavStream,
+                        "Síťový disk (doporučeno) — soubory se stahují až při otevření",
+                    );
+                    if self.wizard_mode == SyncMode::WebDavStream {
+                        ui.horizontal(|ui| {
+                            ui.add_space(24.0);
+                            ui.label(RichText::new("Písmeno disku").color(theme::TEXT_MUTED));
+                            ui.add(
+                                egui::TextEdit::singleline(&mut self.wizard_letter)
+                                    .desired_width(36.0)
+                                    .char_limit(1),
+                            );
+                        });
+                    }
+                    ui.radio_value(
+                        &mut self.wizard_mode,
+                        SyncMode::Mirror,
+                        "Offline složka — soubory se stáhnou do počítače",
+                    );
+                    ui.add_space(16.0);
+                    if theme::primary_button(ui, "Dokončit nastavení").clicked() {
+                        if let Some(first) = self.cfg.accounts.first_mut() {
+                            first.sync_mode = self.wizard_mode;
+                            first.drive_letter = self
+                                .wizard_letter
+                                .trim()
+                                .chars()
+                                .next()
+                                .filter(|c| c.is_ascii_alphabetic())
+                                .map(|c| c.to_ascii_uppercase().to_string())
+                                .unwrap_or_else(|| "W".to_string());
+                        }
+                        self.save_cfg();
+                        self.wizard_step = WizardStep::Done;
+                        self.spawn_mounted_probe(ctx.clone());
+                        if let Some(acc) = self.cfg.accounts.first().cloned() {
+                            if acc.sync_mode == SyncMode::WebDavStream {
+                                self.mount_account(acc, ctx, true);
+                            } else {
+                                self.trigger_sync_all(ctx);
+                            }
+                        }
+                    }
+                }
+                WizardStep::Done => {}
+            }
+            ui.add_space(8.0);
+        });
+    }
+
+    /// Account manager: add / remove / switch primary / re-sign-in,
+    /// token presence and per-account state at a glance.
+    fn render_accounts(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
+        ui.label(
+            RichText::new("Účty")
+                .size(22.0)
+                .strong()
+                .color(theme::TEXT_PRIMARY),
+        );
+        ui.add_space(4.0);
+        ui.label(
+            RichText::new(
+                "Připojené účty, jejich přihlášení a stav Disku. Hlavní účet se používá                  pro hledání a tlačítko Otevřít disk.",
+            )
+            .size(13.0)
+            .color(theme::TEXT_MUTED),
+        );
+        ui.add_space(16.0);
+
+        let mut make_primary: Option<String> = None;
+        let mut relogin: Option<AccountConfig> = None;
+        let mut remove_id: Option<String> = None;
+        let mut toggle_enabled: Option<String> = None;
+
+        if self.cfg.accounts.is_empty() {
+            theme::surface_card().show(ui, |ui| {
+                theme::empty_state(
+                    ui,
+                    "👤",
+                    "Zatím není připojený žádný účet",
+                    "První účet připojíte průvodcem na Přehledu.",
+                );
+                ui.vertical_centered(|ui| {
+                    if theme::primary_button(ui, "Spustit průvodce").clicked() {
+                        self.wizard_step = WizardStep::Server;
+                        self.tab = Tab::Home;
+                    }
+                });
+            });
+            ui.add_space(14.0);
+        }
+
+        for (index, acc) in self.cfg.accounts.clone().iter().enumerate() {
+            let status = self.account_status(acc);
+            let token_ok = self.token_present.get(&acc.id).copied().unwrap_or(false);
+            theme::card().show(ui, |ui| {
+                ui.horizontal(|ui| {
+                    // Avatar with initials, like the web header.
+                    let initials: String = acc
+                        .name
+                        .split_whitespace()
+                        .take(2)
+                        .filter_map(|w| w.chars().next())
+                        .collect::<String>()
+                        .to_uppercase();
+                    let (rect, _) =
+                        ui.allocate_exact_size(Vec2::splat(40.0), egui::Sense::hover());
+                    ui.painter().circle_filled(rect.center(), 20.0, theme::BLUE_SOLID);
+                    ui.painter().text(
+                        rect.center(),
+                        egui::Align2::CENTER_CENTER,
+                        if initials.is_empty() { "?" } else { &initials },
+                        egui::FontId::proportional(14.0),
+                        Color32::WHITE,
+                    );
+                    ui.vertical(|ui| {
+                        ui.horizontal(|ui| {
+                            ui.label(
+                                RichText::new(if acc.name.is_empty() {
+                                    &acc.email
+                                } else {
+                                    &acc.name
+                                })
+                                .size(16.0)
+                                .strong()
+                                .color(theme::TEXT_PRIMARY),
+                            );
+                            if index == 0 {
+                                theme::status_pill(ui, "Hlavní účet", theme::BLUE);
+                            }
+                            if !acc.enabled {
+                                theme::status_pill(ui, "Pozastavený", theme::TEXT_MUTED);
+                            }
+                        });
+                        ui.label(
+                            RichText::new(format!("{} · {}", acc.email, acc.server_url))
+                                .size(12.0)
+                                .color(theme::TEXT_MUTED),
+                        );
+                    });
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        self.health_pill(ui, acc, &status);
+                    });
+                });
+                ui.add_space(10.0);
+                ui.horizontal_wrapped(|ui| {
+                    if token_ok {
+                        theme::status_pill(ui, "Přihlášení uloženo", theme::GREEN);
+                    } else {
+                        theme::status_pill(ui, "Chybí přihlášení — přihlaste se znovu", theme::RED);
+                    }
+                    theme::status_pill(
+                        ui,
+                        &match acc.sync_mode {
+                            SyncMode::WebDavStream => {
+                                format!("Síťový disk {}:", acc.drive_letter_char())
+                            }
+                            SyncMode::Mirror => "Offline složka".to_string(),
+                        },
+                        theme::TEXT_MUTED,
+                    );
+                });
+                ui.add_space(6.0);
+                ui.label(
+                    RichText::new(
+                        "Platnost přihlášení řídí server; když token vyprší nebo ho správce                          zruší, aplikace to pozná při synchronizaci a nabídne nové přihlášení.",
+                    )
+                    .size(12.0)
+                    .color(theme::TEXT_FAINT),
+                );
+                ui.add_space(10.0);
+                ui.horizontal_wrapped(|ui| {
+                    if index != 0 && theme::outline_button(ui, "Nastavit jako hlavní").clicked() {
+                        make_primary = Some(acc.id.clone());
+                    }
+                    if theme::outline_button(ui, "Přihlásit se znovu").clicked() {
+                        relogin = Some(acc.clone());
+                    }
+                    if theme::outline_button(
+                        ui,
+                        if acc.enabled {
+                            "Pozastavit účet"
+                        } else {
+                            "Obnovit účet"
+                        },
+                    )
+                    .clicked()
+                    {
+                        toggle_enabled = Some(acc.id.clone());
+                    }
+                    if self.confirm_remove_id.as_deref() == Some(acc.id.as_str()) {
+                        if theme::accent_button(ui, "Opravdu odebrat", theme::RED_SOLID).clicked()
+                        {
+                            remove_id = Some(acc.id.clone());
+                            self.confirm_remove_id = None;
+                        }
+                        if theme::text_button(ui, "Zrušit").clicked() {
+                            self.confirm_remove_id = None;
+                        }
+                    } else if theme::danger_button(ui, "Odebrat účet").clicked() {
+                        self.confirm_remove_id = Some(acc.id.clone());
+                    }
+                });
+                if self.confirm_remove_id.as_deref() == Some(acc.id.as_str()) {
+                    ui.add_space(6.0);
+                    ui.label(
+                        RichText::new(
+                            "Účet se odpojí, síťový disk se odpojí a uložený token se smaže.                              Soubory na serveru zůstanou nedotčené.",
+                        )
+                        .size(12.5)
+                        .color(theme::AMBER),
+                    );
+                }
+            });
+            ui.add_space(14.0);
+        }
+
+        if let Some(id) = make_primary {
+            if let Some(pos) = self.cfg.accounts.iter().position(|a| a.id == id) {
+                let acc = self.cfg.accounts.remove(pos);
+                self.cfg.accounts.insert(0, acc);
+                self.save_cfg();
+            }
+        }
+        if let Some(id) = toggle_enabled {
+            if let Some(acc) = self.cfg.accounts.iter_mut().find(|a| a.id == id) {
+                acc.enabled = !acc.enabled;
+            }
+            self.save_cfg();
+        }
+        if let Some(acc) = relogin {
+            self.new_server_url = acc.server_url.clone();
+            self.start_browser_login(ctx);
+        }
+        if let Some(id) = remove_id {
+            if let Some(acc) = self.cfg.accounts.iter().find(|a| a.id == id).cloned() {
+                if acc.sync_mode == SyncMode::WebDavStream {
+                    self.unmount_account(acc, ctx);
+                }
+            }
+            delete_token(&id);
+            self.cfg.accounts.retain(|a| a.id != id);
+            self.refresh_token_presence();
+            self.save_cfg();
+            self.set_banner(theme::AMBER, "Účet byl odebrán", None);
+        }
+
+        // Add another account.
+        theme::card().show(ui, |ui| {
+            theme::section_title(
+                ui,
+                "Přidat další účet",
+                Some("Přihlášení proběhne v prohlížeči, stejně jako u prvního účtu."),
+            );
+            ui.add_space(12.0);
+            ui.horizontal(|ui| {
+                ui.label(RichText::new("Adresa serveru").color(theme::TEXT_MUTED).size(13.0));
+                ui.add(
+                    egui::TextEdit::singleline(&mut self.new_server_url)
+                        .desired_width(if ctx.screen_rect().width() < 900.0 {
+                            180.0
+                        } else {
+                            340.0
+                        })
+                        .hint_text("https://workspace.example.eu"),
+                );
+                let is_busy = *self.auth_busy.lock().unwrap_or_else(|e| e.into_inner());
+                ui.add_enabled_ui(!is_busy, |ui| {
+                    if theme::primary_button(
+                        ui,
+                        if is_busy {
+                            "Čekám na přihlášení…"
+                        } else {
+                            "Přihlásit se v prohlížeči"
+                        },
+                    )
+                    .clicked()
+                    {
+                        self.start_browser_login(ctx);
+                    }
+                });
+                if is_busy {
+                    ui.add(egui::Spinner::new());
+                }
+            });
+        });
     }
 
     fn render_activity(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
@@ -1731,10 +2213,12 @@ impl OpenWorkspaceDesktopApp {
             });
             ui.add_space(14.0);
 
-            let items = self
+            // Clone only the newest 100 for rendering; cloning the whole
+            // history every frame made scrolling stutter as it grew.
+            let (items, total) = self
                 .notifications
                 .lock()
-                .map(|v| v.clone())
+                .map(|v| (v.iter().take(100).cloned().collect::<Vec<_>>(), v.len()))
                 .unwrap_or_default();
             if items.is_empty() {
                 theme::empty_state(
@@ -1780,6 +2264,17 @@ impl OpenWorkspaceDesktopApp {
                         }
                     });
                     ui.add_space(10.0);
+                }
+                if total > items.len() {
+                    ui.label(
+                        RichText::new(format!(
+                            "Zobrazeno {} nejnovějších z {} oznámení.",
+                            items.len(),
+                            total
+                        ))
+                        .size(12.0)
+                        .color(theme::TEXT_FAINT),
+                    );
                 }
             }
         });
@@ -1896,7 +2391,11 @@ impl OpenWorkspaceDesktopApp {
         let mut mount_req: Option<AccountConfig> = None;
         let mut unmount_req: Option<AccountConfig> = None;
 
-        for acc in &mut self.cfg.accounts {
+        // Clone-edit-writeback per account: rendering needs &mut self
+        // (confirm state, banner) while the card edits the account.
+        for acc_index in 0..self.cfg.accounts.len() {
+            let mut acc_owned = self.cfg.accounts[acc_index].clone();
+            let acc = &mut acc_owned;
             let status = self
                 .sync_statuses
                 .lock()
@@ -1990,7 +2489,7 @@ impl OpenWorkspaceDesktopApp {
 
                 if acc.sync_mode == SyncMode::WebDavStream {
                     let letter = acc.drive_letter_char();
-                    let mounted = std::path::Path::new(&format!("{letter}:\\")).exists();
+                    let mounted = self.is_mounted(letter);
                     ui.add_space(8.0);
                     ui.horizontal(|ui| {
                         ui.label(RichText::new("Písmeno disku").color(theme::TEXT_MUTED));
@@ -2066,6 +2565,7 @@ impl OpenWorkspaceDesktopApp {
                         .changed();
                 });
             });
+            self.cfg.accounts[acc_index] = acc_owned;
             ui.add_space(14.0);
         }
 
@@ -2274,6 +2774,17 @@ impl OpenWorkspaceDesktopApp {
 }
 
 fn main() -> eframe::Result<()> {
+    // Elevated self-update helper (--apply-update): must run before the
+    // single-instance guard, the parent process holds the mutex.
+    if let Some(result) = updater::try_handle_apply_update_args() {
+        std::process::exit(match result {
+            Ok(()) => 0,
+            Err(msg) => {
+                eprintln!("{msg}");
+                1
+            }
+        });
+    }
     // Single instance: a second launch must not open another copy (users
     // ended up with 3+ running instances); it activates the existing
     // window instead and exits.

@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { Check, Clock, Copy, Share2, Star, X } from "@/components/icons";
 import { useLanguage } from "@/components/language-provider";
+import { Select } from "@/design-system";
 import { IconSwap, TextStateSwap } from "@/components/ui/micro-interactions";
 import { WorkspaceAppControls } from "@/components/workspace/workspace-app-controls";
 import { authFetch } from "@/lib/auth/client";
@@ -379,14 +380,14 @@ export function WorkspaceEditorHeader({
 								placeholder={t("workspace.editor.addPersonPlaceholder")}
 								className="min-w-0 flex-1 rounded-lg border border-line bg-surface-subtle px-3 py-2 text-xs text-fg outline-none focus:border-blue-500"
 							/>
-							<select
+							<Select
 								value={shareRole}
 								onChange={(e) => setShareRole(e.target.value as "view" | "edit")}
-								className="rounded-lg border border-line bg-surface px-2 text-xs text-fg"
+								className="h-8 text-xs"
 							>
 								<option value="edit">{t("workspace.editor.roleEditor")}</option>
 								<option value="view">{t("workspace.editor.roleViewer")}</option>
-							</select>
+							</Select>
 							<button type="submit" className="whitespace-nowrap rounded-lg bg-blue-600 px-3 py-2 text-xs font-semibold text-white hover:bg-blue-700">
 								{t("tasks.add")}
 							</button>

@@ -6,6 +6,7 @@ import { useBranding } from "@mailflare/plugin-sdk/host/components/branding-prov
 import { useLanguage } from "@mailflare/plugin-sdk/host/components/language-provider";
 import { MailboxProvider } from "@mailflare/plugin-sdk/host/components/mailbox-provider";
 import { MailboxSelector } from "@mailflare/plugin-sdk/host/components/mailbox-selector";
+import { AppHeader, HeaderPaletteSearch } from "@mailflare/plugin-sdk/host/components/app-header";
 import { SettingsModal } from "@mailflare/plugin-sdk/host/components/settings/settings-modal";
 import { SkipToContent } from "@mailflare/plugin-sdk/host/components/skip-to-content";
 import { AppPageGate } from "@mailflare/plugin-sdk/host/plugins/app-page-gate";
@@ -33,15 +34,19 @@ export default function VideoCallsLayout({ children }: { children: ReactNode }) 
 			<MailboxProvider>
 				<div className="safe-area flex h-dvh flex-col overflow-hidden bg-[#f6f8fc]">
 					<SkipToContent />
-					<header className="flex h-16 w-full shrink-0 items-center justify-between gap-1 px-4 text-sm">
-						<Brand />
-						<div className="flex shrink-0 items-center gap-1">
-							{/* The Calls page puts its start button here. */}
-							<div id="calls-header-slot" className="mr-2 empty:hidden" />
-							<Suspense fallback={null}><SettingsModal /></Suspense>
-							<MailboxSelector />
-						</div>
-					</header>
+					<AppHeader
+						brand={<Brand />}
+						searchClassName="mr-auto max-w-3xl"
+						search={<HeaderPaletteSearch />}
+						controls={(
+							<div className="flex shrink-0 items-center gap-1">
+								{/* The Calls page puts its start button here. */}
+								<div id="calls-header-slot" className="mr-2 empty:hidden" />
+								<Suspense fallback={null}><SettingsModal /></Suspense>
+								<MailboxSelector />
+							</div>
+						)}
+					/>
 					<main id="main-content" tabIndex={-1} className="min-h-0 flex-1 overflow-y-auto px-4 pb-8 focus:outline-none">
 						<AppPageGate app="app-calls">{children}</AppPageGate>
 					</main>

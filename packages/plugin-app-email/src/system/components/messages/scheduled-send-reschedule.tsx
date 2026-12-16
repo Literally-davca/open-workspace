@@ -1,5 +1,6 @@
 "use client";
 
+import { DateTimeField } from "@mailflare/plugin-sdk/host/design-system";
 import * as DropdownMenu from "@radix-ui/react-dropdown-menu";
 import { useState } from "react";
 import { useLanguage } from "@mailflare/plugin-sdk/host/components/language-provider";
@@ -22,11 +23,10 @@ export function ScheduledSendReschedule({ scheduledAt, disabled, onPick }: { sch
 	const picked = pickedText === null ? null : parseDateTimeLocal(pickedText);
 	const pastPicked = picked !== null && isPastSchedule(picked);
 
-	// The date input fires change for every valid half-typed value, so the time is
-	// committed once, on Enter or when the field loses focus.
-	function commit() {
-		if (pickedText === null) return;
-		const parsed = parseDateTimeLocal(pickedText);
+	// The picker only emits complete values, so a valid pick commits right away.
+	function commit(text: string) {
+		setPickedText(text);
+		const parsed = parseDateTimeLocal(text);
 		if (!parsed || isPastSchedule(parsed) || parsed.getTime() === new Date(scheduledAt).getTime()) return;
 		setMenuOpen(false);
 		onPick(parsed);
@@ -70,19 +70,14 @@ export function ScheduledSendReschedule({ scheduledAt, disabled, onPick }: { sch
 					<DropdownMenu.Label className="px-3 pb-1 pt-2 text-xs font-medium text-neutral-500">
 						{t("schedule.pick", { timeZone: getUserTimeZone() })}
 					</DropdownMenu.Label>
-					<input
-						type="datetime-local"
+					<DateTimeField
 						min={formatDateTimeLocal(new Date())}
 						value={pickedText ?? formatDateTimeLocal(new Date(scheduledAt))}
-						onChange={(event) => setPickedText(event.target.value)}
-						onBlur={commit}
-						onKeyDown={(event) => {
-							event.stopPropagation();
-							if (event.key === "Enter") commit();
-						}}
+						onChange={(event) => commit(event.target.value)}
+						onKeyDown={(event) => event.stopPropagation()}
 						aria-invalid={pastPicked}
 						aria-describedby={pastPicked ? "schedule-past-time" : undefined}
-						className="mx-2 mb-2 h-9 rounded-md border border-neutral-200 px-2 text-sm outline-none focus:border-blue-400"
+						popoverAlign="end" containerClassName="mx-2 mb-2 w-auto" className="h-9 text-sm"
 					/>
 					{pastPicked && <p id="schedule-past-time" role="alert" className="mx-2 mb-2 text-xs text-red-600">{t("schedule.pastTime")}</p>}
 				</DropdownMenu.Content>

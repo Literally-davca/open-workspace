@@ -22,11 +22,16 @@ export async function activeTools(env: CloudflareEnv, user: SessionUser): Promis
 	return lists.flat().filter((tool) => !tool.available || tool.available(user));
 }
 
-/** The Assistant's share: every tool not marked `assistant: false`, called with the chat's context. */
+/**
+ * The Assistant's share: every tool not marked `assistant: false`, called with the chat's context.
+ * A chat with no mailbox (Mail app off, or no mailbox on the account) also drops the tools that need
+ * one, so the assistant never offers email actions it cannot run.
+ */
 export async function assistantPluginTools(env: CloudflareEnv, context: ToolRunContext): Promise<ToolSet> {
 	const out: ToolSet = {};
 	for (const tool of await activeTools(env, context.user)) {
 		if (tool.assistant === false) continue;
+		if (!context.mailboxId && (tool.mailbox || tool.mcp?.mailbox)) continue;
 		out[tool.name] = { description: tool.description, inputSchema: tool.inputSchema as z.ZodType, execute: async (input: unknown) => run(tool)(context, input) } as ToolSet[string];
 	}
 	return out;

@@ -253,6 +253,8 @@ export type ToolEntry = {
 	inputSchema: unknown;
 	/** Offered to the Assistant. Default true. */
 	assistant?: boolean;
+	/** Needs a selected mailbox: hidden from an Assistant chat that has none (Mail app off, or no mailbox). */
+	mailbox?: boolean;
 	/** Offered over MCP under `name` (or `mcp.name`), for keys that hold `scope`. Absent: not offered over MCP. */
 	mcp?: {
 		name?: string;

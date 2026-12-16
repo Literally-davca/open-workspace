@@ -3,9 +3,9 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
-import { Plus, Search, Trash2 } from "@/components/icons";
+import { Plus, Trash2 } from "@/components/icons";
 import { useLanguage } from "@/components/language-provider";
-import { WorkspaceAppControls } from "@/components/workspace/workspace-app-controls";
+import { AppHeader, HeaderPaletteSearch } from "@/components/app-header";
 import { WORKSPACE_APP_ICONS } from "@/lib/apps/workspace-icons";
 import { authFetch } from "@/lib/auth/client";
 import type { TranslationKey } from "@/lib/i18n/types";
@@ -175,34 +175,22 @@ export function WorkspaceHub({ kind }: { kind: WorkspaceFileKind }) {
 
 	return (
 		<div className="min-h-dvh bg-canvas text-fg">
-			<header className="sticky top-0 z-20 flex h-16 items-center justify-between gap-4 border-b border-line bg-surface px-4 sm:px-6 lg:pr-14">
-				<div className="flex items-center gap-3">
-					<Link href="/launch" className="flex items-center gap-2.5">
-						<img src={cfg.icon} alt="" className="h-9 w-9" />
-						<span className="text-xl font-medium tracking-tight text-neutral-800">{cfg.title}</span>
-					</Link>
-				</div>
-
-				<button
-					type="button"
-					onClick={() => window.dispatchEvent(new KeyboardEvent("keydown", { key: "k", ctrlKey: true, bubbles: true }))}
-					className="hidden h-11 w-full max-w-xl items-center gap-3 rounded-full bg-surface-muted px-4 text-sm text-fg-muted transition-colors hover:bg-surface-strong md:flex"
-				>
-					<Search size={18} />
-					<span>{t("workspace.searchPlaceholder")}</span>
-					<kbd className="ml-auto rounded bg-white px-2 py-0.5 text-xs font-medium text-neutral-500 shadow-xs">Ctrl K</kbd>
-				</button>
-
-				<div className="flex items-center gap-2">
+			<AppHeader
+				sticky
+				className="lg:pr-14"
+				icon={cfg.icon}
+				title={cfg.title}
+				href="/launch"
+				search={<HeaderPaletteSearch />}
+				actions={(
 					<Link
 						href="/drive"
-						className="rounded-full border border-neutral-200 px-3.5 py-1.5 text-xs font-medium text-neutral-700 hover:bg-neutral-100"
+						className="hidden whitespace-nowrap rounded-full border border-line px-3.5 py-1.5 text-xs font-medium text-fg-body hover:bg-surface-muted sm:inline-flex"
 					>
 						{t("drive.title")}
 					</Link>
-					<WorkspaceAppControls />
-				</div>
-			</header>
+				)}
+			/>
 
 			<section className="border-b border-line bg-surface-subtle py-6">
 				<div className="mx-auto max-w-5xl px-4 sm:px-6">

@@ -12,6 +12,7 @@
   "common.copied": "Zkopírováno",
   "common.opensInNewTab": "otevře se v nové kartě",
   "common.archive": "Archivovat",
+  "common.clear": "Vymazat",
   "common.unarchive": "Zrušit archivaci",
   "common.notSpam": "Není spam",
   "common.reportSpam": "Nahlásit spam",
@@ -1736,5 +1737,19 @@
   "undo.label.star": "Označeno hvězdičkou",
   "undo.label.unstar": "Hvězdička odebrána",
   "undo.label.snooze": "Odloženo",
-  "undo.label.unsnooze": "Odložení zrušeno"
+  "undo.label.unsnooze": "Odložení zrušeno",
+  "help.title": "Nápověda",
+  "help.heading": "Jak vám můžeme pomoci?",
+  "help.searchPlaceholder": "Hledat v nápovědě…",
+  "help.searchLabel": "Hledat v nápovědě",
+  "help.noResults": "Žádný článek neodpovídá dotazu „{query}“. Zkuste jiná slova, například kód chyby nebo název nastavení.",
+  "help.resultsCount": "{count} článek/článků",
+  "help.backToHelp": "Všechny články nápovědy",
+  "help.related": "Související články",
+  "help.learnMore": "Další informace",
+  "help.openArticle": "Otevřít článek nápovědy",
+  "help.notFound": "Tento článek nápovědy neexistuje.",
+  "help.notFoundHint": "Možná byl přejmenován. Projděte si všechny články.",
+  "help.browseAll": "Procházet všechny články nápovědy",
+  "help.popular": "Oblíbená témata"
 }

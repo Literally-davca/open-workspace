@@ -11,6 +11,7 @@ import { useLanguage } from "@mailflare/plugin-sdk/host/components/language-prov
 import { Button } from "@mailflare/plugin-sdk/host/components/ui/button";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@mailflare/plugin-sdk/host/components/ui/dialog";
 import { Input } from "@mailflare/plugin-sdk/host/components/ui/input";
+import { Select } from "@mailflare/plugin-sdk/host/design-system";
 import { PoweredBy } from "@mailflare/plugin-sdk/host/components/sidebar-footer";
 import { useSidebar } from "@mailflare/plugin-sdk/host/components/sidebar-state";
 import { authFetch } from "@mailflare/plugin-sdk/host/lib/auth/client";
@@ -416,11 +417,11 @@ export function DriveNav({ onNavigate }: { onNavigate?: () => void }) {
 							</div>
 							<div className="flex gap-2">
 								<Input value={memberEmail} onChange={(e) => setMemberEmail(e.target.value)} placeholder="User email" className="flex-1" />
-								<select value={memberRole} onChange={(e) => setMemberRole(e.target.value as "manager" | "editor" | "viewer")} className="rounded-md border border-neutral-300 bg-white px-2 text-xs">
+								<Select value={memberRole} onChange={(e) => setMemberRole(e.target.value as "manager" | "editor" | "viewer")} className="py-1 text-xs">
 									<option value="manager">Manager</option>
 									<option value="editor">Editor</option>
 									<option value="viewer">Viewer</option>
-								</select>
+								</Select>
 								<Button type="button" onClick={() => void addSharedMember(managingDrive.id)}>Add</Button>
 							</div>
 							<div className="flex justify-between border-t border-neutral-200 pt-3">

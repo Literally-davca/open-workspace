@@ -1,5 +1,6 @@
 "use client";
 
+import { Checkbox, DateField } from "@/design-system";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useCallback, useEffect, useMemo, useState } from "react";
@@ -420,8 +421,7 @@ export function WorkspaceSidePanel() {
 							return (
 								<div key={id} className="flex items-center justify-between gap-2 rounded-lg px-2 py-1.5 hover:bg-surface-muted">
 									<label className="flex min-w-0 flex-1 cursor-pointer items-center gap-2 text-xs font-medium text-fg">
-										<input
-											type="checkbox"
+										<Checkbox
 											checked={visible}
 											onChange={() => toggleAppVisibility(id)}
 										/>
@@ -553,14 +553,13 @@ export function WorkspaceSidePanel() {
 										className="w-full bg-transparent text-xs font-medium text-fg outline-none placeholder:text-fg-muted"
 									/>
 									<div className="flex items-center justify-between gap-2">
-										<input
-											type="date"
+										<DateField
 											value={taskDue}
 											onChange={(e) => setTaskDue(e.target.value)}
-											className="rounded border border-line bg-surface px-2 py-0.5 text-[11px] text-fg-secondary"
+											containerClassName="w-auto" className="h-7 px-2 text-[11px] text-fg-secondary"
 										/>
 										<label className="flex items-center gap-1 text-[11px] text-fg-muted">
-											<input type="checkbox" checked={linkCurrentPage} onChange={(e) => setLinkCurrentPage(e.target.checked)} />
+											<Checkbox  checked={linkCurrentPage} onChange={(e) => setLinkCurrentPage(e.target.checked)} />
 											{t("workspace.panel.linkPage")}
 										</label>
 										<button
@@ -578,7 +577,7 @@ export function WorkspaceSidePanel() {
 								) : (
 									tasks.map((task) => (
 										<div key={task.id} className="flex items-start gap-2 rounded-lg px-2 py-1.5 hover:bg-surface-muted">
-											<input type="checkbox" checked={task.completed} onChange={() => void toggleTask(task)} className="mt-0.5 rounded-full" />
+											<Checkbox  checked={task.completed} onChange={() => void toggleTask(task)} className="mt-0.5 rounded-full" />
 											<div className="min-w-0 flex-1">
 												<p className={`text-xs ${task.completed ? "text-fg-muted line-through" : "text-fg"}`}>{task.title}</p>
 												<div className="mt-0.5 flex flex-wrap items-center gap-2">

@@ -4,6 +4,7 @@ import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Search, X } from "@/components/icons";
 import { useLanguage } from "@/components/language-provider";
+import { Select, DateField } from "@/design-system";
 import type { TranslationKey } from "@/lib/i18n/types";
 import { authFetch } from "@/lib/auth/client";
 import type { DriveTypeFilter, SearchScope } from "@/lib/workspace/search-query";
@@ -267,10 +268,10 @@ export function GlobalCommandPalette() {
 						</>
 					)}
 					{(scope === "all" || scope === "drive") && (
-						<select
+						<Select
 							value={driveType}
 							onChange={(e) => setDriveType(e.target.value as DriveTypeFilter | "")}
-							className="rounded-full border border-neutral-200 bg-white px-2.5 py-1 outline-none focus:border-blue-500"
+							containerClassName="rounded-full bg-white" className="py-1"
 						>
 							<option value="">{t("workspace.palette.anyFileType")}</option>
 							<option value="doc">{t("apps.docs")}</option>
@@ -279,28 +280,28 @@ export function GlobalCommandPalette() {
 							<option value="folder">{t("workspace.palette.folders")}</option>
 							<option value="pdf">PDF</option>
 							<option value="image">{t("workspace.palette.images")}</option>
-						</select>
+						</Select>
 					)}
 					{(scope === "all" || scope === "mail" || scope === "drive" || scope === "calendar") && (
 						<>
-							<label className="inline-flex items-center gap-1">
+							<span className="inline-flex items-center gap-1">
 								<span className="text-neutral-400">{t("workspace.palette.fromDate")}</span>
-								<input
-									type="date"
+								<DateField
 									value={afterDate}
 									onChange={(e) => setAfterDate(e.target.value)}
-									className="rounded-full border border-neutral-200 px-2 py-0.5 outline-none focus:border-blue-500"
+									aria-label={t("workspace.palette.fromDate")}
+									containerClassName="w-auto" className="h-7 rounded-full px-2.5 text-xs"
 								/>
-							</label>
-							<label className="inline-flex items-center gap-1">
+							</span>
+							<span className="inline-flex items-center gap-1">
 								<span className="text-neutral-400">{t("workspace.palette.toDate")}</span>
-								<input
-									type="date"
+								<DateField
 									value={beforeDate}
 									onChange={(e) => setBeforeDate(e.target.value)}
-									className="rounded-full border border-neutral-200 px-2 py-0.5 outline-none focus:border-blue-500"
+									aria-label={t("workspace.palette.toDate")}
+									containerClassName="w-auto" className="h-7 rounded-full px-2.5 text-xs"
 								/>
-							</label>
+							</span>
 						</>
 					)}
 				</div>

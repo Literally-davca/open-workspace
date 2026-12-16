@@ -1854,7 +1854,8 @@ export const aiUsage = sqliteTable("ai_usage", {
 export const agentConversations = sqliteTable("agent_conversations", {
 	id: text("id").primaryKey(),
 	userId: text("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
-	mailboxId: text("mailbox_id").notNull().references(() => mailboxes.id, { onDelete: "cascade" }),
+	// Null for a workspace chat with no mailbox selected: the assistant works without the Mail app.
+	mailboxId: text("mailbox_id").references(() => mailboxes.id, { onDelete: "cascade" }),
 	title: text("title").notNull().default("New conversation"),
 	createdAt: timestamp("created_at").notNull().$defaultFn(() => new Date()),
 	updatedAt: timestamp("updated_at").notNull().$defaultFn(() => new Date()),

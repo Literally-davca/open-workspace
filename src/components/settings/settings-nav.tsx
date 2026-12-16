@@ -3,7 +3,7 @@
 import Link from "next/link";
 import type { ReactNode } from "react";
 import { matchesPageSearch } from "@/components/admin-search-utils";
-import { Puzzle, Bot, Download, Inbox, KeyRound, LockKeyhole, Mail, Monitor, Palette, Route, Search, ShieldCheck, Upload, UserRound } from "@/components/icons";
+import { Puzzle, Bot, Download, HelpCircle, Inbox, KeyRound, LockKeyhole, Mail, Monitor, Palette, Route, Search, ShieldCheck, Upload, UserRound } from "@/components/icons";
 import { useLanguage } from "@/components/language-provider";
 import { Input } from "@/design-system";
 import { useCurrentUser } from "@/hooks/use-current-user";
@@ -100,6 +100,12 @@ export function SettingsNav({ section: activeSection, getHref, query, onQueryCha
 					</div>
 				)}
 			</div>
+			</div>
+			<div className="shrink-0 px-4 pb-1 md:pt-2">
+				<Link href="/help" className="flex items-center gap-2 whitespace-nowrap rounded-full px-3 py-1.5 text-sm font-medium transition-colors hover:bg-surface-muted">
+					<HelpCircle aria-hidden="true" className="h-4 w-4 shrink-0" />
+					{t("help.title")}
+				</Link>
 			</div>
 			<div className="shrink-0 px-4 pb-3 md:pb-4 md:pt-2">{account}</div>
 		</div>

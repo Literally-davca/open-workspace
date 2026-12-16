@@ -1,9 +1,10 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import { HelpLink } from "@/components/help/help-link";
 import { useLanguage } from "@/components/language-provider";
 import { TextStateSwap } from "@/components/ui/micro-interactions";
-import { Alert, Badge, List, ListRow, PageHeader, SkeletonRows, Switch } from "@/design-system";
+import { Alert, Badge, List, ListRow, PageHeader, SkeletonRows, Switch, Checkbox } from "@/design-system";
 import { authFetch } from "@/lib/auth/client";
 
 type ModuleItem = {
@@ -157,7 +158,10 @@ export default function PluginsPage() {
 					<section className="space-y-4 rounded-2xl border border-line bg-surface p-5">
 						<div className="flex flex-wrap items-start justify-between gap-3">
 							<div>
-								<h2 className="text-base font-semibold text-fg">Drive Encryption at Rest (AES-256-GCM)</h2>
+								<div className="flex items-center gap-2">
+									<h2 className="text-base font-semibold text-fg">Drive Encryption at Rest (AES-256-GCM)</h2>
+									<HelpLink slug="drive-encryption-key" variant="icon" />
+								</div>
 								<p className="mt-0.5 text-xs text-fg-muted">
 									Encrypt newly saved Drive &amp; Docs/Sheets/WebDAV files at rest. Existing unencrypted files remain readable.
 									{!hasCustomKey && " Encryption cannot be enabled yet: set a dedicated DRIVE_ENCRYPTION_KEY (at least 32 characters, e.g. openssl rand -hex 32) in your deployment environment and restart the server."}
@@ -195,8 +199,7 @@ export default function PluginsPage() {
 											<span>
 												<strong className="text-fg">{u.name}</strong> <span className="text-fg-muted">({u.email})</span>
 											</span>
-											<input
-												type="checkbox"
+											<Checkbox
 												checked={encUserIds.includes(u.id)}
 												onChange={() => toggleEncUser(u.id)}
 											/>

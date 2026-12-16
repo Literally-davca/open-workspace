@@ -72,9 +72,47 @@ so releases are reproducible.
 5. The new version deletes `<exe>.old` on startup. Configuration and
    accounts live in AppData and are not touched.
 
-If the install folder is not writable (e.g. Program Files without admin
-rights), the update fails with an explanation and the installer from the
-release page is the fallback.
+If the install folder is not writable (e.g. a Program Files install run
+without admin rights), the app detects that **before** downloading,
+stages the verified download in `%TEMP%`, and finishes the update
+through an elevated copy of itself: Windows shows the UAC prompt, and
+the helper (`--apply-update <staged-exe> --sha256 <hex>`, handled by
+`updater::try_handle_apply_update_args()` at the very start of `main`,
+before the single-instance check) re-verifies the SHA-256, swaps the
+binary with the same rollback, and starts the new version. If the user
+declines the UAC prompt, the app stays on the old version and explains
+both ways out in Czech: retry and confirm UAC, or reinstall with the
+per-user installer (no admin rights; accounts/settings in AppData are
+kept). Note the bootstrap limit: an install old enough to predate the
+UAC helper cannot update itself out of Program Files — it needs the
+per-user installer once; every later update then works in place.
+
+## Network drive (WebDAV) notes
+
+- `net use` reports a WebDAV mapping in UNC form
+  (`\\host@SSL\DavWWWRoot\webdav`, `@port` for non-default ports), not
+  as the `https://…/webdav/` URL it was mounted with. The app therefore
+  compares mappings by normalised host+path (case-insensitive): its own
+  drive is taken over silently after a restart/update, a disconnected
+  or stale (old port, plain http) own mapping is remapped with a fresh
+  token, and a foreign mapping on the same letter is never deleted —
+  the app reports it and asks for another letter.
+- Explorer would label the drive with the last UNC segment ("webdav").
+  After a successful mount the app writes the label **Open Workspace**
+  (plus the app icon) to
+  `HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\MountPoints2\<UNC with \ replaced by #>`
+  (`_LabelFromReg` + `DefaultIcon`), the same per-user value Explorer
+  itself writes on rename. No admin rights; a registry failure never
+  fails the mount.
+- The capacity bar in Explorer comes from the server, not the desktop
+  app: the WebDAV `PROPFIND` response for the drive root (`/webdav/`)
+  must carry the RFC 4331 quota properties in the `DAV:` namespace,
+  `<D:quota-used-bytes>` and `<D:quota-available-bytes>` (integers,
+  bytes; used = sum of the user's non-trashed Drive items, available =
+  quota − used clamped at 0). Without them Windows cannot tell how much
+  space is free and shows a misleading, near-full (red) bar. For
+  unlimited accounts omit `quota-available-bytes` per RFC 4331 — but
+  verify on Windows what the bar then shows before shipping that.
 
 The download/verify/swap logic is covered by unit tests in
 `desktop/src/updater.rs` (mock HTTP server, hash/size/header rejection,
@@ -152,6 +190,18 @@ the desktop app (CI cannot cover these):
 - [ ] Network drive mode: mount a drive letter, open/save a file in
       Explorer; with the WebClient service stopped, the error message
       explains the fix (and Czech diacritics render correctly).
+- [ ] Network drive after restart/update: with the drive still mapped
+      (`net use` shows `\\host@SSL\DavWWWRoot\webdav`), starting the app
+      / clicking mount again takes the drive over silently — no
+      "letter already used by another connection" conflict. A foreign
+      mapping on the same letter is reported, not deleted. Explorer
+      shows the label "Open Workspace" with the app icon, and the
+      capacity bar matches the account quota (server quota properties).
+- [ ] Self-update from Program Files: install into Program Files
+      (admin), run unelevated, update — the UAC prompt appears, the new
+      version starts, accounts intact. Declining the UAC prompt leaves
+      the old version running with the Czech explanation (retry + UAC,
+      or per-user reinstall).
 - [ ] Mirror mode: files download to the local folder, local edit
       creates a conflict copy instead of being overwritten.
 - [ ] Notifications arrive for mail/chat/calendar with the window

@@ -20,6 +20,14 @@ const RELEASE_PAGE_URL: &str =
 /// Raw Windows binary published by the desktop workflow for self-update.
 pub const WINDOWS_EXE_ASSET: &str = "OpenWorkspaceDesktop-x86_64.exe";
 
+/// Argument that turns this executable into the elevated update helper:
+/// `--apply-update <staged-exe> --sha256 <hex>`. See
+/// [`try_handle_apply_update_args`], which `main` must call before the
+/// single-instance check.
+pub const APPLY_UPDATE_ARG: &str = "--apply-update";
+/// Companion argument carrying the expected SHA-256 of the staged exe.
+pub const APPLY_UPDATE_SHA256_ARG: &str = "--sha256";
+
 #[derive(Debug, Deserialize)]
 struct DesktopManifest {
     version: String,
@@ -301,7 +309,7 @@ async fn download_to_file(
     let mut stream = resp.bytes_stream();
     let mut file = std::fs::File::create(path).map_err(|e| {
         format!(
-            "Nelze zapisovat do složky aplikace ({}): {e}. Pokud je aplikace nainstalovaná v Program Files, spusťte ji prosím jako správce, nebo použijte instalátor.",
+            "Nelze zapisovat do složky {}: {e}. Zkontrolujte, že je na disku dost místa a složka není jen pro čtení.",
             path.parent().map(|p| p.display().to_string()).unwrap_or_default()
         )
     })?;
@@ -365,8 +373,22 @@ fn verify_download(
     Ok(())
 }
 
+/// Moves a file, falling back to copy+delete across volumes (the staged
+/// update for the elevated helper lives in %TEMP%, which is not
+/// guaranteed to be on the same drive as the installation).
+fn move_file(from: &std::path::Path, to: &std::path::Path) -> std::io::Result<()> {
+    match std::fs::rename(from, to) {
+        Ok(()) => Ok(()),
+        Err(_) => {
+            std::fs::copy(from, to)?;
+            let _ = std::fs::remove_file(from);
+            Ok(())
+        }
+    }
+}
+
 /// Swaps the downloaded binary into place: current -> `<exe>.old`,
-/// `<exe>.new` -> current. A failure in the second rename rolls the old
+/// `<exe>.new` -> current. A failure in the second step rolls the old
 /// binary back, so the installation is never left without an executable.
 fn swap_binaries(
     current_exe: &std::path::Path,
@@ -375,18 +397,205 @@ fn swap_binaries(
 ) -> Result<(), String> {
     let _ = std::fs::remove_file(old_path);
     std::fs::rename(current_exe, old_path).map_err(|e| {
-        let _ = std::fs::remove_file(new_path);
-        format!("Aktualizaci se nepodařilo nainstalovat (nelze přejmenovat běžící aplikaci): {e}")
+        format!(
+            "Aktualizaci se nepodařilo nainstalovat (nelze přejmenovat běžící aplikaci): {e}. \
+             Pokud je aplikace nainstalovaná v Program Files, aktualizace potřebuje práva správce."
+        )
     })?;
-    if let Err(e) = std::fs::rename(new_path, current_exe) {
-        // Roll back: put the old binary back where it was.
+    if let Err(e) = move_file(new_path, current_exe) {
+        // Roll back: remove any partial copy, put the old binary back.
+        let _ = std::fs::remove_file(current_exe);
         let _ = std::fs::rename(old_path, current_exe);
-        let _ = std::fs::remove_file(new_path);
         return Err(format!(
             "Aktualizaci se nepodařilo dokončit: {e}. Původní verze byla obnovena."
         ));
     }
     Ok(())
+}
+
+/// True when the folder containing `exe` accepts new files — i.e. an
+/// in-place self-update can work without elevation. Per-user installs
+/// pass; a Program Files install run without admin rights does not.
+/// Probed with a real create+delete, because ACLs make metadata checks
+/// (`readonly()`) unreliable on Windows.
+fn install_dir_writable_for(exe: &std::path::Path) -> bool {
+    let Some(dir) = exe.parent() else {
+        return false;
+    };
+    for attempt in 0..10 {
+        let probe = dir.join(format!(
+            ".ow-update-write-test-{}-{attempt}",
+            std::process::id()
+        ));
+        match std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&probe)
+        {
+            Ok(mut f) => {
+                let wrote = f.write_all(b"ok").is_ok();
+                drop(f);
+                let _ = std::fs::remove_file(&probe);
+                return wrote;
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
+            Err(_) => return false,
+        }
+    }
+    false
+}
+
+/// Whether the running installation can self-update in place, or will
+/// need the UAC helper / a per-user reinstall. The UI can use this to
+/// warn before the user clicks "Aktualizovat".
+#[allow(dead_code)] // for the UI; not wired yet
+pub fn install_folder_is_writable() -> bool {
+    std::env::current_exe()
+        .map(|exe| install_dir_writable_for(&exe))
+        .unwrap_or(false)
+}
+
+fn is_program_files_path(exe: &std::path::Path) -> bool {
+    let path = exe.to_string_lossy().replace('/', "\\").to_lowercase();
+    path.contains("\\program files\\") || path.contains("\\program files (x86)\\")
+}
+
+/// Czech, actionable explanation for a Program Files install that cannot
+/// be updated in place, with both ways out.
+fn admin_required_guidance(exe: &std::path::Path, download_url: &str) -> String {
+    let location = if is_program_files_path(exe) {
+        "Aplikace je nainstalovaná v Program Files, kam bez práv správce nelze zapisovat"
+    } else {
+        "Do složky aplikace nelze zapisovat bez práv správce"
+    };
+    format!(
+        "{location} ({}), takže aktualizaci nelze nainstalovat přímo. \
+         Máte dvě možnosti: 1) zkuste aktualizaci znovu a potvrďte výzvu Windows (UAC) \
+         k povolení změn – aktualizace se pak dokončí se zvýšenými právy; \
+         2) přeinstalujte aplikaci instalátorem pro jednoho uživatele (bez práv správce) \
+         ze stránky vydání: {download_url} – účty a nastavení v AppData zůstanou zachované.",
+        exe.parent()
+            .map(|p| p.display().to_string())
+            .unwrap_or_default()
+    )
+}
+
+fn sha256_of_file(path: &std::path::Path) -> Result<String, String> {
+    use std::io::Read;
+    let mut file = std::fs::File::open(path)
+        .map_err(|e| format!("Nelze otevřít stažený soubor {}: {e}", path.display()))?;
+    let mut hasher = Sha256::new();
+    let mut buf = [0u8; 64 * 1024];
+    loop {
+        let read = file
+            .read(&mut buf)
+            .map_err(|e| format!("Nelze přečíst stažený soubor {}: {e}", path.display()))?;
+        if read == 0 {
+            break;
+        }
+        hasher.update(&buf[..read]);
+    }
+    Ok(format!("{:x}", hasher.finalize()))
+}
+
+/// Installs a staged update over `current_exe` (the elevated helper's
+/// core). The staged file is re-verified here — PE header and the exact
+/// SHA-256 the unelevated parent computed after download — so nothing
+/// that swapped the temp file in between can get itself installed with
+/// admin rights. Rollback matches the normal self-update path.
+fn apply_staged_update(
+    staged: &std::path::Path,
+    expected_sha256: &str,
+    current_exe: &std::path::Path,
+) -> Result<(), String> {
+    if staged == current_exe {
+        return Err("Stažený soubor aktualizace je totožný s běžící aplikací.".to_string());
+    }
+    let head = {
+        use std::io::Read;
+        let mut buf = [0u8; 2];
+        let mut file = std::fs::File::open(staged).map_err(|e| {
+            format!(
+                "Stažený soubor aktualizace {} nelze otevřít: {e}",
+                staged.display()
+            )
+        })?;
+        file.read_exact(&mut buf).map_err(|_| {
+            "Stažený soubor aktualizace je poškozený. Aktualizace byla zrušena.".to_string()
+        })?;
+        buf
+    };
+    if head != *b"MZ" {
+        return Err(
+            "Stažený soubor není platná aplikace pro Windows. Aktualizace byla zrušena, původní verze zůstává beze změny.".to_string(),
+        );
+    }
+    if sha256_of_file(staged)? != expected_sha256.to_lowercase() {
+        return Err(
+            "Kontrolní součet staženého souboru nesouhlasí. Aktualizace byla zrušena, původní verze zůstává beze změny.".to_string(),
+        );
+    }
+    let old_path = sibling_with_suffix(current_exe, "old");
+    swap_binaries(current_exe, staged, &old_path)
+}
+
+/// Elevated-helper entry point. `main` must call this FIRST, before the
+/// single-instance check (the unelevated parent is still running and
+/// holds the mutex while the helper swaps the binary):
+///
+/// ```ignore
+/// fn main() -> eframe::Result<()> {
+///     if let Some(result) = updater::try_handle_apply_update_args() {
+///         std::process::exit(match result {
+///             Ok(()) => 0,
+///             Err(msg) => { eprintln!("{msg}"); 1 }
+///         });
+///     }
+///     // … existing startup (single instance, cleanup, UI) …
+/// }
+/// ```
+///
+/// Returns `None` for a normal launch. When `--apply-update <file>
+/// --sha256 <hex>` is present, installs the staged file over this
+/// executable, starts the new version with `--after-update`, and returns
+/// the outcome; the caller exits with 0/1 so the parent can report
+/// success or show the Czech guidance instead of vanishing silently.
+#[allow(dead_code)] // main must call this; see doc comment
+pub fn try_handle_apply_update_args() -> Option<Result<(), String>> {
+    let args: Vec<String> = std::env::args().collect();
+    let pos = args.iter().position(|a| a == APPLY_UPDATE_ARG)?;
+    let staged = args.get(pos + 1).map(PathBuf::from);
+    let sha256 = args
+        .iter()
+        .position(|a| a == APPLY_UPDATE_SHA256_ARG)
+        .and_then(|i| args.get(i + 1))
+        .cloned();
+    Some((|| {
+        let staged = staged.ok_or_else(|| {
+            "Chybí cesta ke staženému souboru aktualizace (--apply-update <soubor>).".to_string()
+        })?;
+        // Mandatory: the helper must never install an unverified file
+        // with admin rights.
+        let sha256 = sha256.ok_or_else(|| {
+            "Chybí kontrolní součet aktualizace (--sha256 <hex>). Aktualizace byla zrušena."
+                .to_string()
+        })?;
+        let current_exe = std::env::current_exe()
+            .map_err(|e| format!("Nepodařilo se zjistit umístění aplikace: {e}"))?;
+        apply_staged_update(&staged, &sha256, &current_exe)?;
+        // Start the new version; --after-update makes it wait for the
+        // unelevated parent (still holding the single-instance mutex)
+        // to exit instead of activating its window.
+        std::process::Command::new(&current_exe)
+            .arg("--after-update")
+            .spawn()
+            .map_err(|e| {
+                format!(
+                    "Nová verze je nainstalovaná, ale nepodařilo se ji spustit: {e}. Spusťte prosím aplikaci ručně."
+                )
+            })?;
+        Ok(())
+    })())
 }
 
 /// Downloads the new binary, verifies it, swaps it in place of the running
@@ -418,11 +627,26 @@ pub async fn download_and_install_update(
     })?;
     let current_exe = std::env::current_exe()
         .map_err(|e| format!("Nepodařilo se zjistit umístění aplikace: {e}"))?;
-    let new_path = sibling_with_suffix(&current_exe, "new");
     let old_path = sibling_with_suffix(&current_exe, "old");
 
-    // --- Download to <exe>.new (same directory => same volume, so the
-    // final rename is atomic and cannot half-copy). ---
+    // --- Decide BEFORE downloading whether the install folder is
+    // writable. A Program Files install used to download the whole
+    // update and only then fail creating <exe>.new with a cryptic
+    // error. Now it stages the download in %TEMP% and finishes through
+    // the elevated helper (UAC), with a Czech explanation if the user
+    // declines. ---
+    let writable = install_dir_writable_for(&current_exe);
+    let new_path = if writable {
+        // Same directory => same volume, so the final rename is atomic
+        // and cannot half-copy.
+        sibling_with_suffix(&current_exe, "new")
+    } else {
+        std::env::temp_dir().join(format!(
+            "OpenWorkspaceDesktop-update-{}.exe",
+            std::process::id()
+        ))
+    };
+    let _ = std::fs::remove_file(&new_path);
     set_progress(UpdateProgress::Downloading {
         done: 0,
         total: info.exe_size,
@@ -443,9 +667,65 @@ pub async fn download_and_install_update(
         return Err(msg);
     }
 
-    // --- Swap binaries, with rollback. ---
+    // --- Install. ---
     set_progress(UpdateProgress::Installing);
-    swap_binaries(&current_exe, &new_path, &old_path)?;
+    if !writable {
+        // Program Files (or otherwise unwritable) install: hand the
+        // verified staged file to an elevated copy of ourselves. The
+        // helper re-checks the SHA-256 before swapping, and we wait for
+        // its exit code so a failure is reported here instead of the
+        // app silently closing. This blocks the calling tokio worker
+        // while the UAC prompt is up; the UI thread is unaffected.
+        #[cfg(target_os = "windows")]
+        {
+            let args = vec![
+                APPLY_UPDATE_ARG.to_string(),
+                new_path.to_string_lossy().into_owned(),
+                APPLY_UPDATE_SHA256_ARG.to_string(),
+                downloaded.sha256.clone(),
+            ];
+            let result = crate::platform::run_elevated_and_wait(
+                &current_exe,
+                &args,
+                Duration::from_secs(180),
+            );
+            let _ = std::fs::remove_file(&new_path);
+            return match result {
+                Ok(0) => {
+                    // The helper already started the new version with
+                    // --after-update; release the mutex so it can claim
+                    // the single-instance slot immediately, then the
+                    // caller exits.
+                    crate::platform::release_single_instance();
+                    set_progress(UpdateProgress::Restarting);
+                    Ok(())
+                }
+                Ok(code) => Err(format!(
+                    "Aktualizaci se zvýšenými právy se nepodařilo dokončit (pomocný proces skončil s kódem {code}). Původní verze zůstává nainstalovaná. {}",
+                    admin_required_guidance(&current_exe, &info.download_url)
+                )),
+                Err(crate::platform::ElevatedRunError::Cancelled) => Err(format!(
+                    "Aktualizace byla zrušena, protože nebyla potvrzena výzva Windows (UAC) k povolení změn. {}",
+                    admin_required_guidance(&current_exe, &info.download_url)
+                )),
+                Err(crate::platform::ElevatedRunError::Failed(msg)) => Err(format!(
+                    "Nepodařilo se spustit aktualizaci se zvýšenými právy: {msg} {}",
+                    admin_required_guidance(&current_exe, &info.download_url)
+                )),
+            };
+        }
+        #[cfg(not(target_os = "windows"))]
+        {
+            let _ = std::fs::remove_file(&new_path);
+            return Err(admin_required_guidance(&current_exe, &info.download_url));
+        }
+    }
+
+    // Swap binaries, with rollback.
+    if let Err(msg) = swap_binaries(&current_exe, &new_path, &old_path) {
+        let _ = std::fs::remove_file(&new_path);
+        return Err(msg);
+    }
 
     // --- Spawn the new version and let the caller exit. ---
     set_progress(UpdateProgress::Restarting);
@@ -622,6 +902,81 @@ mod tests {
         assert!(swap_binaries(&current, &new, &old).is_err());
         assert_eq!(std::fs::read(&current).unwrap(), b"MZ old");
         assert!(!old.exists());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn install_dir_writability_probe() {
+        let dir = temp_dir("writable");
+        let exe = dir.join("app.exe");
+        std::fs::write(&exe, b"MZ").unwrap();
+        assert!(install_dir_writable_for(&exe));
+        // The probe file must not be left behind.
+        assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 1);
+        let _ = std::fs::remove_dir_all(&dir);
+
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let dir = temp_dir("readonly");
+            let exe = dir.join("app.exe");
+            std::fs::write(&exe, b"MZ").unwrap();
+            std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o555)).unwrap();
+            let writable = install_dir_writable_for(&exe);
+            std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o755)).unwrap();
+            // Root ignores directory permissions; only assert otherwise.
+            let euid_is_root = std::fs::read_to_string("/proc/self/status")
+                .map(|s| {
+                    s.lines()
+                        .find(|l| l.starts_with("Uid:"))
+                        .and_then(|l| l.split_whitespace().nth(2))
+                        .is_some_and(|uid| uid == "0")
+                })
+                .unwrap_or(false);
+            if !euid_is_root {
+                assert!(!writable);
+            }
+            let _ = std::fs::remove_dir_all(&dir);
+        }
+    }
+
+    #[test]
+    fn program_files_guidance_is_actionable() {
+        let exe = PathBuf::from(r"C:\Program Files\Open Workspace\OpenWorkspaceDesktop.exe");
+        assert!(is_program_files_path(&exe));
+        assert!(!is_program_files_path(&PathBuf::from(
+            r"C:\Users\david\AppData\Local\Programs\Open Workspace\app.exe"
+        )));
+        let msg = admin_required_guidance(&exe, "https://example.eu/releases");
+        assert!(msg.contains("Program Files"), "{msg}");
+        assert!(msg.contains("UAC"), "{msg}");
+        assert!(msg.contains("jednoho uživatele"), "{msg}");
+        assert!(msg.contains("https://example.eu/releases"), "{msg}");
+    }
+
+    #[test]
+    fn apply_staged_update_verifies_before_swapping() {
+        let dir = temp_dir("apply-staged");
+        let current = dir.join("app.exe");
+        let staged = dir.join("staged.exe");
+        std::fs::write(&current, b"MZ old").unwrap();
+        std::fs::write(&staged, b"MZ new").unwrap();
+
+        // Wrong checksum: nothing is touched.
+        assert!(apply_staged_update(&staged, &sha256_hex(b"other"), &current).is_err());
+        assert_eq!(std::fs::read(&current).unwrap(), b"MZ old");
+        assert!(staged.exists());
+
+        // Not a PE binary: refused even with a matching checksum.
+        let not_pe = dir.join("not-pe.exe");
+        std::fs::write(&not_pe, b"PK zip").unwrap();
+        assert!(apply_staged_update(&not_pe, &sha256_hex(b"PK zip"), &current).is_err());
+        assert_eq!(std::fs::read(&current).unwrap(), b"MZ old");
+
+        // Correct staged file installs, old binary kept for cleanup.
+        apply_staged_update(&staged, &sha256_hex(b"MZ new"), &current).unwrap();
+        assert_eq!(std::fs::read(&current).unwrap(), b"MZ new");
+        assert_eq!(std::fs::read(dir.join("app.exe.old")).unwrap(), b"MZ old");
         let _ = std::fs::remove_dir_all(&dir);
     }
 

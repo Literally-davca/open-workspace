@@ -1,1 +1,1 @@
-export type AssistantAvailabilityResponse = { enabled: boolean };
+export type AssistantAvailabilityResponse = { enabled: boolean; providerConfigured: boolean };

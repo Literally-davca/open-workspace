@@ -1,11 +1,13 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { HelpLink } from "@/components/help/help-link";
 import { useLanguage } from "@/components/language-provider";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
+import { Select } from "@/design-system";
 import { Textarea } from "@/components/ui/textarea";
 import { authFetch } from "@/lib/auth/client";
 import type { ScanLevel, ScanAction, ScanRecord, ScanSettings } from "@/lib/scanning/types";
@@ -113,12 +115,15 @@ export default function ScanningSettingsPage() {
 		}
 	}
 
-	const selectClass = "w-full rounded-md border border-neutral-300 bg-white px-3 py-2 text-sm dark:border-neutral-700 dark:bg-neutral-900";
+	const selectClass = "h-10 px-1 text-sm";
 
 	return (
 		<div className="space-y-6">
 			<div>
-				<h1 className="text-2xl font-semibold">{t("scanner.title")}</h1>
+				<div className="flex items-center gap-2">
+					<h1 className="text-2xl font-semibold">{t("scanner.title")}</h1>
+					<HelpLink slug="antivirus-scanning-clamav" variant="icon" />
+				</div>
 				<p className="mt-1 text-sm text-neutral-500 dark:text-neutral-400">{t("scanner.description")}</p>
 			</div>
 
@@ -129,6 +134,7 @@ export default function ScanningSettingsPage() {
 						{data?.clamav.ok
 							? `${t("scanner.clamav.ok")}${data.clamav.version ? ` — ${data.clamav.version}` : ""}`
 							: `${t("scanner.clamav.unavailable")}${data?.clamav.error ? ` (${data.clamav.error})` : ""}`}
+						{data && !data.clamav.ok && <>{" "}<HelpLink slug="antivirus-scanning-clamav" /></>}
 					</CardDescription>
 				</CardHeader>
 				{data && (
@@ -145,19 +151,19 @@ export default function ScanningSettingsPage() {
 					<form onSubmit={save} className="space-y-5">
 						<div className="space-y-2">
 							<Label htmlFor="scan-level">{t("scanner.level")}</Label>
-							<select id="scan-level" className={selectClass} value={level} onChange={(event) => setLevel(event.target.value as ScanLevel)}>
+							<Select id="scan-level" containerClassName="w-full" className={selectClass} value={level} onChange={(event) => setLevel(event.target.value as ScanLevel)}>
 								{LEVELS.map((value) => (
 									<option key={value} value={value}>{t(`scanner.level.${value}`)}</option>
 								))}
-							</select>
+							</Select>
 						</div>
 						<div className="space-y-2">
 							<Label htmlFor="scan-action">{t("scanner.action")}</Label>
-							<select id="scan-action" className={selectClass} value={action} onChange={(event) => setAction(event.target.value as ScanAction)}>
+							<Select id="scan-action" containerClassName="w-full" className={selectClass} value={action} onChange={(event) => setAction(event.target.value as ScanAction)}>
 								{ACTIONS.map((value) => (
 									<option key={value} value={value}>{t(`scanner.action.${value}`)}</option>
 								))}
-							</select>
+							</Select>
 						</div>
 						<div className="flex items-center gap-3">
 							<Switch id="scan-mb" checked={malwareBazaar} onCheckedChange={setMalwareBazaar} />

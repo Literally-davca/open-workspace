@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { ShieldCheck } from "@/components/icons";
+import { HelpLink } from "@/components/help/help-link";
 import { authFetch } from "@/lib/auth/client";
 
 type UserQuota = { id: string; email: string; name: string; role: string; usedBytes: number; quotaBytes: number | null };
@@ -118,7 +119,8 @@ export default function AdminWorkspaceSecurityPage() {
 					Workspace Quotas &amp; Security Center
 				</h1>
 				<p className="mt-1 text-sm text-fg-muted">
-					Storage usage and editable quotas (GB, leave empty for unlimited) per user and shared drive, plus live session revocation.
+					Storage usage and editable quotas (GB, leave empty for unlimited) per user and shared drive, plus live session revocation.{" "}
+					<HelpLink slug="storage-quotas" />
 				</p>
 			</div>
 

@@ -21,7 +21,9 @@ await build({
 	logLevel: "silent",
 	alias: { "@": join(root, "src") },
 });
-const { parseWebDavSegments, webDavFileHeaders } = await import(pathToFileURL(join(dir, "webdav.mjs")).href);
+const { parseWebDavSegments, webDavFileHeaders, webDavQuotaProps, WEBDAV_UNLIMITED_AVAILABLE_BYTES } = await import(
+	pathToFileURL(join(dir, "webdav.mjs")).href
+);
 const { csvCell, hasDuplicateFieldIds, isValidRespondentEmail, isValidThemeColor, responsesToCsv, validateFormSubmission } =
 	await import(pathToFileURL(join(dir, "forms.mjs")).href);
 
@@ -54,6 +56,26 @@ test("WebDAV path segments are normalized and traversal is refused", () => {
 	assert.equal(parseWebDavSegments("/webdav/%2e%2e/etc"), null);
 	assert.equal(parseWebDavSegments("/webdav/%"), null);
 	assert.equal(parseWebDavSegments(`/webdav/${"a/".repeat(70)}b`), null);
+});
+
+test("WebDAV root quota props reflect the configured Drive cap", () => {
+	assert.deepEqual(webDavQuotaProps(10_000, 2_500), { quotaAvailableBytes: 7_500, quotaUsedBytes: 2_500 });
+	// At or over the cap, available clamps to 0 instead of going negative.
+	assert.deepEqual(webDavQuotaProps(10_000, 10_000), { quotaAvailableBytes: 0, quotaUsedBytes: 10_000 });
+	assert.deepEqual(webDavQuotaProps(10_000, 12_000), { quotaAvailableBytes: 0, quotaUsedBytes: 12_000 });
+});
+
+test("WebDAV root quota props never report a full disk for unlimited accounts", () => {
+	// Windows Explorer shows a red/full capacity bar when available is 0 or
+	// missing, so unlimited accounts report a nominal 1 TiB free.
+	assert.deepEqual(webDavQuotaProps(null, 0), { quotaAvailableBytes: WEBDAV_UNLIMITED_AVAILABLE_BYTES, quotaUsedBytes: 0 });
+	assert.deepEqual(webDavQuotaProps(null, 5_000), { quotaAvailableBytes: WEBDAV_UNLIMITED_AVAILABLE_BYTES, quotaUsedBytes: 5_000 });
+	// Used beyond the nominal value: available grows with it, bar stays <= 50%.
+	const big = WEBDAV_UNLIMITED_AVAILABLE_BYTES * 3;
+	assert.deepEqual(webDavQuotaProps(null, big), { quotaAvailableBytes: big, quotaUsedBytes: big });
+	// Garbage inputs degrade to the unlimited shape, never to negative/NaN.
+	assert.deepEqual(webDavQuotaProps(0, -1), { quotaAvailableBytes: WEBDAV_UNLIMITED_AVAILABLE_BYTES, quotaUsedBytes: 0 });
+	assert.deepEqual(webDavQuotaProps(Number.NaN, Number.NaN), { quotaAvailableBytes: WEBDAV_UNLIMITED_AVAILABLE_BYTES, quotaUsedBytes: 0 });
 });
 
 const fields = [

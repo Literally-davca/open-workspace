@@ -13,8 +13,7 @@ export async function GET(request: Request, { params }: Params) {
 	const user = await getCurrentUser(env, request);
 	if (!user) return Response.json({ error: "Unauthorized" }, { status: 401 });
 	const { id } = await params;
-	const mailboxId = new URL(request.url).searchParams.get("mailboxId");
-	if (!mailboxId) return Response.json({ error: "Mailbox required" }, { status: 400 });
+	const mailboxId = new URL(request.url).searchParams.get("mailboxId") ?? "";
 	try { return Response.json({ messages: await getAgentChatHistory({ env, user, mailboxId, origin: "chat" }, id) }); }
 	catch { return Response.json({ error: "Conversation not found" }, { status: 404 }); }
 }

@@ -15,6 +15,7 @@ import { TableHeader } from "@tiptap/extension-table-header";
 import Placeholder from "@tiptap/extension-placeholder";
 import { ChevronLeft, Menu } from "@/components/icons";
 import { useLanguage } from "@/components/language-provider";
+import { Select, Checkbox } from "@/design-system";
 import { TextStateSwap } from "@/components/ui/micro-interactions";
 import { WorkspaceEditorHeader, type EditorMenuGroup } from "@/components/workspace/editor-header";
 import { WORKSPACE_APP_ICONS } from "@/lib/apps/workspace-icons";
@@ -547,27 +548,27 @@ export function DocsEditor({ fileId }: { fileId: string }) {
 							<button type="button" onClick={() => window.print()} title={t("workspace.print")} className={btnClass()}>{t("workspace.print")}</button>
 							<span className="mx-1 h-4 w-px bg-line" />
 
-							<select
+							<Select
 								aria-label={t("docs.zoom")}
 								value={zoom}
 								onChange={(e) => setZoom(Number(e.target.value))}
-								className="rounded-md bg-transparent px-1.5 py-1 text-xs font-medium text-fg-body outline-none hover:bg-surface-muted"
+								containerClassName="border-0 px-0" className="rounded-md px-1.5 py-1 text-xs font-medium text-fg-body hover:bg-surface-muted"
 							>
 								{ZOOM_LEVELS.map((z) => (
 									<option key={z} value={z}>{z}%</option>
 								))}
-							</select>
+							</Select>
 
-							<select
+							<Select
 								aria-label={t("docs.fontFamily")}
 								value={fontFamily}
 								onChange={(e) => setFontFamily(e.target.value as (typeof FONT_FAMILIES)[number]["id"])}
-								className="rounded-md bg-transparent px-1.5 py-1 text-xs font-medium text-fg-body outline-none hover:bg-surface-muted"
+								containerClassName="border-0 px-0" className="rounded-md px-1.5 py-1 text-xs font-medium text-fg-body hover:bg-surface-muted"
 							>
 								{FONT_FAMILIES.map((f) => (
 									<option key={f.id} value={f.id}>{t(f.labelKey)}</option>
 								))}
-							</select>
+							</Select>
 
 							<div className="inline-flex items-center rounded-md border border-line px-1">
 								<button type="button" onClick={() => setFontSize((s) => Math.max(11, s - 1))} className="px-1 text-xs text-fg-muted hover:text-fg" title={t("docs.decreaseFontSize")}>−</button>
@@ -732,7 +733,7 @@ export function DocsEditor({ fileId }: { fileId: string }) {
 							className="w-full rounded-lg border border-line bg-surface-subtle px-3 py-2 text-sm text-fg outline-none focus:border-blue-500"
 						/>
 						<label className="flex items-center gap-2 text-xs text-fg-muted">
-							<input type="checkbox" checked={templateShared} onChange={(e) => setTemplateShared(e.target.checked)} />
+							<Checkbox  checked={templateShared} onChange={(e) => setTemplateShared(e.target.checked)} />
 							{t("workspace.shareWithAll")}
 						</label>
 						<div className="flex justify-end gap-2">

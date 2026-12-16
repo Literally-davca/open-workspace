@@ -20,39 +20,23 @@ pub struct TrayController {
     item_dnd: CheckMenuItem,
 }
 
-/// Generates a crisp 32x32 RGBA 4-color Open Workspace icon in memory.
+/// Raw 64x64 RGBA raster of the service logo (blue gradient rounded
+/// square, four white tiles — same motif as `public/icons/apps/overview.svg`
+/// and `desktop/assets/icon.png`). Regenerate with
+/// `python3 desktop/assets/generate_icon.py`; embedded at compile time so
+/// no image decoder dependency is needed.
+static APP_ICON_RGBA: &[u8] = include_bytes!("../assets/icon-64.rgba");
+const APP_ICON_SIZE: u32 = 64;
+
+/// The app icon as `(rgba, width, height)`, for the tray icon and the
+/// main window icon (`egui::IconData` in main.rs). 64x64 downscales
+/// cleanly to tray (16/32) and taskbar sizes.
 pub fn build_app_rgba_icon() -> (Vec<u8>, u32, u32) {
-    let size = 32u32;
-    let mut rgba = vec![0u8; (size * size * 4) as usize];
-    for y in 0..size {
-        for x in 0..size {
-            let idx = ((y * size + x) * 4) as usize;
-            let dx = (x as f32 - 15.5).abs();
-            let dy = (y as f32 - 15.5).abs();
-            let inside = dx <= 14.0
-                && dy <= 14.0
-                && !(dx > 10.0 && dy > 10.0 && (dx - 10.0).hypot(dy - 10.0) > 4.0);
-            if !inside {
-                continue;
-            }
-            let (r, g, b, a) = if (4..=14).contains(&x) && (4..=14).contains(&y) {
-                (66, 133, 244, 255)
-            } else if (17..=27).contains(&x) && (4..=14).contains(&y) {
-                (52, 168, 83, 255)
-            } else if (4..=14).contains(&x) && (17..=27).contains(&y) {
-                (251, 188, 5, 255)
-            } else if (17..=27).contains(&x) && (17..=27).contains(&y) {
-                (234, 67, 53, 255)
-            } else {
-                (24, 25, 28, 255)
-            };
-            rgba[idx] = r;
-            rgba[idx + 1] = g;
-            rgba[idx + 2] = b;
-            rgba[idx + 3] = a;
-        }
-    }
-    (rgba, size, size)
+    debug_assert_eq!(
+        APP_ICON_RGBA.len(),
+        (APP_ICON_SIZE * APP_ICON_SIZE * 4) as usize
+    );
+    (APP_ICON_RGBA.to_vec(), APP_ICON_SIZE, APP_ICON_SIZE)
 }
 
 impl TrayController {
@@ -183,3 +167,20 @@ impl TrayController {
         let _ = self._tray.set_tooltip(Some(text));
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn app_icon_raster_matches_declared_size() {
+        let (rgba, w, h) = build_app_rgba_icon();
+        assert_eq!((w, h), (64, 64));
+        assert_eq!(rgba.len(), (w * h * 4) as usize);
+        // Transparent corner, opaque white top-left tile.
+        assert_eq!(rgba[3], 0);
+        let tile = ((23 * w + 23) * 4) as usize;
+        assert_eq!(&rgba[tile..tile + 4], &[255, 255, 255, 255]);
+    }
+}
+

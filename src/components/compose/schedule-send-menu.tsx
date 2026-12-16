@@ -1,5 +1,6 @@
 "use client";
 
+import { DateTimeField } from "@/design-system";
 import * as DropdownMenu from "@radix-ui/react-dropdown-menu";
 import { useState } from "react";
 import { ChevronDown, X } from "@/components/icons";
@@ -95,15 +96,14 @@ export function ScheduleSendMenu({ disabled, value, onChange, mailboxId, from, o
 					<DropdownMenu.Label className="px-3 pb-1 pt-2 text-xs font-medium text-neutral-500">
 						{t("schedule.pick", { timeZone: getUserTimeZone() })}
 					</DropdownMenu.Label>
-					<input
-						type="datetime-local"
+					<DateTimeField
 						min={formatDateTimeLocal(new Date())}
 						value={pickedText ?? (value ? formatDateTimeLocal(value) : "")}
 						onChange={(event) => pick(event.target.value)}
 						onKeyDown={(event) => event.stopPropagation()}
 						aria-invalid={pastPicked}
 						aria-describedby={pastPicked ? "schedule-past-time" : undefined}
-						className="mx-2 mb-2 h-9 rounded-md border border-neutral-200 px-2 text-sm outline-none focus:border-blue-400"
+						popoverAlign="end" containerClassName="mx-2 mb-2 w-auto" className="h-9 text-sm"
 					/>
 					{pastPicked && <p id="schedule-past-time" role="alert" className="mx-2 mb-2 text-xs text-red-600">{t("schedule.pastTime")}</p>}
 				</DropdownMenu.Content>

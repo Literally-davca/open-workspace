@@ -112,8 +112,21 @@ services:
     mem_limit: 256m
 
   # Optional ClamAV antivirus for the scanning module (medium/thorough levels).
-  # ~1 GB RAM while running; enable with: docker compose --profile scanning up -d
+  # Enable with: docker compose --profile scanning up -d
   # Without it, scanning degrades to in-process heuristics and says so in admin.
+  #
+  # RAM: clamd holds the whole signature set in memory (~1.2-1.5 GiB resident)
+  # and upstream recommends 3 GiB minimum / 4 GiB preferred for the container
+  # (docs.clamav.net/manual/Installing/Docker.html). A lower mem_limit gets
+  # clamd OOM-killed (exit 137), typically not at first start but at the first
+  # daily signature reload, when the default concurrent reload briefly needs
+  # ~2x the resident size. ConcurrentDatabaseReload=no below trades a brief
+  # scan pause during reload for roughly half the peak; the app's 30 s scan
+  # timeout covers the pause and otherwise degrades visibly to heuristics.
+  # First start downloads the full signature set (~300 MB) into the volume and
+  # loads it, which takes minutes on a slow link/disk — hence the long
+  # healthcheck start_period, so Coolify does not mark the deploy failed (and
+  # stop the container) while signatures are still downloading.
   open-workspace-clamav:
     profiles: ["scanning"]
     image: clamav/clamav:latest
@@ -124,15 +137,18 @@ services:
       CLAMD_CONF_StreamMaxLength: "100M"
       CLAMD_CONF_MaxScanSize: "100M"
       CLAMD_CONF_MaxFileSize: "100M"
+      CLAMD_CONF_ConcurrentDatabaseReload: "no"
     volumes:
       - workspace_clamav:/var/lib/clamav
     healthcheck:
       test: ["CMD-SHELL", "clamdscan --ping 3 || exit 1"]
       interval: 30s
       timeout: 10s
-      retries: 5
-      start_period: 120s
-    mem_limit: 1536m
+      retries: 10
+      start_period: 600s
+    # Do not lower below ~2 GiB; see the RAM note above. Override with
+    # CLAMAV_MEM_LIMIT=4g on hosts with RAM to spare.
+    mem_limit: "${CLAMAV_MEM_LIMIT:-3g}"
 
 volumes:
   workspace_data:

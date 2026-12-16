@@ -53,7 +53,7 @@ export async function confirmAgentAction(env: CloudflareEnv, user: SessionUser, 
 			return updated;
 		}
 		if ("input" in proposal.data) {
-			await applyChange({ env, user, mailboxId: row.conversation.mailboxId, origin: "chat" }, proposal.data.action, proposal.data.input);
+			await applyChange({ env, user, mailboxId: row.conversation.mailboxId ?? "", origin: "chat" }, proposal.data.action, proposal.data.input);
 			// An unsubscribe page the user still has to finish themselves.
 			const updated = { ...JSON.parse(row.message.content), status: "approved", ...(proposal.data.action === "unsubscribe_sender" && options.link ? { link: options.link } : {}) };
 			await db.update(agentChatMessages).set({ content: JSON.stringify(updated) }).where(eq(agentChatMessages.id, toolMessageId));
@@ -64,7 +64,7 @@ export async function confirmAgentAction(env: CloudflareEnv, user: SessionUser, 
 			: proposal.data.action === "mark_email_read" ? { emailId: proposal.data.emailId, read: proposal.data.read }
 			: proposal.data.action === "edit_draft" ? proposal.data.edit
 			: { draftId: proposal.data.draftId, expectedRevision: proposal.data.expectedRevision };
-		const result = await runEmailTool({ env, user, mailboxId: row.conversation.mailboxId, origin: "mcp" }, proposal.data.action as EmailToolName, input);
+		const result = await runEmailTool({ env, user, mailboxId: row.conversation.mailboxId ?? "", origin: "mcp" }, proposal.data.action as EmailToolName, input);
 		// An applied edit lifts the new revision to the top, where the panel offers to review and send it.
 		const updated = { ...JSON.parse(row.message.content), status: "approved", result, ...(proposal.data.action === "edit_draft" ? { draftId: proposal.data.edit.draftId, revision: (result as { revision: number }).revision } : {}) };
 		await db.update(agentChatMessages).set({ content: JSON.stringify(updated) }).where(eq(agentChatMessages.id, toolMessageId));

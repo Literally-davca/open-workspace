@@ -183,11 +183,42 @@ async function authenticateBasic(
 	return null;
 }
 
-function propXml(href: string, entry: { isCollection: boolean; displayName: string; size?: number; contentType?: string; updatedAt: Date }): string {
+/**
+ * RFC 4331 quota properties for the root collection. Windows Explorer renders
+ * its capacity bar from these two numbers and shows a full (red) disk when
+ * they are missing or zero, so they are always sent: with a configured Drive
+ * cap, available is what is left of it; unlimited accounts report a nominal
+ * 1 TiB free (at least as much as already used, so the bar never looks full
+ * just because the account outgrew the nominal value).
+ */
+export const WEBDAV_UNLIMITED_AVAILABLE_BYTES = 1024 * 1024 * 1024 * 1024;
+
+export function webDavQuotaProps(storageLimit: number | null, storageUsed: number): { quotaAvailableBytes: number; quotaUsedBytes: number } {
+	const used = Number.isFinite(storageUsed) && storageUsed > 0 ? Math.floor(storageUsed) : 0;
+	if (storageLimit !== null && Number.isFinite(storageLimit) && storageLimit > 0) {
+		return { quotaAvailableBytes: Math.max(0, Math.floor(storageLimit) - used), quotaUsedBytes: used };
+	}
+	return { quotaAvailableBytes: Math.max(WEBDAV_UNLIMITED_AVAILABLE_BYTES, used), quotaUsedBytes: used };
+}
+
+function propXml(
+	href: string,
+	entry: {
+		isCollection: boolean;
+		displayName: string;
+		size?: number;
+		contentType?: string;
+		updatedAt: Date;
+		quota?: { quotaAvailableBytes: number; quotaUsedBytes: number };
+	},
+): string {
 	const typeXml = entry.isCollection ? "<D:resourcetype><D:collection/></D:resourcetype>" : "<D:resourcetype/>";
 	const sizeXml = entry.isCollection ? "" : `<D:getcontentlength>${entry.size ?? 0}</D:getcontentlength>`;
 	const ctXml = entry.isCollection ? "" : `<D:getcontenttype>${escapeXml(entry.contentType || "application/octet-stream")}</D:getcontenttype>`;
-	return `<D:response><D:href>${escapeXml(href)}</D:href><D:propstat><D:prop>${typeXml}<D:displayname>${escapeXml(entry.displayName)}</D:displayname>${sizeXml}${ctXml}<D:getlastmodified>${entry.updatedAt.toUTCString()}</D:getlastmodified></D:prop><D:status>HTTP/1.1 200 OK</D:status></D:propstat></D:response>`;
+	const quotaXml = entry.quota
+		? `<D:quota-available-bytes>${entry.quota.quotaAvailableBytes}</D:quota-available-bytes><D:quota-used-bytes>${entry.quota.quotaUsedBytes}</D:quota-used-bytes>`
+		: "";
+	return `<D:response><D:href>${escapeXml(href)}</D:href><D:propstat><D:prop>${typeXml}<D:displayname>${escapeXml(entry.displayName)}</D:displayname>${sizeXml}${ctXml}${quotaXml}<D:getlastmodified>${entry.updatedAt.toUTCString()}</D:getlastmodified></D:prop><D:status>HTTP/1.1 200 OK</D:status></D:propstat></D:response>`;
 }
 
 /** Read a PUT body with a hard cap, so an oversized upload is refused while streaming instead of after buffering it whole. */
@@ -282,7 +313,18 @@ export async function handleDriveWebDavRequest(request: Request, env: Cloudflare
 		const responses: string[] = [];
 
 		if (segments.length === 0) {
-			responses.push(propXml(`${WEBDAV_PREFIX}/`, { isCollection: true, displayName: "Open Workspace Drive", updatedAt: new Date() }));
+			// Root quota from the same cap PUT enforces (getDriveStorageLimit /
+			// getDriveStorageUsed), so Explorer's capacity bar matches reality.
+			// A failed lookup must not break listing the drive: fall back to the
+			// unlimited shape rather than reporting a full disk.
+			let quota = webDavQuotaProps(null, 0);
+			try {
+				const [storageLimit, storageUsed] = await Promise.all([getDriveStorageLimit(env), getDriveStorageUsed(db, user.id)]);
+				quota = webDavQuotaProps(storageLimit, storageUsed);
+			} catch (error) {
+				console.warn("WebDAV quota lookup failed", error);
+			}
+			responses.push(propXml(`${WEBDAV_PREFIX}/`, { isCollection: true, displayName: "Open Workspace", updatedAt: new Date(), quota }));
 			if (depth !== "0") {
 				const children = await db
 					.select()

@@ -2,7 +2,10 @@
 
 import Link from "next/link";
 import { useEffect, useState } from "react";
+import { AppHeader, HeaderPaletteSearch } from "@/components/app-header";
+import { WORKSPACE_APP_ICONS } from "@/lib/apps/workspace-icons";
 import { authFetch } from "@/lib/auth/client";
+import { Select } from "@/design-system";
 
 type SharedDriveMember = { userId: string; role: "manager" | "editor" | "viewer"; addedAt: number };
 type SharedDrive = {
@@ -83,25 +86,29 @@ export function SharedDrivesClient() {
 	}
 
 	return (
-		<div className="min-h-dvh overflow-x-clip bg-[var(--ep-bg-shell)] p-4 text-[var(--ep-ink)] sm:p-6">
-			<div className="mx-auto max-w-5xl space-y-6">
-				<header className="flex flex-wrap items-center justify-between gap-4 rounded-[var(--ep-radius-canvas)] border border-[var(--ep-border-subtle)] bg-[var(--ep-bg-canvas)] px-5 py-4">
-					<div className="flex items-center gap-3">
-						<img src="/icons/apps/shared-drives.svg" alt="" className="h-9 w-9" />
-						<div>
-							<h1 className="text-xl font-semibold tracking-tight">Sdílené disky</h1>
-							<p className="text-xs text-[var(--ep-ink-muted)]">Týmové prostory vlastněné organizací — soubory zůstávají i po odchodu člena.</p>
-						</div>
-					</div>
-					<div className="flex items-center gap-2">
-						<Link href="/drive" className="rounded-[var(--ep-radius-ctl)] border border-[var(--ep-border-strong)] px-3 py-1.5 text-xs font-medium hover:bg-[var(--ep-surface-1)]">
+		<div className="min-h-dvh overflow-x-clip bg-canvas text-fg lg:pr-12">
+			<AppHeader
+				sticky
+				icon={WORKSPACE_APP_ICONS.sharedDrives}
+				title="Sdílené disky"
+				href="/shared-drives"
+				search={<HeaderPaletteSearch />}
+				actions={(
+					<>
+						<Link href="/drive" className="hidden whitespace-nowrap rounded-full border border-line px-3.5 py-1.5 text-xs font-medium text-fg-body hover:bg-surface-muted sm:inline-flex">
 							Můj disk
 						</Link>
-						<Link href="/editor" className="ep-fab px-3.5 py-1.5 text-xs font-semibold">
+						<Link href="/editor" className="ep-fab whitespace-nowrap px-3.5 py-1.5 text-xs font-semibold max-sm:hidden">
 							Nový dokument / tabulka
 						</Link>
-					</div>
-				</header>
+					</>
+				)}
+			/>
+			<div className="mx-auto max-w-5xl space-y-6 px-4 py-6 sm:px-6">
+				<div>
+					<h1 className="sr-only">Sdílené disky</h1>
+					<p className="text-sm text-fg-muted">Týmové prostory vlastněné organizací — soubory zůstávají i po odchodu člena.</p>
+				</div>
 
 				<form onSubmit={onCreate} className="grid gap-3 rounded-[var(--ep-radius-canvas)] border border-[var(--ep-border-subtle)] bg-[var(--ep-bg-canvas)] p-4 sm:grid-cols-[1fr_1.4fr_auto]">
 					<input
@@ -175,15 +182,15 @@ export function SharedDrivesClient() {
 										placeholder="User ID člena"
 										className="min-w-0 flex-1 rounded-[var(--ep-radius-ctl)] border border-[var(--ep-border-strong)] bg-transparent px-2.5 py-1.5 text-xs outline-none"
 									/>
-									<select
+									<Select
 										value={memberRole[drive.id] ?? "editor"}
 										onChange={(e) => setMemberRole((prev) => ({ ...prev, [drive.id]: e.target.value as "manager" | "editor" | "viewer" }))}
-										className="rounded-[var(--ep-radius-ctl)] border border-[var(--ep-border-strong)] bg-[var(--ep-bg-canvas)] px-2 py-1.5 text-xs"
+										containerClassName="rounded-[var(--ep-radius-ctl)] border-[var(--ep-border-strong)] bg-[var(--ep-bg-canvas)]" className="py-1.5 text-xs"
 									>
 										<option value="manager">Správce</option>
 										<option value="editor">Editor</option>
 										<option value="viewer">Čtenář</option>
-									</select>
+									</Select>
 									<button type="button" onClick={() => void onAddMember(drive.id)} className="rounded-[var(--ep-radius-ctl)] bg-[var(--ep-accent)] px-3 py-1.5 text-xs font-semibold text-white whitespace-nowrap">
 										Přidat
 									</button>

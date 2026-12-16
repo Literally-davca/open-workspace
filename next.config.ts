@@ -1,6 +1,6 @@
 import type { NextConfig } from "next";
 
-import { getGuestCallHeaders, getSecurityHeaders, GUEST_CALL_PREFIX } from "./src/lib/security/headers";
+import { CRAFT_BUNDLE_PREFIX, getCraftBundleHeaders, getGuestCallHeaders, getSecurityHeaders, GUEST_CALL_PREFIX } from "./src/lib/security/headers";
 
 // This file ships in the Docker image next to headers.ts only, so it must not import anything else.
 
@@ -53,11 +53,13 @@ const nextConfig: NextConfig = {
 	async headers() {
 		return [
 			{
-				// Every path but the guest pages of calls (/calls/<id>).
-				source: `/:path((?!${GUEST_CALL_PREFIX.slice(1)}/).*)`,
+				// Every path but the guest pages of calls (/calls/<id>) and the Craft WASM bundles.
+				source: `/:path((?!${GUEST_CALL_PREFIX.slice(1)}/|${CRAFT_BUNDLE_PREFIX.slice(1)}/).*)`,
 				headers: getSecurityHeaders(isVercel ? uploadSources() : []),
 			},
 			{ source: `${GUEST_CALL_PREFIX}/:id`, headers: getGuestCallHeaders() },
+			// Craft editors compile WebAssembly; they need 'wasm-unsafe-eval' (see headers.ts).
+			{ source: `${CRAFT_BUNDLE_PREFIX}/:path*`, headers: getCraftBundleHeaders() },
 		];
 	},
 };

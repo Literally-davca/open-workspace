@@ -1,5 +1,6 @@
 "use client";
 
+import { Checkbox } from "@/design-system";
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import "@univerjs/preset-sheets-core/lib/index.css";
@@ -506,7 +507,7 @@ export function SheetsEditor({ fileId }: { fileId: string }) {
 							className="w-full rounded-lg border border-line bg-surface-subtle px-3 py-2 text-sm text-fg outline-none focus:border-emerald-500"
 						/>
 						<label className="flex items-center gap-2 text-xs text-fg-muted">
-							<input type="checkbox" checked={templateShared} onChange={(e) => setTemplateShared(e.target.checked)} />
+							<Checkbox  checked={templateShared} onChange={(e) => setTemplateShared(e.target.checked)} />
 							{t("workspace.shareWithAll")}
 						</label>
 						<div className="flex justify-end gap-2">

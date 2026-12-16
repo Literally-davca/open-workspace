@@ -1,6 +1,7 @@
 "use client";
 
 import { ChoicePicker, Preview, SettingRow } from "@/design-system";
+import { HelpLink } from "@/components/help/help-link";
 import { useLanguage } from "@/components/language-provider";
 import { Switch } from "@/components/ui/switch";
 import { useReadingPaneMode, type ReadingPaneMode } from "@/components/messages/use-two-column-reading";
@@ -71,6 +72,7 @@ export function InboxReadingLayoutSettings() {
 			<SettingRow label={t("settings.reading.autoAdvanceTitle")} description={t("settings.reading.autoAdvanceDescription")}>
 				<Switch checked={autoAdvance} onCheckedChange={setAutoAdvance} aria-label={t("settings.reading.autoAdvanceTitle")} />
 			</SettingRow>
+			<p className="pt-2"><HelpLink slug="mail-categories-and-reading-pane" /></p>
 		</div>
 	);
 }

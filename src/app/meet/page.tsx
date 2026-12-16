@@ -1,10 +1,9 @@
 "use client";
 
-import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { useLanguage } from "@/components/language-provider";
-import { WorkspaceAppControls } from "@/components/workspace/workspace-app-controls";
+import { AppHeader, HeaderPaletteSearch } from "@/components/app-header";
 import { WORKSPACE_APP_ICONS } from "@/lib/apps/workspace-icons";
 
 function generateRoomCode(): string {
@@ -29,13 +28,13 @@ export default function MeetLobbyPage() {
 
 	return (
 		<div className="min-h-dvh bg-canvas text-fg">
-			<header className="flex h-16 items-center justify-between border-b border-line bg-surface px-4 sm:px-6 lg:pr-14">
-				<Link href="/launch" className="flex items-center gap-2.5">
-					<img src={WORKSPACE_APP_ICONS.meet} alt="" className="h-9 w-9" />
-					<span className="text-xl font-medium tracking-tight">OpenMeet</span>
-				</Link>
-				<WorkspaceAppControls />
-			</header>
+			<AppHeader
+				className="lg:pr-14"
+				icon={WORKSPACE_APP_ICONS.meet}
+				title={t("apps.meet")}
+				href="/launch"
+				search={<HeaderPaletteSearch />}
+			/>
 
 			<main className="mx-auto flex max-w-4xl flex-col items-center justify-center px-4 py-20 text-center">
 				<img src={WORKSPACE_APP_ICONS.meet} alt="" className="mb-6 h-16 w-16" />

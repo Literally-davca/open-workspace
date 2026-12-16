@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { Download, Monitor } from "@/components/icons";
+import { HelpLink } from "@/components/help/help-link";
 import { useLanguage } from "@/components/language-provider";
 import { useSettingsHeaderClass } from "@/components/settings/settings-heading";
 
@@ -63,7 +64,7 @@ export function DesktopAppSettings() {
 						{t("settingsPage.desktop.releaseNotes")}
 					</a>
 				</div>
-				<p className="mt-3 text-xs text-fg-muted">{t("settingsPage.desktop.unsignedHint")}</p>
+				<p className="mt-3 text-xs text-fg-muted">{t("settingsPage.desktop.unsignedHint")} <HelpLink slug="desktop-install-and-update" className="text-xs" /></p>
 			</section>
 
 			<section className="rounded-2xl border border-line bg-surface p-5">
@@ -80,6 +81,10 @@ export function DesktopAppSettings() {
 					<li>{t("settingsPage.desktop.stepMode")}</li>
 				</ol>
 				<p className="mt-3 text-sm text-fg-muted">{t("settingsPage.desktop.updateHint")}</p>
+				<p className="mt-3 flex flex-wrap gap-x-4 gap-y-1">
+					<HelpLink slug="desktop-install-and-update" />
+					<HelpLink slug="network-drive-webclient-errors" />
+				</p>
 			</section>
 		</div>
 	);

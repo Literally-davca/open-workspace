@@ -109,6 +109,18 @@ jobs:
             Remove-Item $pfx -Force -ErrorAction SilentlyContinue
           }
 
+      # The exe icon is embedded by desktop/build.rs (winresource) and the
+      # installer/shortcut icons come from desktop/installer/windows.iss;
+      # both read desktop/assets/icon.ico. Fail early if it is missing
+      # instead of shipping an installer with the default Inno icon.
+      - name: Verify Windows icon asset
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          if (-not (Test-Path "desktop\assets\icon.ico")) {
+            throw "desktop/assets/icon.ico missing; regenerate with desktop/assets/generate_icon.py"
+          }
+
       - name: Build Windows Installer (Inno Setup .exe)
         if: runner.os == 'Windows'
         shell: pwsh
@@ -187,8 +199,9 @@ jobs:
           VERSION: ${{ steps.version.outputs.version }}
         run: |
           PKG="deb-pkg"
-          mkdir -p "$PKG/DEBIAN" "$PKG/usr/bin" "$PKG/usr/share/applications"
+          mkdir -p "$PKG/DEBIAN" "$PKG/usr/bin" "$PKG/usr/share/applications" "$PKG/usr/share/icons/hicolor/512x512/apps"
           cp desktop/target/release/open-workspace-desktop "$PKG/usr/bin/open-workspace-desktop"
+          cp desktop/assets/icon.png "$PKG/usr/share/icons/hicolor/512x512/apps/open-workspace-desktop.png"
           chmod 0755 "$PKG/usr/bin/open-workspace-desktop"
           cat > "$PKG/DEBIAN/control" <<EOF
           Package: open-workspace-desktop
@@ -204,6 +217,7 @@ jobs:
           Name=Open Workspace Desktop
           Comment=Drive sync & Workspace notifications
           Exec=/usr/bin/open-workspace-desktop
+          Icon=open-workspace-desktop
           Type=Application
           Categories=Network;Utility;
           EOF

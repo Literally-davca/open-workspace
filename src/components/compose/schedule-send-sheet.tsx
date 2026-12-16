@@ -1,5 +1,6 @@
 "use client";
 
+import { DateTimeField } from "@/design-system";
 import * as DialogPrimitive from "@radix-ui/react-dialog";
 import { useEffect, useRef, useState } from "react";
 import { CalendarClock, ChevronLeft, ChevronRight, FileText, Plus, X } from "@/components/icons";
@@ -120,15 +121,14 @@ export function ScheduleSendSheet({ open, onOpenChange, value, onChange, allowCl
 							</div>
 							<div ref={(node) => { pageRefs.current.date = node; }} className={pageClass} inert={page !== "date"}>
 								<div className="min-h-0 flex-1 overflow-y-auto px-2">
-									<input
-										type="datetime-local"
+									<DateTimeField
 										min={minimum}
 										value={draftDate}
 										onChange={(event) => setDraftDate(event.target.value)}
 										aria-label={t("schedule.pick", { timeZone: getUserTimeZone() })}
 										aria-invalid={pastDate}
 										aria-describedby={pastDate ? "schedule-past-time" : undefined}
-										className="h-12 w-full rounded-xl border border-neutral-200 px-3 text-base outline-none focus:border-blue-400"
+										className="h-12 rounded-xl text-base"
 									/>
 									{pastDate && <p id="schedule-past-time" role="alert" className="mt-2 text-sm text-red-600">{t("schedule.pastTime")}</p>}
 								</div>

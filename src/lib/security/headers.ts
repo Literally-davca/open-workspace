@@ -39,6 +39,40 @@ const meetingPolicy = () => [
 	"upgrade-insecure-requests",
 ].join("; ");
 
+/**
+ * The Craft WebAssembly editors (`/craft-bundles/<app>/…`, static Trunk bundles in an iframe).
+ * Compiling WebAssembly needs 'wasm-unsafe-eval' — without it Chrome refuses
+ * WebAssembly.instantiate and the editor hangs on its loading screen forever. The relaxation is
+ * scoped to the bundle path only; the rest of the app keeps the strict policy. Workers (the
+ * PdfCraft OCR worker) and blob/data URLs are allowed for the same reason.
+ */
+const craftPolicy = () => [
+	"default-src 'self'",
+	`script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval'${scriptEval}`,
+	"style-src 'self' 'unsafe-inline'",
+	"img-src 'self' data: blob:",
+	"font-src 'self' data: blob:",
+	"media-src 'self' blob: data:",
+	"connect-src 'self' blob: data:",
+	"worker-src 'self' blob:",
+	"frame-src 'self'",
+	"object-src 'none'",
+	"base-uri 'self'",
+	"form-action 'self'",
+	"frame-ancestors 'self'",
+	"upgrade-insecure-requests",
+].join("; ");
+
+/** Where the Craft WASM bundles live; `next.config.ts` gives them the relaxed policy above. */
+export const CRAFT_BUNDLE_PREFIX = "/craft-bundles";
+
+export function getCraftBundleHeaders() {
+	return getSecurityHeaders().map((header) => {
+		if (header.key === "Content-Security-Policy") return { ...header, value: craftPolicy() };
+		return header;
+	});
+}
+
 /** Where guest pages live (`/calls/<id>`); `next.config.ts` gives them these headers and every other path, `/calls` itself included, the usual ones. */
 export const GUEST_CALL_PREFIX = "/calls";
 

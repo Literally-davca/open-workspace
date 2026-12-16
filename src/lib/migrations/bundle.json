@@ -1181,6 +1181,20 @@
         "CREATE TABLE IF NOT EXISTS ep_workspace_modules (module_id TEXT PRIMARY KEY, enabled INTEGER NOT NULL DEFAULT 0, updated_at BIGINT NOT NULL);",
         "CREATE TABLE IF NOT EXISTS ep_workspace_templates (id TEXT PRIMARY KEY, kind TEXT NOT NULL, name TEXT NOT NULL, description TEXT NOT NULL DEFAULT '', content TEXT NOT NULL DEFAULT '', owner_id TEXT NOT NULL, is_shared INTEGER NOT NULL DEFAULT 0, created_at BIGINT NOT NULL, updated_at BIGINT NOT NULL);"
       ]
+    },
+    {
+      "name": "0123_agent_conversations_mailbox_optional.sql",
+      "statements": [
+        "CREATE TABLE `__agent_chat_messages_backup` AS SELECT * FROM `agent_chat_messages`;",
+        "CREATE TABLE `__new_agent_conversations` (\n\t`id` text PRIMARY KEY NOT NULL,\n\t`user_id` text NOT NULL REFERENCES `users`(`id`) ON DELETE cascade,\n\t`mailbox_id` text REFERENCES `mailboxes`(`id`) ON DELETE cascade,\n\t`title` text NOT NULL DEFAULT 'New conversation',\n\t`created_at` integer NOT NULL,\n\t`updated_at` integer NOT NULL\n);",
+        "INSERT INTO `__new_agent_conversations` (`id`, `user_id`, `mailbox_id`, `title`, `created_at`, `updated_at`) SELECT `id`, `user_id`, `mailbox_id`, `title`, `created_at`, `updated_at` FROM `agent_conversations`;",
+        "DROP TABLE `agent_conversations`;",
+        "ALTER TABLE `__new_agent_conversations` RENAME TO `agent_conversations`;",
+        "CREATE INDEX `agent_conversations_owner_idx` ON `agent_conversations` (`user_id`, `mailbox_id`, `updated_at`);",
+        "CREATE INDEX `agent_conversations_mailbox_idx` ON `agent_conversations` (`mailbox_id`);",
+        "INSERT INTO `agent_chat_messages` (`id`, `conversation_id`, `role`, `content`, `tool_name`, `created_at`) SELECT `id`, `conversation_id`, `role`, `content`, `tool_name`, `created_at` FROM `__agent_chat_messages_backup`;",
+        "DROP TABLE `__agent_chat_messages_backup`;"
+      ]
     }
   ]
 }

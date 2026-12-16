@@ -28,6 +28,7 @@ import { DriveBulkActions, showUndoToast } from "../drive-bulk-actions";
 import { DriveDetailsDrawer } from "../drive-details-drawer";
 import { DriveStorageView } from "../drive-storage-view";
 import { Checkbox } from "@mailflare/plugin-sdk/host/components/ui/checkbox";
+import { Select } from "@mailflare/plugin-sdk/host/design-system";
 import { DriveOwnerAvatar } from "../drive-owner-avatar";
 import { ColumnResizeHandle, useDriveColumns } from "../drive-columns";
 import { DriveTypeFilter } from "../drive-type-filter";
@@ -451,27 +452,27 @@ export default function DrivePage() {
 								{t("drive.clearAllFilters")}
 							</button>
 						)}
-						<select
+						<Select
 							aria-label={t("drive.filterModified")}
 							value={modifiedFilter}
 							onChange={(e) => setModifiedFilter(e.target.value as "any" | "today" | "week" | "month")}
-							className="h-8 rounded-full border border-neutral-200 bg-white px-3 text-xs font-medium text-neutral-700 outline-none hover:bg-neutral-50 dark:border-neutral-700 dark:bg-neutral-900 dark:text-neutral-200 dark:hover:bg-neutral-800"
+							containerClassName="h-8 rounded-full bg-white hover:bg-neutral-50 dark:border-neutral-700 dark:bg-neutral-900 dark:hover:bg-neutral-800" className="h-full px-1 text-xs font-medium text-neutral-700 dark:text-neutral-200"
 						>
 							<option value="any">{t("drive.filterModified")}</option>
 							<option value="today">{t("drive.filterToday")}</option>
 							<option value="week">{t("drive.filterWeek")}</option>
 							<option value="month">{t("drive.filterMonth")}</option>
-						</select>
-						<select
+						</Select>
+						<Select
 							aria-label={t("drive.filterPeople")}
 							value={ownerFilter}
 							onChange={(e) => setOwnerFilter(e.target.value as "any" | "me" | "others")}
-							className="h-8 rounded-full border border-neutral-200 bg-white px-3 text-xs font-medium text-neutral-700 outline-none hover:bg-neutral-50 dark:border-neutral-700 dark:bg-neutral-900 dark:text-neutral-200 dark:hover:bg-neutral-800"
+							containerClassName="h-8 rounded-full bg-white hover:bg-neutral-50 dark:border-neutral-700 dark:bg-neutral-900 dark:hover:bg-neutral-800" className="h-full px-1 text-xs font-medium text-neutral-700 dark:text-neutral-200"
 						>
 							<option value="any">{t("drive.filterPeople")}</option>
 							<option value="me">{t("drive.filterOwnedByMe")}</option>
 							<option value="others">{t("drive.filterSharedByOthers")}</option>
-						</select>
+						</Select>
 						<div className="inline-flex items-center overflow-hidden rounded-full border border-neutral-200 bg-white text-xs font-medium">
 							<button
 								type="button"
