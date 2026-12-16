@@ -7,13 +7,14 @@ import { PageLoadingContext } from "@/components/page-loading";
 import { RouteLoadingBar } from "@/components/route-loading-bar";
 import { RouteSkeleton } from "@/components/route-skeleton";
 import type { LoadingTransitionProps } from "./loading-transition-types";
+import { DEFAULT_ICON_192_URL } from "@/lib/branding/icons";
 
 const MINIMUM_LOADING_TIME = 600;
 const COMPLETION_TIME = 220;
 // Loads often start in waves, so they must stay finished this long before the splash fills the bar.
 const SETTLE_TIME = 200;
 const MAXIMUM_DATA_WAIT = 10_000;
-const SPLASH_ICON = "/icon-192.png";
+const SPLASH_ICON = DEFAULT_ICON_192_URL;
 let hasShownInitialLoadingTransition = false;
 
 // The splash is for entering the app: the home page, sign-in, a typed URL, a bookmark or another site. A full page load

@@ -67,7 +67,7 @@ export function defaultFileName(kind: WorkspaceFileKind): string {
 
 export function defaultBlankContent(kind: WorkspaceFileKind): string {
 	if (kind === "doc") {
-		return "<h1>Untitled document</h1><p></p>";
+		return "<p></p>";
 	}
 	if (kind === "sheet") {
 		return JSON.stringify(createUniverWorkbook("Untitled spreadsheet", {}));
@@ -170,6 +170,10 @@ export type SlideItem = {
 	notes: string;
 	bg: SlideBg;
 	imageUrl?: string;
+	/** Body text alignment and size, and the slide layout preset. */
+	align?: "left" | "center";
+	bodySize?: "s" | "m" | "l";
+	layout?: "standard" | "centered" | "title-only";
 };
 
 function escapeXml(value: string): string {

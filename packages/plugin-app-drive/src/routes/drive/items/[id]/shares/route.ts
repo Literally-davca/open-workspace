@@ -37,18 +37,30 @@ async function getHandler(request: Request, { params }: DriveItemParams) {
 	// Shares on an ancestor folder apply to everything beneath it, so list those too (strongest role wins).
 	const chain = await getDriveChain(auth.db, item);
 	const chainShares = await auth.db
-		.select({ id: driveShares.id, userId: driveShares.userId, name: users.name, email: users.email, role: driveShares.role, avatarKey: users.avatarKey })
+		.select({ id: driveShares.id, itemId: driveShares.itemId, userId: driveShares.userId, name: users.name, email: users.email, role: driveShares.role, avatarKey: users.avatarKey })
 		.from(driveShares)
 		.innerJoin(users, eq(driveShares.userId, users.id))
 		.where(inArray(driveShares.itemId, chain.map((entry) => entry.id)))
 		.orderBy(driveShares.createdAt);
-	const byUser = new Map<string, (typeof chainShares)[number]>();
+	const rank = (r: string) => (r === "edit" ? 3 : r === "comment" ? 2 : 1);
+	const byUser = new Map<string, (typeof chainShares)[number] & { inherited: boolean }>();
 	for (const share of chainShares) {
+		const withInherited = { ...share, inherited: share.itemId !== item.id };
 		const existing = byUser.get(share.userId);
-		if (!existing || (existing.role !== "edit" && share.role === "edit")) byUser.set(share.userId, share);
+		if (!existing || rank(share.role) > rank(existing.role)) byUser.set(share.userId, withInherited);
 	}
-	const shares = [...byUser.values()].map(({ avatarKey, ...share }) => ({ ...share, hasAvatar: !!avatarKey }));
-	return NextResponse.json({ shares, linkToken: role === "owner" ? item.linkToken : null, role });
+	const shares = [...byUser.values()].map(({ avatarKey, itemId: _itemId, ...share }) => ({ ...share, hasAvatar: !!avatarKey }));
+	const [owner] = await auth.db
+		.select({ name: users.name, email: users.email, avatarKey: users.avatarKey })
+		.from(users)
+		.where(eq(users.id, item.ownerId))
+		.limit(1);
+	return NextResponse.json({
+		shares,
+		owner: owner ? { name: owner.name, email: owner.email, hasAvatar: !!owner.avatarKey } : null,
+		linkToken: role === "owner" ? item.linkToken : null,
+		role,
+	});
 }
 
 async function postHandler(request: Request, { params }: DriveItemParams) {
@@ -57,7 +69,7 @@ async function postHandler(request: Request, { params }: DriveItemParams) {
 	const { db, user, item } = ctx;
 	const body = await request.json().catch(() => ({})) as { email?: unknown; role?: unknown };
 	const email = typeof body.email === "string" ? body.email.trim().toLowerCase() : "";
-	const role = body.role === "edit" ? "edit" : "view";
+	const role = body.role === "edit" ? "edit" : body.role === "comment" ? "comment" : "view";
 	if (!email) return NextResponse.json({ error: "Enter an email address" }, { status: 400 });
 	const [target] = await db.select({ id: users.id }).from(users).where(eq(users.email, email)).limit(1);
 	if (!target) return NextResponse.json({ error: "No account uses that email address" }, { status: 404 });

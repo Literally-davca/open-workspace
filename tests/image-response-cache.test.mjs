@@ -103,6 +103,15 @@ test("custom branding icon keeps its existing cache policy and content", async (
 	assert.equal(await response.text(), "custom-icon");
 });
 
+test("versioned branding icon URLs are immutable, for the packaged and the custom icon", async () => {
+	brandingState();
+	const packaged = await getBrandingIcon(new Request("https://mail.test/api/branding/icon?v=ow2"));
+	assert.equal(packaged.headers.get("Cache-Control"), "public, max-age=31536000, immutable");
+	brandingState({ custom: true, iconKey: "custom", object: { body: "custom-icon", httpMetadata: { contentType: "image/webp" } } });
+	const custom = await getBrandingIcon(new Request("https://mail.test/api/branding/icon?v=123"));
+	assert.equal(custom.headers.get("Cache-Control"), "public, max-age=31536000, immutable");
+});
+
 test("asset failures do not acquire an hour-long freshness period", async () => {
 	brandingState({ assetStatus: 503 });
 	const response = await getBrandingIcon(iconRequest());

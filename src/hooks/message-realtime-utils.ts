@@ -2,6 +2,7 @@ import type { NewMessageEvent } from "./message-realtime-types";
 import type { MessageCountsDelta } from "./types";
 import { hasActivePushSubscription } from "@/lib/push/client";
 import { formatSenderLabel } from "@/lib/email/sender-label";
+import { DEFAULT_ICON_URL } from "@/lib/branding/icons";
 
 export const REALTIME_FALLBACK_INTERVAL_MS = 60_000;
 /** Where there is no WebSocket at all (Vercel), the lists refresh this often instead. */
@@ -82,7 +83,7 @@ export async function showBrowserNewMessageNotification(event: NewMessageEvent):
 		const notification = new Notification(event.subject || "New email", {
 			// Same label as Web Push: the name beside the real address.
 			body: `From ${formatSenderLabel(event.from, event.fromName)}`,
-			icon: "/icon-96.png",
+			icon: DEFAULT_ICON_URL,
 			tag: event.messageId,
 		});
 		notification.onclick = () => {

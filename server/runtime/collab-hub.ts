@@ -6,12 +6,18 @@ export type CollabPeer = {
 	name: string;
 	email: string;
 	color: string;
+	/** False for view-only shares: they receive presence/sync but cannot inject it. */
+	canWrite: boolean;
 	joinedAt: number;
 };
 
 type CollabClient = {
 	ws: WebSocket;
 	peer: CollabPeer;
+	isAlive: boolean;
+	/** Message-rate window (flood guard). */
+	windowStart: number;
+	windowCount: number;
 };
 
 type CollabRoom = {
@@ -44,11 +50,21 @@ export function parseCollabRoomPath(pathname: string): string | null {
  * Lightweight, zero-idle-RAM WebSocket collaboration hub for Craft WASM & Office editors.
  * Broadcasts live presence, cursor/activity state, and command/snapshot deltas between peers.
  */
+const MAX_MESSAGES_PER_SECOND = 120;
+const MAX_CURSOR_BYTES = 16 * 1024;
+
 export class CollabHub {
 	private rooms = new Map<string, CollabRoom>();
 	private seq = 0;
+	private heartbeat: ReturnType<typeof setInterval> | null = null;
 
-	attach(roomId: string, ws: WebSocket, user: { id: string; name: string; email: string }): void {
+	attach(
+		roomId: string,
+		ws: WebSocket,
+		user: { id: string; name: string; email: string },
+		options: { canWrite?: boolean } = {},
+	): void {
+		this.ensureHeartbeat();
 		let room = this.rooms.get(roomId);
 		if (!room) {
 			room = { id: roomId, revision: 0, clients: new Set() };
@@ -58,15 +74,22 @@ export class CollabHub {
 		const clientId = `c_${++this.seq}_${Date.now().toString(36)}`;
 		const client: CollabClient = {
 			ws,
+			isAlive: true,
+			windowStart: Date.now(),
+			windowCount: 0,
 			peer: {
 				clientId,
 				userId: user.id,
 				name: user.name || user.email,
 				email: user.email,
 				color: pickColor(user.id),
+				canWrite: options.canWrite ?? true,
 				joinedAt: Date.now(),
 			},
 		};
+		ws.on("pong", () => {
+			client.isAlive = true;
+		});
 		room.clients.add(client);
 
 		this.sendJson(ws, {
@@ -89,12 +112,21 @@ export class CollabHub {
 			}
 			if (!msg || typeof msg.type !== "string") return;
 
+			const nowMs = Date.now();
+			if (nowMs - client.windowStart >= 1000) {
+				client.windowStart = nowMs;
+				client.windowCount = 0;
+			}
+			client.windowCount += 1;
+			if (client.windowCount > MAX_MESSAGES_PER_SECOND) return;
+
 			if (msg.type === "ping") {
 				this.sendJson(ws, { type: "pong" });
 				return;
 			}
 
 			if (msg.type === "command" || msg.type === "snapshot") {
+				if (!client.peer.canWrite) return;
 				room.revision += 1;
 				this.broadcastExcept(room, client, {
 					type: "sync",
@@ -108,6 +140,7 @@ export class CollabHub {
 			}
 
 			if (msg.type === "cursor") {
+				if (JSON.stringify(msg.payload ?? null).length > MAX_CURSOR_BYTES) return;
 				this.broadcastExcept(room, client, {
 					type: "cursor",
 					roomId,
@@ -118,6 +151,7 @@ export class CollabHub {
 			}
 
 			if (msg.type === "saved") {
+				if (!client.peer.canWrite) return;
 				this.broadcastExcept(room, client, {
 					type: "saved",
 					roomId,
@@ -127,7 +161,10 @@ export class CollabHub {
 			}
 		});
 
+		let cleanedUp = false;
 		const cleanup = () => {
+			if (cleanedUp) return;
+			cleanedUp = true;
 			room.clients.delete(client);
 			if (room.clients.size === 0) {
 				this.rooms.delete(roomId);
@@ -138,6 +175,33 @@ export class CollabHub {
 
 		ws.on("close", cleanup);
 		ws.on("error", cleanup);
+	}
+
+	/** Terminate sockets that stopped answering pings so presence stays truthful. */
+	private ensureHeartbeat(): void {
+		if (this.heartbeat) return;
+		this.heartbeat = setInterval(() => {
+			if (this.rooms.size === 0) {
+				if (this.heartbeat) clearInterval(this.heartbeat);
+				this.heartbeat = null;
+				return;
+			}
+			for (const room of this.rooms.values()) {
+				for (const client of room.clients) {
+					if (!client.isAlive) {
+						client.ws.terminate();
+						continue;
+					}
+					client.isAlive = false;
+					try {
+						client.ws.ping();
+					} catch {
+						client.ws.terminate();
+					}
+				}
+			}
+		}, 30_000);
+		this.heartbeat.unref?.();
 	}
 
 	getRoomCount(): number {

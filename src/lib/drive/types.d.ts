@@ -1,8 +1,8 @@
 import type { driveItems } from "@/db/schema";
 
 export type DriveRow = typeof driveItems.$inferSelect;
-export type DriveRole = "owner" | "edit" | "view";
-export type DriveShareRole = "view" | "edit";
+export type DriveRole = "owner" | "edit" | "comment" | "view";
+export type DriveShareRole = "view" | "comment" | "edit";
 
 export type DriveItemDto = {
 	id: string;
@@ -26,7 +26,7 @@ export type DriveItemDto = {
 
 export type DriveCrumb = { id: string; name: string };
 
-export type DriveShareDto = { id: string; userId: string; name: string; email: string; role: DriveShareRole; hasAvatar?: boolean };
+export type DriveShareDto = { id: string; userId: string; name: string; email: string; role: DriveShareRole; hasAvatar?: boolean; inherited?: boolean };
 
 /** An upload that was started and not finished; it already counts against the owner's storage. */
 export type DrivePendingUpload = { id: string; name: string; size: number; folder: string | null; createdAt: string };

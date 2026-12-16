@@ -1985,7 +1985,7 @@ export const driveShares = sqliteTable("drive_shares", {
 	id: text("id").primaryKey(),
 	itemId: text("item_id").notNull().references(() => driveItems.id, { onDelete: "cascade" }),
 	userId: text("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
-	role: text("role", { enum: ["view", "edit"] }).notNull().default("view"),
+	role: text("role", { enum: ["view", "comment", "edit"] }).notNull().default("view"),
 	createdAt: timestamp("created_at").notNull().$defaultFn(() => new Date()),
 }, (t) => [
 	uniqueIndex("drive_shares_item_user_idx").on(t.itemId, t.userId),

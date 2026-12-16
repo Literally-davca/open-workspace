@@ -2,7 +2,7 @@
 
 import { Suspense, useState, type ReactNode } from "react";
 import { AuthGuard } from "@mailflare/plugin-sdk/host/components/auth/auth-guard";
-import { useBranding } from "@mailflare/plugin-sdk/host/components/branding-provider";
+import { DEFAULT_ICON_URL, useBranding } from "@mailflare/plugin-sdk/host/components/branding-provider";
 import { ComposeProvider } from "@mailflare/plugin-sdk/host/components/compose/compose-context";
 import { FloatingComposer } from "@mailflare/plugin-sdk/host/components/compose/floating-composer";
 import { MailboxProvider } from "@mailflare/plugin-sdk/host/components/mailbox-provider";
@@ -15,7 +15,7 @@ import { AppPageGate } from "@mailflare/plugin-sdk/host/plugins/app-page-gate";
 function Brand() {
 	const branding = useBranding();
 	const [failedUrl, setFailedUrl] = useState<string | null>(null);
-	const src = failedUrl === branding.iconUrl ? "/icon-96.png" : branding.iconUrl;
+	const src = failedUrl === branding.iconUrl ? DEFAULT_ICON_URL : branding.iconUrl;
 	return (
 		<div className="flex min-w-0 items-center gap-2">
 			<img src={src} alt="" className="size-8 shrink-0 object-contain" onError={() => setFailedUrl(branding.iconUrl)} />

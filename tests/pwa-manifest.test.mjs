@@ -29,7 +29,8 @@ test("manifest has a maskable icon entry that exists in public/", async () => {
 	assert.equal(maskable.length, 1);
 	assert.equal(maskable[0].sizes, "512x512");
 	assert.equal(maskable[0].type, "image/png");
-	const bytes = readFileSync(join(root, "public", maskable[0].src));
+	// Icon URLs carry a cache-busting `?v=` query; the file on disk does not.
+	const bytes = readFileSync(join(root, "public", maskable[0].src.split("?")[0]));
 	assert.equal(bytes.readUInt32BE(16), 512, "PNG width");
 	assert.equal(bytes.readUInt32BE(20), 512, "PNG height");
 });
@@ -37,7 +38,7 @@ test("manifest has a maskable icon entry that exists in public/", async () => {
 test("manifest keeps the existing any-purpose icons", async () => {
 	const manifest = await loadManifest();
 	const anyIcons = manifest.icons.filter((icon) => !icon.purpose || icon.purpose === "any");
-	assert.deepEqual(anyIcons.map((icon) => icon.src), ["/icon-192.png", "/icon-512.png"]);
+	assert.deepEqual(anyIcons.map((icon) => icon.src), ["/icon-192.png?v=ow2", "/icon-512.png?v=ow2"]);
 });
 
 test("manifest theme_color matches the light viewport theme colour", async () => {
@@ -73,4 +74,55 @@ test("maskable icon artwork fits inside the safe-zone circle", async () => {
 		assert.ok(Math.hypot(x - centre, y - centre) <= 205, `corner ${x},${y} outside the safe zone`);
 	}
 	assert.ok(x1 - x0 > 250, "logo should still fill about 60% of the width");
+});
+
+async function loadIcons() {
+	const outfile = join(outDir, "icons.mjs");
+	await build({
+		entryPoints: [join(root, "src/lib/branding/icons.ts")],
+		bundle: true,
+		format: "esm",
+		platform: "node",
+		outfile,
+		logLevel: "silent",
+	});
+	return import(pathToFileURL(outfile).href);
+}
+
+// Browsers cache favicons per URL, so every icon URL must be versioned: replacing
+// the artwork at an unchanged URL is what left tabs showing the old Mailflare icon.
+test("every manifest icon URL is cache-busted and exists in public/", async () => {
+	const manifest = await loadManifest();
+	for (const icon of manifest.icons) {
+		assert.match(icon.src, /\?v=[^&]+$/, icon.src);
+		const bytes = readFileSync(join(root, "public", icon.src.split("?")[0]));
+		assert.ok(bytes.length > 0, icon.src);
+	}
+});
+
+test("default metadata icons are the versioned packaged OW set, not the branding endpoint", async () => {
+	const { metadataIcons } = await loadIcons();
+	const icons = metadataIcons(false);
+	const urls = icons.icon.map((icon) => icon.url);
+	assert.deepEqual(urls, ["/favicon.ico?v=ow2", "/icon.svg?v=ow2", "/icon-96.png?v=ow2", "/icon-192.png?v=ow2"]);
+	assert.equal(icons.shortcut, "/favicon.ico?v=ow2");
+	assert.deepEqual(icons.apple, [{ url: "/apple-touch-icon.png?v=ow2", sizes: "180x180", type: "image/png" }]);
+	for (const icon of icons.icon) {
+		assert.ok(icon.sizes && icon.type, JSON.stringify(icon));
+		assert.ok(readFileSync(join(root, "public", icon.url.split("?")[0])).length > 0, icon.url);
+	}
+});
+
+test("custom metadata icon is the versioned branding endpoint only", async () => {
+	const { metadataIcons, brandingIconUrl, DEFAULT_ICON_URL } = await loadIcons();
+	assert.deepEqual(metadataIcons(true, "123").icon, [{ url: "/api/branding/icon?v=123" }]);
+	assert.equal(brandingIconUrl(true), "/api/branding/icon?v=ow2");
+	assert.equal(brandingIconUrl(false, "123"), DEFAULT_ICON_URL);
+});
+
+test("root layout has no unversioned or hand-written favicon link", () => {
+	const layout = readFileSync(join(root, "src/app/layout.tsx"), "utf8");
+	assert.ok(!layout.includes('rel="icon"'), "metadata icons are the single source");
+	assert.ok(!layout.includes('"/api/branding/icon"'), "no unversioned branding icon URL");
+	assert.ok(layout.includes("metadataIcons(hasCustomIcon, iconVersion)"));
 });

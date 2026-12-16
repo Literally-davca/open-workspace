@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { EditorContent, useEditor } from "@tiptap/react";
+import { EditorContent, Mark, useEditor } from "@tiptap/react";
 import StarterKit from "@tiptap/starter-kit";
 import Underline from "@tiptap/extension-underline";
 import TiptapLink from "@tiptap/extension-link";
@@ -19,13 +19,18 @@ import { Select, Checkbox } from "@/design-system";
 import { EditorToolbar, EditorToolbarSeparator, WorkspaceEditorHeader, type EditorMenuGroup } from "@/components/workspace/editor-header";
 import { WORKSPACE_APP_ICONS } from "@/lib/apps/workspace-icons";
 import { authFetch } from "@/lib/auth/client";
+import { EditorSaveSession, makeVersionToken, putWorkspaceFile, type EditorSaveStatus } from "@/lib/editor/save-session";
+import { useCollabPresence, useRemoteVersionPoll } from "@/components/workspace/use-collab-presence";
 import type { TranslationKey } from "@/lib/i18n/types";
+import { createDocxFromHtml } from "@/lib/workspace/files";
 
 type DocMeta = {
 	id: string;
 	name: string;
 	canWrite: boolean;
+	role?: string;
 	updatedAt: string;
+	version: string | null;
 	collaboraEnabled: boolean;
 	collaboraUrl: string | null;
 };
@@ -133,12 +138,38 @@ function htmlToMarkdown(html: string): string {
 		.concat("\n");
 }
 
+const TEXT_COLORS = ["#111827", "#dc2626", "#ea580c", "#16a34a", "#2563eb", "#7c3aed", "#db2777"] as const;
+
+/** Minimal text-color mark (no extra TipTap dependency): <span style="color:…">. */
+const TextColor = Mark.create({
+	name: "textColor",
+	addAttributes() {
+		return {
+			color: {
+				default: null,
+				parseHTML: (element: HTMLElement) => element.style.color || null,
+				renderHTML: (attributes: { color?: string | null }) =>
+					attributes.color ? { style: `color: ${attributes.color}` } : {},
+			},
+		};
+	},
+	parseHTML() {
+		return [{ tag: "span[style]" }];
+	},
+	renderHTML({ HTMLAttributes }: { HTMLAttributes: Record<string, unknown> }) {
+		return ["span", HTMLAttributes, 0];
+	},
+});
+
 export function DocsEditor({ fileId }: { fileId: string }) {
 	const { t } = useLanguage();
 	const [meta, setMeta] = useState<DocMeta | null>(null);
 	const [loadedContent, setLoadedContent] = useState<string | null>(null);
-	const [title, setTitle] = useState(() => t("docs.untitled"));
-	const [status, setStatus] = useState<"loading" | "saved" | "unsaved" | "saving" | "error">("loading");
+	const [title, setTitle] = useState("");
+	const [status, setStatus] = useState<EditorSaveStatus>("loading");
+	const [remoteSavedBy, setRemoteSavedBy] = useState<string | null>(null);
+	const statusRef = useRef(status);
+	statusRef.current = status;
 	const [error, setError] = useState<string | null>(null);
 	const [templateSaved, setTemplateSaved] = useState(false);
 	const [templateModalOpen, setTemplateModalOpen] = useState(false);
@@ -156,58 +187,87 @@ export function DocsEditor({ fileId }: { fileId: string }) {
 	const [fontSize, setFontSize] = useState<number>(15);
 	const [reloadNonce, setReloadNonce] = useState(0);
 
-	const saveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 	const titleRef = useRef(title);
 	titleRef.current = title;
-	const pendingHtmlRef = useRef<string | null>(null);
 	const canWriteRef = useRef(true);
 	const appliedKeyRef = useRef<string | null>(null);
+	const appliedHtmlRef = useRef<string | null>(null);
+
+	const buildPayload = useCallback(
+		(html: string, nextTitle?: string) => {
+			const rawName = (nextTitle ?? titleRef.current).trim() || t("docs.untitled");
+			const finalName = rawName.endsWith(".epdoc") || rawName.includes(".") ? rawName : `${rawName}.epdoc`;
+			return { name: finalName, content: html };
+		},
+		[t],
+	);
+
+	const presence = useCollabPresence(fileId, {
+		enabled: Boolean(meta),
+		onRemoteSaved: (peer) => {
+			// Clean editor: just reload the peer's version. Dirty editor: warn
+			// and let the save-time version check arbitrate (409 banner).
+			if (statusRef.current === "saved") setReloadNonce((n) => n + 1);
+			else if (statusRef.current !== "loading") setRemoteSavedBy(peer.name);
+		},
+	});
+	const notifySavedRef = useRef(presence.notifySaved);
+	notifySavedRef.current = presence.notifySaved;
+
+	const sessionRef = useRef<EditorSaveSession<{ name: string; content: string }> | null>(null);
+	if (!sessionRef.current) {
+		sessionRef.current = new EditorSaveSession({
+			debounceMs: 1200,
+			save: (payload, baseToken, force) =>
+				putWorkspaceFile(fileId, payload, baseToken, force, (input, init) => authFetch(input as string, init)),
+			onStatus: setStatus,
+			onSaved: (token) => {
+				setRemoteSavedBy(null);
+				notifySavedRef.current(token.split("|")[0] ?? "");
+			},
+		});
+	}
+	const session = sessionRef.current;
+
+	// Without the collab socket, poll for peer saves (clean editor only).
+	useRemoteVersionPoll(fileId, {
+		enabled: Boolean(meta) && !presence.online && status === "saved",
+		getBaseToken: () => session.baseVersion,
+		onRemoteChange: () => setReloadNonce((n) => n + 1),
+	});
 
 	const persist = useCallback(
 		async (html: string, nextTitle?: string) => {
 			if (!canWriteRef.current) return;
-			if (saveTimer.current) {
-				clearTimeout(saveTimer.current);
-				saveTimer.current = null;
-			}
-			pendingHtmlRef.current = null;
-			setStatus("saving");
-			try {
-				const rawName = (nextTitle ?? titleRef.current).trim() || t("docs.untitled");
-				const finalName = rawName.endsWith(".epdoc") || rawName.includes(".") ? rawName : `${rawName}.epdoc`;
-				const res = await authFetch(`/api/workspace/files/${encodeURIComponent(fileId)}`, {
-					method: "PUT",
-					headers: { "Content-Type": "application/json" },
-					body: JSON.stringify({ name: finalName, content: html }),
-				});
-				if (!res.ok) throw new Error(t("workspace.saveFailed"));
-				setStatus("saved");
-			} catch {
-				pendingHtmlRef.current = html;
-				setStatus("error");
-			}
+			await session.saveNow(buildPayload(html, nextTitle));
 		},
-		[fileId, t],
+		[buildPayload, session],
 	);
 
 	const flushPendingDoc = useCallback(() => {
-		if (!canWriteRef.current || pendingHtmlRef.current === null) return;
-		const html = pendingHtmlRef.current;
-		pendingHtmlRef.current = null;
-		const rawName = titleRef.current.trim() || t("docs.untitled");
-		const finalName = rawName.endsWith(".epdoc") || rawName.includes(".") ? rawName : `${rawName}.epdoc`;
+		if (!canWriteRef.current) return;
+		const payload = session.pendingPayload;
+		if (!payload) return;
+		const [baseUpdatedAt, baseVersion] = (session.baseVersion ?? "").split("|");
+		const body = JSON.stringify({
+			...payload,
+			...(baseUpdatedAt ? { baseUpdatedAt } : {}),
+			...(baseVersion ? { baseVersion } : {}),
+		});
 		try {
 			void fetch(`/api/workspace/files/${encodeURIComponent(fileId)}`, {
 				method: "PUT",
 				headers: { "Content-Type": "application/json" },
-				body: JSON.stringify({ name: finalName, content: html }),
+				body,
 				credentials: "include",
-				keepalive: true,
+				// keepalive bodies are capped (~64 KB); larger documents use a
+				// normal request, which the beforeunload prompt gives time to land.
+				keepalive: body.length < 60_000,
 			});
 		} catch {
 			// ignore unload errors
 		}
-	}, [fileId, t]);
+	}, [fileId, session]);
 
 	const syncDocStats = useCallback((instance: NonNullable<ReturnType<typeof useEditor>>) => {
 		const nextHeadings: OutlineHeading[] = [];
@@ -243,6 +303,7 @@ export function DocsEditor({ fileId }: { fileId: string }) {
 			TableHeader,
 			TableCell,
 			Placeholder.configure({ placeholder: t("docs.placeholder") }),
+			TextColor,
 		],
 		content: "<p></p>",
 		editorProps: {
@@ -253,13 +314,11 @@ export function DocsEditor({ fileId }: { fileId: string }) {
 		onUpdate: ({ editor: instance }) => {
 			syncDocStats(instance);
 			if (!canWriteRef.current) return;
-			pendingHtmlRef.current = instance.getHTML();
-			setStatus("unsaved");
-			if (saveTimer.current) clearTimeout(saveTimer.current);
-			saveTimer.current = setTimeout(() => {
-				saveTimer.current = null;
-				void persist(instance.getHTML());
-			}, 1200);
+			const html = instance.getHTML();
+			// Ignore normalization updates right after loading/reloading:
+			// identical HTML to what was applied is not a user edit.
+			if (appliedHtmlRef.current !== null && html === appliedHtmlRef.current && !session.isDirty) return;
+			session.markDirty(buildPayload(html));
 		},
 	});
 
@@ -279,8 +338,8 @@ export function DocsEditor({ fileId }: { fileId: string }) {
 				canWriteRef.current = Boolean(data.file.canWrite);
 				setTitle(data.file.name.replace(/\.epdoc$/i, ""));
 				setLoadedContent(data.content || "<p></p>");
-				pendingHtmlRef.current = null;
-				setStatus("saved");
+				session.reset(makeVersionToken(data.file.updatedAt, data.file.version));
+				setRemoteSavedBy(null);
 			})
 			.catch((err) => {
 				if (!active) return;
@@ -289,10 +348,9 @@ export function DocsEditor({ fileId }: { fileId: string }) {
 			});
 		return () => {
 			active = false;
-			if (saveTimer.current) clearTimeout(saveTimer.current);
 			flushPendingDoc();
 		};
-	}, [fileId, reloadNonce, flushPendingDoc, t]);
+	}, [fileId, reloadNonce, flushPendingDoc, session, t]);
 
 	// 2. Apply loaded content & editability once both editor and fetched data are ready.
 	useEffect(() => {
@@ -302,13 +360,14 @@ export function DocsEditor({ fileId }: { fileId: string }) {
 		if (appliedKeyRef.current !== key) {
 			appliedKeyRef.current = key;
 			editor.commands.setContent(loadedContent, { emitUpdate: false });
+			appliedHtmlRef.current = editor.getHTML();
 			syncDocStats(editor);
 		}
 	}, [editor, meta, loadedContent, reloadNonce, syncDocStats]);
 
 	useEffect(() => {
 		const onBeforeUnload = (e: BeforeUnloadEvent) => {
-			if (pendingHtmlRef.current !== null) {
+			if (session.isDirty || session.isSaving) {
 				flushPendingDoc();
 				e.preventDefault();
 				e.returnValue = "";
@@ -328,7 +387,22 @@ export function DocsEditor({ fileId }: { fileId: string }) {
 			window.removeEventListener("pagehide", flushPendingDoc);
 			window.removeEventListener("keydown", onKeyDown);
 		};
-	}, [editor, flushPendingDoc, persist]);
+	}, [editor, flushPendingDoc, persist, session]);
+
+	useEffect(() => {
+		document.title = title ? `${title} – Docs` : "Docs";
+	}, [title]);
+
+	const moveToTrash = useCallback(async () => {
+		if (!window.confirm(t("drive.moveToTrash") + "?")) return;
+		const res = await authFetch(`/api/drive/items/${encodeURIComponent(fileId)}`, {
+			method: "PATCH",
+			headers: { "Content-Type": "application/json" },
+			body: JSON.stringify({ trashed: true }),
+		}).catch(() => null);
+		if (res?.ok) window.location.href = "/docs";
+		else setError(t("workspace.editor.exportFailed"));
+	}, [fileId, t]);
 
 	const exportPdf = useCallback(async () => {
 		if (!editor) return;
@@ -365,6 +439,25 @@ export function DocsEditor({ fileId }: { fileId: string }) {
 		if (!editor) return;
 		downloadTextFile(`${exportBaseName}.md`, htmlToMarkdown(editor.getHTML()), "text/markdown;charset=utf-8");
 	}, [editor, exportBaseName]);
+
+	const exportDocx = useCallback(() => {
+		if (!editor) return;
+		try {
+			const bytes = createDocxFromHtml(editor.getHTML());
+			const url = URL.createObjectURL(
+				new Blob([bytes as BlobPart], {
+					type: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+				}),
+			);
+			const a = document.createElement("a");
+			a.href = url;
+			a.download = `${exportBaseName}.docx`;
+			a.click();
+			URL.revokeObjectURL(url);
+		} catch {
+			setError(t("workspace.editor.exportFailed"));
+		}
+	}, [editor, exportBaseName, t]);
 
 	// Companion panel -> editor: insert a Keep note at the cursor (Keep module
 	// gate lives in the panel, which only renders when the module is enabled).
@@ -443,6 +536,8 @@ export function DocsEditor({ fileId }: { fileId: string }) {
 					{ label: t("docs.exportPdf"), dividerBefore: true, onClick: () => void exportPdf() },
 					{ label: t("docs.exportHtml"), onClick: exportHtml },
 					{ label: t("docs.exportMarkdown"), onClick: exportMarkdown },
+					{ label: t("docs.exportDocx"), onClick: exportDocx },
+					{ label: t("drive.moveToTrash"), dividerBefore: true, onClick: () => void moveToTrash(), disabled: !meta?.canWrite },
 					{ label: t("workspace.print"), shortcut: "Ctrl+P", onClick: () => window.print() },
 				],
 			},
@@ -525,6 +620,9 @@ export function DocsEditor({ fileId }: { fileId: string }) {
 					{ label: t("docs.heading1"), dividerBefore: true, onClick: () => editor?.chain().focus().toggleHeading({ level: 1 }).run(), disabled: !meta?.canWrite },
 					{ label: t("docs.heading2"), onClick: () => editor?.chain().focus().toggleHeading({ level: 2 }).run(), disabled: !meta?.canWrite },
 					{ label: t("docs.heading3"), onClick: () => editor?.chain().focus().toggleHeading({ level: 3 }).run(), disabled: !meta?.canWrite },
+					{ label: "H4", onClick: () => editor?.chain().focus().toggleHeading({ level: 4 }).run(), disabled: !meta?.canWrite },
+					{ label: "H5", onClick: () => editor?.chain().focus().toggleHeading({ level: 5 }).run(), disabled: !meta?.canWrite },
+					{ label: "H6", onClick: () => editor?.chain().focus().toggleHeading({ level: 6 }).run(), disabled: !meta?.canWrite },
 					{ label: t("docs.alignJustify"), dividerBefore: true, onClick: () => editor?.chain().focus().setTextAlign("justify").run(), disabled: !meta?.canWrite },
 					{ label: t("docs.clearFormatting"), onClick: () => editor?.chain().focus().unsetAllMarks().clearNodes().run(), disabled: !meta?.canWrite },
 				],
@@ -548,7 +646,7 @@ export function DocsEditor({ fileId }: { fileId: string }) {
 				items: [{ label: t("workspace.editor.helpCenter"), onClick: () => window.open("/help", "_blank", "noopener") }],
 			},
 		],
-		[editor, exportPdf, exportHtml, exportMarkdown, meta?.canWrite, persist, promptLink, title, t],
+		[editor, exportPdf, exportHtml, exportMarkdown, exportDocx, meta?.canWrite, moveToTrash, persist, promptLink, title, t],
 	);
 
 	const activeFontCss = FONT_FAMILIES.find((f) => f.id === fontFamily)?.value ?? FONT_FAMILIES[0].value;
@@ -616,6 +714,38 @@ export function DocsEditor({ fileId }: { fileId: string }) {
 					))}
 				</div>
 
+				<div className="inline-flex items-center gap-0.5 pl-1" title={t("docs.textColor")}>
+					{TEXT_COLORS.map((color) => (
+						<button
+							key={color}
+							type="button"
+							onClick={() => editor.chain().focus().setMark("textColor", { color }).run()}
+							title={t("docs.textColor")}
+							aria-label={t("docs.textColor")}
+							className={`flex h-5 w-5 items-center justify-center rounded-full border border-line text-[10px] font-bold transition-transform hover:scale-110 ${editor.isActive("textColor", { color }) ? "ring-2 ring-blue-500" : ""}`}
+							style={{ color }}
+						>
+							A
+						</button>
+					))}
+					<button
+						type="button"
+						onClick={() => editor.chain().focus().unsetMark("textColor").run()}
+						title={t("docs.clearFormattingShort")}
+						className={btnClass()}
+					>
+						A̸
+					</button>
+				</div>
+				<button
+					type="button"
+					onClick={() => editor.chain().focus().unsetAllMarks().clearNodes().run()}
+					title={t("docs.clearFormattingShort")}
+					className={btnClass()}
+				>
+					{t("docs.clearFormattingShort")}
+				</button>
+
 				<EditorToolbarSeparator />
 				<button type="button" onClick={promptLink} title={t("docs.insertLink")} className={btnClass(editor.isActive("link"))}>{t("docs.link")}</button>
 				<button type="button" onClick={() => editor.chain().focus().setTextAlign("left").run()} className={btnClass(editor.isActive({ textAlign: "left" }))}>{t("docs.alignLeft")}</button>
@@ -627,13 +757,6 @@ export function DocsEditor({ fileId }: { fileId: string }) {
 				<button type="button" onClick={() => editor.chain().focus().toggleOrderedList().run()} className={btnClass(editor.isActive("orderedList"))}>{t("docs.numbered")}</button>
 				<button type="button" onClick={() => editor.chain().focus().toggleBlockquote().run()} className={btnClass(editor.isActive("blockquote"))}>{t("docs.quote")}</button>
 				<button type="button" onClick={() => editor.chain().focus().insertTable({ rows: 3, cols: 3, withHeaderRow: true }).run()} className={btnClass(editor.isActive("table"))}>{t("docs.addTable")}</button>
-				<button
-					type="button"
-					onClick={() => void persist(editor.getHTML())}
-					className="ml-auto rounded-full bg-surface-muted px-3 py-1 text-xs font-medium text-fg transition-colors hover:bg-surface-hover"
-				>
-					{t("common.save")}
-				</button>
 		</EditorToolbar>
 	) : undefined;
 
@@ -646,13 +769,33 @@ export function DocsEditor({ fileId }: { fileId: string }) {
 					backTitle={t("docs.backToDocs")}
 					icon={WORKSPACE_APP_ICONS.docs}
 					title={title}
-					onTitleChange={setTitle}
+					onTitleChange={(next) => {
+						setTitle(next);
+						if (editor && canWriteRef.current) session.markDirty(buildPayload(editor.getHTML(), next));
+					}}
 					onTitleBlur={() => editor && void persist(editor.getHTML(), title)}
 					canWrite={Boolean(meta?.canWrite)}
 					focusRingClass="focus:ring-blue-500"
 					menus={menus}
 					onVersionRestored={() => setReloadNonce((n) => n + 1)}
 					saveStatus={status}
+					presencePeers={presence.peers}
+					presenceSelfId={presence.selfId}
+					onSaveRetry={() => void session.retryNow()}
+					onConflictReload={() => {
+						void session.resolveConflict("discard");
+						setRemoteSavedBy(null);
+						setReloadNonce((n) => n + 1);
+					}}
+					onConflictOverwrite={() => void session.resolveConflict("overwrite")}
+					remoteSavedBy={remoteSavedBy}
+					onRemoteSavedReload={() => {
+						void session.resolveConflict("discard");
+						setRemoteSavedBy(null);
+						setReloadNonce((n) => n + 1);
+					}}
+					onRemoteSavedDismiss={() => setRemoteSavedBy(null)}
+					canComment={meta?.role !== "view"}
 					accent="blue"
 					toolbar={docsToolbar}
 					actions={
@@ -776,7 +919,7 @@ export function DocsEditor({ fileId }: { fileId: string }) {
 					<span>{t("docs.characters", { count: charCount })}</span>
 				</div>
 				<div className="flex items-center gap-3">
-					<span>{meta?.canWrite ? t("docs.editing") : t("docs.viewOnly")}</span>
+					<span>{!meta ? t("workspace.status.loading") : meta.canWrite ? t("docs.editing") : t("docs.viewOnly")}</span>
 					<span>·</span>
 					<span>{zoom}%</span>
 				</div>

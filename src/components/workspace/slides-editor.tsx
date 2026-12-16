@@ -7,6 +7,8 @@ import { useLanguage } from "@/components/language-provider";
 import { EditorToolbar, EditorToolbarSeparator, WorkspaceEditorHeader, type EditorMenuGroup } from "@/components/workspace/editor-header";
 import { WORKSPACE_APP_ICONS } from "@/lib/apps/workspace-icons";
 import { authFetch } from "@/lib/auth/client";
+import { EditorSaveSession, makeVersionToken, putWorkspaceFile, type EditorSaveStatus } from "@/lib/editor/save-session";
+import { useCollabPresence, useRemoteVersionPoll } from "@/components/workspace/use-collab-presence";
 import type { TranslationKey } from "@/lib/i18n/types";
 import type { SlideBg, SlideItem } from "@/lib/workspace/files";
 
@@ -14,19 +16,24 @@ type SlideMeta = {
 	id: string;
 	name: string;
 	canWrite: boolean;
+	role?: string;
+	updatedAt: string;
+	version: string | null;
 	collaboraEnabled: boolean;
 	collaboraUrl: string | null;
 };
 
-type SaveStatus = "loading" | "saved" | "unsaved" | "saving" | "error";
+type SaveStatus = EditorSaveStatus;
 
-const SLIDE_THEMES: Record<SlideBg, { labelKey: TranslationKey; canvas: string; title: string; body: string; swatch: string }> = {
+const SLIDE_THEMES: Record<SlideBg, { labelKey: TranslationKey; canvas: string; title: string; body: string; swatch: string; titleColor: string; bodyColor: string }> = {
 	dark: {
 		labelKey: "slides.theme.slateDark",
 		canvas: "bg-[#1a1c20] text-[#f1f3f4]",
 		title: "text-white placeholder:text-neutral-500",
 		body: "text-neutral-200 placeholder:text-neutral-500",
 		swatch: "#1a1c20",
+		titleColor: "#ffffff",
+		bodyColor: "#e5e5e5",
 	},
 	light: {
 		labelKey: "slides.theme.paperLight",
@@ -34,6 +41,8 @@ const SLIDE_THEMES: Record<SlideBg, { labelKey: TranslationKey; canvas: string; 
 		title: "text-neutral-900 placeholder:text-neutral-400",
 		body: "text-neutral-700 placeholder:text-neutral-400",
 		swatch: "#ffffff",
+		titleColor: "#171717",
+		bodyColor: "#404040",
 	},
 	blue: {
 		labelKey: "slides.theme.cobalt",
@@ -41,6 +50,8 @@ const SLIDE_THEMES: Record<SlideBg, { labelKey: TranslationKey; canvas: string; 
 		title: "text-white placeholder:text-blue-200/70",
 		body: "text-blue-50 placeholder:text-blue-200/70",
 		swatch: "#1d4ed8",
+		titleColor: "#ffffff",
+		bodyColor: "#eff6ff",
 	},
 	emerald: {
 		labelKey: "slides.theme.forest",
@@ -48,6 +59,8 @@ const SLIDE_THEMES: Record<SlideBg, { labelKey: TranslationKey; canvas: string; 
 		title: "text-white placeholder:text-emerald-200/70",
 		body: "text-emerald-50 placeholder:text-emerald-200/70",
 		swatch: "#047857",
+		titleColor: "#ffffff",
+		bodyColor: "#ecfdf5",
 	},
 	amber: {
 		labelKey: "slides.theme.warmAmber",
@@ -55,6 +68,8 @@ const SLIDE_THEMES: Record<SlideBg, { labelKey: TranslationKey; canvas: string; 
 		title: "text-white placeholder:text-amber-200/70",
 		body: "text-amber-50 placeholder:text-amber-200/70",
 		swatch: "#b45309",
+		titleColor: "#ffffff",
+		bodyColor: "#fffbeb",
 	},
 	violet: {
 		labelKey: "slides.theme.royalViolet",
@@ -62,6 +77,8 @@ const SLIDE_THEMES: Record<SlideBg, { labelKey: TranslationKey; canvas: string; 
 		title: "text-white placeholder:text-violet-200/70",
 		body: "text-violet-50 placeholder:text-violet-200/70",
 		swatch: "#6d28d9",
+		titleColor: "#ffffff",
+		bodyColor: "#f5f3ff",
 	},
 };
 
@@ -86,6 +103,9 @@ export function SlidesEditor({ fileId }: { fileId: string }) {
 	const [mode, setMode] = useState<"native" | "collabora">("native");
 	const [presenting, setPresenting] = useState(false);
 	const [status, setStatus] = useState<SaveStatus>("loading");
+	const [remoteSavedBy, setRemoteSavedBy] = useState<string | null>(null);
+	const statusRef = useRef(status);
+	statusRef.current = status;
 	const [error, setError] = useState<string | null>(null);
 	const [iframeKey, setIframeKey] = useState(0);
 	const [reloadNonce, setReloadNonce] = useState(0);
@@ -95,68 +115,86 @@ export function SlidesEditor({ fileId }: { fileId: string }) {
 	const titleRef = useRef(title);
 	titleRef.current = title;
 	const canWriteRef = useRef(false);
-	const dirtyRef = useRef(false);
-	const saveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+	const buildPayload = useCallback(
+		(nextSlides?: SlideItem[], nextTitle?: string) => {
+			const rawName = (nextTitle ?? titleRef.current).trim() || t("slides.untitled");
+			const finalName = rawName.endsWith(".pptx") || rawName.includes(".") ? rawName : `${rawName}.pptx`;
+			return { name: finalName, slides: nextSlides ?? slidesRef.current };
+		},
+		[t],
+	);
+
+	const presence = useCollabPresence(fileId, {
+		enabled: Boolean(meta),
+		onRemoteSaved: (peer) => {
+			if (statusRef.current === "saved") setReloadNonce((n) => n + 1);
+			else if (statusRef.current !== "loading") setRemoteSavedBy(peer.name);
+		},
+	});
+	const notifySavedRef = useRef(presence.notifySaved);
+	notifySavedRef.current = presence.notifySaved;
+
+	const sessionRef = useRef<EditorSaveSession<{ name: string; slides: SlideItem[] }> | null>(null);
+	if (!sessionRef.current) {
+		sessionRef.current = new EditorSaveSession({
+			debounceMs: 1200,
+			save: (payload, baseToken, force) =>
+				putWorkspaceFile(fileId, payload, baseToken, force, (input, init) => authFetch(input as string, init)),
+			onStatus: setStatus,
+			onSaved: (token) => {
+				setRemoteSavedBy(null);
+				notifySavedRef.current(token.split("|")[0] ?? "");
+			},
+		});
+	}
+	const session = sessionRef.current;
+
+	// Without the collab socket, poll for peer saves (clean editor only).
+	useRemoteVersionPoll(fileId, {
+		enabled: Boolean(meta) && !presence.online && status === "saved",
+		getBaseToken: () => session.baseVersion,
+		onRemoteChange: () => setReloadNonce((n) => n + 1),
+	});
 
 	const persistSlides = useCallback(
 		async (nextSlides?: SlideItem[], nextTitle?: string) => {
 			if (!canWriteRef.current) return;
-			if (saveTimerRef.current) {
-				clearTimeout(saveTimerRef.current);
-				saveTimerRef.current = null;
-			}
-			const list = nextSlides ?? slidesRef.current;
-			const rawName = (nextTitle ?? titleRef.current).trim() || t("slides.untitled");
-			const finalName = rawName.endsWith(".pptx") || rawName.includes(".") ? rawName : `${rawName}.pptx`;
-			setStatus("saving");
-			try {
-				const res = await authFetch(`/api/workspace/files/${encodeURIComponent(fileId)}`, {
-					method: "PUT",
-					headers: { "Content-Type": "application/json" },
-					body: JSON.stringify({ name: finalName, slides: list }),
-				});
-				if (!res.ok) throw new Error(t("workspace.saveFailed"));
-				dirtyRef.current = false;
-				setStatus("saved");
-			} catch {
-				dirtyRef.current = true;
-				setStatus("error");
-			}
+			await session.saveNow(buildPayload(nextSlides, nextTitle));
 		},
-		[fileId, t],
+		[buildPayload, session],
 	);
 
 	const flushOnExit = useCallback(() => {
-		if (!canWriteRef.current || !dirtyRef.current) return;
-		const rawName = titleRef.current.trim() || t("slides.untitled");
-		const finalName = rawName.endsWith(".pptx") || rawName.includes(".") ? rawName : `${rawName}.pptx`;
+		if (!canWriteRef.current) return;
+		const payload = session.pendingPayload;
+		if (!payload) return;
+		const [baseUpdatedAt, baseVersion] = (session.baseVersion ?? "").split("|");
+		const body = JSON.stringify({
+			...payload,
+			...(baseUpdatedAt ? { baseUpdatedAt } : {}),
+			...(baseVersion ? { baseVersion } : {}),
+		});
 		try {
 			void fetch(`/api/workspace/files/${encodeURIComponent(fileId)}`, {
 				method: "PUT",
 				headers: { "Content-Type": "application/json" },
-				body: JSON.stringify({ name: finalName, slides: slidesRef.current }),
+				body,
 				credentials: "include",
-				keepalive: true,
+				keepalive: body.length < 60_000,
 			});
-			dirtyRef.current = false;
 		} catch {
 			// ignore unload errors
 		}
-	}, [fileId, t]);
+	}, [fileId, session]);
 
 	const scheduleSave = useCallback(
 		(nextSlides: SlideItem[]) => {
 			if (!canWriteRef.current) return;
 			slidesRef.current = nextSlides;
-			dirtyRef.current = true;
-			setStatus("unsaved");
-			if (saveTimerRef.current) clearTimeout(saveTimerRef.current);
-			saveTimerRef.current = setTimeout(() => {
-				saveTimerRef.current = null;
-				void persistSlides(nextSlides);
-			}, 1200);
+			session.markDirty(buildPayload(nextSlides));
 		},
-		[persistSlides],
+		[buildPayload, session],
 	);
 
 	useEffect(() => {
@@ -180,8 +218,8 @@ export function SlidesEditor({ fileId }: { fileId: string }) {
 				} else {
 					setSlides([{ id: "slide-1", title: cleanTitle, body: "", notes: "", bg: "dark" }]);
 				}
-				dirtyRef.current = false;
-				setStatus("saved");
+				session.reset(makeVersionToken(data.file.updatedAt, data.file.version));
+				setRemoteSavedBy(null);
 			})
 			.catch((err) => {
 				if (active) {
@@ -191,14 +229,13 @@ export function SlidesEditor({ fileId }: { fileId: string }) {
 			});
 		return () => {
 			active = false;
-			if (saveTimerRef.current) clearTimeout(saveTimerRef.current);
 			flushOnExit();
 		};
-	}, [fileId, reloadNonce, flushOnExit, t]);
+	}, [fileId, reloadNonce, flushOnExit, session, t]);
 
 	useEffect(() => {
 		const onBeforeUnload = (e: BeforeUnloadEvent) => {
-			if (dirtyRef.current) {
+			if (session.isDirty || session.isSaving) {
 				flushOnExit();
 				e.preventDefault();
 				e.returnValue = "";
@@ -230,7 +267,11 @@ export function SlidesEditor({ fileId }: { fileId: string }) {
 			window.removeEventListener("pagehide", flushOnExit);
 			window.removeEventListener("keydown", onKeyDown);
 		};
-	}, [flushOnExit, mode, persistSlides, presenting]);
+	}, [flushOnExit, mode, persistSlides, presenting, session]);
+
+	useEffect(() => {
+		document.title = title ? `${title} – Slides` : "Slides";
+	}, [title]);
 
 	const activeSlide = slides[activeIndex] ?? slides[0]!;
 	const theme = SLIDE_THEMES[activeSlide.bg] ?? SLIDE_THEMES.dark;
@@ -299,6 +340,35 @@ export function SlidesEditor({ fileId }: { fileId: string }) {
 		updateActiveSlide({ imageUrl: url.trim() || undefined });
 	}, [activeSlide.imageUrl, updateActiveSlide, t]);
 
+	const exportPptx = useCallback(async () => {
+		setError(null);
+		try {
+			if (canWriteRef.current) await persistSlides();
+			const res = await authFetch(`/api/drive/items/${encodeURIComponent(fileId)}/content?download=1`);
+			if (!res.ok) throw new Error(`HTTP ${res.status}`);
+			const blob = await res.blob();
+			const url = URL.createObjectURL(blob);
+			const a = document.createElement("a");
+			a.href = url;
+			a.download = `${(titleRef.current || t("slides.untitled")).replace(/\.pptx$/i, "")}.pptx`;
+			a.click();
+			URL.revokeObjectURL(url);
+		} catch {
+			setError(t("workspace.editor.exportFailed"));
+		}
+	}, [fileId, persistSlides, t]);
+
+	const moveToTrash = useCallback(async () => {
+		if (!window.confirm(t("drive.moveToTrash") + "?")) return;
+		const res = await authFetch(`/api/drive/items/${encodeURIComponent(fileId)}`, {
+			method: "PATCH",
+			headers: { "Content-Type": "application/json" },
+			body: JSON.stringify({ trashed: true }),
+		}).catch(() => null);
+		if (res?.ok) window.location.href = "/slides";
+		else setError(t("workspace.editor.exportFailed"));
+	}, [fileId, t]);
+
 	const menus = useMemo<EditorMenuGroup[]>(
 		() => {
 			const native = mode === "native";
@@ -311,9 +381,13 @@ export function SlidesEditor({ fileId }: { fileId: string }) {
 						{
 							label: t("slides.downloadPptx"),
 							dividerBefore: true,
-							onClick: () => {
-								window.open(`/api/drive/items/${encodeURIComponent(fileId)}/download`, "_blank");
-							},
+							onClick: () => void exportPptx(),
+						},
+						{
+							label: t("drive.moveToTrash"),
+							dividerBefore: true,
+							onClick: () => void moveToTrash(),
+							disabled: !meta?.canWrite,
 						},
 						{ label: t("workspace.print"), shortcut: "Ctrl+P", onClick: () => window.print() },
 					],
@@ -367,7 +441,7 @@ export function SlidesEditor({ fileId }: { fileId: string }) {
 				},
 			];
 		},
-		[activeIndex, addSlide, applyThemeToAll, deleteSlide, duplicateSlide, fileId, meta?.canWrite, meta?.collaboraUrl, mode, moveSlide, persistSlides, promptImage, slides.length, t, updateActiveSlide],
+		[activeIndex, addSlide, applyThemeToAll, deleteSlide, duplicateSlide, exportPptx, fileId, meta?.canWrite, meta?.collaboraUrl, mode, moveSlide, moveToTrash, persistSlides, promptImage, slides.length, t, updateActiveSlide],
 	);
 
 	const slidesToolbar = mode === "native" && meta?.canWrite ? (
@@ -391,6 +465,32 @@ export function SlidesEditor({ fileId }: { fileId: string }) {
 			<button type="button" onClick={promptImage} className="inline-flex items-center gap-1 whitespace-nowrap rounded-full px-2 py-1 text-xs text-fg-body hover:bg-surface-muted">
 				<ImageIcon size={14} /> {activeSlide.imageUrl ? t("slides.changeImage") : t("slides.addImage")}
 			</button>
+			<EditorToolbarSeparator />
+			<span className="whitespace-nowrap text-[11px] text-fg-muted">{t("slides.layout")}</span>
+			{(["standard", "centered", "title-only"] as const).map((layout) => (
+				<button
+					key={layout}
+					type="button"
+					onClick={() => updateActiveSlide({ layout, align: layout === "centered" ? "center" : activeSlide.align })}
+					className={`whitespace-nowrap rounded-full px-2 py-1 text-xs hover:bg-surface-muted ${(activeSlide.layout ?? "standard") === layout ? "bg-amber-500/20 font-semibold text-fg" : "text-fg-body"}`}
+				>
+					{t(layout === "standard" ? "slides.layoutStandard" : layout === "centered" ? "slides.layoutCentered" : "slides.layoutTitleOnly")}
+				</button>
+			))}
+			<EditorToolbarSeparator />
+			<button type="button" onClick={() => updateActiveSlide({ align: "left" })} title={t("slides.alignLeft")} className={`rounded-full px-2 py-1 text-xs hover:bg-surface-muted ${(activeSlide.align ?? "left") === "left" ? "bg-amber-500/20 font-semibold text-fg" : "text-fg-body"}`}>⇤</button>
+			<button type="button" onClick={() => updateActiveSlide({ align: "center" })} title={t("slides.alignCenter")} className={`rounded-full px-2 py-1 text-xs hover:bg-surface-muted ${activeSlide.align === "center" ? "bg-amber-500/20 font-semibold text-fg" : "text-fg-body"}`}>⇔</button>
+			<span className="whitespace-nowrap text-[11px] text-fg-muted">{t("slides.bodySize")}</span>
+			{(["s", "m", "l"] as const).map((size) => (
+				<button
+					key={size}
+					type="button"
+					onClick={() => updateActiveSlide({ bodySize: size })}
+					className={`rounded-full px-1.5 py-1 text-xs uppercase hover:bg-surface-muted ${(activeSlide.bodySize ?? "m") === size ? "bg-amber-500/20 font-semibold text-fg" : "text-fg-body"}`}
+				>
+					{size}
+				</button>
+			))}
 			<EditorToolbarSeparator />
 			<span className="whitespace-nowrap text-[11px] text-fg-muted">{t("forms.theme")}</span>
 			{(Object.keys(SLIDE_THEMES) as SlideBg[]).map((bgKey) => (
@@ -422,13 +522,33 @@ export function SlidesEditor({ fileId }: { fileId: string }) {
 				backTitle={t("slides.backToSlides")}
 				icon={WORKSPACE_APP_ICONS.slides}
 				title={title}
-				onTitleChange={setTitle}
+				onTitleChange={(next) => {
+					setTitle(next);
+					if (canWriteRef.current) session.markDirty(buildPayload(undefined, next));
+				}}
 				onTitleBlur={() => void persistSlides(undefined, title)}
 				canWrite={Boolean(meta?.canWrite)}
 				focusRingClass="focus:ring-amber-500"
 				menus={menus}
 				onVersionRestored={() => setReloadNonce((n) => n + 1)}
 				saveStatus={status}
+				presencePeers={presence.peers}
+				presenceSelfId={presence.selfId}
+				onSaveRetry={() => void session.retryNow()}
+				onConflictReload={() => {
+					void session.resolveConflict("discard");
+					setRemoteSavedBy(null);
+					setReloadNonce((n) => n + 1);
+				}}
+				onConflictOverwrite={() => void session.resolveConflict("overwrite")}
+				remoteSavedBy={remoteSavedBy}
+				onRemoteSavedReload={() => {
+					void session.resolveConflict("discard");
+					setRemoteSavedBy(null);
+					setReloadNonce((n) => n + 1);
+				}}
+				onRemoteSavedDismiss={() => setRemoteSavedBy(null)}
+				canComment={meta?.role !== "view"}
 				accent="amber"
 				toolbar={slidesToolbar}
 				actions={
@@ -464,15 +584,6 @@ export function SlidesEditor({ fileId }: { fileId: string }) {
 						>
 							{t("slides.present")}
 						</button>
-						{meta?.canWrite && mode === "native" && (
-							<button
-								type="button"
-								onClick={() => void persistSlides()}
-								className="hidden whitespace-nowrap rounded-full bg-amber-500 px-3 py-1.5 text-xs font-semibold text-white transition-colors hover:bg-amber-600 sm:inline-flex"
-							>
-								{t("common.save")}
-							</button>
-						)}
 						<Link
 							href="/drive"
 							className="hidden whitespace-nowrap rounded-full border border-line px-3 py-1.5 text-xs font-medium text-fg-body transition-colors hover:bg-surface-muted xl:inline-flex"
@@ -547,9 +658,9 @@ export function SlidesEditor({ fileId }: { fileId: string }) {
 										className={`group flex w-full items-start gap-2 rounded-xl p-1.5 text-left transition-colors ${selected ? "bg-amber-500/15 ring-2 ring-amber-500" : "hover:bg-surface-muted"}`}
 									>
 										<span className="w-4 shrink-0 pt-0.5 text-right text-[11px] font-medium text-fg-muted">{idx + 1}</span>
-										<div className={`aspect-video flex-1 overflow-hidden rounded-lg border border-line p-2 shadow-2xs ${slideTheme.canvas}`}>
-											<p className="truncate text-[10px] font-semibold">{s.title || t("slides.untitledSlide")}</p>
-											<p className="mt-0.5 line-clamp-2 whitespace-pre-wrap text-[8px] opacity-80">{s.body}</p>
+										<div className={`aspect-video flex-1 overflow-hidden rounded-lg border border-line p-2 shadow-2xs ${slideTheme.canvas}`} style={{ color: slideTheme.bodyColor }}>
+											<p className="truncate text-[10px] font-semibold" style={{ color: slideTheme.titleColor }}>{s.title || t("slides.untitledSlide")}</p>
+											{s.layout !== "title-only" && <p className="mt-0.5 line-clamp-2 whitespace-pre-wrap text-[8px] opacity-80">{s.body}</p>}
 										</div>
 									</button>
 								);
@@ -561,13 +672,17 @@ export function SlidesEditor({ fileId }: { fileId: string }) {
 					<div className="flex min-w-0 flex-1 flex-col overflow-hidden">
 						{/* 16:9 Slide Canvas */}
 						<div className="flex min-h-0 flex-1 items-center justify-center overflow-auto p-3 sm:p-10">
-							<div className={`relative flex aspect-video w-full max-w-4xl flex-col justify-between overflow-hidden rounded-xl border border-line p-4 shadow-xl sm:p-12 ${theme.canvas}`}>
+							<div
+								className={`relative flex aspect-video w-full max-w-4xl flex-col overflow-hidden rounded-xl border border-line p-4 shadow-xl sm:p-12 ${theme.canvas} ${activeSlide.layout === "centered" || activeSlide.layout === "title-only" ? "justify-center" : "justify-between"}`}
+								style={{ color: theme.bodyColor }}
+							>
 								<input
 									value={activeSlide.title}
 									onChange={(e) => updateActiveSlide({ title: e.target.value })}
 									disabled={!meta?.canWrite}
 									placeholder={t("slides.titlePlaceholder")}
-									className={`w-full bg-transparent text-2xl font-bold tracking-tight outline-none sm:text-4xl ${theme.title}`}
+									className={`w-full bg-transparent text-2xl font-bold tracking-tight outline-none sm:text-4xl ${theme.title} ${activeSlide.align === "center" || activeSlide.layout === "centered" || activeSlide.layout === "title-only" ? "text-center" : ""}`}
+									style={{ color: theme.titleColor }}
 								/>
 								<div className="mt-6 flex min-h-0 flex-1 gap-6">
 									<textarea
@@ -609,16 +724,18 @@ export function SlidesEditor({ fileId }: { fileId: string }) {
 			{presenting && (
 				<div className="fixed inset-0 z-[400] flex flex-col bg-black text-white">
 					<div className="flex flex-1 items-center justify-center p-4 sm:p-8">
-						<div className={`flex aspect-video w-full max-w-6xl flex-col justify-between overflow-hidden rounded-xl p-10 shadow-2xl sm:p-16 ${theme.canvas}`}>
-							<h1 className="text-3xl font-bold tracking-tight sm:text-5xl">{activeSlide.title}</h1>
+						<div className={`flex aspect-video w-full max-w-6xl flex-col overflow-hidden rounded-xl p-10 shadow-2xl sm:p-16 ${theme.canvas} ${activeSlide.layout === "centered" || activeSlide.layout === "title-only" ? "justify-center" : "justify-between"}`} style={{ color: theme.bodyColor }}>
+							<h1 className={`text-3xl font-bold tracking-tight sm:text-5xl ${activeSlide.align === "center" || activeSlide.layout === "centered" || activeSlide.layout === "title-only" ? "text-center" : ""}`} style={{ color: theme.titleColor }}>{activeSlide.title}</h1>
+							{activeSlide.layout !== "title-only" && (
 							<div className="mt-8 flex min-h-0 flex-1 gap-8">
-								<div className="flex-1 whitespace-pre-wrap text-lg leading-relaxed sm:text-2xl">{activeSlide.body}</div>
+								<div className={`flex-1 whitespace-pre-wrap leading-relaxed ${activeSlide.align === "center" ? "text-center" : ""} ${activeSlide.bodySize === "s" ? "text-base sm:text-lg" : activeSlide.bodySize === "l" ? "text-2xl sm:text-4xl" : "text-lg sm:text-2xl"}`}>{activeSlide.body}</div>
 								{activeSlide.imageUrl && (
 									<div className="flex w-2/5 shrink-0 items-center justify-center">
 										<img src={activeSlide.imageUrl} alt="" className="max-h-full max-w-full rounded-lg object-contain" />
 									</div>
 								)}
 							</div>
+							)}
 							<div className="mt-4 flex items-center justify-between text-xs opacity-65">
 								<span>{title}</span>
 								<span>{activeIndex + 1} / {slides.length}</span>

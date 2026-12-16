@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { useBranding } from "@/components/branding-provider";
+import { DEFAULT_ICON_URL } from "@/lib/branding/icons";
 import { LanguageSelector } from "@/components/language-selector";
 import type { AuthShellProps } from "./types";
 
@@ -37,7 +38,7 @@ export function AuthShell({
                 <img
                   src={iconUrl}
                   onError={() => {
-                    if (iconUrl !== "/icon-96.png") setIconUrl("/icon-96.png");
+                    if (iconUrl !== DEFAULT_ICON_URL) setIconUrl(DEFAULT_ICON_URL);
                     else setIconFailed(true);
                   }}
                   alt=""

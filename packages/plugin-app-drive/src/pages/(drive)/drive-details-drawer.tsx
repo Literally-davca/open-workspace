@@ -111,7 +111,7 @@ export function DriveDetailsDrawer({ item, location, onClose, onShare, onChanged
 
 	if (!shown) return null;
 	const { Icon, className: iconClass } = driveIconFor(shown);
-	const roleLabel = shown.role === "owner" ? t("drive.roleOwner") : shown.role === "edit" ? t("drive.roleEdit") : t("drive.roleView");
+	const roleLabel = shown.role === "owner" ? t("drive.roleOwner") : shown.role === "edit" ? t("drive.roleEdit") : shown.role === "comment" ? t("drive.canComment") : t("drive.roleView");
 	const meta: { label: string; value: string; title?: string }[] = [
 		{ label: t("drive.type"), value: shown.kind === "folder" ? t("drive.folder") : shown.contentType || t("drive.file") },
 		...(shown.kind === "file" ? [{ label: t("drive.fileSize"), value: formatDriveSize(shown.size) }] : []),
@@ -204,7 +204,7 @@ export function DriveDetailsDrawer({ item, location, onClose, onShare, onChanged
 												<span className="block truncate text-sm text-neutral-900">{share.name || share.email}</span>
 												{share.name && <span className="block truncate text-xs text-neutral-500">{share.email}</span>}
 											</span>
-											<span className="shrink-0 text-xs text-neutral-500">{share.role === "edit" ? t("drive.roleEdit") : t("drive.roleView")}</span>
+											<span className="shrink-0 text-xs text-neutral-500">{share.role === "edit" ? t("drive.roleEdit") : share.role === "comment" ? t("drive.canComment") : t("drive.roleView")}</span>
 										</li>
 									))}
 								</ul>

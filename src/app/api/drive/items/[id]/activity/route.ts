@@ -5,6 +5,7 @@ import { requireUser } from "@/lib/auth/cookies";
 import { hasValidSessionMutationOrigin } from "@/lib/auth/origin";
 import { getEnv } from "@/lib/cloudflare";
 import { getDriveItem, getDriveRole } from "@/lib/drive/access";
+import { canCommentDrive } from "@/lib/drive/utils";
 import { readJsonBody } from "@/lib/http/request";
 import { newId } from "@/lib/ids";
 
@@ -107,6 +108,9 @@ export async function POST(request: Request, { params }: Params) {
 	if (!hasValidSessionMutationOrigin(request)) return NextResponse.json({ error: "Invalid origin" }, { status: 403 });
 	const role = await getDriveRole(db, user.id, item);
 	if (!role) return NextResponse.json({ error: "Item not found" }, { status: 404 });
+	if (!canCommentDrive(role)) {
+		return NextResponse.json({ error: "Viewers cannot comment on this item" }, { status: 403 });
+	}
 
 	let rawBody: unknown;
 	try {

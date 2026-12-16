@@ -31,6 +31,20 @@
 	--ep-border-strong: oklch(0.20 0.016 var(--ep-hue) / 0.16);
 	--ep-accent: var(--primary);
 	--ep-accent-soft: oklch(0.93 0.04 var(--ep-hue));
+	/* Aliases the Docs prose styles use; they follow the theme via the tokens above. */
+	--ep-text-primary: var(--ep-ink);
+	--ep-text-secondary: var(--color-neutral-600);
+	--ep-text-muted: var(--ep-ink-muted);
+	/* OpenSheets (Univer) surfaces; every theme overrides these below. The
+	   canvas colours come from the Univer theme object built from the same
+	   values in src/lib/workspace/univer-theme.ts. */
+	--ep-sheet-cell-bg: var(--card);
+	--ep-sheet-cell-text: var(--ep-ink);
+	--ep-sheet-header-bg: var(--ep-surface-2);
+	--ep-sheet-header-text: var(--ep-ink);
+	--ep-sheet-gridline: oklch(0.80 0.01 var(--ep-hue));
+	--ep-sheet-toolbar-bg: var(--ep-surface-1);
+	--ep-sheet-formula-bg: var(--card);
 	--ep-app-drive: oklch(0.56 0.15 155);
 	--ep-app-docs: oklch(0.56 0.17 248);
 	--ep-app-sheets: oklch(0.56 0.15 148);
@@ -729,6 +743,268 @@ button {
 	/* color: #202124; */
 	border-radius: 0.75rem;
 	padding: 1rem;
+}
+
+/* ── Themes ──────────────────────────────────────────────────────────────────
+   The user picks a theme in Settings → Appearance (globally, with per-app
+   overrides); theme-utils.ts stamps it as html[data-theme] before paint and
+   keeps the .dark/.light class in step. Token names match the desktop
+   theme.css. Neutrals share one hue per theme (--ep-hue) at low chroma,
+   borders are alpha, and text tokens meet WCAG AA on their surfaces
+   (checked in tests/theme-preferences.test.mjs). Light and dark are the
+   :root / .dark palettes above; the themes below override what differs. */
+
+/* Tinted scales for the extra themes: the neutral ramp follows --ep-hue, the
+   accent ramp (the blue scale the design system reads) follows
+   --ep-accent-hue. Lightness steps mirror the default dark remap. */
+html:is([data-theme="midnight"], [data-theme="forest"], [data-theme="contrast"]) {
+	--color-neutral-50: oklch(0.245 var(--ep-neutral-c) var(--ep-hue));
+	--color-neutral-100: oklch(0.28 var(--ep-neutral-c) var(--ep-hue));
+	--color-neutral-200: oklch(0.33 var(--ep-neutral-c) var(--ep-hue));
+	--color-neutral-300: oklch(0.41 var(--ep-neutral-c) var(--ep-hue));
+	--color-neutral-400: oklch(0.69 var(--ep-neutral-c) var(--ep-hue));
+	--color-neutral-500: oklch(0.73 var(--ep-neutral-c) var(--ep-hue));
+	--color-neutral-600: oklch(0.79 var(--ep-neutral-c) var(--ep-hue));
+	--color-neutral-700: oklch(0.875 var(--ep-neutral-c) var(--ep-hue));
+	--color-neutral-800: oklch(0.925 var(--ep-neutral-c) var(--ep-hue));
+	--color-neutral-900: oklch(0.955 var(--ep-neutral-c) var(--ep-hue));
+	--color-neutral-950: oklch(0.99 var(--ep-neutral-c) var(--ep-hue));
+	--color-blue-50: oklch(0.30 0.07 var(--ep-accent-hue));
+	--color-blue-100: oklch(0.36 0.09 var(--ep-accent-hue));
+	--color-blue-200: oklch(0.43 0.12 var(--ep-accent-hue));
+	--color-blue-300: oklch(0.50 0.14 var(--ep-accent-hue));
+	--color-blue-400: oklch(0.57 0.15 var(--ep-accent-hue));
+	--color-blue-500: oklch(0.65 0.15 var(--ep-accent-hue));
+	--color-blue-600: oklch(0.73 0.14 var(--ep-accent-hue));
+	--color-blue-700: oklch(0.81 0.11 var(--ep-accent-hue));
+	--color-blue-800: oklch(0.88 0.07 var(--ep-accent-hue));
+	--color-blue-900: oklch(0.92 0.045 var(--ep-accent-hue));
+	--color-blue-950: oklch(0.97 0.02 var(--ep-accent-hue));
+}
+
+html[data-theme="beige"] {
+	--color-neutral-50: oklch(0.965 var(--ep-neutral-c) var(--ep-hue));
+	--color-neutral-100: oklch(0.94 var(--ep-neutral-c) var(--ep-hue));
+	--color-neutral-200: oklch(0.90 var(--ep-neutral-c) var(--ep-hue));
+	--color-neutral-300: oklch(0.83 var(--ep-neutral-c) var(--ep-hue));
+	--color-neutral-400: oklch(0.68 var(--ep-neutral-c) var(--ep-hue));
+	--color-neutral-500: oklch(0.55 var(--ep-neutral-c) var(--ep-hue));
+	--color-neutral-600: oklch(0.46 var(--ep-neutral-c) var(--ep-hue));
+	--color-neutral-700: oklch(0.38 var(--ep-neutral-c) var(--ep-hue));
+	--color-neutral-800: oklch(0.30 var(--ep-neutral-c) var(--ep-hue));
+	--color-neutral-900: oklch(0.24 var(--ep-neutral-c) var(--ep-hue));
+	--color-neutral-950: oklch(0.17 var(--ep-neutral-c) var(--ep-hue));
+	--color-blue-50: oklch(0.96 0.03 var(--ep-accent-hue));
+	--color-blue-100: oklch(0.92 0.05 var(--ep-accent-hue));
+	--color-blue-200: oklch(0.86 0.08 var(--ep-accent-hue));
+	--color-blue-300: oklch(0.78 0.11 var(--ep-accent-hue));
+	--color-blue-400: oklch(0.68 0.13 var(--ep-accent-hue));
+	--color-blue-500: oklch(0.59 0.14 var(--ep-accent-hue));
+	--color-blue-600: oklch(0.51 0.14 var(--ep-accent-hue));
+	--color-blue-700: oklch(0.44 0.13 var(--ep-accent-hue));
+	--color-blue-800: oklch(0.37 0.11 var(--ep-accent-hue));
+	--color-blue-900: oklch(0.30 0.09 var(--ep-accent-hue));
+	--color-blue-950: oklch(0.23 0.07 var(--ep-accent-hue));
+}
+
+/* The other neutral scales follow the tinted neutral ramp in extra themes. */
+html:is([data-theme="midnight"], [data-theme="forest"], [data-theme="contrast"], [data-theme="beige"]) {
+	--color-gray-50: var(--color-neutral-50); --color-gray-100: var(--color-neutral-100);
+	--color-gray-200: var(--color-neutral-200); --color-gray-300: var(--color-neutral-300);
+	--color-gray-400: var(--color-neutral-400); --color-gray-500: var(--color-neutral-500);
+	--color-gray-600: var(--color-neutral-600); --color-gray-700: var(--color-neutral-700);
+	--color-gray-800: var(--color-neutral-800); --color-gray-900: var(--color-neutral-900);
+	--color-gray-950: var(--color-neutral-950);
+	--color-stone-50: var(--color-neutral-50); --color-stone-100: var(--color-neutral-100);
+	--color-stone-200: var(--color-neutral-200); --color-stone-300: var(--color-neutral-300);
+	--color-stone-400: var(--color-neutral-400); --color-stone-500: var(--color-neutral-500);
+	--color-stone-600: var(--color-neutral-600); --color-stone-700: var(--color-neutral-700);
+	--color-stone-800: var(--color-neutral-800); --color-stone-900: var(--color-neutral-900);
+	--color-stone-950: var(--color-neutral-950);
+	--color-zinc-50: var(--color-neutral-50); --color-zinc-100: var(--color-neutral-100);
+	--color-zinc-200: var(--color-neutral-200); --color-zinc-300: var(--color-neutral-300);
+	--color-zinc-400: var(--color-neutral-400); --color-zinc-500: var(--color-neutral-500);
+	--color-zinc-600: var(--color-neutral-600); --color-zinc-700: var(--color-neutral-700);
+	--color-zinc-800: var(--color-neutral-800); --color-zinc-900: var(--color-neutral-900);
+	--color-zinc-950: var(--color-neutral-950);
+	--color-slate-50: var(--color-neutral-50); --color-slate-100: var(--color-neutral-100);
+	--color-slate-200: var(--color-neutral-200); --color-slate-300: var(--color-neutral-300);
+	--color-slate-400: var(--color-neutral-400); --color-slate-500: var(--color-neutral-500);
+	--color-slate-600: var(--color-neutral-600); --color-slate-700: var(--color-neutral-700);
+	--color-slate-800: var(--color-neutral-800); --color-slate-900: var(--color-neutral-900);
+	--color-slate-950: var(--color-neutral-950);
+}
+
+/* OpenSheets surfaces in every dark theme: cells sit on surface-1 (not the
+   near-black canvas), headers a step lighter, gridlines clearly visible.
+   Extra themes only retint these via --ep-hue / their own overrides. */
+.dark {
+	--ep-sheet-cell-bg: var(--ep-surface-1);
+	--ep-sheet-cell-text: var(--ep-ink);
+	--ep-sheet-header-bg: var(--ep-surface-2);
+	--ep-sheet-header-text: var(--ep-ink);
+	--ep-sheet-gridline: oklch(0.46 0.012 var(--ep-hue));
+	--ep-sheet-toolbar-bg: var(--ep-bg-canvas);
+	--ep-sheet-formula-bg: var(--ep-surface-1);
+}
+
+/* Midnight blue */
+html[data-theme="midnight"] {
+	--ep-hue: 262;
+	--ep-accent-hue: 262;
+	--ep-neutral-c: 0.03;
+	--background: oklch(0.155 0.045 var(--ep-hue));
+	--foreground: oklch(0.93 0.02 var(--ep-hue));
+	--card: oklch(0.185 0.042 var(--ep-hue));
+	--muted: oklch(0.225 0.04 var(--ep-hue));
+	--border: oklch(0.93 0.02 var(--ep-hue) / 0.14);
+	--primary: oklch(0.75 0.13 var(--ep-hue));
+	--primary-foreground: oklch(0.16 0.05 var(--ep-hue));
+	--color-white: oklch(0.225 0.04 var(--ep-hue));
+	--ep-bg-shell: var(--background);
+	--ep-bg-canvas: var(--card);
+	--ep-surface-1: oklch(0.225 0.04 var(--ep-hue));
+	--ep-surface-2: oklch(0.265 0.038 var(--ep-hue));
+	--ep-ink: var(--foreground);
+	--ep-ink-muted: oklch(0.73 0.035 var(--ep-hue));
+	--ep-border-subtle: oklch(0.93 0.02 var(--ep-hue) / 0.09);
+	--ep-border-strong: oklch(0.93 0.02 var(--ep-hue) / 0.22);
+	--ep-accent: var(--primary);
+	--ep-accent-soft: oklch(0.32 0.09 var(--ep-hue));
+	--ds-canvas-hover: var(--ep-surface-1);
+	--ds-accent-surface: oklch(0.27 0.07 var(--ep-hue));
+	--ds-primary: oklch(0.52 0.17 var(--ep-hue));
+	--ds-primary-hover: oklch(0.46 0.17 var(--ep-hue));
+	--ep-sheet-gridline: oklch(0.47 0.05 var(--ep-hue));
+}
+
+/* Forest green */
+html[data-theme="forest"] {
+	--ep-hue: 152;
+	--ep-accent-hue: 152;
+	--ep-neutral-c: 0.025;
+	--background: oklch(0.165 0.035 var(--ep-hue));
+	--foreground: oklch(0.93 0.018 var(--ep-hue));
+	--card: oklch(0.195 0.032 var(--ep-hue));
+	--muted: oklch(0.235 0.03 var(--ep-hue));
+	--border: oklch(0.93 0.018 var(--ep-hue) / 0.14);
+	--primary: oklch(0.76 0.13 var(--ep-hue));
+	--primary-foreground: oklch(0.17 0.04 var(--ep-hue));
+	--color-white: oklch(0.235 0.03 var(--ep-hue));
+	--ep-bg-shell: var(--background);
+	--ep-bg-canvas: var(--card);
+	--ep-surface-1: oklch(0.235 0.03 var(--ep-hue));
+	--ep-surface-2: oklch(0.275 0.028 var(--ep-hue));
+	--ep-ink: var(--foreground);
+	--ep-ink-muted: oklch(0.73 0.03 var(--ep-hue));
+	--ep-border-subtle: oklch(0.93 0.018 var(--ep-hue) / 0.09);
+	--ep-border-strong: oklch(0.93 0.018 var(--ep-hue) / 0.22);
+	--ep-accent: var(--primary);
+	--ep-accent-soft: oklch(0.33 0.08 var(--ep-hue));
+	--ds-canvas-hover: var(--ep-surface-1);
+	--ds-accent-surface: oklch(0.28 0.06 var(--ep-hue));
+	--ds-primary: oklch(0.50 0.14 var(--ep-hue));
+	--ds-primary-hover: oklch(0.44 0.14 var(--ep-hue));
+	--ep-sheet-gridline: oklch(0.47 0.04 var(--ep-hue));
+}
+
+/* Warm beige (light) */
+html[data-theme="beige"] {
+	color-scheme: light;
+	--ep-hue: 75;
+	--ep-accent-hue: 42;
+	--ep-neutral-c: 0.028;
+	--background: oklch(0.935 0.032 var(--ep-hue));
+	--foreground: oklch(0.24 0.03 var(--ep-hue));
+	--card: oklch(0.985 0.012 var(--ep-hue));
+	--muted: oklch(0.955 0.025 var(--ep-hue));
+	--border: oklch(0.24 0.03 var(--ep-hue) / 0.14);
+	--primary: oklch(0.50 0.14 var(--ep-accent-hue));
+	--primary-foreground: oklch(0.99 0.01 var(--ep-hue));
+	--color-white: var(--card);
+	--color-neutral-500: oklch(0.55 var(--ep-neutral-c) var(--ep-hue));
+	--ep-bg-shell: var(--background);
+	--ep-bg-canvas: var(--card);
+	--ep-surface-1: oklch(0.955 0.025 var(--ep-hue));
+	--ep-surface-2: oklch(0.92 0.035 var(--ep-hue));
+	--ep-ink: var(--foreground);
+	--ep-ink-muted: oklch(0.455 0.035 var(--ep-hue));
+	--ep-border-subtle: oklch(0.24 0.03 var(--ep-hue) / 0.09);
+	--ep-border-strong: oklch(0.24 0.03 var(--ep-hue) / 0.22);
+	--ep-accent: var(--primary);
+	--ep-accent-soft: oklch(0.90 0.055 60);
+	--ds-canvas-hover: var(--ep-surface-1);
+	--ds-accent-surface: oklch(0.93 0.045 60);
+	--ds-primary: oklch(0.52 0.15 var(--ep-accent-hue));
+	--ds-primary-hover: oklch(0.46 0.15 var(--ep-accent-hue));
+	--ep-sheet-cell-bg: var(--card);
+	--ep-sheet-header-bg: var(--ep-surface-2);
+	--ep-sheet-gridline: oklch(0.76 0.04 var(--ep-hue));
+	--ep-sheet-toolbar-bg: var(--ep-surface-1);
+	--ep-sheet-formula-bg: var(--card);
+}
+
+/* High contrast: near-black surfaces, white text, yellow accent, firm borders. */
+html[data-theme="contrast"] {
+	--ep-hue: 252;
+	--ep-accent-hue: 100;
+	--ep-neutral-c: 0;
+	--background: oklch(0.05 0 var(--ep-hue));
+	--foreground: oklch(1 0 var(--ep-hue));
+	--card: oklch(0.09 0 var(--ep-hue));
+	--muted: oklch(0.14 0 var(--ep-hue));
+	--border: oklch(1 0 var(--ep-hue) / 0.7);
+	--primary: oklch(0.90 0.18 var(--ep-accent-hue));
+	--primary-foreground: oklch(0.05 0 var(--ep-hue));
+	--color-white: oklch(0.14 0 var(--ep-hue));
+	--color-neutral-400: oklch(0.80 0 var(--ep-hue));
+	--color-neutral-500: oklch(0.86 0 var(--ep-hue));
+	--ep-bg-shell: var(--background);
+	--ep-bg-canvas: var(--card);
+	--ep-surface-1: oklch(0.14 0 var(--ep-hue));
+	--ep-surface-2: oklch(0.20 0 var(--ep-hue));
+	--ep-ink: var(--foreground);
+	--ep-ink-muted: oklch(0.86 0 var(--ep-hue));
+	--ep-border-subtle: oklch(1 0 var(--ep-hue) / 0.4);
+	--ep-border-strong: oklch(1 0 var(--ep-hue) / 0.85);
+	--ep-accent: var(--primary);
+	--ep-accent-soft: oklch(0.28 0.06 var(--ep-accent-hue));
+	--ds-canvas-hover: var(--ep-surface-1);
+	--ds-accent-surface: oklch(0.22 0.05 var(--ep-accent-hue));
+	--ds-primary: var(--primary);
+	--ds-primary-hover: oklch(0.84 0.18 var(--ep-accent-hue));
+	--ep-sheet-gridline: oklch(0.62 0 var(--ep-hue));
+}
+
+/* Saturated fills keep the theme accent instead of the fixed dark blue. */
+html:is([data-theme="midnight"], [data-theme="forest"], [data-theme="contrast"]) .bg-blue-600 {
+	background-color: var(--ds-primary);
+}
+html:is([data-theme="midnight"], [data-theme="forest"], [data-theme="contrast"]) :is(.bg-blue-700, .hover\:bg-blue-700:hover) {
+	background-color: var(--ds-primary-hover);
+}
+/* Fixed-hex page/panel backgrounds follow the beige shell instead of staying blue-grey. */
+html[data-theme="beige"] :is(.bg-\[\#f6f8fc\], .bg-\[\#f7f9fc\], .bg-\[\#f8f9fa\], .bg-\[\#f9fbfd\]) { background-color: var(--ep-bg-shell); }
+html[data-theme="beige"] :is(.bg-\[\#f2f6fc\], .bg-\[\#f1f4fa\], .bg-\[\#f0f3f9\], .bg-\[\#f1f3f4\]) { background-color: var(--ep-surface-1); }
+html[data-theme="beige"] :is(.bg-\[\#eef3fb\], .bg-\[\#eaf1fb\], .bg-\[\#e6ecf6\], .bg-\[\#edf2fa\]) { background-color: var(--ep-surface-2); }
+html[data-theme="beige"] :is(.hover\:bg-\[\#f2f6fc\]:hover) { background-color: var(--ep-surface-1); }
+html[data-theme="beige"] :is(.hover\:bg-\[\#e6ecf6\]:hover, .hover\:bg-\[\#e8eaed\]:hover) { background-color: var(--ep-surface-2); }
+
+/* Yellow fills take black text in the high-contrast theme. */
+html[data-theme="contrast"] :is(.bg-blue-600, .bg-blue-700, .hover\:bg-blue-700:hover).text-white {
+	color: var(--primary-foreground);
+}
+
+/* OpenSheets (Univer) DOM chrome: the toolbar, formula bar and popovers read
+   --univer-* variables injected from the Univer theme object (see
+   univer-theme.ts); the few hard-coded white surfaces follow the sheet
+   toolbar instead. The wrapper paints the cell background behind the canvas. */
+.ep-sheets-univer {
+	background: var(--ep-sheet-cell-bg);
+	color: var(--ep-sheet-cell-text);
+}
+html:is([data-theme="dark"], [data-theme="midnight"], [data-theme="forest"], [data-theme="contrast"]) .univer-bg-white {
+	background-color: var(--ep-sheet-toolbar-bg);
 }
 
 /* On phones the settings/admin body is already white and padded, so white cards drop their own side padding to line up with the page header. */

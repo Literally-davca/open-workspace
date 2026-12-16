@@ -26,6 +26,11 @@ export function canEditDrive(role: DriveRole | null): boolean {
 	return role === "owner" || role === "edit";
 }
 
+/** Commenters may discuss but not change content; viewers are read-only. */
+export function canCommentDrive(role: DriveRole | null): boolean {
+	return role === "owner" || role === "edit" || role === "comment";
+}
+
 export function driveObjectKey(ownerId: string, itemId: string): string {
 	return `drive/${ownerId}/${itemId}`;
 }

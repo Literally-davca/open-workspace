@@ -26,6 +26,8 @@ import { WorkspaceAppControls } from "@/components/workspace/workspace-app-contr
 import { useCurrentUser } from "@/hooks/use-current-user";
 import { getAvatarColorStyle } from "@/lib/avatar-colors";
 import { authFetch } from "@/lib/auth/client";
+import type { EditorSaveStatus } from "@/lib/editor/save-session";
+import type { CollabPeer } from "@/components/workspace/use-collab-presence";
 
 export type EditorMenuItem = {
 	label: string;
@@ -40,7 +42,7 @@ export type EditorMenuGroup = {
 	items: EditorMenuItem[];
 };
 
-export type EditorSaveStatus = "loading" | "saved" | "unsaved" | "saving" | "error";
+export type { EditorSaveStatus };
 
 export type EditorAccent = "blue" | "emerald" | "amber";
 
@@ -72,10 +74,17 @@ export function EditorToolbarSeparator() {
 	return <span aria-hidden="true" className="mx-1 h-4 w-px shrink-0 bg-line" />;
 }
 
-type VersionItem = { id: string; versionNumber: number; size: number; createdAt: number };
-type CommentItem = { id: string; authorName: string; body: string; createdAt: number };
+type VersionItem = { id: string; shortHash?: string; message?: string; size: number; createdAt: number };
+type CommentItem = { id: string; authorName: string; body: string; createdAt: number; canDelete?: boolean };
 type DriveFolder = { id: string; name: string; parentId: string | null };
-type ShareState = { linkToken: string | null; sharesCount: number; role: string | null };
+type ShareRole = "view" | "comment" | "edit";
+type SharePerson = { id: string; userId: string; name: string; email: string; role: ShareRole; inherited?: boolean };
+type ShareState = {
+	linkToken: string | null;
+	shares: SharePerson[];
+	owner: { name: string; email: string } | null;
+	role: string | null;
+};
 
 /** Flatten the folder list into a depth-annotated tree for the move menu. */
 function flattenFolders(folders: DriveFolder[]): { folder: DriveFolder; depth: number }[] {
@@ -116,6 +125,15 @@ export function WorkspaceEditorHeader({
 	actions,
 	toolbar,
 	onVersionRestored,
+	presencePeers,
+	presenceSelfId,
+	onSaveRetry,
+	onConflictReload,
+	onConflictOverwrite,
+	remoteSavedBy,
+	canComment = true,
+	onRemoteSavedReload,
+	onRemoteSavedDismiss,
 }: {
 	fileId: string;
 	backHref: string;
@@ -136,6 +154,20 @@ export function WorkspaceEditorHeader({
 	/** Pill toolbar rendered under the header row, inside the sticky header. */
 	toolbar?: ReactNode;
 	onVersionRestored?: () => void;
+	/** Live peers from the collab hub (native editors); avatars + soft-lock notice. */
+	presencePeers?: CollabPeer[];
+	presenceSelfId?: string | null;
+	/** Manual retry shown next to the error save status. */
+	onSaveRetry?: () => void;
+	/** 409 conflict resolution; banner shows when saveStatus is "conflict". */
+	onConflictReload?: () => void;
+	onConflictOverwrite?: () => void;
+	/** Name of a peer who just saved while this editor has unsaved changes. */
+	remoteSavedBy?: string | null;
+	/** False for view-only shares: comments are readable but not postable. */
+	canComment?: boolean;
+	onRemoteSavedReload?: () => void;
+	onRemoteSavedDismiss?: () => void;
 }) {
 	const { t, locale } = useLanguage();
 	const pathname = usePathname() ?? backHref;
@@ -159,6 +191,9 @@ export function WorkspaceEditorHeader({
 	const [comments, setComments] = useState<CommentItem[]>([]);
 	const [commentDraft, setCommentDraft] = useState("");
 	const [loadingHistory, setLoadingHistory] = useState(false);
+	const [historyError, setHistoryError] = useState<string | null>(null);
+	const [postingComment, setPostingComment] = useState(false);
+	const [softLockDismissedFor, setSoftLockDismissedFor] = useState<string | null>(null);
 
 	// Share modal + split-button dropdown
 	const [shareOpen, setShareOpen] = useState(false);
@@ -166,7 +201,8 @@ export function WorkspaceEditorHeader({
 	const [shareState, setShareState] = useState<ShareState | null>(null);
 	const [shareLink, setShareLink] = useState<string | null>(null);
 	const [shareEmail, setShareEmail] = useState("");
-	const [shareRole, setShareRole] = useState<"view" | "edit">("edit");
+	const [shareRole, setShareRole] = useState<ShareRole>("edit");
+	const [shareBusy, setShareBusy] = useState(false);
 	const [shareMessage, setShareMessage] = useState<string | null>(null);
 	const [copiedLink, setCopiedLink] = useState(false);
 
@@ -192,19 +228,33 @@ export function WorkspaceEditorHeader({
 	const loadShareState = useCallback(async () => {
 		try {
 			const res = await authFetch(`/api/drive/items/${encodeURIComponent(fileId)}/shares`, { redirectOnUnauthorized: false });
-			if (!res.ok) return;
-			const data = (await res.json()) as { shares?: unknown[]; linkToken?: string | null; role?: string };
+			if (!res.ok) {
+				setShareMessage(t("workspace.editor.shareLoadFailed"));
+				return;
+			}
+			const data = (await res.json()) as {
+				shares?: SharePerson[];
+				owner?: { name: string; email: string } | null;
+				linkToken?: string | null;
+				role?: string;
+			};
 			const linkToken = data.linkToken ?? null;
-			setShareState({ linkToken, sharesCount: data.shares?.length ?? 0, role: data.role ?? null });
+			setShareState({ linkToken, shares: data.shares ?? [], owner: data.owner ?? null, role: data.role ?? null });
 			setShareLink(linkToken ? `${window.location.origin}/d/${linkToken}` : null);
 		} catch {
-			// Share state is decorative (lock/globe); the dialog still works.
+			setShareMessage(t("workspace.editor.shareLoadFailed"));
 		}
-	}, [fileId]);
+	}, [fileId, t]);
 
 	useEffect(() => {
 		void loadShareState();
 	}, [loadShareState]);
+
+	// Refresh whenever the dialog opens, so it never shows a stale
+	// "Restricted" state after sharing from Drive or another tab.
+	useEffect(() => {
+		if (shareOpen) void loadShareState();
+	}, [shareOpen, loadShareState]);
 
 	useEffect(() => {
 		if (!openMenu && !hamburgerOpen && !moveOpen && !shareMenuOpen) return;
@@ -301,27 +351,51 @@ export function WorkspaceEditorHeader({
 
 	async function postComment(e: React.FormEvent) {
 		e.preventDefault();
-		if (!commentDraft.trim()) return;
-		const res = await authFetch(`/api/drive/items/${encodeURIComponent(fileId)}/activity`, {
-			method: "POST",
-			headers: { "Content-Type": "application/json" },
-			body: JSON.stringify({ body: commentDraft.trim() }),
-		});
-		if (res.ok) {
-			setCommentDraft("");
-			await loadHistory();
+		if (!commentDraft.trim() || postingComment) return;
+		setPostingComment(true);
+		setHistoryError(null);
+		try {
+			const res = await authFetch(`/api/drive/items/${encodeURIComponent(fileId)}/activity`, {
+				method: "POST",
+				headers: { "Content-Type": "application/json" },
+				body: JSON.stringify({ body: commentDraft.trim() }),
+			});
+			if (res.ok) {
+				setCommentDraft("");
+				await loadHistory();
+			} else {
+				setHistoryError(t("workspace.editor.commentFailed"));
+			}
+		} catch {
+			setHistoryError(t("workspace.editor.commentFailed"));
+		} finally {
+			setPostingComment(false);
 		}
 	}
 
+	async function deleteComment(commentId: string) {
+		setHistoryError(null);
+		const res = await authFetch(
+			`/api/drive/items/${encodeURIComponent(fileId)}/activity?commentId=${encodeURIComponent(commentId)}`,
+			{ method: "DELETE" },
+		).catch(() => null);
+		if (res?.ok) await loadHistory();
+		else setHistoryError(t("workspace.editor.commentFailed"));
+	}
+
 	async function restoreVersion(versionId: string) {
+		if (!window.confirm(t("workspace.editor.restoreConfirm"))) return;
+		setHistoryError(null);
 		const res = await authFetch(`/api/drive/items/${encodeURIComponent(fileId)}/versions`, {
 			method: "POST",
 			headers: { "Content-Type": "application/json" },
 			body: JSON.stringify({ versionId }),
-		});
-		if (res.ok) {
+		}).catch(() => null);
+		if (res?.ok) {
 			setHistoryOpen(false);
 			onVersionRestored?.();
+		} else {
+			setHistoryError(t("workspace.editor.restoreFailed"));
 		}
 	}
 
@@ -336,7 +410,7 @@ export function WorkspaceEditorHeader({
 		if (res.ok) {
 			const url = data.linkToken ? `${window.location.origin}/d/${data.linkToken}` : null;
 			setShareLink(url);
-			setShareState((cur) => ({ linkToken: data.linkToken ?? null, sharesCount: cur?.sharesCount ?? 0, role: cur?.role ?? null }));
+			setShareState((cur) => (cur ? { ...cur, linkToken: data.linkToken ?? null } : cur));
 			return url;
 		}
 		setShareMessage(data.error || t("workspace.editor.errorCreateLink"));
@@ -353,35 +427,93 @@ export function WorkspaceEditorHeader({
 
 	async function shareWithUser(e: React.FormEvent) {
 		e.preventDefault();
-		if (!shareEmail.trim()) return;
+		if (!shareEmail.trim() || shareBusy) return;
 		setShareMessage(null);
-		const res = await authFetch(`/api/drive/items/${encodeURIComponent(fileId)}/shares`, {
-			method: "POST",
-			headers: { "Content-Type": "application/json" },
-			body: JSON.stringify({ email: shareEmail.trim(), role: shareRole }),
-		});
-		const data = (await res.json().catch(() => ({}))) as { error?: string };
-		if (res.ok) {
-			setShareEmail("");
-			setShareMessage(t("workspace.editor.shared"));
-			void loadShareState();
-		} else {
-			setShareMessage(data.error || t("workspace.editor.errorShare"));
+		setShareBusy(true);
+		try {
+			const res = await authFetch(`/api/drive/items/${encodeURIComponent(fileId)}/shares`, {
+				method: "POST",
+				headers: { "Content-Type": "application/json" },
+				body: JSON.stringify({ email: shareEmail.trim(), role: shareRole }),
+			});
+			const data = (await res.json().catch(() => ({}))) as { shares?: SharePerson[]; error?: string };
+			if (res.ok) {
+				setShareEmail("");
+				setShareMessage(t("workspace.editor.shared"));
+				// Reflect the recipient immediately from the POST response;
+				// the follow-up reload fills owner/inherited details.
+				if (data.shares) {
+					setShareState((cur) => (cur ? { ...cur, shares: data.shares! } : cur));
+				}
+				void loadShareState();
+			} else {
+				setShareMessage(data.error || t("workspace.editor.errorShare"));
+			}
+		} finally {
+			setShareBusy(false);
+		}
+	}
+
+	/** Role change is the same upsert-by-email POST as adding a person. */
+	async function changeShareRole(person: SharePerson, nextRole: ShareRole) {
+		if (person.role === nextRole || shareBusy) return;
+		setShareBusy(true);
+		setShareMessage(null);
+		try {
+			const res = await authFetch(`/api/drive/items/${encodeURIComponent(fileId)}/shares`, {
+				method: "POST",
+				headers: { "Content-Type": "application/json" },
+				body: JSON.stringify({ email: person.email, role: nextRole }),
+			});
+			const data = (await res.json().catch(() => ({}))) as { shares?: SharePerson[]; error?: string };
+			if (res.ok && data.shares) {
+				setShareState((cur) => (cur ? { ...cur, shares: data.shares! } : cur));
+				void loadShareState();
+			} else {
+				setShareMessage(data.error || t("workspace.editor.errorShare"));
+			}
+		} finally {
+			setShareBusy(false);
+		}
+	}
+
+	async function removeShare(person: SharePerson) {
+		if (shareBusy) return;
+		setShareBusy(true);
+		setShareMessage(null);
+		try {
+			const res = await authFetch(
+				`/api/drive/items/${encodeURIComponent(fileId)}/shares?shareId=${encodeURIComponent(person.id)}`,
+				{ method: "DELETE" },
+			);
+			const data = (await res.json().catch(() => ({}))) as { shares?: SharePerson[]; error?: string };
+			if (res.ok && data.shares) {
+				setShareState((cur) => (cur ? { ...cur, shares: data.shares! } : cur));
+				void loadShareState();
+			} else {
+				setShareMessage(data.error || t("workspace.editor.errorShare"));
+			}
+		} finally {
+			setShareBusy(false);
 		}
 	}
 
 	const linkOn = Boolean(shareState?.linkToken);
 	const shareStatusLabel = linkOn
 		? t("workspace.editor.shareAnyone")
-		: shareState && shareState.sharesCount > 0
-			? t("workspace.editor.sharePeople", { count: shareState.sharesCount })
+		: shareState && shareState.shares.length > 0
+			? t("workspace.editor.sharePeople", { count: shareState.shares.length })
 			: t("workspace.editor.shareRestricted");
 
 	const saveStatusNode = saveStatus ? (
 		<span
 			aria-live="polite"
 			className={`inline-flex shrink-0 items-center gap-1 whitespace-nowrap text-xs ${
-				saveStatus === "error" ? "text-red-600 dark:text-red-400" : saveStatus === "unsaved" ? "text-amber-600 dark:text-amber-400" : "text-fg-muted"
+				saveStatus === "error" || saveStatus === "conflict"
+					? "text-red-600 dark:text-red-400"
+					: saveStatus === "unsaved"
+						? "text-amber-600 dark:text-amber-400"
+						: "text-fg-muted"
 			}`}
 		>
 			{saveStatus === "saving" || saveStatus === "loading" ? (
@@ -401,12 +533,58 @@ export function WorkspaceEditorHeader({
 						saving: t("workspace.status.saving"),
 						saved: t("common.saved"),
 						error: t("workspace.status.error"),
+						conflict: t("workspace.status.conflict"),
 					}}
 				/>
 			</span>
+			{saveStatus === "error" && onSaveRetry && (
+				<button
+					type="button"
+					onClick={onSaveRetry}
+					className="rounded-full border border-red-300 px-2 py-0.5 text-[11px] font-semibold text-red-700 transition-colors hover:bg-red-50 dark:border-red-800 dark:text-red-300 dark:hover:bg-red-950"
+				>
+					{t("workspace.status.retry")}
+				</button>
+			)}
 		</span>
 	) : statusNode ? (
 		<span className="hidden shrink-0 whitespace-nowrap text-xs text-fg-muted lg:inline">{statusNode}</span>
+	) : null;
+
+	// Presence: other clients in this file's collab room, one avatar per user.
+	const otherPeers = useMemo(() => {
+		const byUser = new Map<string, CollabPeer>();
+		for (const peer of presencePeers ?? []) {
+			if (peer.clientId === presenceSelfId) continue;
+			if (!byUser.has(peer.userId)) byUser.set(peer.userId, peer);
+		}
+		return Array.from(byUser.values());
+	}, [presencePeers, presenceSelfId]);
+	const otherEditors = otherPeers.filter((peer) => peer.canWrite);
+	const softLockKey = otherEditors.map((peer) => peer.userId).sort().join(",");
+	const showSoftLock = otherEditors.length > 0 && softLockDismissedFor !== softLockKey && saveStatus !== "conflict";
+
+	const presenceNode = otherPeers.length > 0 ? (
+		<div
+			className="hidden shrink-0 items-center -space-x-1.5 sm:flex"
+			title={t("workspace.editor.presenceOnline", { names: otherPeers.map((peer) => peer.name).join(", ") })}
+			aria-label={t("workspace.editor.presenceOnline", { names: otherPeers.map((peer) => peer.name).join(", ") })}
+		>
+			{otherPeers.slice(0, 4).map((peer) => (
+				<span
+					key={peer.clientId}
+					className="flex h-7 w-7 items-center justify-center rounded-full border-2 border-surface text-[10px] font-semibold text-white"
+					style={{ backgroundColor: peer.color }}
+				>
+					{(peer.name.trim()[0] ?? "U").toUpperCase()}
+				</span>
+			))}
+			{otherPeers.length > 4 && (
+				<span className="flex h-7 w-7 items-center justify-center rounded-full border-2 border-surface bg-surface-muted text-[10px] font-semibold text-fg-muted">
+					+{otherPeers.length - 4}
+				</span>
+			)}
+		</div>
 	) : null;
 
 	const menuItemButton = (item: EditorMenuItem, keyPrefix: string) => (
@@ -594,6 +772,7 @@ export function WorkspaceEditorHeader({
 					</div>
 
 					<div className="flex shrink-0 items-center gap-1 pt-0.5 sm:gap-1.5">
+						{presenceNode}
 						{actions}
 						<button
 							type="button"
@@ -713,6 +892,48 @@ export function WorkspaceEditorHeader({
 					</div>
 				</div>
 				{toolbar && <div className="mt-2">{toolbar}</div>}
+				{saveStatus === "conflict" && (
+					<div role="alert" className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1.5 rounded-xl border border-red-300 bg-red-50 px-3 py-2 text-xs text-red-900 dark:border-red-800 dark:bg-red-950/60 dark:text-red-100">
+						<span className="min-w-0 flex-1">
+							<strong>{t("workspace.editor.conflictTitle")}.</strong> {t("workspace.editor.conflictBody")}
+						</span>
+						{onConflictReload && (
+							<button type="button" onClick={onConflictReload} className="shrink-0 rounded-full border border-red-300 bg-surface px-3 py-1 font-semibold text-fg transition-colors hover:bg-surface-muted dark:border-red-700">
+								{t("workspace.editor.conflictReload")}
+							</button>
+						)}
+						{onConflictOverwrite && (
+							<button type="button" onClick={onConflictOverwrite} className="shrink-0 rounded-full bg-red-600 px-3 py-1 font-semibold text-white transition-colors hover:bg-red-700">
+								{t("workspace.editor.conflictOverwrite")}
+							</button>
+						)}
+					</div>
+				)}
+				{saveStatus !== "conflict" && remoteSavedBy && (
+					<div role="status" className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1.5 rounded-xl border border-amber-300 bg-amber-50 px-3 py-2 text-xs text-amber-900 dark:border-amber-800 dark:bg-amber-950/60 dark:text-amber-100">
+						<span className="min-w-0 flex-1">{t("workspace.editor.remoteSaved", { name: remoteSavedBy })}</span>
+						{onRemoteSavedReload && (
+							<button type="button" onClick={onRemoteSavedReload} className="shrink-0 rounded-full border border-amber-300 bg-surface px-3 py-1 font-semibold text-fg transition-colors hover:bg-surface-muted dark:border-amber-700">
+								{t("workspace.editor.remoteSavedReload")}
+							</button>
+						)}
+						{onRemoteSavedDismiss && (
+							<button type="button" onClick={onRemoteSavedDismiss} aria-label={t("navigation.close")} className="shrink-0 rounded-full p-1 transition-colors hover:bg-amber-100 dark:hover:bg-amber-900">
+								<X size={13} />
+							</button>
+						)}
+					</div>
+				)}
+				{!remoteSavedBy && showSoftLock && (
+					<div role="status" className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 rounded-xl border border-line bg-surface-subtle px-3 py-1.5 text-xs text-fg-muted">
+						<span className="min-w-0 flex-1">
+							{t("workspace.editor.othersEditing", { names: otherEditors.map((peer) => peer.name).join(", ") })}
+						</span>
+						<button type="button" onClick={() => setSoftLockDismissedFor(softLockKey)} aria-label={t("navigation.close")} className="shrink-0 rounded-full p-1 transition-colors hover:bg-surface-muted">
+							<X size={13} />
+						</button>
+					</div>
+				)}
 			</header>
 
 			{/* Version history / comments modal */}
@@ -747,6 +968,7 @@ export function WorkspaceEditorHeader({
 								<X size={16} />
 							</button>
 						</div>
+						{historyError && <p role="alert" className="mb-3 rounded-lg bg-red-50 px-3 py-2 text-xs text-red-700 dark:bg-red-950/60 dark:text-red-300">{historyError}</p>}
 						{loadingHistory ? (
 							<p className="text-xs text-fg-muted">{t("workspace.status.loading")}</p>
 						) : historyTab === "versions" ? (
@@ -758,8 +980,10 @@ export function WorkspaceEditorHeader({
 									<ul className="space-y-1.5">
 										{versions.map((v) => (
 											<li key={v.id} className="flex items-center justify-between gap-2 rounded-lg border border-line px-3 py-2 text-xs">
-												<span>
-													<strong>v{v.versionNumber}</strong> · {new Intl.NumberFormat(locale).format(v.size)} B · {new Date(v.createdAt).toLocaleString(locale)}
+												<span className="min-w-0">
+													<strong>{v.message || t("workspace.editor.versionSaved")}</strong>
+													{v.shortHash ? <span className="font-mono text-fg-muted"> · {v.shortHash}</span> : null}
+													<span className="text-fg-muted"> · {new Intl.NumberFormat(locale).format(v.size)} B · {new Date(v.createdAt).toLocaleString(locale)}</span>
 												</span>
 												{canWrite && (
 													<button
@@ -778,6 +1002,7 @@ export function WorkspaceEditorHeader({
 						) : (
 							<div>
 								<p className="mb-2 text-xs font-semibold uppercase tracking-wide text-fg-muted">{t("workspace.editor.comments")}</p>
+								{canComment && (
 								<form onSubmit={(e) => void postComment(e)} className="mb-3 flex gap-2">
 									<input
 										value={commentDraft}
@@ -785,18 +1010,31 @@ export function WorkspaceEditorHeader({
 										placeholder={t("workspace.editor.addCommentPlaceholder")}
 										className="min-w-0 flex-1 rounded-lg border border-line bg-surface-subtle px-3 py-1.5 text-xs text-fg outline-none focus:border-blue-500"
 									/>
-									<button type="submit" disabled={!commentDraft.trim()} className="whitespace-nowrap rounded-lg bg-blue-600 px-3 py-1.5 text-xs font-semibold text-white disabled:opacity-50">
+									<button type="submit" disabled={!commentDraft.trim() || postingComment} className="whitespace-nowrap rounded-lg bg-blue-600 px-3 py-1.5 text-xs font-semibold text-white disabled:opacity-50">
 										{t("workspace.editor.post")}
 									</button>
 								</form>
+								)}
 								{comments.length === 0 ? (
 									<p className="text-xs text-fg-muted">{t("workspace.editor.noComments")}</p>
 								) : (
 									<ul className="space-y-2">
 										{comments.map((c) => (
 											<li key={c.id} className="rounded-lg bg-surface-subtle px-3 py-2 text-xs">
-												<p className="font-semibold text-fg">{c.authorName}</p>
-												<p className="mt-0.5 text-fg-body">{c.body}</p>
+												<p className="flex items-baseline justify-between gap-2">
+													<span className="font-semibold text-fg">{c.authorName}</span>
+													<span className="shrink-0 text-[11px] text-fg-muted">{new Date(c.createdAt).toLocaleString(locale)}</span>
+												</p>
+												<p className="mt-0.5 whitespace-pre-wrap text-fg-body">{c.body}</p>
+												{c.canDelete && (
+													<button
+														type="button"
+														onClick={() => void deleteComment(c.id)}
+														className="mt-1 text-[11px] font-medium text-red-600 hover:underline dark:text-red-400"
+													>
+														{t("workspace.editor.deleteComment")}
+													</button>
+												)}
 											</li>
 										))}
 									</ul>
@@ -835,17 +1073,82 @@ export function WorkspaceEditorHeader({
 							/>
 							<Select
 								value={shareRole}
-								onChange={(e) => setShareRole(e.target.value as "view" | "edit")}
+								onChange={(e) => setShareRole(e.target.value as ShareRole)}
 								className="h-8 text-xs"
 							>
 								<option value="edit">{t("workspace.editor.roleEditor")}</option>
+								<option value="comment">{t("workspace.editor.roleCommenter")}</option>
 								<option value="view">{t("workspace.editor.roleViewer")}</option>
 							</Select>
-							<button type="submit" className="whitespace-nowrap rounded-lg bg-blue-600 px-3 py-2 text-xs font-semibold text-white hover:bg-blue-700">
+							<button type="submit" disabled={shareBusy} className="whitespace-nowrap rounded-lg bg-blue-600 px-3 py-2 text-xs font-semibold text-white hover:bg-blue-700 disabled:opacity-50">
 								{t("tasks.add")}
 							</button>
 						</form>
-						{shareMessage && <p className="text-xs text-fg-muted">{shareMessage}</p>}
+						{shareMessage && <p className="text-xs text-fg-muted" aria-live="polite">{shareMessage}</p>}
+						<div>
+							<p className="mb-1.5 text-xs font-semibold uppercase tracking-wide text-fg-muted">{t("drive.peopleWithAccess")}</p>
+							<ul className="space-y-1">
+								{shareState?.owner && (
+									<li className="flex items-center gap-2 rounded-lg px-2 py-1.5 text-xs">
+										<span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-[11px] font-semibold" style={getAvatarColorStyle(shareState.owner.email)}>
+											{(shareState.owner.name.trim()[0] ?? "U").toUpperCase()}
+										</span>
+										<span className="min-w-0 flex-1">
+											<span className="block truncate font-medium text-fg">{shareState.owner.name}</span>
+											<span className="block truncate text-fg-muted">{shareState.owner.email}</span>
+										</span>
+										<span className="shrink-0 text-fg-muted">{t("drive.roleOwner")}</span>
+									</li>
+								)}
+								{(shareState?.shares ?? []).map((person) => (
+									<li key={person.id} className="flex items-center gap-2 rounded-lg px-2 py-1.5 text-xs hover:bg-surface-muted">
+										<span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-[11px] font-semibold" style={getAvatarColorStyle(person.email)}>
+											{(person.name.trim()[0] ?? "U").toUpperCase()}
+										</span>
+										<span className="min-w-0 flex-1">
+											<span className="block truncate font-medium text-fg">{person.name}</span>
+											<span className="block truncate text-fg-muted">
+												{person.email}
+												{person.inherited ? ` · ${t("workspace.editor.inheritedAccess")}` : ""}
+											</span>
+										</span>
+										{shareState?.role === "owner" && !person.inherited ? (
+											<>
+												<Select
+													value={person.role}
+													onChange={(e) => void changeShareRole(person, e.target.value as ShareRole)}
+													disabled={shareBusy}
+													className="h-8 shrink-0 text-xs"
+													aria-label={person.name}
+												>
+													<option value="edit">{t("workspace.editor.roleEditor")}</option>
+													<option value="comment">{t("workspace.editor.roleCommenter")}</option>
+													<option value="view">{t("workspace.editor.roleViewer")}</option>
+												</Select>
+												<button
+													type="button"
+													onClick={() => void removeShare(person)}
+													disabled={shareBusy}
+													title={t("workspace.editor.removeAccess")}
+													aria-label={t("workspace.editor.removeAccess")}
+													className="shrink-0 rounded-full p-1 text-fg-muted transition-colors hover:bg-surface hover:text-red-600 disabled:opacity-50"
+												>
+													<X size={14} />
+												</button>
+											</>
+										) : (
+											<span className="shrink-0 text-fg-muted">
+												{person.role === "edit"
+													? t("workspace.editor.roleEditor")
+													: person.role === "comment"
+														? t("workspace.editor.roleCommenter")
+														: t("workspace.editor.roleViewer")}
+											</span>
+										)}
+									</li>
+								))}
+							</ul>
+						</div>
 						<div className="border-t border-line pt-3">
 							<div className="flex items-center justify-between gap-2">
 								<span className="text-xs text-fg-muted">{t("workspace.editor.anyoneWithLink")}</span>

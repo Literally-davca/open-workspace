@@ -95,6 +95,7 @@ export function DriveShareDialog({ item, onClose, onChanged }: { item: DriveItem
 					<Input type="email" value={email} onChange={(event) => setEmail(event.target.value)} placeholder={t("drive.shareEmail")} aria-label={t("drive.shareEmail")} />
 					<Select value={role} onChange={(event) => setRole(event.target.value as DriveShareRole)} className={selectClass} aria-label={t("drive.peopleWithAccess")}>
 						<option value="view">{t("drive.canView")}</option>
+						<option value="comment">{t("drive.canComment")}</option>
 						<option value="edit">{t("drive.canEdit")}</option>
 					</Select>
 					<Button type="submit" disabled={busy || !email.trim()}>{t("drive.shareAdd")}</Button>
@@ -107,6 +108,7 @@ export function DriveShareDialog({ item, onClose, onChanged }: { item: DriveItem
 								<span className="min-w-0 flex-1"><span className="block truncate text-neutral-900">{share.name}</span><span className="block truncate text-xs text-neutral-500">{share.email}</span></span>
 								<Select value={share.role} onChange={(event) => void changeRole(share, event.target.value as DriveShareRole)} disabled={busy} className="h-8 shrink-0 text-xs" aria-label={t("drive.changeRoleFor", { name: share.name || share.email })}>
 									<option value="view">{t("drive.canView")}</option>
+									<option value="comment">{t("drive.canComment")}</option>
 									<option value="edit">{t("drive.canEdit")}</option>
 								</Select>
 								<button type="button" onClick={() => void removePerson(share.id)} disabled={busy} aria-label={t("drive.remove")} className="rounded-full p-1 text-neutral-500 hover:bg-neutral-200"><X size={14} /></button>

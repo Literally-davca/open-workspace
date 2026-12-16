@@ -5,17 +5,22 @@ import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import "@univerjs/preset-sheets-core/lib/index.css";
 import { useLanguage } from "@/components/language-provider";
-import { TextStateSwap } from "@/components/ui/micro-interactions";
-import { EditorToolbar, EditorToolbarSeparator, WorkspaceEditorHeader, type EditorMenuGroup } from "@/components/workspace/editor-header";
+import { WorkspaceEditorHeader, type EditorMenuGroup } from "@/components/workspace/editor-header";
 import { WORKSPACE_APP_ICONS } from "@/lib/apps/workspace-icons";
 import { authFetch } from "@/lib/auth/client";
-import { createUniverWorkbook } from "@/lib/workspace/files";
+import { EditorSaveSession, makeVersionToken, putWorkspaceFile, type EditorSaveStatus } from "@/lib/editor/save-session";
+import { useCollabPresence, useRemoteVersionPoll } from "@/components/workspace/use-collab-presence";
+import { createUniverWorkbook, createXlsxFromWorkbookJson } from "@/lib/workspace/files";
+import { buildUniverTheme, currentThemeId } from "@/lib/workspace/univer-theme";
+import type { ThemeId } from "@/components/theme-utils";
 
 type SheetMeta = {
 	id: string;
 	name: string;
 	canWrite: boolean;
+	role?: string;
 	updatedAt: string;
+	version: string | null;
 	collaboraEnabled: boolean;
 	collaboraUrl: string | null;
 };
@@ -25,11 +30,12 @@ type UniverApiLike = {
 	getActiveWorkbook: () => { save: () => Record<string, unknown> } | null;
 	onCommandExecuted?: (callback: (command: { id?: string; type?: number }) => void) => { dispose: () => void };
 	toggleDarkMode?: (isDarkMode: boolean) => void;
+	setTheme?: (theme: ReturnType<typeof buildUniverTheme>) => void;
 	executeCommand?: (id: string, params?: Record<string, unknown>) => Promise<boolean>;
 	dispose: () => void;
 };
 
-type SaveStatus = "loading" | "saved" | "unsaved" | "saving" | "error";
+type SaveStatus = EditorSaveStatus;
 
 /**
  * Deep-merge a partial Univer locale catalog over the en-US one.
@@ -93,9 +99,14 @@ export function SheetsEditor({ fileId }: { fileId: string }) {
 	const { t, locale } = useLanguage();
 	const containerRef = useRef<HTMLDivElement | null>(null);
 	const apiRef = useRef<UniverApiLike | null>(null);
+	const univerDefaultThemeRef = useRef<Parameters<typeof buildUniverTheme>[1] | null>(null);
+	const appliedThemeRef = useRef<ThemeId | null>(null);
 	const [meta, setMeta] = useState<SheetMeta | null>(null);
 	const [title, setTitle] = useState(() => t("sheets.untitled"));
 	const [status, setStatus] = useState<SaveStatus>("loading");
+	const [remoteSavedBy, setRemoteSavedBy] = useState<string | null>(null);
+	const statusRef = useRef(status);
+	statusRef.current = status;
 	const [error, setError] = useState<string | null>(null);
 	const [templateSaved, setTemplateSaved] = useState(false);
 	const [templateModalOpen, setTemplateModalOpen] = useState(false);
@@ -107,9 +118,6 @@ export function SheetsEditor({ fileId }: { fileId: string }) {
 	titleRef.current = title;
 	const canWriteRef = useRef(false);
 	const lastSavedJsonRef = useRef<string>("");
-	const dirtyRef = useRef(false);
-	const savingRef = useRef(false);
-	const autosaveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 	const checkTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
 	const buildPayload = useCallback((nextTitle?: string) => {
@@ -122,47 +130,58 @@ export function SheetsEditor({ fileId }: { fileId: string }) {
 		return { name: finalName, content };
 	}, [t]);
 
+	const presence = useCollabPresence(fileId, {
+		enabled: Boolean(meta),
+		onRemoteSaved: (peer) => {
+			if (statusRef.current === "saved") setReloadNonce((n) => n + 1);
+			else if (statusRef.current !== "loading") setRemoteSavedBy(peer.name);
+		},
+	});
+	const notifySavedRef = useRef(presence.notifySaved);
+	notifySavedRef.current = presence.notifySaved;
+
+	const sessionRef = useRef<EditorSaveSession<{ name: string; content: string }> | null>(null);
+	if (!sessionRef.current) {
+		sessionRef.current = new EditorSaveSession({
+			debounceMs: 1500,
+			save: async (payload, baseToken, force) => {
+				const result = await putWorkspaceFile(fileId, payload, baseToken, force, (input, init) =>
+					authFetch(input as string, init),
+				);
+				lastSavedJsonRef.current = payload.content;
+				return result;
+			},
+			onStatus: setStatus,
+			onSaved: (token) => {
+				setRemoteSavedBy(null);
+				notifySavedRef.current(token.split("|")[0] ?? "");
+			},
+		});
+	}
+	const session = sessionRef.current;
+
+	// Without the collab socket, poll for peer saves (clean editor only).
+	useRemoteVersionPoll(fileId, {
+		enabled: Boolean(meta) && !presence.online && status === "saved",
+		getBaseToken: () => session.baseVersion,
+		onRemoteChange: () => setReloadNonce((n) => n + 1),
+	});
+
 	const saveWorkbook = useCallback(
 		async (nextTitle?: string) => {
 			if (!canWriteRef.current) return;
-			if (autosaveTimerRef.current) {
-				clearTimeout(autosaveTimerRef.current);
-				autosaveTimerRef.current = null;
-			}
 			const payload = buildPayload(nextTitle);
 			if (!payload) return;
-			savingRef.current = true;
-			setStatus("saving");
-			try {
-				const res = await authFetch(`/api/workspace/files/${encodeURIComponent(fileId)}`, {
-					method: "PUT",
-					headers: { "Content-Type": "application/json" },
-					body: JSON.stringify(payload),
-				});
-				if (!res.ok) throw new Error(t("workspace.saveFailed"));
-				lastSavedJsonRef.current = payload.content;
-				dirtyRef.current = false;
-				setStatus("saved");
-			} catch {
-				dirtyRef.current = true;
-				setStatus("error");
-			} finally {
-				savingRef.current = false;
-			}
+			await session.saveNow(payload);
 		},
-		[buildPayload, fileId, t],
+		[buildPayload, session],
 	);
 
 	const scheduleAutosave = useCallback(() => {
 		if (!canWriteRef.current) return;
-		dirtyRef.current = true;
-		if (!savingRef.current) setStatus("unsaved");
-		if (autosaveTimerRef.current) clearTimeout(autosaveTimerRef.current);
-		autosaveTimerRef.current = setTimeout(() => {
-			autosaveTimerRef.current = null;
-			void saveWorkbook();
-		}, 1500);
-	}, [saveWorkbook]);
+		const payload = buildPayload();
+		if (payload) session.markDirty(payload);
+	}, [buildPayload, session]);
 
 	const checkForSnapshotChanges = useCallback(() => {
 		if (!canWriteRef.current || !apiRef.current) return;
@@ -178,24 +197,35 @@ export function SheetsEditor({ fileId }: { fileId: string }) {
 		}
 	}, [scheduleAutosave]);
 
+	// Safety net: Univer command events can miss some mutations, so also
+	// diff the snapshot periodically while the editor is open.
+	useEffect(() => {
+		const timer = setInterval(checkForSnapshotChanges, 10_000);
+		return () => clearInterval(timer);
+	}, [checkForSnapshotChanges]);
+
 	const flushUnsavedOnExit = useCallback(() => {
-		if (!canWriteRef.current || !dirtyRef.current) return;
-		const payload = buildPayload();
+		if (!canWriteRef.current) return;
+		const payload = session.pendingPayload ?? (session.isDirty ? buildPayload() : null);
 		if (!payload) return;
+		const [baseUpdatedAt, baseVersion] = (session.baseVersion ?? "").split("|");
+		const body = JSON.stringify({
+			...payload,
+			...(baseUpdatedAt ? { baseUpdatedAt } : {}),
+			...(baseVersion ? { baseVersion } : {}),
+		});
 		try {
 			void fetch(`/api/workspace/files/${encodeURIComponent(fileId)}`, {
 				method: "PUT",
 				headers: { "Content-Type": "application/json" },
-				body: JSON.stringify(payload),
+				body,
 				credentials: "include",
-				keepalive: true,
+				keepalive: body.length < 60_000,
 			});
-			lastSavedJsonRef.current = payload.content;
-			dirtyRef.current = false;
 		} catch {
 			// ignore unload errors
 		}
-	}, [buildPayload, fileId]);
+	}, [buildPayload, fileId, session]);
 
 	const exportCsv = useCallback(() => {
 		const wb = apiRef.current?.getActiveWorkbook();
@@ -210,9 +240,43 @@ export function SheetsEditor({ fileId }: { fileId: string }) {
 		URL.revokeObjectURL(url);
 	}, [t]);
 
+	const exportXlsx = useCallback(() => {
+		const wb = apiRef.current?.getActiveWorkbook();
+		if (!wb) return;
+		try {
+			const bytes = createXlsxFromWorkbookJson(JSON.stringify(wb.save()));
+			const blob = new Blob([bytes as BlobPart], {
+				type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+			});
+			const url = URL.createObjectURL(blob);
+			const a = document.createElement("a");
+			a.href = url;
+			a.download = `${(titleRef.current || t("sheets.spreadsheetFileName")).replace(/\.epsheet$/i, "")}.xlsx`;
+			a.click();
+			URL.revokeObjectURL(url);
+		} catch {
+			setError(t("workspace.editor.exportFailed"));
+		}
+	}, [t]);
+
+	const moveToTrash = useCallback(async () => {
+		if (!window.confirm(t("drive.moveToTrash") + "?")) return;
+		const res = await authFetch(`/api/drive/items/${encodeURIComponent(fileId)}`, {
+			method: "PATCH",
+			headers: { "Content-Type": "application/json" },
+			body: JSON.stringify({ trashed: true }),
+		}).catch(() => null);
+		if (res?.ok) window.location.href = "/sheets";
+		else setError(t("workspace.editor.exportFailed"));
+	}, [fileId, t]);
+
+	useEffect(() => {
+		document.title = title ? `${title} – Sheets` : "Sheets";
+	}, [title]);
+
 	useEffect(() => {
 		const onBeforeUnload = (e: BeforeUnloadEvent) => {
-			if (dirtyRef.current || savingRef.current) {
+			if (session.isDirty || session.isSaving) {
 				flushUnsavedOnExit();
 				e.preventDefault();
 				e.returnValue = "";
@@ -232,7 +296,7 @@ export function SheetsEditor({ fileId }: { fileId: string }) {
 			window.removeEventListener("pagehide", flushUnsavedOnExit);
 			window.removeEventListener("keydown", onKeyDown);
 		};
-	}, [flushUnsavedOnExit, saveWorkbook]);
+	}, [flushUnsavedOnExit, saveWorkbook, session]);
 
 	useEffect(() => {
 		let disposed = false;
@@ -261,7 +325,7 @@ export function SheetsEditor({ fileId }: { fileId: string }) {
 				const cleanTitle = data.file.name.replace(/\.epsheet$/i, "");
 				setTitle(cleanTitle);
 
-				const [{ createUniver, LocaleType, mergeLocales }, { UniverSheetsCorePreset }, enUSModule, csModule] = await Promise.all([
+				const [{ createUniver, LocaleType, mergeLocales, defaultTheme }, { UniverSheetsCorePreset }, enUSModule, csModule] = await Promise.all([
 					import("@univerjs/presets"),
 					import("@univerjs/preset-sheets-core"),
 					import("@univerjs/preset-sheets-core/locales/en-US"),
@@ -275,7 +339,13 @@ export function SheetsEditor({ fileId }: { fileId: string }) {
 				// the Czech catalog registers under SK_SK so number/date formats
 				// follow Central European conventions. See univer-locale-cs.ts.
 				const univerLocale = csModule ? LocaleType.SK_SK : LocaleType.EN_US;
+				univerDefaultThemeRef.current = defaultTheme;
+				appliedThemeRef.current = currentThemeId();
 				const { univer, univerAPI } = createUniver({
+					// Our theme scales carry the colours (see univer-theme.ts);
+					// Univer's own dark-mode inversion stays off.
+					theme: buildUniverTheme(appliedThemeRef.current, defaultTheme),
+					darkMode: false,
 					locale: univerLocale,
 					locales: {
 						[univerLocale]: csModule ? mergeLocaleCatalog(enUS, csModule.univerLocaleCs) : mergeLocales(enUS),
@@ -290,18 +360,25 @@ export function SheetsEditor({ fileId }: { fileId: string }) {
 				univerInstance = univer;
 				apiRef.current = univerAPI as unknown as UniverApiLike;
 
-				// Sync native Univer dark mode with Open Workspace theme
-				const syncDark = () => {
-					const isDark = document.documentElement.classList.contains("dark");
+				// Follow the workspace theme (global or the sheets override):
+				// theme-utils stamps it on <html data-theme>, we swap the whole
+				// Univer theme so canvas cells, gridlines, headers, toolbar and
+				// formula bar repaint in the theme's colours.
+				const syncUniverTheme = () => {
+					const themeId = currentThemeId();
+					if (themeId === appliedThemeRef.current) return;
+					appliedThemeRef.current = themeId;
 					try {
-						apiRef.current?.toggleDarkMode?.(isDark);
+						if (univerDefaultThemeRef.current) {
+							apiRef.current?.setTheme?.(buildUniverTheme(themeId, univerDefaultThemeRef.current));
+						}
+						apiRef.current?.toggleDarkMode?.(false);
 					} catch {
 						// ignore
 					}
 				};
-				syncDark();
-				themeObserver = new MutationObserver(syncDark);
-				themeObserver.observe(document.documentElement, { attributes: true, attributeFilter: ["class"] });
+				themeObserver = new MutationObserver(syncUniverTheme);
+				themeObserver.observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme", "class"] });
 
 				let workbookData: Record<string, unknown>;
 				try {
@@ -313,7 +390,8 @@ export function SheetsEditor({ fileId }: { fileId: string }) {
 
 				const initialWb = apiRef.current.getActiveWorkbook();
 				lastSavedJsonRef.current = initialWb ? JSON.stringify(initialWb.save()) : "";
-				dirtyRef.current = false;
+				session.reset(makeVersionToken(data.file.updatedAt, data.file.version));
+				setRemoteSavedBy(null);
 
 				if (typeof apiRef.current.onCommandExecuted === "function") {
 					commandDisposable = apiRef.current.onCommandExecuted((cmd) => {
@@ -323,7 +401,6 @@ export function SheetsEditor({ fileId }: { fileId: string }) {
 					});
 				}
 
-				setStatus("saved");
 			} catch (err) {
 				if (!disposed) {
 					setError(err instanceof Error ? err.message : t("sheets.errorInit"));
@@ -344,7 +421,6 @@ export function SheetsEditor({ fileId }: { fileId: string }) {
 			containerEl?.removeEventListener("keyup", scheduleCheck, true);
 			containerEl?.removeEventListener("pointerup", scheduleCheck, true);
 			if (checkTimerRef.current) clearTimeout(checkTimerRef.current);
-			if (autosaveTimerRef.current) clearTimeout(autosaveTimerRef.current);
 			flushUnsavedOnExit();
 			try {
 				commandDisposable?.dispose();
@@ -358,7 +434,7 @@ export function SheetsEditor({ fileId }: { fileId: string }) {
 			}
 			apiRef.current = null;
 		};
-	}, [checkForSnapshotChanges, fileId, flushUnsavedOnExit, locale, reloadNonce, t]);
+	}, [checkForSnapshotChanges, fileId, flushUnsavedOnExit, locale, reloadNonce, session, t]);
 
 	async function saveAsTemplate(e: React.FormEvent) {
 		e.preventDefault();
@@ -391,8 +467,12 @@ export function SheetsEditor({ fileId }: { fileId: string }) {
 	}, []);
 
 	const syncTheme = useCallback(() => {
-		const isDark = document.documentElement.classList.contains("dark");
-		apiRef.current?.toggleDarkMode?.(isDark);
+		const themeId = currentThemeId();
+		appliedThemeRef.current = themeId;
+		if (univerDefaultThemeRef.current) {
+			apiRef.current?.setTheme?.(buildUniverTheme(themeId, univerDefaultThemeRef.current));
+		}
+		apiRef.current?.toggleDarkMode?.(false);
 	}, []);
 
 	const openTemplateModal = useCallback(() => {
@@ -408,7 +488,9 @@ export function SheetsEditor({ fileId }: { fileId: string }) {
 				items: [
 					{ label: t("workspace.saveNow"), shortcut: "Ctrl+S", onClick: () => void saveWorkbook(), disabled: !meta?.canWrite },
 					{ label: t("workspace.saveAsTemplate"), onClick: openTemplateModal },
-					{ label: t("forms.exportCsv"), dividerBefore: true, onClick: exportCsv },
+					{ label: t("sheets.exportXlsx"), dividerBefore: true, onClick: exportXlsx },
+					{ label: t("forms.exportCsv"), onClick: exportCsv },
+					{ label: t("drive.moveToTrash"), dividerBefore: true, onClick: () => void moveToTrash(), disabled: !meta?.canWrite },
 					{ label: t("workspace.print"), shortcut: "Ctrl+P", onClick: () => window.print() },
 				],
 			},
@@ -447,8 +529,7 @@ export function SheetsEditor({ fileId }: { fileId: string }) {
 			{
 				label: t("workspace.menu.data"),
 				items: [
-					{ label: t("forms.exportCsv"), onClick: exportCsv },
-					{ label: t("workspace.editor.clearContent"), dividerBefore: true, onClick: () => runCommand("sheet.command.clear-selection-content"), disabled: !meta?.canWrite },
+					{ label: t("workspace.editor.clearContent"), onClick: () => runCommand("sheet.command.clear-selection-content"), disabled: !meta?.canWrite },
 					{ label: t("workspace.editor.clearFormat"), onClick: () => runCommand("sheet.command.clear-selection-format"), disabled: !meta?.canWrite },
 				],
 			},
@@ -464,36 +545,7 @@ export function SheetsEditor({ fileId }: { fileId: string }) {
 				items: [{ label: t("workspace.editor.helpCenter"), onClick: () => window.open("/help", "_blank", "noopener") }],
 			},
 		],
-		[exportCsv, meta?.canWrite, openTemplateModal, runCommand, saveWorkbook, syncTheme, t],
-	);
-
-	const toolbarBtnClass =
-		"rounded-md px-2 py-1 text-xs font-medium text-fg-body transition-colors hover:bg-surface-muted hover:text-fg disabled:opacity-40";
-	const sheetsToolbar = (
-		<EditorToolbar label={t("workspace.editor.toolbar")}>
-			<button type="button" onClick={() => runCommand("univer.command.undo")} disabled={!meta?.canWrite} title={t("workspace.undoShortcut")} className={toolbarBtnClass}>{t("workspace.undo")}</button>
-			<button type="button" onClick={() => runCommand("univer.command.redo")} disabled={!meta?.canWrite} title={t("workspace.redoShortcut")} className={toolbarBtnClass}>{t("workspace.redo")}</button>
-			<button type="button" onClick={() => window.print()} title={t("workspace.print")} className={toolbarBtnClass}>{t("workspace.print")}</button>
-			<EditorToolbarSeparator />
-			<button type="button" onClick={() => runCommand("sheet.command.set-bold")} disabled={!meta?.canWrite} title={t("docs.bold")} className={toolbarBtnClass}><strong>B</strong></button>
-			<button type="button" onClick={() => runCommand("sheet.command.set-italic")} disabled={!meta?.canWrite} title={t("docs.italic")} className={toolbarBtnClass}><em>I</em></button>
-			<button type="button" onClick={() => runCommand("sheet.command.set-underline")} disabled={!meta?.canWrite} title={t("docs.underline")} className={toolbarBtnClass}><u>U</u></button>
-			<EditorToolbarSeparator />
-			<button type="button" onClick={() => runCommand("sheet.command.insert-sheet")} disabled={!meta?.canWrite} className={toolbarBtnClass}>{t("workspace.editor.newSheet")}</button>
-			<button type="button" onClick={() => runCommand("sheet.command.insert-row-before")} disabled={!meta?.canWrite} className={toolbarBtnClass}>{t("workspace.editor.insertRowAbove")}</button>
-			<button type="button" onClick={() => runCommand("sheet.command.insert-col-before")} disabled={!meta?.canWrite} className={toolbarBtnClass}>{t("workspace.editor.insertColumnLeft")}</button>
-			<EditorToolbarSeparator />
-			<button type="button" onClick={exportCsv} className={toolbarBtnClass}>{t("forms.exportCsv")}</button>
-			{meta?.canWrite && (
-				<button
-					type="button"
-					onClick={() => void saveWorkbook()}
-					className="ml-auto rounded-full bg-surface-muted px-3 py-1 text-xs font-medium text-fg transition-colors hover:bg-surface-hover"
-				>
-					{t("common.save")}
-				</button>
-			)}
-		</EditorToolbar>
+		[exportCsv, exportXlsx, meta?.canWrite, moveToTrash, openTemplateModal, runCommand, saveWorkbook, syncTheme, t],
 	);
 
 	return (
@@ -514,23 +566,27 @@ export function SheetsEditor({ fileId }: { fileId: string }) {
 				menus={menus}
 				onVersionRestored={() => setReloadNonce((n) => n + 1)}
 				saveStatus={status}
+				presencePeers={presence.peers}
+				presenceSelfId={presence.selfId}
+				onSaveRetry={() => void session.retryNow()}
+				onConflictReload={() => {
+					void session.resolveConflict("discard");
+					setRemoteSavedBy(null);
+					setReloadNonce((n) => n + 1);
+				}}
+				onConflictOverwrite={() => void session.resolveConflict("overwrite")}
+				remoteSavedBy={remoteSavedBy}
+				onRemoteSavedReload={() => {
+					void session.resolveConflict("discard");
+					setRemoteSavedBy(null);
+					setReloadNonce((n) => n + 1);
+				}}
+				onRemoteSavedDismiss={() => setRemoteSavedBy(null)}
+				canComment={meta?.role !== "view"}
 				accent="emerald"
-				toolbar={sheetsToolbar}
 				actions={
 					<>
 						{templateSaved && <span className="hidden text-xs font-medium text-emerald-600 sm:inline">{t("workspace.templateSaved")}</span>}
-						{meta?.canWrite && (
-							<button
-								type="button"
-								onClick={() => void saveWorkbook()}
-								className="hidden whitespace-nowrap rounded-full bg-emerald-600 px-3.5 py-1.5 text-xs font-semibold text-white sm:inline-flex transition-[transform,background-color] duration-150 ease-[var(--ep-ease-out)] hover:bg-emerald-700 active:scale-[0.97]"
-							>
-								<TextStateSwap
-									activeKey={status === "saving" ? "saving" : "idle"}
-									states={{ idle: t("common.save"), saving: t("workspace.status.saving") }}
-								/>
-							</button>
-						)}
 						<Link
 							href={`/craft/gridcraft/${fileId}`}
 							className="hidden whitespace-nowrap rounded-full border border-line px-3 py-1.5 text-xs font-medium text-fg-body transition-colors hover:bg-surface-muted xl:inline-flex"
@@ -563,7 +619,7 @@ export function SheetsEditor({ fileId }: { fileId: string }) {
 				</div>
 			) : (
 				<div className="min-h-0 flex-1 w-full lg:pr-(--ep-right-rail-width) transition-[padding-right] duration-200 motion-reduce:transition-none">
-					<div ref={containerRef} className="h-full w-full" />
+					<div ref={containerRef} className="ep-sheets-univer h-full w-full" />
 				</div>
 			)}
 

@@ -10,6 +10,7 @@ import { getRequestLocale, loadServerMessages } from "@/lib/i18n/server";
 import { sidebarBootstrapScript } from "@/components/sidebar-state-utils";
 import { themeBootstrapScript } from "@/components/theme-utils";
 import { getHomeBranding } from "./home-server-utils";
+import { metadataIcons } from "@/lib/branding/icons";
 import "./globals.css";
 
 const geistSans = Geist({
@@ -33,13 +34,13 @@ export const viewport: Viewport = {
 };
 
 export async function generateMetadata(): Promise<Metadata> {
-	const { appName } = await getHomeBranding();
+	const { appName, hasCustomIcon, iconVersion } = await getHomeBranding();
 	const description =
 		"Lightweight self-hosted collaborative workspace for Drive, Docs, Sheets, Slides, Mail, Calendar, Chat & Meet.";
 	return {
 		title: appName,
 		description,
-		icons: { icon: "/api/branding/icon", apple: "/apple-touch-icon.png" },
+		icons: metadataIcons(hasCustomIcon, iconVersion),
 		openGraph: {
 			type: "website",
 			title: appName,
@@ -81,7 +82,6 @@ export default async function RootLayout({ children }: Readonly<{ children: Reac
 			<head>
 				<script dangerouslySetInnerHTML={{ __html: sidebarBootstrapScript }} />
 				<script dangerouslySetInnerHTML={{ __html: themeBootstrapScript }} />
-				<link rel="icon" href="/api/branding/icon"></link>
 			</head>
 			<body className={`${geistSans.variable} ${geistMono.variable} antialiased`}>
 				<LanguageProvider initialLocale={locale} initialMessages={messages}><Providers initialBranding={branding}>{children}<GlobalCommandPalette /><WorkspaceSidePanel /><FloatingAssistant /></Providers></LanguageProvider>

@@ -59,7 +59,7 @@ function publishAppIcons(catalog) {
 		const source = plugin.app.icon ?? "icon.png";
 		if (source.startsWith("https://")) continue;
 		const file = join(plugin.directory, source);
-		let url = "/icon-96.png";
+		let url = "/icon-96.png?v=ow2"; // keep in sync with ICON_VERSION in src/lib/branding/icons.ts
 		if (!relative(plugin.directory, file).startsWith("..") && existsSync(file)) {
 			url = `/app-icons/${plugin.id}${extname(file)}`;
 			copyFileSync(file, join(root, "public", url));

@@ -35,6 +35,7 @@ export async function getDriveRole(db: Db, userId: string, item: DriveRow, allow
 	if (item.ownerId === userId) return "owner";
 	const shares = await db.select({ role: driveShares.role }).from(driveShares).where(and(eq(driveShares.userId, userId), inArray(driveShares.itemId, chain.map((entry) => entry.id))));
 	if (shares.some((share) => share.role === "edit")) return "edit";
+	if (shares.some((share) => share.role === "comment")) return "comment";
 	return shares.length ? "view" : null;
 }
 

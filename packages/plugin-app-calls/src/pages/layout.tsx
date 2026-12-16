@@ -2,7 +2,7 @@
 
 import { Suspense, useState, type ReactNode } from "react";
 import { AuthGuard } from "@mailflare/plugin-sdk/host/components/auth/auth-guard";
-import { useBranding } from "@mailflare/plugin-sdk/host/components/branding-provider";
+import { DEFAULT_ICON_URL, useBranding } from "@mailflare/plugin-sdk/host/components/branding-provider";
 import { useLanguage } from "@mailflare/plugin-sdk/host/components/language-provider";
 import { MailboxProvider } from "@mailflare/plugin-sdk/host/components/mailbox-provider";
 import { MailboxSelector } from "@mailflare/plugin-sdk/host/components/mailbox-selector";
@@ -15,7 +15,7 @@ import { AppPageGate } from "@mailflare/plugin-sdk/host/plugins/app-page-gate";
 function Brand() {
 	const branding = useBranding();
 	const [failedUrl, setFailedUrl] = useState<string | null>(null);
-	const src = failedUrl === branding.iconUrl ? "/icon-96.png" : branding.iconUrl;
+	const src = failedUrl === branding.iconUrl ? DEFAULT_ICON_URL : branding.iconUrl;
 	const { t } = useLanguage();
 	return (
 		<div className="flex min-w-0 items-center gap-2">

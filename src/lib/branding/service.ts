@@ -28,6 +28,9 @@ export async function getBranding(env: CloudflareEnv): Promise<Branding> {
 		return {
 			appName: resolvedName,
 			hasCustomIcon: !!settings?.iconKey,
+			// The icon URL is versioned by the settings row's update time so replacing
+			// the custom icon busts the browser's per-URL favicon cache.
+			iconVersion: settings?.iconKey && settings.updatedAt ? String(new Date(settings.updatedAt).getTime()) : undefined,
 			canCustomizeBranding: true,
 		};
 	} catch {

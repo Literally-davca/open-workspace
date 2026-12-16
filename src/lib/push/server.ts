@@ -3,6 +3,7 @@ import { getDb } from "@/db";
 import { pushSubscriptions, sessions, users } from "@/db/schema";
 import type { NewMessageNotification } from "@/lib/realtime/types";
 import { formatSenderLabel } from "@/lib/email/sender-label";
+import { DEFAULT_ICON_192_URL, DEFAULT_ICON_URL } from "@/lib/branding/icons";
 
 type VapidConfig = {
 	publicKey: string;
@@ -299,8 +300,8 @@ export async function sendPushContent(
 
 	const notificationPayload = JSON.stringify({
 		...content,
-		icon: "/icon-192.png",
-		badge: "/icon-96.png",
+		icon: DEFAULT_ICON_192_URL,
+		badge: DEFAULT_ICON_URL,
 	});
 
 	await Promise.allSettled(

@@ -27,6 +27,9 @@ import { applyMigrations } from "./runtime/migrate";
 import { startScheduler } from "./runtime/scheduler";
 import { proxyHttpRequest, proxyWebSocketUpgrade, resolveServiceProxyTarget } from "./runtime/service-proxy";
 import { CollabHub, parseCollabRoomPath } from "./runtime/collab-hub";
+import { getDb } from "@/db";
+import { getDriveItem, getDriveRole } from "@/lib/drive/access";
+import { canEditDrive } from "@/lib/drive/utils";
 import { startSmtpListener } from "./runtime/smtp";
 import { startImapServer } from "./runtime/imap";
 
@@ -150,19 +153,45 @@ async function main() {
 		}
 		const cookie = request.headers.cookie ?? "";
 		const token = bearerToken || getSessionTokenFromRequest(new Request("http://localhost/", { headers: { cookie } }));
-		void getUserAndSessionId(env, token).then((auth) => {
+		void getUserAndSessionId(env, token).then(async (auth) => {
 			if (!auth || auth.user.disabled || auth.user.deletedAt) {
 				socket.write("HTTP/1.1 401 Unauthorized\r\n\r\n");
 				socket.destroy();
 				return;
 			}
 			if (collabRoomId) {
+				// Authorize the room: "file:<id>" requires Drive access to that
+				// file (view-only peers may watch presence but not inject sync),
+				// "craft:<app>" is a file-less sandbox any signed-in user may
+				// join, everything else is refused. Without this, any account
+				// could join any file's room and receive/inject document sync.
+				const authorize = async (): Promise<{ canWrite: boolean } | null> => {
+					if (collabRoomId.startsWith("craft:")) return { canWrite: true };
+					if (!collabRoomId.startsWith("file:")) return null;
+					const db = getDb(env);
+					const item = await getDriveItem(db, collabRoomId.slice("file:".length));
+					if (!item || item.kind !== "file") return null;
+					const role = await getDriveRole(db, auth.user.id, item);
+					if (!role) return null;
+					return { canWrite: canEditDrive(role) };
+				};
+				const access = await authorize().catch(() => null);
+				if (!access) {
+					socket.write("HTTP/1.1 403 Forbidden\r\n\r\n");
+					socket.destroy();
+					return;
+				}
 				wss.handleUpgrade(request, socket, head, (ws) =>
-					collabHub.attach(collabRoomId, ws, {
-						id: auth.user.id,
-						name: auth.user.name || auth.user.email,
-						email: auth.user.email,
-					}),
+					collabHub.attach(
+						collabRoomId,
+						ws,
+						{
+							id: auth.user.id,
+							name: auth.user.name || auth.user.email,
+							email: auth.user.email,
+						},
+						access,
+					),
 				);
 				return;
 			}

@@ -23,6 +23,8 @@ type FileMeta = {
 	name: string;
 	canWrite: boolean;
 	contentType: string;
+	updatedAt?: string;
+	version?: string | null;
 };
 
 export function CraftStudio({ appId, fileId }: { appId: CraftAppId; fileId?: string }) {
@@ -116,7 +118,7 @@ export function CraftStudio({ appId, fileId }: { appId: CraftAppId; fileId?: str
 	const pushFileToWasm = useCallback(async () => {
 		if (!fileId || !iframeRef.current?.contentWindow) return;
 		try {
-			const res = await authFetch(`/api/drive/items/${encodeURIComponent(fileId)}/download`);
+			const res = await authFetch(`/api/drive/items/${encodeURIComponent(fileId)}/content?download=1`);
 			if (!res.ok) return;
 			const buf = await res.arrayBuffer();
 			iframeRef.current.contentWindow.postMessage(
@@ -155,11 +157,32 @@ export function CraftStudio({ appId, fileId }: { appId: CraftAppId; fileId?: str
 
 	async function renameTitle() {
 		if (!fileId || !meta?.canWrite || !title.trim()) return;
-		await authFetch(`/api/workspace/files/${encodeURIComponent(fileId)}`, {
+		const res = await authFetch(`/api/workspace/files/${encodeURIComponent(fileId)}`, {
 			method: "PUT",
 			headers: { "Content-Type": "application/json" },
-			body: JSON.stringify({ name: title.trim() }),
+			body: JSON.stringify({
+				name: title.trim(),
+				...(meta.updatedAt ? { baseUpdatedAt: meta.updatedAt } : {}),
+				...(meta.version ? { baseVersion: meta.version } : {}),
+			}),
 		});
+		if (res.status === 409) {
+			// A peer saved since we loaded metadata; refresh it instead of
+			// silently dropping the rename or overwriting their version.
+			setLastEvent(t("workspace.status.conflict"));
+			const fresh = await authFetch(`/api/workspace/files/${encodeURIComponent(fileId)}`, {
+				redirectOnUnauthorized: false,
+			}).catch(() => null);
+			if (fresh?.ok) {
+				const data = (await fresh.json()) as { file: FileMeta };
+				setMeta(data.file);
+			}
+			return;
+		}
+		if (res.ok) {
+			const data = (await res.json().catch(() => ({}))) as { updatedAt?: string; version?: string | null };
+			setMeta((cur) => (cur ? { ...cur, name: title.trim(), updatedAt: data.updatedAt ?? cur.updatedAt, version: data.version ?? cur.version } : cur));
+		}
 		if (wsRef.current?.readyState === WebSocket.OPEN) {
 			wsRef.current.send(JSON.stringify({ type: "saved", updatedAt: new Date().toISOString() }));
 		}
@@ -183,7 +206,7 @@ export function CraftStudio({ appId, fileId }: { appId: CraftAppId; fileId?: str
 						? [
 								{
 									label: t("workspace.craft.downloadFromDrive"),
-									onClick: () => window.open(`/api/drive/items/${encodeURIComponent(fileId)}/download`, "_blank"),
+									onClick: () => window.open(`/api/drive/items/${encodeURIComponent(fileId)}/content?download=1`, "_blank"),
 								},
 							]
 						: []),

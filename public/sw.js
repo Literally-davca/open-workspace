@@ -1,6 +1,6 @@
 // Bump OFFLINE_CACHE whenever public/offline.html changes: installed clients keep the cached copy until the cache name changes.
 const OFFLINE_CACHE_PREFIX = "mailflare-offline-";
-const OFFLINE_CACHE = `${OFFLINE_CACHE_PREFIX}v2`;
+const OFFLINE_CACHE = `${OFFLINE_CACHE_PREFIX}v3`;
 const OFFLINE_URL = "/offline.html";
 
 self.addEventListener("install", (event) => {
@@ -58,8 +58,8 @@ self.addEventListener("message", (event) => {
 const DEFAULT_NOTIFICATION = {
 	title: "New email",
 	body: "You have a new message",
-	icon: "/icon-192.png",
-	badge: "/icon-96.png",
+	icon: "/icon-192.png?v=ow2", // keep in sync with ICON_VERSION in src/lib/branding/icons.ts
+	badge: "/icon-96.png?v=ow2",
 	url: "/inbox",
 };
 

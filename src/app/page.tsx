@@ -9,6 +9,7 @@ import { getEnv } from "@/lib/cloudflare";
 import { getLandingPath } from "@/lib/apps/landing";
 import { LanguageSelector } from "@/components/language-selector";
 import { getHomeBranding } from "./home-server-utils";
+import { brandingIconUrl, metadataIcons } from "@/lib/branding/icons";
 import { HomeAuthProvider } from "./home-auth";
 import { HomeHeaderActions } from "./home-header-actions";
 import { HomeHeroActions } from "./home-hero-actions";
@@ -19,7 +20,7 @@ export async function generateMetadata(): Promise<Metadata> {
   const branding = await getHomeBranding();
   return {
     title: branding.appName,
-    icons: { icon: branding.hasCustomIcon ? "/api/branding/icon" : "/icon-96.png" },
+    icons: metadataIcons(branding.hasCustomIcon, branding.iconVersion),
   };
 }
 
@@ -56,7 +57,7 @@ export default async function HomePage() {
           className="flex items-center gap-3"
           aria-label={t("home.homeLabel", { app: branding.appName })}
         >
-          <img src={branding.hasCustomIcon ? "/api/branding/icon" : "/icon-96.png"} height={32} width={32} alt="" />
+          <img src={brandingIconUrl(branding.hasCustomIcon, branding.iconVersion)} height={32} width={32} alt="" />
           <span className="hidden text-base font-semibold tracking-tight sm:inline">
             {branding.appName}
           </span>
