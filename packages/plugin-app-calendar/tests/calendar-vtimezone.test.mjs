@@ -69,10 +69,18 @@ test("after warm-up five zones cost well under 10 ms of CPU, cold or not", () =>
 	const cold = process.cpuUsage();
 	for (const zone of zones) buildVtimezone(zone, 2004, year);
 	const coldMs = process.cpuUsage(cold);
-	const warm = process.cpuUsage();
-	for (const zone of zones) buildVtimezone(zone, 2004, year);
-	for (const zone of zones) buildVtimezone(zone, 2019, year);
-	const warmMs = process.cpuUsage(warm);
-	console.log(`vtimezone cpu: cold 5 zones ${(coldMs.user + coldMs.system) / 1000} ms, warm ${(warmMs.user + warmMs.system) / 1000} ms`);
-	assert.ok((warmMs.user + warmMs.system) / 1000 < 10);
+	// Median of several warm runs: a single sample on a shared CI runner measures
+	// scheduler contention, not this code (locally ~3 ms, CI spikes past 10 ms).
+	const samples = [];
+	for (let run = 0; run < 5; run++) {
+		const warm = process.cpuUsage();
+		for (const zone of zones) buildVtimezone(zone, 2004, year);
+		for (const zone of zones) buildVtimezone(zone, 2019, year);
+		const warmMs = process.cpuUsage(warm);
+		samples.push((warmMs.user + warmMs.system) / 1000);
+	}
+	samples.sort((a, b) => a - b);
+	const median = samples[Math.floor(samples.length / 2)];
+	console.log(`vtimezone cpu: cold 5 zones ${(coldMs.user + coldMs.system) / 1000} ms, warm median ${median} ms (samples ${samples.map((s) => s.toFixed(1)).join(", ")})`);
+	assert.ok(median < 10, `warm median ${median} ms should be well under 10 ms`);
 });

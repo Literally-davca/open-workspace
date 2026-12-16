@@ -12,6 +12,7 @@ const proxies = new WeakSet<object>();
  * place decides where objects live. Proxied rather than spread because Worker bindings are not enumerable.
  */
 export function withStorage(env: CloudflareEnv): CloudflareEnv {
+	if (!env || typeof env !== "object") return env;
 	if (proxies.has(env)) return env;
 	const cached = wrapped.get(env);
 	if (cached) return cached;
