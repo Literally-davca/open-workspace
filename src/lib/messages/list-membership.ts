@@ -40,11 +40,11 @@ export function messageMatchesFolder(
 	// Inbox membership above ignores the category on purpose: the mailbox's promotions mode is not known
 	// here, so a promotion restored to Inbox in a "separate" mailbox may show in a cached Inbox list until
 	// the next refetch.
-	if (folder === "promotions") {
+	if (folder === "promotions" || folder === "newsletters") {
 		return state.status === "received"
 			&& state.folderId == null
 			&& !snoozedAt(state.snoozedUntil, now)
-			&& state.category === "promotions";
+			&& state.category === folder;
 	}
 	if (folder === "snoozed") {
 		return state.status === "received"
@@ -72,7 +72,8 @@ export function getListMembershipContext(
 	if (search.get("scheduled") === "true") return { folder: "scheduled" };
 	const status = search.get("status");
 	const direction = search.get("direction");
-	if (direction === "inbound" && status === "received" && search.get("category") === "promotions") return { folder: "promotions" };
+	const category = search.get("category");
+	if (direction === "inbound" && status === "received" && (category === "promotions" || category === "newsletters")) return { folder: category };
 	if (direction === "inbound" && status === "received") return { folder: "inbox" };
 	if (direction === "outbound" && status === "sent") return { folder: "sent" };
 	if (direction === "outbound" && status === "draft") return { folder: "drafts" };

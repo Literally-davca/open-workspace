@@ -15,6 +15,7 @@ import { MessageActions } from "../message-actions/message-actions";
 import { MessageReplyBar } from "../message-actions/message-reply-bar";
 import { MessageAttachmentViewer } from "../message-attachment-viewer";
 import { MessageAttachmentCard } from "../message-attachment-card";
+import { MessageAttachmentsSaveAll } from "../message-attachments-save-all";
 import { MessageInviteCard } from "../message-invite-card";
 import { MessageDetailSkeleton } from "@mailflare/plugin-sdk/host/components/page-skeletons";
 import { Skeleton } from "@mailflare/plugin-sdk/host/components/ui/skeleton";
@@ -64,6 +65,7 @@ import { useAssistantOpen } from "@mailflare/plugin-sdk/host/components/agent/as
 import { useMessageContentScroll } from "../../lib/email/reader/use-message-content-scroll";
 import { useSendViewStatus } from "./use-send-view-status";
 import { MailingListBanner } from "./mailing-list-banner";
+import { MessageCodes } from "./message-codes";
 import { useMailingListBanner } from "./use-mailing-list-banner";
 
 const EMPTY_ATTACHMENTS: MessageAttachment[] = [];
@@ -370,6 +372,7 @@ function MessageDetailContent({ messageId }: { messageId: string }) {
         dateLabel={messageDate(true)}
         bodyText={body?.textBody ?? bodyDisplay.latestContent}
       />
+      <MessageCodes subject={message.subject} textBody={body?.textBody} htmlBody={body?.htmlBody} />
       <MessageInviteCard key={message.id} messageId={message.id} hasCalendarAttachment={!!findInviteAttachment(attachments)} className={clsx("sm:ml-[var(--reader-indent,30px)] mx-4 mb-3 sm:mr-6")} />
       <ConversationNotes
         className={clsx("sm:pl-[var(--reader-indent,30px)] px-4 sm:pr-6")}
@@ -550,14 +553,17 @@ function MessageDetailContent({ messageId }: { messageId: string }) {
                 <h2 className="text-sm font-semibold text-neutral-900">
                   {t("message.attachments", { count: attachments.length })}
                 </h2>
-                <button
-                  type="button"
-                  className="inline-flex shrink-0 items-center gap-1.5 text-xs font-medium text-blue-600 hover:text-blue-700"
-                  onClick={() => void onDownloadAllAttachments()}
-                >
-                  <ArrowDownToLine className="h-3.5 w-3.5" />
-                  {t("attachment.downloadAll")}
-                </button>
+                <span className="inline-flex shrink-0 items-center gap-4">
+                  <MessageAttachmentsSaveAll messageId={message.id} attachmentIds={attachments.map((attachment) => attachment.id)} />
+                  <button
+                    type="button"
+                    className="inline-flex shrink-0 items-center gap-1.5 text-xs font-medium text-blue-600 hover:text-blue-700"
+                    onClick={() => void onDownloadAllAttachments()}
+                  >
+                    <ArrowDownToLine className="h-3.5 w-3.5" />
+                    {t("attachment.downloadAll")}
+                  </button>
+                </span>
               </div>
               <div className="grid gap-2 sm:grid-cols-2">
                 {attachments.map((attachment) => (

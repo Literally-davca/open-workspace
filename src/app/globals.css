@@ -180,6 +180,137 @@ body {
 	animation: ep-success-pulse 220ms var(--ep-ease-out) both;
 }
 
+/* Sheets charts: bars/slices grow in with a short stagger (delay set inline). */
+@keyframes ep-chart-in {
+	from {
+		opacity: 0;
+		transform: scaleY(0.2);
+	}
+	to {
+		opacity: 1;
+		transform: scaleY(1);
+	}
+}
+
+.ep-chart-in {
+	animation: ep-chart-in 320ms var(--ep-ease-out) both;
+}
+
+@keyframes ep-chart-line {
+	from {
+		opacity: 0;
+	}
+	to {
+		opacity: 1;
+	}
+}
+
+.ep-chart-line {
+	animation: ep-chart-line 360ms var(--ep-ease-out) both;
+}
+
+/* Slides presentation: slide transitions (direction-aware) + element entrances. */
+@keyframes ep-slide-transition-fade {
+	from {
+		opacity: 0;
+	}
+	to {
+		opacity: 1;
+	}
+}
+
+@keyframes ep-slide-transition-slide {
+	from {
+		opacity: 0.4;
+		transform: translateX(6%);
+	}
+	to {
+		opacity: 1;
+		transform: translateX(0);
+	}
+}
+
+@keyframes ep-slide-transition-slide-back {
+	from {
+		opacity: 0.4;
+		transform: translateX(-6%);
+	}
+	to {
+		opacity: 1;
+		transform: translateX(0);
+	}
+}
+
+@keyframes ep-slide-transition-zoom {
+	from {
+		opacity: 0;
+		transform: scale(0.94);
+	}
+	to {
+		opacity: 1;
+		transform: scale(1);
+	}
+}
+
+.ep-slide-transition-fade {
+	animation: ep-slide-transition-fade 320ms var(--ep-ease-out) both;
+}
+
+.ep-slide-transition-slide {
+	animation: ep-slide-transition-slide 340ms var(--ep-ease-out) both;
+}
+
+.ep-slide-transition-slide-back {
+	animation: ep-slide-transition-slide-back 340ms var(--ep-ease-out) both;
+}
+
+.ep-slide-transition-zoom {
+	animation: ep-slide-transition-zoom 340ms var(--ep-ease-out) both;
+}
+
+@keyframes ep-slide-anim-fade {
+	from {
+		opacity: 0;
+	}
+	to {
+		opacity: 1;
+	}
+}
+
+@keyframes ep-slide-anim-rise {
+	from {
+		opacity: 0;
+		transform: translateY(18px);
+	}
+	to {
+		opacity: 1;
+		transform: translateY(0);
+	}
+}
+
+@keyframes ep-slide-anim-zoom {
+	from {
+		opacity: 0;
+		transform: scale(0.92);
+	}
+	to {
+		opacity: 1;
+		transform: scale(1);
+	}
+}
+
+.ep-slide-anim-fade {
+	animation: ep-slide-anim-fade 420ms var(--ep-ease-out) both;
+}
+
+.ep-slide-anim-rise {
+	animation: ep-slide-anim-rise 460ms var(--ep-ease-out) both;
+}
+
+.ep-slide-anim-zoom {
+	animation: ep-slide-anim-zoom 460ms var(--ep-ease-out) both;
+}
+
 /* Micro-interaction #1: Icon Swap (Crossfade + Blur) */
 .ep-icon-swap {
 	display: inline-grid;

@@ -42,7 +42,7 @@ function makeSession(save, statuses = []) {
 		save,
 		onStatus: (status) => statuses.push(status),
 	});
-	session.reset(makeVersionToken("2026-12-16T10:00:00.000Z", "hash-a"));
+	session.reset(makeVersionToken(3));
 	statuses.length = 0;
 	return session;
 }
@@ -52,7 +52,7 @@ test("autosave debounces and sends the loaded version token", async () => {
 	const statuses = [];
 	const session = makeSession(async (payload, baseToken, force) => {
 		calls.push({ payload, baseToken, force });
-		return { token: makeVersionToken("2026-12-16T10:00:05.000Z", "hash-b") };
+		return { token: makeVersionToken(4) };
 	}, statuses);
 
 	session.markDirty({ content: "a" });
@@ -62,10 +62,10 @@ test("autosave debounces and sends the loaded version token", async () => {
 
 	assert.equal(calls.length, 1);
 	assert.deepEqual(calls[0].payload, { content: "ab" });
-	assert.equal(calls[0].baseToken, "2026-12-16T10:00:00.000Z|hash-a");
+	assert.equal(calls[0].baseToken, "rev:3");
 	assert.equal(calls[0].force, false);
 	assert.equal(session.currentStatus, "saved");
-	assert.equal(session.baseVersion, "2026-12-16T10:00:05.000Z|hash-b");
+	assert.equal(session.baseVersion, "rev:4");
 	assert.deepEqual(statuses, ["unsaved", "saving", "saved"]);
 });
 
@@ -75,7 +75,7 @@ test("edits during an in-flight save are saved next, never marked saved early", 
 	const session = makeSession(async (payload) => {
 		saved.push(payload.content);
 		if (saved.length === 1) await new Promise((resolve) => (releaseFirst = resolve));
-		return { token: `t${saved.length}|h${saved.length}` };
+		return { token: `rev:${saved.length}` };
 	});
 
 	session.markDirty({ content: "first" });
@@ -95,15 +95,15 @@ test("409 keeps local changes, stops autosave, overwrite forces with the same pa
 	let conflict = true;
 	const session = makeSession(async (payload, baseToken, force) => {
 		calls.push({ payload, force });
-		if (conflict) throw new EditorSaveError(409, "conflict", "t9|hash-peer");
-		return { token: "t10|hash-mine" };
+		if (conflict) throw new EditorSaveError(409, "conflict", "rev:9");
+		return { token: "rev:10" };
 	});
 
 	session.markDirty({ content: "mine" });
 	await session.saveNow();
 	assert.equal(session.currentStatus, "conflict");
 	assert.deepEqual(session.pendingPayload, { content: "mine" });
-	assert.equal(session.conflictVersion, "t9|hash-peer");
+	assert.equal(session.conflictVersion, "rev:9");
 
 	// Typing more while in conflict must not trigger another PUT.
 	session.markDirty({ content: "mine v2" });
@@ -120,7 +120,7 @@ test("409 keeps local changes, stops autosave, overwrite forces with the same pa
 
 test("conflict discard drops the local payload", async () => {
 	const session = makeSession(async () => {
-		throw new EditorSaveError(409, "conflict", "t9|hash-peer");
+		throw new EditorSaveError(409, "conflict", "rev:9");
 	});
 	session.markDirty({ content: "mine" });
 	await session.saveNow();
@@ -135,7 +135,7 @@ test("transient failure stays dirty, reports error and retries with backoff", as
 	const session = makeSession(async () => {
 		attempts += 1;
 		if (attempts < 3) throw new EditorSaveError(500, "boom");
-		return { token: "t3|h3" };
+		return { token: "rev:3" };
 	}, statuses);
 
 	session.markDirty({ content: "x" });
@@ -158,7 +158,7 @@ test("a newer edit during a failed save wins over the failed payload", async () 
 			await new Promise((resolve) => (release = resolve));
 			throw new EditorSaveError(503, "down");
 		}
-		return { token: "t2|h2" };
+		return { token: "rev:2" };
 	});
 
 	session.markDirty({ content: "old" });
@@ -174,25 +174,25 @@ test("a newer edit during a failed save wins over the failed payload", async () 
 	assert.equal(session.currentStatus, "saved");
 });
 
-test("putWorkspaceFile splits the token and surfaces 409 with the server token", async () => {
+test("putWorkspaceFile sends baseRevision and surfaces 409 with the server revision", async () => {
 	let seenBody;
 	const fetchOk = async (_url, init) => {
 		seenBody = JSON.parse(init.body);
-		return { ok: true, status: 200, json: async () => ({ updatedAt: "2026-12-16T10:01:00.000Z", version: "hash-b" }) };
+		return { ok: true, status: 200, json: async () => ({ updatedAt: "2026-12-16T10:01:00.000Z", revision: 4 }) };
 	};
-	const result = await putWorkspaceFile("file 1", { content: "x" }, "2026-12-16T10:00:00.000Z|hash-a", false, fetchOk);
-	assert.equal(seenBody.baseUpdatedAt, "2026-12-16T10:00:00.000Z");
-	assert.equal(seenBody.baseVersion, "hash-a");
-	assert.equal(result.token, "2026-12-16T10:01:00.000Z|hash-b");
+	const result = await putWorkspaceFile("file 1", { content: "x" }, "rev:3", false, fetchOk);
+	assert.equal(seenBody.baseRevision, 3);
+	assert.equal(seenBody.baseVersion, undefined);
+	assert.equal(result.token, "rev:4");
 
 	const fetchConflict = async () => ({
 		ok: false,
 		status: 409,
-		json: async () => ({ error: "changed", updatedAt: "2026-12-16T10:02:00.000Z", version: "hash-peer" }),
+		json: async () => ({ error: "changed", updatedAt: "2026-12-16T10:02:00.000Z", revision: 7 }),
 	});
 	await assert.rejects(
-		() => putWorkspaceFile("f", { content: "x" }, "2026-12-16T10:00:00.000Z|hash-a", false, fetchConflict),
-		(error) => error instanceof EditorSaveError && error.status === 409 && error.serverToken.endsWith("|hash-peer"),
+		() => putWorkspaceFile("f", { content: "x" }, "rev:3", false, fetchConflict),
+		(error) => error instanceof EditorSaveError && error.status === 409 && error.serverToken === "rev:7",
 	);
 });
 

@@ -36,6 +36,9 @@ import p33 from "./pages/(dashboard)/starred/layout";
 import p34 from "./pages/(dashboard)/trash/layout";
 import p35 from "./pages/(dashboard)/layout";
 import p36 from "./pages/(dashboard)/inbox/[messageId]/page";
+import p37 from "./pages/(dashboard)/newsletters/page";
+import p38 from "./pages/(dashboard)/newsletters/[messageId]/page";
+import p39 from "./pages/(dashboard)/newsletters/layout";
 
 /** Screens and layouts by the name the thin files in src/app ask for. */
 export default {
@@ -68,6 +71,9 @@ export default {
 	"inbox/layout": p26,
 	"labels/[labelId]/layout": p27,
 	"promotions/layout": p28,
+	"newsletters": p37,
+	"newsletters/[messageId]": p38,
+	"newsletters/layout": p39,
 	"scheduled/layout": p29,
 	"sent/layout": p30,
 	"snoozed/layout": p31,

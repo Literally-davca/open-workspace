@@ -13,6 +13,7 @@ import {
   Clock,
   FileText,
   Inbox,
+  Mail,
   MailPlus,
   Plus,
   Send,
@@ -63,6 +64,7 @@ const links = [
   { href: "/compose", labelKey: "navigation.compose", icon: MailPlus, primary: true },
   { href: "/inbox", labelKey: "navigation.inbox", icon: Inbox, preloadMessages: true },
   { href: "/promotions", labelKey: "navigation.promotions", icon: Tag, preloadMessages: true },
+  { href: "/newsletters", labelKey: "navigation.newsletters", icon: Mail, preloadMessages: true },
   { href: "/starred", labelKey: "navigation.starred", icon: Star, preloadMessages: true },
   { href: "/snoozed", labelKey: "navigation.snoozed", icon: Clock, preloadMessages: true },
   { href: "/sent", labelKey: "navigation.sent", icon: Send, preloadMessages: true },
@@ -138,6 +140,9 @@ export function DashboardNav({ className }: { className?: string }) {
     }
     if (link.href === "/promotions") {
       return { ...link, count: getFolderNavCount("promotions", counts.folders) };
+    }
+    if (link.href === "/newsletters") {
+      return { ...link, count: getFolderNavCount("newsletters", counts.folders) };
     }
     if (link.href === "/snoozed") {
       return { ...link, count: getFolderNavCount("snoozed", counts.folders) };

@@ -11,7 +11,7 @@ CREATE TABLE `drive_items` (
 	`link_token` text,
 	`trashed_at` integer,
 	`created_at` integer NOT NULL,
-	`updated_at` integer NOT NULL, `upload_id` text, `upload_part_size` integer, `upload_fingerprint` text,
+	`updated_at` integer NOT NULL, `upload_id` text, `upload_part_size` integer, `upload_fingerprint` text, `revision` integer NOT NULL DEFAULT 0,
 	FOREIGN KEY (`owner_id`) REFERENCES `users`(`id`) ON UPDATE no action ON DELETE cascade
 )
 --> statement-breakpoint

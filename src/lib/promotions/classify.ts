@@ -20,7 +20,7 @@ export async function classifyInboundCategory(db: Db, input: {
 	/** `contacts.source` of the sender, when known. */
 	contactSource?: string | null;
 	subject?: string | null;
-}): Promise<{ category: "social" | "promotions" | "updates" | null; senderAddress: string | null }> {
+}): Promise<{ category: "social" | "promotions" | "updates" | "newsletters" | null; senderAddress: string | null }> {
 	const senderAddress = toSenderAddress(input.from);
 	let override: "inbox" | "promotions" | null = null;
 	if (senderAddress) {

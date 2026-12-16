@@ -27,6 +27,7 @@ const FIRST_APPS: MenuApp[] = [
 	{ id: "app-forms", href: "/forms", labelKey: "apps.forms", icon: WORKSPACE_APP_ICONS.forms, menu: true, order: 56 },
 	{ id: "app-keep", href: "/keep", labelKey: "apps.keep", icon: WORKSPACE_APP_ICONS.keep, menu: true, order: 60 },
 	{ id: "app-tasks", href: "/tasks", labelKey: "apps.tasks", icon: WORKSPACE_APP_ICONS.tasks, menu: true, order: 62 },
+	{ id: "app-automate", href: "/automate", labelKey: "apps.automate", icon: WORKSPACE_APP_ICONS.automate, menu: true, order: 64 },
 ];
 
 export function AppsMenu({ user }: AppsMenuProps) {

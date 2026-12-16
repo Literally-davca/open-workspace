@@ -77,11 +77,15 @@ export async function dropDrive(target: DriveDropTarget, t: Translator): Promise
 	if (!items.length) return;
 	const fallback = t("drive.actionFailed");
 	let count: number | null = 0;
+	// Items leaving the current listing for good, so it can drop them at once.
+	let removedIds: string[] | undefined;
 	if (target.kind === "attachments") {
+		removedIds = items.map((item) => item.id);
 		count = await attachmentAction("restore", items.map((item) => item.id), fallback);
 		if (count) toast.success(t("drive.bulkRestored", { count }));
 	} else if (target.kind === "trash") {
 		const live = items.filter((item) => !item.trashed);
+		removedIds = live.map((item) => item.id);
 		const attachments = live.filter((item) => item.attachment).map((item) => item.id);
 		const driveIds = live.filter((item) => !item.attachment).map((item) => item.id);
 		for (const done of [attachments.length ? await attachmentAction("trash", attachments, fallback) : 0, driveIds.length ? await bulk({ action: "trash", ids: driveIds }, fallback) : 0]) {
@@ -103,7 +107,7 @@ export async function dropDrive(target: DriveDropTarget, t: Translator): Promise
 		count = await bulk({ action: "move", ids: items.map((item) => item.id), parentId: target.id }, fallback);
 		if (count) toast.success(t(items.every((item) => item.trashed) ? "drive.bulkRestored" : "drive.bulkMoved", { count }));
 	}
-	window.dispatchEvent(new Event(DRIVE_REFRESH_EVENT));
+	window.dispatchEvent(new CustomEvent(DRIVE_REFRESH_EVENT, { detail: { removedIds: count ? removedIds : undefined } }));
 }
 
 /**

@@ -129,7 +129,9 @@ test("only promotions are written, with their sender address; everything else st
 	await backfill.runPromotionsBackfill(env, at());
 	assert.deepEqual(promoted(), ["m001", "m004"]);
 	assert.deepEqual(database.db.prepare("SELECT id, sender_address FROM messages WHERE category = 'promotions' ORDER BY id").all(), [{ id: "m001", sender_address: "news@acme.com" }, { id: "m004", sender_address: "news@acme.com" }]);
-	assert.deepEqual(database.db.prepare("SELECT id, category, sender_address FROM messages WHERE category IS NULL ORDER BY id").all(), [{ id: "m002", category: null, sender_address: null }, { id: "m003", category: null, sender_address: null }]);
+	// A discussion list is a newsletter now, so m003 is filed there with its sender; plain mail stays untouched.
+	assert.deepEqual(database.db.prepare("SELECT id, category, sender_address FROM messages WHERE category = 'newsletters' ORDER BY id").all(), [{ id: "m003", category: "newsletters", sender_address: "list@x.test" }]);
+	assert.deepEqual(database.db.prepare("SELECT id, category, sender_address FROM messages WHERE category IS NULL ORDER BY id").all(), [{ id: "m002", category: null, sender_address: null }]);
 });
 
 test("rows that are not candidates are never read or written: primary, already filed, outbound, too old, no raw object, other mailbox; a row without unsubscribe is read for Social/Updates but plain mail stays unfiled", async (t) => {

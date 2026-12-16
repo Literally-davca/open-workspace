@@ -163,6 +163,26 @@ function buildStoredZip(entries: { name: string; data: Uint8Array }[]): Uint8Arr
 
 export type SlideBg = "dark" | "light" | "blue" | "emerald" | "amber" | "violet";
 
+export type SlideShapeKind = "rect" | "ellipse" | "arrow" | "line";
+
+/** A free shape on a slide; geometry is in percent of the 16:9 canvas. */
+export type SlideShape = {
+	id: string;
+	kind: SlideShapeKind;
+	/** Fill (stroke for lines) as `#rrggbb`. */
+	color: string;
+	x: number;
+	y: number;
+	w: number;
+	h: number;
+};
+
+/** Transition played when entering the slide in presentation mode. */
+export type SlideTransition = "none" | "fade" | "slide" | "zoom";
+
+/** Entrance effect for the slide's elements (title, body, image, shapes). */
+export type SlideAnimation = "none" | "fade" | "rise" | "zoom";
+
 export type SlideItem = {
 	id: string;
 	title: string;
@@ -174,10 +194,100 @@ export type SlideItem = {
 	align?: "left" | "center";
 	bodySize?: "s" | "m" | "l";
 	layout?: "standard" | "centered" | "title-only";
+	/** Shapes, transition and element animation; absent on older decks. */
+	shapes?: SlideShape[];
+	transition?: SlideTransition;
+	animation?: SlideAnimation;
 };
+
+const SLIDE_SHAPE_KINDS: SlideShapeKind[] = ["rect", "ellipse", "arrow", "line"];
+const SLIDE_TRANSITIONS: SlideTransition[] = ["none", "fade", "slide", "zoom"];
+const SLIDE_ANIMATIONS: SlideAnimation[] = ["none", "fade", "rise", "zoom"];
+
+function clampPercent(value: unknown, fallback: number): number {
+	const num = typeof value === "number" && Number.isFinite(value) ? value : fallback;
+	return Math.min(100, Math.max(0, num));
+}
+
+/** Validates shapes loaded from a deck file; anything malformed is dropped. */
+export function sanitizeSlideShapes(value: unknown): SlideShape[] | undefined {
+	if (!Array.isArray(value)) return undefined;
+	const shapes: SlideShape[] = [];
+	for (const entry of value.slice(0, 100)) {
+		if (!entry || typeof entry !== "object") continue;
+		const s = entry as Record<string, unknown>;
+		if (!SLIDE_SHAPE_KINDS.includes(s.kind as SlideShapeKind)) continue;
+		shapes.push({
+			id: typeof s.id === "string" && s.id ? s.id.slice(0, 64) : `shape-${shapes.length + 1}`,
+			kind: s.kind as SlideShapeKind,
+			color: typeof s.color === "string" && /^#[0-9a-fA-F]{6}$/.test(s.color) ? s.color.toLowerCase() : "#f9ab00",
+			x: clampPercent(s.x, 10),
+			y: clampPercent(s.y, 10),
+			w: Math.max(1, clampPercent(s.w, 20)),
+			h: Math.max(1, clampPercent(s.h, 14)),
+		});
+	}
+	return shapes.length ? shapes : undefined;
+}
+
+export function sanitizeSlideTransition(value: unknown): SlideTransition | undefined {
+	return SLIDE_TRANSITIONS.includes(value as SlideTransition) && value !== "none"
+		? (value as SlideTransition)
+		: undefined;
+}
+
+export function sanitizeSlideAnimation(value: unknown): SlideAnimation | undefined {
+	return SLIDE_ANIMATIONS.includes(value as SlideAnimation) && value !== "none"
+		? (value as SlideAnimation)
+		: undefined;
+}
 
 function escapeXml(value: string): string {
 	return value.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+}
+
+const SLIDE_W_EMU = 12192000;
+const SLIDE_H_EMU = 6858000;
+const SHAPE_PRESET: Record<SlideShapeKind, string> = {
+	rect: "rect",
+	ellipse: "ellipse",
+	arrow: "rightArrow",
+	line: "line",
+};
+
+/** Shapes as native DrawingML preset geometry, so PowerPoint/LibreOffice show them too. */
+function buildShapesXml(slide: SlideItem): string {
+	return (sanitizeSlideShapes(slide.shapes) ?? [])
+		.map((shape, idx) => {
+			const x = Math.round((shape.x / 100) * SLIDE_W_EMU);
+			const y = Math.round((shape.y / 100) * SLIDE_H_EMU);
+			const cx = Math.max(1, Math.round((shape.w / 100) * SLIDE_W_EMU));
+			const cy = Math.max(1, Math.round((shape.h / 100) * SLIDE_H_EMU));
+			const hex = shape.color.slice(1).toUpperCase();
+			const fill =
+				shape.kind === "line"
+					? `<a:noFill/><a:ln w="38100"><a:solidFill><a:srgbClr val="${hex}"/></a:solidFill></a:ln>`
+					: `<a:solidFill><a:srgbClr val="${hex}"/></a:solidFill><a:ln><a:noFill/></a:ln>`;
+			return `    <p:sp>
+      <p:nvSpPr><p:cNvPr id="${10 + idx}" name="Shape ${idx + 1}"/><p:cNvSpPr/><p:nvPr/></p:nvSpPr>
+      <p:spPr><a:xfrm><a:off x="${x}" y="${y}"/><a:ext cx="${cx}" cy="${cy}"/></a:xfrm><a:prstGeom prst="${SHAPE_PRESET[shape.kind]}"><a:avLst/></a:prstGeom>${fill}</p:spPr>
+    </p:sp>`;
+		})
+		.join("\n");
+}
+
+/** Slide transition as native PresentationML (element animations stay in the embedded JSON). */
+function buildTransitionXml(slide: SlideItem): string {
+	switch (sanitizeSlideTransition(slide.transition)) {
+		case "fade":
+			return `\n  <p:transition spd="med"><p:fade thruBlk="1"/></p:transition>`;
+		case "slide":
+			return `\n  <p:transition spd="med"><p:push dir="l"/></p:transition>`;
+		case "zoom":
+			return `\n  <p:transition spd="med"><p:zoom/></p:transition>`;
+		default:
+			return "";
+	}
 }
 
 function buildSlideXml(slide: SlideItem): string {
@@ -189,6 +299,7 @@ function buildSlideXml(slide: SlideItem): string {
 			return `<a:p><a:r><a:rPr lang="en-US" sz="2000"/><a:t>${safeLine}</a:t></a:r></a:p>`;
 		})
 		.join("");
+	const shapesXml = buildShapesXml(slide);
 
 	return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <p:sld xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main">
@@ -205,7 +316,7 @@ function buildSlideXml(slide: SlideItem): string {
       <p:spPr><a:xfrm><a:off x="685800" y="2057400"/><a:ext cx="10820400" cy="4114800"/></a:xfrm></p:spPr>
       <p:txBody><a:bodyPr/><a:lstStyle/>${bodyParagraphs || "<a:p/>"}</p:txBody>
     </p:sp>
-  </p:spTree></p:cSld>
+${shapesXml ? `${shapesXml}\n` : ""}  </p:spTree></p:cSld>${buildTransitionXml(slide)}
 </p:sld>`;
 }
 
@@ -347,6 +458,14 @@ export function extractSlidesFromPptx(bytes: Uint8Array, fallbackTitle = "Untitl
 						notes: typeof s.notes === "string" ? s.notes : "",
 						bg: (["dark", "light", "blue", "emerald", "amber", "violet"].includes(s.bg) ? s.bg : "dark") as SlideBg,
 						imageUrl: typeof s.imageUrl === "string" ? s.imageUrl : undefined,
+						align: s.align === "center" ? ("center" as const) : s.align === "left" ? ("left" as const) : undefined,
+						bodySize: (["s", "m", "l"].includes(s.bodySize ?? "") ? s.bodySize : undefined) as SlideItem["bodySize"],
+						layout: (["standard", "centered", "title-only"].includes(s.layout ?? "")
+							? s.layout
+							: undefined) as SlideItem["layout"],
+						shapes: sanitizeSlideShapes(s.shapes),
+						transition: sanitizeSlideTransition(s.transition),
+						animation: sanitizeSlideAnimation(s.animation),
 					}));
 				}
 			}

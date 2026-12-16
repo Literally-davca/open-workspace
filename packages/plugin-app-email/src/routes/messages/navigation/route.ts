@@ -16,7 +16,7 @@ import type { MessageFolder } from "@mailflare/plugin-sdk/host/hooks/types";
 import type { MessageNavigationEntry } from "@mailflare/plugin-sdk/host/app/api/messages/navigation/types";
 import { appGate } from "@mailflare/plugin-sdk/host/lib/apps/gate";
 
-const folders: MessageFolder[] = ["inbox", "promotions", "starred", "snoozed", "sent", "scheduled", "archived", "spam", "trash"];
+const folders: MessageFolder[] = ["inbox", "promotions", "newsletters", "starred", "snoozed", "sent", "scheduled", "archived", "spam", "trash"];
 
 async function getHandler(request: Request) {
 	const env = getEnv();
@@ -35,7 +35,7 @@ async function getHandler(request: Request) {
 	const grouped = params.get("group") === "thread";
 	const around = params.get("around");
 	const windowSize = Math.min(Math.max(Number(params.get("limit") ?? 250) || 250, 25), 1000);
-	if (folder === "promotions" && folderId) return NextResponse.json({ error: "Invalid folder" }, { status: 400 });
+	if ((folder === "promotions" || folder === "newsletters") && folderId) return NextResponse.json({ error: "Invalid folder" }, { status: 400 });
 	const db = getDb(env);
 	const conditions: SQL[] = [];
 	// The mailboxes the request can see: the promotions modes below are looked up for exactly these.
@@ -65,11 +65,11 @@ async function getHandler(request: Request) {
 			const hidden = await categoryScopeCondition(db, scope, "inbox");
 			if (hidden) conditions.push(hidden);
 		}
-	} else if (folder === "promotions") {
+	} else if (folder === "promotions" || folder === "newsletters") {
 		conditions.push(eq(messages.status, "received"));
 		conditions.push(isNull(messages.folderId));
 		conditions.push(or(isNull(messages.snoozedUntil), lte(messages.snoozedUntil, new Date()))!);
-		conditions.push((await categoryScopeCondition(db, scope, "promotions"))!);
+		conditions.push((await categoryScopeCondition(db, scope, folder))!);
 	} else if (folder === "starred") {
 		conditions.push(eq(messages.starred, true));
 		conditions.push(notInArray(messages.status, ["trash", "spam"]));

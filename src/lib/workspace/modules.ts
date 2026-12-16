@@ -12,6 +12,7 @@ export type WorkspaceModuleId =
 	| "keep"
 	| "tasks"
 	| "booking"
+	| "automate"
 	| "pdfcraft"
 	| "figcraft"
 	| "photocraft"
@@ -42,6 +43,7 @@ export const WORKSPACE_MODULES: WorkspaceModuleDef[] = [
 	{ id: "keep", name: "OpenKeep", description: "Quick notes, checklists, labels, reminders & right companion panel", defaultEnabled: false, appId: "app-keep" },
 	{ id: "tasks", name: "OpenTasks", description: "Task lists, due dates, email linking & right companion panel", defaultEnabled: false, appId: "app-tasks" },
 	{ id: "booking", name: "OpenBooking", description: "Public appointment scheduling pages", defaultEnabled: false, appId: "app-booking" },
+	{ id: "automate", name: "OpenAutomate", description: "Automation flows across mail, Drive, forms, calendar, tasks and Chat, with approvals and AI steps", defaultEnabled: false, appId: "app-automate" },
 	{ id: "figcraft", name: "FigCraft (Design & Whiteboard WASM)", description: "Collaborative interface design & prototyping in WebAssembly", defaultEnabled: false, appId: "app-figcraft" },
 	{ id: "photocraft", name: "PhotoCraft (Photo Editor WASM)", description: "Non-destructive raster photo editor in WebAssembly", defaultEnabled: false, appId: "app-photocraft" },
 	{ id: "vectorcraft", name: "VectorCraft (Vector Studio WASM)", description: "Precision SVG & vector illustration studio in WebAssembly", defaultEnabled: false, appId: "app-vectorcraft" },

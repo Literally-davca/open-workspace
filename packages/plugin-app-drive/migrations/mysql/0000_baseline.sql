@@ -47,3 +47,5 @@ ALTER TABLE `drive_upload_parts` ADD CONSTRAINT `drive_upload_parts_item_id_driv
 CREATE INDEX `drive_items_owner_parent_idx` ON `drive_items` (`owner_id`,`parent_id`);
 --> statement-breakpoint
 CREATE INDEX `drive_shares_user_idx` ON `drive_shares` (`user_id`);
+--> statement-breakpoint
+ALTER TABLE `drive_items` ADD COLUMN `revision` int NOT NULL DEFAULT 0;

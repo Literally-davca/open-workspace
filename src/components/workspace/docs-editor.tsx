@@ -13,16 +13,29 @@ import { TableRow } from "@tiptap/extension-table-row";
 import { TableCell } from "@tiptap/extension-table-cell";
 import { TableHeader } from "@tiptap/extension-table-header";
 import Placeholder from "@tiptap/extension-placeholder";
-import { ChevronLeft, Menu } from "@/components/icons";
+import { ChevronLeft, Menu, MessageCircle, Search } from "@/components/icons";
 import { useLanguage } from "@/components/language-provider";
+import { useBranding } from "@/components/branding-provider";
 import { Select, Checkbox } from "@/design-system";
 import { EditorToolbar, EditorToolbarSeparator, WorkspaceEditorHeader, type EditorMenuGroup } from "@/components/workspace/editor-header";
 import { WORKSPACE_APP_ICONS } from "@/lib/apps/workspace-icons";
 import { authFetch } from "@/lib/auth/client";
-import { EditorSaveSession, makeVersionToken, putWorkspaceFile, type EditorSaveStatus } from "@/lib/editor/save-session";
-import { useCollabPresence, useRemoteVersionPoll } from "@/components/workspace/use-collab-presence";
+import { EditorSaveSession, makeVersionToken, parseRevisionToken, putWorkspaceFile, workspaceFilePutBody, type EditorSaveStatus } from "@/lib/editor/save-session";
+import { useRemoteVersionPoll } from "@/components/workspace/use-collab-presence";
+import { useEditorCollab } from "@/components/workspace/use-editor-collab";
+import { clearOfflineBackup, readOfflineBackup } from "@/lib/editor/offline-backup";
 import type { TranslationKey } from "@/lib/i18n/types";
 import { createDocxFromHtml } from "@/lib/workspace/files";
+import {
+	FindReplaceBar,
+	SearchHighlight,
+	SuggestionComposer,
+	SuggestionsPanel,
+	editorTextMap,
+	locateInEditor,
+	selectEditorRange,
+} from "@/components/workspace/docs-review";
+import type { CommentAnchor } from "@/lib/workspace/doc-review";
 
 type DocMeta = {
 	id: string;
@@ -30,7 +43,7 @@ type DocMeta = {
 	canWrite: boolean;
 	role?: string;
 	updatedAt: string;
-	version: string | null;
+	revision: number;
 	collaboraEnabled: boolean;
 	collaboraUrl: string | null;
 };
@@ -163,6 +176,7 @@ const TextColor = Mark.create({
 
 export function DocsEditor({ fileId }: { fileId: string }) {
 	const { t } = useLanguage();
+	const { appName } = useBranding();
 	const [meta, setMeta] = useState<DocMeta | null>(null);
 	const [loadedContent, setLoadedContent] = useState<string | null>(null);
 	const [title, setTitle] = useState("");
@@ -187,11 +201,26 @@ export function DocsEditor({ fileId }: { fileId: string }) {
 	const [fontSize, setFontSize] = useState<number>(15);
 	const [reloadNonce, setReloadNonce] = useState(0);
 
+	// Review: anchored comments, find/replace, suggesting mode.
+	const [mode, setMode] = useState<"editing" | "suggesting">("editing");
+	const [findOpen, setFindOpen] = useState(false);
+	const [findInitial, setFindInitial] = useState("");
+	const [suggestionsOpen, setSuggestionsOpen] = useState(false);
+	const [suggestionsNonce, setSuggestionsNonce] = useState(0);
+	const [composer, setComposer] = useState<{ original: string; anchor: CommentAnchor | null } | null>(null);
+	const [pendingAnchor, setPendingAnchor] = useState<{ anchor: CommentAnchor; nonce: number } | null>(null);
+	const [hasSelection, setHasSelection] = useState(false);
+	const [reviewNotice, setReviewNotice] = useState<string | null>(null);
+
 	const titleRef = useRef(title);
 	titleRef.current = title;
 	const canWriteRef = useRef(true);
 	const appliedKeyRef = useRef<string | null>(null);
 	const appliedHtmlRef = useRef<string | null>(null);
+	// Serialized co-editing state (HTML) + editor handle for remote applies.
+	const collabStateRef = useRef<string | null>(null);
+	const editorRef = useRef<ReturnType<typeof useEditor>>(null);
+	const syncDocStatsRef = useRef<((instance: NonNullable<ReturnType<typeof useEditor>>) => void) | null>(null);
 
 	const buildPayload = useCallback(
 		(html: string, nextTitle?: string) => {
@@ -202,32 +231,65 @@ export function DocsEditor({ fileId }: { fileId: string }) {
 		[t],
 	);
 
-	const presence = useCollabPresence(fileId, {
-		enabled: Boolean(meta),
-		onRemoteSaved: (peer) => {
-			// Clean editor: just reload the peer's version. Dirty editor: warn
-			// and let the save-time version check arbitrate (409 banner).
-			if (statusRef.current === "saved") setReloadNonce((n) => n + 1);
-			else if (statusRef.current !== "loading") setRemoteSavedBy(peer.name);
-		},
-	});
-	const notifySavedRef = useRef(presence.notifySaved);
-	notifySavedRef.current = presence.notifySaved;
-
+	const notifySavedRef = useRef<(revision: number | null) => void>(() => undefined);
 	const sessionRef = useRef<EditorSaveSession<{ name: string; content: string }> | null>(null);
 	if (!sessionRef.current) {
 		sessionRef.current = new EditorSaveSession({
 			debounceMs: 1200,
+			backupFileId: fileId,
+			isOnline: () => navigator.onLine,
 			save: (payload, baseToken, force) =>
 				putWorkspaceFile(fileId, payload, baseToken, force, (input, init) => authFetch(input as string, init)),
 			onStatus: setStatus,
 			onSaved: (token) => {
 				setRemoteSavedBy(null);
-				notifySavedRef.current(token.split("|")[0] ?? "");
+				notifySavedRef.current(parseRevisionToken(token));
 			},
 		});
 	}
 	const session = sessionRef.current;
+
+	const collab = useEditorCollab(fileId, {
+		enabled: Boolean(meta),
+		canWrite: Boolean(meta?.canWrite),
+		session,
+		getState: () => collabStateRef.current,
+		getBaseRevision: () => parseRevisionToken(session.baseVersion),
+		applyRemoteDoc: (doc) => {
+			collabStateRef.current = doc;
+			const instance = editorRef.current;
+			if (!instance) {
+				appliedKeyRef.current = null;
+				setLoadedContent(doc);
+				return;
+			}
+			const { from, to } = instance.state.selection;
+			instance.commands.setContent(doc, { emitUpdate: false });
+			appliedHtmlRef.current = instance.getHTML();
+			const size = instance.state.doc.content.size;
+			try {
+				instance.commands.setTextSelection({ from: Math.min(from, size), to: Math.min(to, size) });
+			} catch {
+				// selection no longer valid in the merged document
+			}
+			syncDocStatsRef.current?.(instance);
+		},
+		onExternalSave: (peer) => {
+			// Clean editor: just reload the peer's version. Dirty editor: warn
+			// and let the save-time revision check arbitrate (409 banner).
+			if (statusRef.current === "saved") setReloadNonce((n) => n + 1);
+			else if (statusRef.current !== "loading") setRemoteSavedBy(peer.name);
+		},
+		onDiverged: () => {
+			if (statusRef.current !== "conflict" && collabStateRef.current !== null) {
+				session.restoreBackup(buildPayload(collabStateRef.current), "conflict");
+			}
+		},
+	});
+	const presence = collab.presence;
+	notifySavedRef.current = collab.notifySaved;
+	const collabRef = useRef(collab);
+	collabRef.current = collab;
 
 	// Without the collab socket, poll for peer saves (clean editor only).
 	useRemoteVersionPoll(fileId, {
@@ -248,12 +310,7 @@ export function DocsEditor({ fileId }: { fileId: string }) {
 		if (!canWriteRef.current) return;
 		const payload = session.pendingPayload;
 		if (!payload) return;
-		const [baseUpdatedAt, baseVersion] = (session.baseVersion ?? "").split("|");
-		const body = JSON.stringify({
-			...payload,
-			...(baseUpdatedAt ? { baseUpdatedAt } : {}),
-			...(baseVersion ? { baseVersion } : {}),
-		});
+		const body = JSON.stringify(workspaceFilePutBody(payload, session.baseVersion));
 		try {
 			void fetch(`/api/workspace/files/${encodeURIComponent(fileId)}`, {
 				method: "PUT",
@@ -289,6 +346,8 @@ export function DocsEditor({ fileId }: { fileId: string }) {
 		setWordCount(plain ? plain.split(/\s+/).length : 0);
 	}, []);
 
+	syncDocStatsRef.current = syncDocStats;
+
 	const editor = useEditor({
 		immediatelyRender: false,
 		editable: true,
@@ -304,12 +363,22 @@ export function DocsEditor({ fileId }: { fileId: string }) {
 			TableCell,
 			Placeholder.configure({ placeholder: t("docs.placeholder") }),
 			TextColor,
+			SearchHighlight,
 		],
 		content: "<p></p>",
 		editorProps: {
 			attributes: {
 				class: "ep-doc-prose max-w-none min-h-[820px] focus:outline-none",
 			},
+		},
+		onSelectionUpdate: ({ editor: instance }) => {
+			const { from, to } = instance.state.selection;
+			collabRef.current.sendCursor({
+				kind: "doc",
+				from,
+				to,
+				label: t("workspace.editor.selectionAt", { pos: from }),
+			});
 		},
 		onUpdate: ({ editor: instance }) => {
 			syncDocStats(instance);
@@ -318,9 +387,13 @@ export function DocsEditor({ fileId }: { fileId: string }) {
 			// Ignore normalization updates right after loading/reloading:
 			// identical HTML to what was applied is not a user edit.
 			if (appliedHtmlRef.current !== null && html === appliedHtmlRef.current && !session.isDirty) return;
+			collabStateRef.current = html;
+			collabRef.current.localEdit(html);
 			session.markDirty(buildPayload(html));
 		},
 	});
+
+	editorRef.current = editor;
 
 	// 1. Fetch document independently of TipTap initialization so there is never a race condition.
 	useEffect(() => {
@@ -336,9 +409,28 @@ export function DocsEditor({ fileId }: { fileId: string }) {
 				if (!active) return;
 				setMeta(data.file);
 				canWriteRef.current = Boolean(data.file.canWrite);
-				setTitle(data.file.name.replace(/\.epdoc$/i, ""));
-				setLoadedContent(data.content || "<p></p>");
-				session.reset(makeVersionToken(data.file.updatedAt, data.file.version));
+				const token = makeVersionToken(data.file.revision);
+				// Offline backup: unsaved work from a previous session/tab.
+				const backup = data.file.canWrite
+					? readOfflineBackup<{ name: string; content: string }>(fileId)
+					: null;
+				const backupIsCurrent =
+					backup !== null &&
+					backup.payload.content === data.content &&
+					backup.payload.name === data.file.name;
+				if (backupIsCurrent) clearOfflineBackup(fileId);
+				const initialContent =
+					backup && !backupIsCurrent ? backup.payload.content : data.content || "<p></p>";
+				setTitle((backup && !backupIsCurrent ? backup.payload.name : data.file.name).replace(/\.epdoc$/i, ""));
+				setLoadedContent(initialContent);
+				collabStateRef.current = initialContent;
+				session.reset(token);
+				if (backup && !backupIsCurrent) {
+					session.restoreBackup(backup.payload, backup.baseToken === token ? "sync" : "conflict");
+				}
+				// Reload after an external save: reset the collab room to the
+				// freshly loaded state (no-op on first load, welcome seeds it).
+				collabRef.current.reseed(initialContent, data.file.revision);
 				setRemoteSavedBy(null);
 			})
 			.catch((err) => {
@@ -356,14 +448,80 @@ export function DocsEditor({ fileId }: { fileId: string }) {
 	useEffect(() => {
 		if (!editor || !meta || loadedContent === null) return;
 		const key = `${meta.id}:${reloadNonce}`;
-		editor.setEditable(Boolean(meta.canWrite));
+		editor.setEditable(Boolean(meta.canWrite) && mode === "editing");
 		if (appliedKeyRef.current !== key) {
 			appliedKeyRef.current = key;
-			editor.commands.setContent(loadedContent, { emitUpdate: false });
+			// A co-editing room state adopted before this effect ran wins over the fetched content.
+			editor.commands.setContent(collabStateRef.current ?? loadedContent, { emitUpdate: false });
 			appliedHtmlRef.current = editor.getHTML();
 			syncDocStats(editor);
 		}
-	}, [editor, meta, loadedContent, reloadNonce, syncDocStats]);
+	}, [editor, meta, loadedContent, mode, reloadNonce, syncDocStats]);
+
+	// Track whether text is selected (enables comment/suggest on selection).
+	useEffect(() => {
+		if (!editor) return;
+		const onSelection = () => {
+			const { from, to } = editor.state.selection;
+			setHasSelection(to > from);
+		};
+		editor.on("selectionUpdate", onSelection);
+		return () => {
+			editor.off("selectionUpdate", onSelection);
+		};
+	}, [editor]);
+
+	/** Anchor for the current selection: quote + surrounding context. */
+	const captureAnchor = useCallback((): { anchor: CommentAnchor; selectedText: string } | null => {
+		if (!editor) return null;
+		const { from, to } = editor.state.selection;
+		const selectedText = editor.state.doc.textBetween(from, to, "\n").trim();
+		if (!selectedText) return null;
+		const { text, positions } = editorTextMap(editor);
+		const start = positions.indexOf(from);
+		const prefix = start > 0 ? text.slice(Math.max(0, start - 60), start).trim() : undefined;
+		const endChar = start >= 0 ? start + selectedText.length : -1;
+		const suffix = endChar >= 0 ? text.slice(endChar, endChar + 60).trim() : undefined;
+		return {
+			selectedText,
+			anchor: { kind: "text", quote: selectedText.slice(0, 500), prefix: prefix || undefined, suffix: suffix || undefined, from, to },
+		};
+	}, [editor]);
+
+	const commentOnSelection = useCallback(() => {
+		const captured = captureAnchor();
+		if (!captured) return;
+		setPendingAnchor({ anchor: captured.anchor, nonce: Date.now() });
+	}, [captureAnchor]);
+
+	const openFind = useCallback(() => {
+		if (editor) {
+			const { from, to } = editor.state.selection;
+			const selected = to > from ? editor.state.doc.textBetween(from, to, " ").trim() : "";
+			if (selected && selected.length <= 120) setFindInitial(selected);
+		}
+		setFindOpen(true);
+	}, [editor]);
+
+	const submitSuggestion = useCallback(
+		async (original: string, replacement: string): Promise<boolean> => {
+			const res = await authFetch(`/api/drive/items/${encodeURIComponent(fileId)}/suggestions`, {
+				method: "POST",
+				headers: { "Content-Type": "application/json" },
+				body: JSON.stringify({ original, replacement, ...(composer?.anchor ? { anchor: composer.anchor } : {}) }),
+			}).catch(() => null);
+			if (!res?.ok) {
+				setError(t("workspace.editor.commentFailed"));
+				return false;
+			}
+			setSuggestionsNonce((n) => n + 1);
+			setSuggestionsOpen(true);
+			setReviewNotice(t("docs.suggestionSent"));
+			setTimeout(() => setReviewNotice(null), 3000);
+			return true;
+		},
+		[composer?.anchor, fileId, t],
+	);
 
 	useEffect(() => {
 		const onBeforeUnload = (e: BeforeUnloadEvent) => {
@@ -378,6 +536,14 @@ export function DocsEditor({ fileId }: { fileId: string }) {
 				e.preventDefault();
 				void persist(editor.getHTML());
 			}
+			if ((e.ctrlKey || e.metaKey) && ["f", "h"].includes(e.key.toLowerCase()) && editor) {
+				e.preventDefault();
+				openFind();
+			}
+			if ((e.ctrlKey || e.metaKey) && e.altKey && e.key.toLowerCase() === "m" && editor) {
+				e.preventDefault();
+				commentOnSelection();
+			}
 		};
 		window.addEventListener("beforeunload", onBeforeUnload);
 		window.addEventListener("pagehide", flushPendingDoc);
@@ -387,11 +553,11 @@ export function DocsEditor({ fileId }: { fileId: string }) {
 			window.removeEventListener("pagehide", flushPendingDoc);
 			window.removeEventListener("keydown", onKeyDown);
 		};
-	}, [editor, flushPendingDoc, persist, session]);
+	}, [commentOnSelection, editor, flushPendingDoc, openFind, persist, session]);
 
 	useEffect(() => {
-		document.title = title ? `${title} – Docs` : "Docs";
-	}, [title]);
+		document.title = title ? `${title} – ${t("module.docs")} – ${appName}` : `${t("module.docs")} – ${appName}`;
+	}, [title, t, appName]);
 
 	const moveToTrash = useCallback(async () => {
 		if (!window.confirm(t("drive.moveToTrash") + "?")) return;
@@ -582,6 +748,8 @@ export function DocsEditor({ fileId }: { fileId: string }) {
 								.catch(() => undefined);
 						},
 					},
+					{ label: t("docs.findReplace"), shortcut: "Ctrl+H", dividerBefore: true, onClick: openFind },
+					{ label: t("docs.commentOnSelection"), shortcut: "Ctrl+Alt+M", onClick: commentOnSelection, disabled: !hasSelection || meta?.role === "view" },
 					{
 						label: t("workspace.editor.selectAll"),
 						shortcut: "Ctrl+A",
@@ -630,6 +798,8 @@ export function DocsEditor({ fileId }: { fileId: string }) {
 			{
 				label: t("workspace.menu.tools"),
 				items: [
+					{ label: t("docs.findReplace"), shortcut: "Ctrl+H", onClick: openFind },
+					{ label: t("docs.suggestions"), onClick: () => setSuggestionsOpen((v) => !v) },
 					{ label: t("workspace.editor.wordCount"), onClick: () => setWordCountOpen(true) },
 					{
 						label: t("workspace.saveAsTemplate"),
@@ -646,14 +816,14 @@ export function DocsEditor({ fileId }: { fileId: string }) {
 				items: [{ label: t("workspace.editor.helpCenter"), onClick: () => window.open("/help", "_blank", "noopener") }],
 			},
 		],
-		[editor, exportPdf, exportHtml, exportMarkdown, exportDocx, meta?.canWrite, moveToTrash, persist, promptLink, title, t],
+		[commentOnSelection, editor, exportPdf, exportHtml, exportMarkdown, exportDocx, hasSelection, meta?.canWrite, meta?.role, moveToTrash, openFind, persist, promptLink, title, t],
 	);
 
 	const activeFontCss = FONT_FAMILIES.find((f) => f.id === fontFamily)?.value ?? FONT_FAMILIES[0].value;
 	const btnClass = (active?: boolean) =>
 		`rounded-md px-2 py-1 text-xs font-medium transition-colors ${active ? "bg-blue-600/15 text-blue-700 dark:bg-blue-400/20 dark:text-blue-200" : "text-fg-body hover:bg-surface-muted hover:text-fg"}`;
 
-	const docsToolbar = editor && meta?.canWrite ? (
+	const docsToolbar = editor && meta?.canWrite && mode === "editing" ? (
 		<EditorToolbar label={t("workspace.editor.toolbar")}>
 				<button type="button" onClick={() => setOutlineOpen((v) => !v)} title={t("docs.toggleOutline")} className={btnClass(outlineOpen)}>
 					<Menu size={14} />
@@ -781,6 +951,7 @@ export function DocsEditor({ fileId }: { fileId: string }) {
 					saveStatus={status}
 					presencePeers={presence.peers}
 					presenceSelfId={presence.selfId}
+					presenceCursors={presence.cursors}
 					onSaveRetry={() => void session.retryNow()}
 					onConflictReload={() => {
 						void session.resolveConflict("discard");
@@ -796,11 +967,82 @@ export function DocsEditor({ fileId }: { fileId: string }) {
 					}}
 					onRemoteSavedDismiss={() => setRemoteSavedBy(null)}
 					canComment={meta?.role !== "view"}
+					pendingCommentAnchor={pendingAnchor}
+					onPendingAnchorConsumed={() => setPendingAnchor(null)}
+					onAnchorClick={(anchor) => {
+						if (!editor || anchor.kind !== "text") return;
+						const range = locateInEditor(editor, anchor.quote, anchor);
+						if (range) selectEditorRange(editor, range);
+					}}
 					accent="blue"
 					toolbar={docsToolbar}
 					actions={
 						<>
+							{reviewNotice && <span className="hidden text-xs font-medium text-emerald-600 sm:inline" role="status">{reviewNotice}</span>}
 							{templateSaved && <span className="hidden text-xs font-medium text-emerald-600 sm:inline">{t("workspace.templateSaved")}</span>}
+							{meta && meta.role !== "view" && (
+								<span className="inline-flex items-center rounded-full border border-line bg-surface-subtle p-0.5" role="group" aria-label={t("docs.suggestingMode")}>
+									<button
+										type="button"
+										disabled={!meta.canWrite}
+										onClick={() => setMode("editing")}
+										aria-pressed={mode === "editing"}
+										className={`whitespace-nowrap rounded-full px-2.5 py-1 text-xs font-medium transition-colors disabled:opacity-40 ${mode === "editing" ? "bg-surface text-fg shadow-2xs" : "text-fg-muted hover:text-fg"}`}
+									>
+										{t("docs.editingMode")}
+									</button>
+									<button
+										type="button"
+										onClick={() => setMode("suggesting")}
+										aria-pressed={mode === "suggesting"}
+										className={`whitespace-nowrap rounded-full px-2.5 py-1 text-xs font-medium transition-colors ${mode === "suggesting" ? "bg-amber-100 text-amber-900 shadow-2xs dark:bg-amber-900/60 dark:text-amber-100" : "text-fg-muted hover:text-fg"}`}
+									>
+										{t("docs.suggestingMode")}
+									</button>
+								</span>
+							)}
+							<button
+								type="button"
+								onClick={openFind}
+								title={`${t("docs.findReplace")} (Ctrl+H)`}
+								aria-label={t("docs.findReplace")}
+								className="inline-flex whitespace-nowrap rounded-full border border-line p-1.5 text-fg-body transition-colors hover:bg-surface-muted active:scale-[0.97] motion-reduce:transition-none"
+							>
+								<Search size={14} />
+							</button>
+							{meta && meta.role !== "view" && (
+								<button
+									type="button"
+									onClick={commentOnSelection}
+									disabled={!hasSelection}
+									title={`${t("docs.commentOnSelection")} (Ctrl+Alt+M)`}
+									aria-label={t("docs.commentOnSelection")}
+									className="inline-flex whitespace-nowrap rounded-full border border-line p-1.5 text-fg-body transition-colors hover:bg-surface-muted active:scale-[0.97] motion-reduce:transition-none disabled:opacity-40"
+								>
+									<MessageCircle size={14} />
+								</button>
+							)}
+							{mode === "suggesting" && (
+								<button
+									type="button"
+									disabled={!hasSelection}
+									onClick={() => {
+										const captured = captureAnchor();
+										if (captured) setComposer({ original: captured.selectedText, anchor: captured.anchor });
+									}}
+									className="whitespace-nowrap rounded-full bg-amber-400 px-3 py-1.5 text-xs font-semibold text-amber-950 transition-colors hover:bg-amber-300 active:scale-[0.97] motion-reduce:transition-none disabled:opacity-40"
+								>
+									{t("docs.suggestChange")}
+								</button>
+							)}
+							<button
+								type="button"
+								onClick={() => setSuggestionsOpen((v) => !v)}
+								aria-pressed={suggestionsOpen}
+								className={`hidden whitespace-nowrap rounded-full border border-line px-3 py-1.5 text-xs font-medium transition-colors hover:bg-surface-muted active:scale-[0.97] motion-reduce:transition-none lg:inline-flex ${suggestionsOpen ? "bg-surface-muted text-fg" : "text-fg-body"}`}
+							>
+								{t("docs.suggestions")}
+							</button>
 							<Link
 								href={`/craft/wordcraft/${fileId}`}
 								className="hidden whitespace-nowrap rounded-full border border-line px-3 py-1.5 text-xs font-medium text-fg-body transition-colors hover:bg-surface-muted xl:inline-flex"
@@ -829,8 +1071,22 @@ export function DocsEditor({ fileId }: { fileId: string }) {
 
 			</div>
 
+			{mode === "suggesting" && (
+				<p role="status" className="ep-no-print border-b border-amber-200 bg-amber-50 px-4 py-1.5 text-center text-xs font-medium text-amber-900 dark:border-amber-900/60 dark:bg-amber-950/40 dark:text-amber-200">
+					{t("docs.suggestingHint")}
+				</p>
+			)}
+
 			{/* Main workspace: Collapsible Document Outline + Paper + Ruler */}
 			<div className="relative flex min-h-0 flex-1 lg:pr-(--ep-right-rail-width) transition-[padding-right] duration-200 motion-reduce:transition-none">
+				{findOpen && editor && (
+					<FindReplaceBar
+						editor={editor}
+						canWrite={Boolean(meta?.canWrite) && mode === "editing"}
+						initialQuery={findInitial}
+						onClose={() => setFindOpen(false)}
+					/>
+				)}
 				{outlineOpen && (
 					<aside className="ep-no-print hidden w-60 shrink-0 border-r border-line bg-canvas p-4 xl:block">
 						<div className="mb-3 flex items-center justify-between">
@@ -909,7 +1165,25 @@ export function DocsEditor({ fileId }: { fileId: string }) {
 						</div>
 					)}
 				</main>
+				{suggestionsOpen && editor && (
+					<SuggestionsPanel
+						fileId={fileId}
+						editor={editor}
+						canWrite={Boolean(meta?.canWrite)}
+						reloadNonce={suggestionsNonce}
+						onClose={() => setSuggestionsOpen(false)}
+					/>
+				)}
 			</div>
+
+			{composer && (
+				<SuggestionComposer
+					initialOriginal={composer.original}
+					anchor={composer.anchor}
+					onSubmit={submitSuggestion}
+					onClose={() => setComposer(null)}
+				/>
+			)}
 
 			{/* Bottom status bar */}
 			<footer className="ep-no-print flex shrink-0 items-center justify-between border-t border-line bg-surface px-4 py-1.5 text-[11px] text-fg-muted lg:pr-[calc(var(--ep-right-rail-width)+0.5rem)] transition-[padding-right] duration-200 motion-reduce:transition-none">
@@ -919,7 +1193,7 @@ export function DocsEditor({ fileId }: { fileId: string }) {
 					<span>{t("docs.characters", { count: charCount })}</span>
 				</div>
 				<div className="flex items-center gap-3">
-					<span>{!meta ? t("workspace.status.loading") : meta.canWrite ? t("docs.editing") : t("docs.viewOnly")}</span>
+					<span>{!meta ? t("workspace.status.loading") : mode === "suggesting" ? t("docs.suggestingMode") : meta.canWrite ? t("docs.editing") : t("docs.viewOnly")}</span>
 					<span>·</span>
 					<span>{zoom}%</span>
 				</div>

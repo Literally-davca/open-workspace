@@ -4,7 +4,7 @@ Use the built-in AI assistant, or connect your own AI tool through **MCP** (Mode
 
 ## Connect an external AI tool
 
-MCP mail tools need no AI provider in Mailflare.
+MCP mail tools need no AI provider in Mailflare, except the writing tools (`draft_reply_with_tone`, `summarize_thread`, `proofread_text`, `improve_text`, `translate_text`, `summarize_text`), which use the configured provider.
 
 1. Open **Settings → API keys** and create a key with **Allow MCP access**.
 2. Choose the mailboxes and mail permissions.
@@ -46,6 +46,12 @@ While the assistant replies, new messages wait in a queue and run in order. Edit
 
 ## What the assistant can do
 
+### The side panel in every app
+
+The assistant is available in Mail, Drive, Docs, Sheets, Slides, Calendar, Tasks, Keep, Chat, Meet, Forms and Contacts: from the header where the app has one, otherwise from the round button at the right edge. It remembers whether you left it open, per account, across apps and devices.
+
+The panel knows which app you are in and which item is open (an email thread, a document, a form, a calendar event, a Meet room), and offers quick actions for that surface — summarise this thread, check this document's grammar, explain this spreadsheet, brief me on today. Only the app and the item's id and name are sent; the content itself is loaded on the server through the assistant's tools with your permissions, and only when the assistant uses them (for a document, spreadsheet, presentation or Drive file that is the read-only `read_drive_file` tool, also available over MCP with the Drive read permission). Anything that would change or send something stays a proposal you approve in the panel. There is no tool that edits a document, spreadsheet or presentation: the assistant suggests the change and you apply it in the editor.
+
 ### Read the open email
 
 It reads the email you have open, and its conversation when needed, only when it uses the `get_current_email` tool. Nothing about the email reaches the AI provider before that.
@@ -71,6 +77,21 @@ Ask how to do something or where a setting is. It searches these docs with the `
 | `list_folders` | Custom folders of the mailbox |
 | `list_follow_ups` | Reminders on sent emails with no reply |
 
+### Writing help
+
+These tools use the configured AI provider (the mailbox's chosen model when a mailbox is selected). Nothing is sent and no document is rewritten by the call itself.
+
+| Tool | Does |
+| --- | --- |
+| `draft_reply_with_tone` | Writes a reply from the whole thread in a chosen tone (formal, friendly, concise, assertive, apologetic, enthusiastic). In chat it is only a proposal: approving saves a draft for review. It never sends. |
+| `proofread_text` | Grammar, spelling and style corrections for pasted text, an assistant draft or a Keep note, with a list of changes. |
+| `improve_text` | Rewrites text, a draft or a note clearer, shorter, more formal, friendlier or more persuasive, with a list of changes. |
+| `translate_text` | Translates text, a draft or a note into a chosen language. |
+| `summarize_thread` | Summary, key points and action items from an email thread. |
+| `summarize_text` | Summary, key points and action items from text, a draft or a note. |
+
+For a draft or a note, the rewrite is only proposed in chat and replaces the current text after you approve it; if the draft or note changed meanwhile, the approval is refused and you ask again. Over MCP the rewrite is only returned as a proposal — the key applies it with `update_draft` or `update_note` if it may. The text tools also work in a chat without a mailbox (paste the text, or name a Keep note); the two thread tools need the Email app and a selected mailbox. Writing calls count in **Admin → Agent → View Usage** like chat.
+
 ### Changes you approve (chat only)
 
 Nothing happens until you press **Approve**. Permissions are checked again then.
@@ -92,8 +113,8 @@ Nothing happens until you press **Approve**. Permissions are checked again then.
 
 | Permission | Tools |
 | --- | --- |
-| Read | `list_mailboxes`, `list_emails`, `search_emails`, `get_email`, `get_thread`, `list_templates`, `get_template`, `get_scheduled_send`, `list_conversation_notes` |
-| Draft | `draft_email`, `draft_reply`, `update_draft`, `discard_draft`, `cancel_scheduled_send` (also needs a sending right on the mailbox) |
+| Read | `list_mailboxes`, `list_emails`, `search_emails`, `get_email`, `get_thread`, `list_templates`, `get_template`, `get_scheduled_send`, `list_conversation_notes`, `summarize_thread`, `proofread_text`, `improve_text`, `translate_text`, `summarize_text` (writing tools need a configured AI provider; rewrites are only returned as proposals) |
+| Draft | `draft_email`, `draft_reply`, `draft_reply_with_tone`, `update_draft`, `discard_draft`, `cancel_scheduled_send` (also needs a sending right on the mailbox) |
 | Organize | `mark_email_read`, `move_email`, `move_emails`, `add_conversation_note`, `update_conversation_note`, `delete_conversation_note` |
 | Request send | `request_send`, `get_send_request` |
 

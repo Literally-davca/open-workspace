@@ -29,6 +29,7 @@ body{background:var(--background);color:var(--foreground);
   font-family:var(--ow-font-family);font-size:var(--ow-font-size);
   display:flex;flex-direction:column;overflow:hidden;user-select:none}
 button{font:inherit;color:inherit;background:none;border:0;cursor:pointer}
+button{transition:transform var(--ep-duration-fast) var(--ep-ease-out),background var(--ep-duration-fast)}
 button:active{transform:scale(.97)}
 button:disabled{opacity:.45;cursor:default;transform:none}
 input{font:inherit;color:var(--foreground)}
@@ -117,7 +118,7 @@ h1{font-size:22px;margin:4px 0 4px}
 .grid2{display:grid;grid-template-columns:1fr 1fr;gap:14px}
 @media (max-width:900px){.grid2{grid-template-columns:1fr}.search{display:none}}
 .tiles{display:grid;grid-template-columns:1fr 1fr;gap:8px}
-.tile{color:#fff;font-weight:600;font-size:13px;border-radius:7px;min-height:42px;padding:8px}
+.tile{color:#fff;font-weight:600;font-size:13px;border-radius:7px;min-height:42px;padding:8px;display:flex;align-items:center;justify-content:center;gap:8px}
 .tile:hover{filter:brightness(1.12)}
 .list{display:grid;gap:8px}
 .li{display:flex;gap:12px;align-items:center;padding:11px 14px;
@@ -125,7 +126,12 @@ h1{font-size:22px;margin:4px 0 4px}
 .li small{color:var(--color-fg-muted);display:block}
 .li .grow{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis}
 .empty{text-align:center;color:var(--color-fg-muted);padding:18px 8px}
-.empty .ico{font-size:30px;display:block;margin-bottom:8px}
+.empty .ico{display:flex;justify-content:center;margin-bottom:8px;color:var(--ep-ink-muted)}
+.mic{flex:none;display:inline-block;vertical-align:-4px}
+.chipbtn,.openbtn{display:inline-flex;align-items:center;justify-content:center;gap:8px}
+nav .item .mic{color:var(--ep-ink-muted)}
+nav .item.active .mic{color:inherit}
+.btn{display:inline-flex;align-items:center;gap:7px;justify-content:center}
 label.f{display:block;color:var(--color-fg-muted);font-size:12.5px;margin:12px 0 6px}
 input[type=text],input[type=number]{background:var(--card);border:1px solid var(--border);
   border-radius:999px;padding:9px 16px;outline:none;min-width:0}
@@ -172,10 +178,33 @@ function initials(name,email){
   return src.split(/\s+/).slice(0,2).map(w=>w[0]||"").join("").toUpperCase()||"?";
 }
 const CATS={mail:"Pošta",chat:"Chat",calendar:"Kalendář",tasks:"Úkoly",drive:"Disk",forms:"Formuláře",meet:"Meet"};
-const APPS=[["✉ Pošta","/inbox","var(--color-danger)"],["📄 Dokumenty","/docs","var(--color-primary)"],
-["📊 Tabulky","/sheets","var(--color-success-accent)"],["📽 Prezentace","/slides","var(--color-warning)"],
-["🗒 Poznámky","/keep","var(--color-warning)"],["💬 Chat","/chat","var(--color-sky-600)"],
-["🎥 Meet","/meet","var(--color-success-accent)"],["📝 Formuláře","/forms","var(--color-violet-600)"]];
+/* Material Design ikony (Material Symbols/Icons, Apache-2.0) jako inline SVG:
+   viewBox 0 0 24 24, fill currentColor, velikost 20-24 px podle kontextu. */
+const ICONS={
+ mail:"M20 4H4c-1.1 0-1.99.9-1.99 2L2 18c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V6c0-1.1-.9-2-2-2zm0 4l-8 5-8-5V6l8 5 8-5v2z",
+ description:"M14 2H6c-1.1 0-1.99.9-1.99 2L4 20c0 1.1.89 2 1.99 2H18c1.1 0 2-.9 2-2V8l-6-6zm2 16H8v-2h8v2zm0-4H8v-2h8v2zm-3-5V3.5L18.5 9H13z",
+ table:"M19 3H5c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2zM8 11h3v6H8v-6zm0-4h3v2H8V7zm5 4h3v6h-3v-6zm0-4h3v2h-3V7z",
+ slideshow:"M19 3H5c-1.1 0-2 .9-2 2v11c0 1.1.9 2 2 2h6l-2 3h2l2-3h6c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2zm0 13H5V5h14v11zm-8-2.5l5-3-5-3v6z",
+ stickyNote:"M19 3H5c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h9l5-5V5c0-1.1-.9-2-2-2zm-5 16v-3h3l-3 3z",
+ chat:"M20 2H4c-1.1 0-2 .9-2 2v18l4-4h14c1.1 0 2-.9 2-2V4c0-1.1-.9-2-2-2z",
+ videocam:"M17 10.5V7c0-.55-.45-1-1-1H4c-.55 0-1 .45-1 1v10c0 .55.45 1 1 1h12c.55 0 1-.45 1-1v-3.5l4 4v-11l-4 4z",
+ assignment:"M19 3h-4.18C14.4 1.84 13.3 1 12 1c-1.3 0-2.4.84-2.82 2H5c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2zm-7 0c.55 0 1 .45 1 1s-.45 1-1 1-1-.45-1-1 .45-1 1-1zm-2 14l-4-4 1.41-1.41L10 14.17l6.59-6.59L18 9l-8 8z",
+ notifications:"M12 22c1.1 0 2-.9 2-2h-4c0 1.1.9 2 2 2zm6-6v-5c0-3.07-1.63-5.64-4.5-6.32V4c0-.83-.67-1.5-1.5-1.5s-1.5.67-1.5 1.5v.68C7.64 5.36 6 7.92 6 11v5l-2 2v1h16v-1l-2-2z",
+ person:"M12 12c2.21 0 4-1.79 4-4s-1.79-4-4-4-4 1.79-4 4 1.79 4 4 4zm0 2c-2.67 0-8 1.34-8 4v2h16v-2c0-2.66-5.33-4-8-4z",
+ sync:"M12 4V1L8 5l4 4V6c3.31 0 6 2.69 6 6 0 1.01-.25 1.97-.7 2.8l1.46 1.46C19.54 15.03 20 13.57 20 12c0-4.42-3.58-8-8-8zm0 14c-3.31 0-6-2.69-6-6 0-1.01.25-1.97.7-2.8L5.24 7.74C4.46 8.97 4 10.43 4 12c0 4.42 3.58 8 8 8v3l4-4-4-4v3z",
+ folder:"M10 4H4c-1.1 0-1.99.9-1.99 2L2 18c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V8c0-1.1-.9-2-2-2h-8l-2-2z",
+ home:"M10 20v-6h4v6h5v-8h3L12 3 2 12h3v8z",
+ settings:"M19.14 12.94c.04-.3.06-.61.06-.94 0-.32-.02-.64-.07-.94l2.03-1.58c.18-.14.23-.41.12-.61l-1.92-3.32c-.12-.22-.37-.29-.59-.22l-2.39.96c-.5-.38-1.03-.7-1.62-.94L14.4 2.81c-.04-.24-.24-.41-.48-.41h-3.84c-.24 0-.43.17-.47.41l-.36 2.54c-.59.24-1.13.57-1.62.94l-2.39-.96c-.22-.08-.47 0-.59.22L2.74 8.87c-.12.21-.08.47.12.61l2.03 1.58c-.05.3-.09.63-.09.94s.02.64.07.94l-2.03 1.58c-.18.14-.23.41-.12.61l1.92 3.32c.12.22.37.29.59.22l2.39-.96c.5.38 1.04.7 1.62.94l.36 2.54c.05.24.24.41.48.41h3.84c.24 0 .44-.17.47-.41l.36-2.54c.59-.24 1.13-.56 1.62-.94l2.39.96c.22.08.47 0 .59-.22l1.92-3.32c.12-.22.07-.47-.12-.61l-2.01-1.58zM12 15.6c-1.98 0-3.6-1.62-3.6-3.6s1.62-3.6 3.6-3.6 3.6 1.62 3.6 3.6-1.62 3.6-3.6 3.6z",
+ play:"M8 5v14l11-7z",
+ pause:"M6 19h4V5H6v14zm8-14v14h4V5h-4z",
+ arrowForward:"M12 4l-1.41 1.41L16.17 11H4v2h12.17l-5.58 5.59L12 20l8-8z"
+};
+function icon(name,size){const px=size||20;
+  return `<svg class="mic" width="${px}" height="${px}" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true" focusable="false"><path d="${ICONS[name]}"/></svg>`;}
+const APPS=[["mail","Pošta","/inbox","var(--color-danger)"],["description","Dokumenty","/docs","var(--color-primary)"],
+["table","Tabulky","/sheets","var(--color-success-accent)"],["slideshow","Prezentace","/slides","var(--color-warning)"],
+["stickyNote","Poznámky","/keep","var(--color-warning)"],["chat","Chat","/chat","var(--color-sky-600)"],
+["videocam","Meet","/meet","var(--color-success-accent)"],["assignment","Formuláře","/forms","var(--color-violet-600)"]];
 
 function bannerHtml(){
   let h="";
@@ -242,8 +271,8 @@ function homeHtml(){
   <div class="grid2">
     <section class="card"><h2>Aplikace Workspace</h2>
       <p class="sub">Otevřou se v prohlížeči, přihlášené vaším účtem.</p>
-      <div class="tiles">${APPS.map(([label,path,color])=>
-        `<button class="tile" style="background:${color}" data-act="openUrl" data-url="${esc(primary.serverBase)}${path}">${label}</button>`).join("")}
+      <div class="tiles">${APPS.map(([ic,label,path,color])=>
+        `<button class="tile" style="background:${color}" data-act="openUrl" data-url="${esc(primary.serverBase)}${path}">${icon(ic,22)}${label}</button>`).join("")}
       </div></section>
     <section class="card"><h2>Oznámení${S.notifications.length?` (${S.notifications.length})`:""}</h2>
       ${S.notifications.length
@@ -251,7 +280,7 @@ function homeHtml(){
            ${notifs.map(n=>`<div class="li"><span class="pill primary">${esc(CATS[n.category]||"Workspace")}</span>
              <span class="grow">${esc(n.title)}</span></div>`).join("")}</div>
            <div class="row" style="margin-top:12px"><button class="btn ghost" data-go="notifications">Zobrazit všechna oznámení</button></div>`
-        : `<div class="empty"><span class="ico">🔔</span><b>Vše je vyřízené</b>
+        : `<div class="empty"><span class="ico">${icon("notifications",32)}</span><b>Vše je vyřízené</b>
            <p>Nová oznámení z Pošty, Chatu, Kalendáře a Disku se objeví tady.</p></div>`}
     </section>
   </div>`;
@@ -298,7 +327,7 @@ function accountsHtml(){
     <button class="btn" data-act="login" ${S.authBusy?"disabled":""}>${S.authBusy?"Čekám na přihlášení…":"Přihlásit se v prohlížeči"}</button></div></section>`;
   if(!S.accounts.length)
     return `<h1>Účty</h1><p class="lead">Připojené účty, jejich přihlášení a stav Disku.</p>
-      <section class="card"><div class="empty"><span class="ico">👤</span>
+      <section class="card"><div class="empty"><span class="ico">${icon("person",32)}</span>
       <b>Zatím není připojený žádný účet</b><p>První účet připojíte průvodcem na Přehledu.</p>
       <div class="row" style="justify-content:center;margin-top:12px">
       <button class="btn" data-go="home">Spustit průvodce</button></div></div></section>`;
@@ -331,7 +360,7 @@ function accountsHtml(){
 function activityHtml(){
   if(!S.accounts.length)
     return `<h1>Aktivita synchronizace</h1><section class="card"><div class="empty">
-      <span class="ico">🔄</span><b>Zatím žádná aktivita</b>
+      <span class="ico">${icon("sync",32)}</span><b>Zatím žádná aktivita</b>
       <p>Po připojení účtu tady uvidíte průběh synchronizace souborů.</p></div></section>`;
   return `<h1>Aktivita synchronizace</h1><p class="lead">Průběh a nedávné přenosy souborů.</p>
   ${S.accounts.map(a=>{const st=a.status||{};return `<section class="card">
@@ -367,10 +396,10 @@ function notificationsHtml(){
         <div class="grow"><b>${esc(n.title)}</b>
           ${n.body?`<small>${esc(n.body)}</small>`:""}
           <small>${esc(n.time)} · ${esc(n.accountEmail)}</small></div>
-        ${n.url?`<button class="btn text" data-act="openUrl" data-url="${esc(n.url)}">Otevřít v prohlížeči →</button>`:""}
+        ${n.url?`<button class="btn text" data-act="openUrl" data-url="${esc(n.url)}">Otevřít v prohlížeči ${icon("arrowForward",16)}</button>`:""}
       </div>`).join("")}</div>
       ${list.length>50?`<p class="hint">Zobrazeno 50 nejnovějších z ${list.length} oznámení.</p>`:""}`
-    :`<div class="empty"><span class="ico">🔔</span><b>Vše je vyřízené</b>
+    :`<div class="empty"><span class="ico">${icon("notifications",32)}</span><b>Vše je vyřízené</b>
        <p>Až vám přijde e-mail, zpráva nebo připomínka, uvidíte ji tady.</p></div>`}
   </section>`;
 }
@@ -452,11 +481,11 @@ function render(){
   if(!S) return;
   const primary=S.accounts.find(a=>a.id===S.primaryId)||S.accounts[0];
   const unread=S.unread||0;
-  const openLabel=!primary?"📁 Otevřít Disk"
-    :primary.syncMode==="webdav"?`📁 Otevřít disk ${primary.driveLetter}:`:"📁 Otevřít složku Disku";
-  const nav=[["home","🏠","Přehled"],["accounts","👤","Účty"],
-    ["activity","🔄","Aktivita synchronizace"],["notifications","🔔","Oznámení"],
-    ["settings","⚙","Nastavení"]];
+  const openLabel=!primary?`${icon("folder",22)}Otevřít Disk`
+    :primary.syncMode==="webdav"?`${icon("folder",22)}Otevřít disk ${primary.driveLetter}:`:`${icon("folder",22)}Otevřít složku Disku`;
+  const nav=[["home","home","Přehled"],["accounts","person","Účty"],
+    ["activity","sync","Aktivita synchronizace"],["notifications","notifications","Oznámení"],
+    ["settings","settings","Nastavení"]];
   const body={home:homeHtml,accounts:accountsHtml,activity:activityHtml,
     notifications:notificationsHtml,settings:settingsHtml}[tab]();
   // Zachovej rozepsaný vstup a fokus přes překreslení stavu.
@@ -475,8 +504,8 @@ function render(){
     <span class="sp"></span>
     <button class="chipbtn ${S.syncPaused?"warn":""}" data-act="togglePause"
       title="${S.syncPaused?"Obnovit synchronizaci a připojování disků":"Dočasně pozastavit synchronizaci"}">
-      ${S.syncPaused?"▶ Obnovit":"⏸ Pozastavit"}</button>
-    <button class="chipbtn ${tab==="settings"?"active":""}" data-go="settings">⚙ Nastavení</button>
+      ${S.syncPaused?icon("play",18)+"Obnovit":icon("pause",18)+"Pozastavit"}</button>
+    <button class="chipbtn ${tab==="settings"?"active":""}" data-go="settings">${icon("settings",18)}Nastavení</button>
     <button class="avatar" data-go="accounts"
       title="${primary?esc(primary.name)+" ("+esc(primary.email)+")\n":""}Nastavení a účty">
       ${esc(primary?initials(primary.name,primary.email):"?")}</button>
@@ -484,8 +513,8 @@ function render(){
   <div class="layout">
     <nav>
       <button class="openbtn" data-act="openPrimary">${openLabel}</button>
-      ${nav.map(([id,icon,label])=>`<button class="item ${tab===id?"active":""}" data-go="${id}">
-        <span>${icon}</span>${label}
+      ${nav.map(([id,ic,label])=>`<button class="item ${tab===id?"active":""}" data-go="${id}">
+        ${icon(ic,21)}${label}
         ${id==="notifications"&&unread?`<span class="badge">${unread}</span>`:""}</button>`).join("")}
       <div class="navfoot">
         ${primary?`<div class="name"><span class="dot ${esc(S.stateKind)}"></span>${esc(primary.name||primary.email)}</div>

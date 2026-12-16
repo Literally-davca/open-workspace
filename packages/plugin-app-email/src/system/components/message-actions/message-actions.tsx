@@ -422,7 +422,7 @@ export function MessageActions({
 			</ToolbarOverflow>
 
 			<MessageSourceDialog messageId={messageId} open={sourceOpen} onOpenChange={setSourceOpen} />
-			<MessageSnoozeDialog messageId={messageId} open={snoozeOpen} onOpenChange={setSnoozeOpen} />
+			<MessageSnoozeDialog messageId={messageId} open={snoozeOpen} onOpenChange={setSnoozeOpen} subject={subject} bodyText={bodyText} />
 			{mailboxId && <MessageLabelsDialog messageId={messageId} mailboxId={mailboxId} open={labelsOpen} onOpenChange={setLabelsOpen} />}
 		</Toolbar>
 	);

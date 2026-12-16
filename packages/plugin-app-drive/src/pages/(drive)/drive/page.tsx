@@ -202,16 +202,30 @@ export default function DrivePage() {
 	}, [view, folder, query, typesParam, requestKey]);
 	// Reload after a change; other cached listings may be stale now, so they are dropped.
 	const refresh = useCallback(() => { clearDriveListings(); return load(); }, [load]);
+	// Items that just left this listing (trashed, restored, deleted) disappear at
+	// once instead of lingering until the refetch lands — or forever if it fails.
+	const removeFromListing = useCallback((ids: string[]) => {
+		if (!ids.length) return;
+		const gone = new Set(ids);
+		setListing((current) => current && current.data.items.some((item) => gone.has(item.id))
+			? { ...current, data: { ...current.data, items: current.data.items.filter((item) => !gone.has(item.id)) } }
+			: current);
+		setSelectedIds((current) => { const next = new Set([...current].filter((id) => !gone.has(id))); return next.size === current.size ? current : next; });
+	}, []);
 
 	useEffect(() => { void load(); }, [load]);
 	// The search box follows the URL whenever the query in it changes.
 	const [syncedQuery, setSyncedQuery] = useState(query);
 	if (syncedQuery !== query) { setSyncedQuery(query); setSearch(query); }
 	useEffect(() => {
-		const onRefresh = () => void refresh();
+		const onRefresh = (event: Event) => {
+			const removedIds = (event as CustomEvent<{ removedIds?: string[] }>).detail?.removedIds;
+			if (removedIds?.length) removeFromListing(removedIds);
+			void refresh();
+		};
 		window.addEventListener(DRIVE_REFRESH_EVENT, onRefresh);
 		return () => window.removeEventListener(DRIVE_REFRESH_EVENT, onRefresh);
-	}, [refresh]);
+	}, [refresh, removeFromListing]);
 	// A new listing starts with nothing selected; otherwise keep only selected items that are still listed (after a move, trash, upload or reload).
 	const [selectionFor, setSelectionFor] = useState({ requestKey, items });
 	if (selectionFor.requestKey !== requestKey) {
@@ -259,7 +273,7 @@ export default function DrivePage() {
 		return () => { window.removeEventListener(DRIVE_UPLOAD_EVENT, onUpload); window.removeEventListener(DRIVE_NEW_FOLDER_EVENT, onFolder); };
 	}, [t]);
 
-	async function mutate(url: string, init: RequestInit, successMessage?: string) {
+	async function mutate(url: string, init: RequestInit, successMessage?: string, removedIds?: string[]) {
 		try {
 			const response = await authFetch(url, init);
 			if (!response.ok) {
@@ -267,6 +281,7 @@ export default function DrivePage() {
 				throw new Error(data.error);
 			}
 			if (successMessage) toast.success(successMessage);
+			if (removedIds?.length) removeFromListing(removedIds);
 			await refresh();
 			return true;
 		} catch (error) {
@@ -280,8 +295,8 @@ export default function DrivePage() {
 	/** Moves one item to the trash and offers Undo (restore) in the toast. */
 	async function trashItem(item: DriveItemDto) {
 		const ok = item.source
-			? await mutate("/api/drive/attachments", json("POST", { action: "trash", ids: [item.id] }))
-			: await mutate(`/api/drive/items/${item.id}`, json("PATCH", { trashed: true }));
+			? await mutate("/api/drive/attachments", json("POST", { action: "trash", ids: [item.id] }), undefined, [item.id])
+			: await mutate(`/api/drive/items/${item.id}`, json("PATCH", { trashed: true }), undefined, [item.id]);
 		if (!ok) return;
 		showUndoToast(t("drive.trashed"), t("drive.undo"), () => {
 			void (item.source
@@ -309,6 +324,7 @@ export default function DrivePage() {
 			const data = await response.json().catch(() => ({})) as { count?: number; error?: string };
 			if (!response.ok) throw new Error(data.error);
 			toast.success(t("drive.trashEmptied", { count: data.count ?? 0 }));
+			removeFromListing(sorted.map((item) => item.id));
 			await refresh();
 		} catch (error) {
 			toast.error(error instanceof Error && error.message ? error.message : t("drive.actionFailed"));
@@ -460,7 +476,7 @@ export default function DrivePage() {
 									{path.map((crumb, index) => (
 										<span key={crumb.id} className="flex items-center gap-1">
 											<ChevronRight size={18} className="text-neutral-500" />
-											{index === path.length - 1 ? <h1 className="max-w-[40vw] truncate px-2 py-1 font-normal">{crumb.name}</h1> : <button type="button" onClick={() => router.push(`/drive?folder=${encodeURIComponent(crumb.id)}${view === "shared" ? "&view=shared" : ""}`)} {...(role === "owner" ? driveDropHandlers({ kind: "folder", id: crumb.id }, () => canDropDrive({ kind: "folder", id: crumb.id }), t, (over) => setDropCrumb(over ? crumb.id : null)) : {})} className={clsx("rounded-full px-2 py-1 hover:bg-neutral-100", dropCrumb === crumb.id && "bg-blue-100 ring-2 ring-inset ring-blue-500")}>{crumb.name}</button>}
+											{index === path.length - 1 ? <h1 title={crumb.name} className="max-w-[40vw] truncate px-2 py-1 font-normal">{crumb.name}</h1> : <button type="button" onClick={() => router.push(`/drive?folder=${encodeURIComponent(crumb.id)}${view === "shared" ? "&view=shared" : ""}`)} {...(role === "owner" ? driveDropHandlers({ kind: "folder", id: crumb.id }, () => canDropDrive({ kind: "folder", id: crumb.id }), t, (over) => setDropCrumb(over ? crumb.id : null)) : {})} title={crumb.name} className={clsx("max-w-[32vw] truncate rounded-full px-2 py-1 hover:bg-neutral-100", dropCrumb === crumb.id && "bg-blue-100 ring-2 ring-inset ring-blue-500")}>{crumb.name}</button>}
 										</span>
 									))}
 								</>
@@ -475,7 +491,7 @@ export default function DrivePage() {
 					</div>
 					{/* All dropdowns here render in portals, so the sideways scroll on phones cannot clip them. */}
 					<div className="flex flex-wrap items-center gap-2 max-lg:flex-nowrap max-lg:overflow-x-auto max-lg:pb-1 max-lg:[&>*]:shrink-0">
-						{selectedItems.length > 0 && view !== "storage" && <DriveBulkActions selected={selectedItems} trashView={view === "trash"} starredIds={starredIds} onBulkStar={bulkStar} onDone={() => { setSelectedIds(new Set()); void refresh(); }} />}
+						{selectedItems.length > 0 && view !== "storage" && <DriveBulkActions selected={selectedItems} trashView={view === "trash"} starredIds={starredIds} onBulkStar={bulkStar} onDone={(removedIds) => { if (removedIds?.length) removeFromListing(removedIds); setSelectedIds(new Set()); void refresh(); }} />}
 						{view !== "storage" && <DriveTypeFilter value={types} onChange={setTypes} />}
 						{view !== "storage" && !loading && <span className="text-xs text-neutral-500">{t("drive.itemCount", { count: sorted.length })}</span>}
 						{filtersActive && view !== "storage" && (
@@ -691,8 +707,8 @@ export default function DrivePage() {
 														{item.role === "owner" && !item.trashedAt && <DropdownMenu.Item className={menuItemClass} onSelect={() => window.setTimeout(() => setSharing(item), 0)}><Share2 size={16} />{t("drive.share")}</DropdownMenu.Item>}
 														{canEditDrive(item.role) && !item.trashedAt && <DropdownMenu.Item className={menuItemClass} onSelect={() => window.setTimeout(() => setNaming({ mode: "rename", item, value: item.name }), 0)}><Pencil size={16} />{t("drive.rename")}</DropdownMenu.Item>}
 														{((item.source?.canDelete) || (canEditDrive(item.role) && !item.source)) && !item.trashedAt && <DropdownMenu.Item className={menuItemClass} onSelect={() => void trashItem(item)}><Trash2 size={16} />{t("drive.moveToTrash")}</DropdownMenu.Item>}
-														{item.trashedAt && <DropdownMenu.Item className={menuItemClass} onSelect={() => void (item.source ? mutate("/api/drive/attachments", json("POST", { action: "restore", ids: [item.id] }), t("drive.restored")) : mutate(`/api/drive/items/${item.id}`, json("PATCH", { trashed: false }), t("drive.restored")))}><RotateCcw size={16} />{t("drive.restore")}</DropdownMenu.Item>}
-														{item.trashedAt && <DropdownMenu.Item className={clsx(menuItemClass, "text-red-600")} onSelect={async () => { if (await confirmDestructive(t("drive.confirmDelete", { name: item.name }))) void (item.source ? mutate("/api/drive/attachments", json("POST", { action: "delete", ids: [item.id] }), t("drive.deleted")) : mutate(`/api/drive/items/${item.id}`, { method: "DELETE" }, t("drive.deleted"))); }}><X size={16} />{t("drive.deleteForever")}</DropdownMenu.Item>}
+														{item.trashedAt && <DropdownMenu.Item className={menuItemClass} onSelect={() => void (item.source ? mutate("/api/drive/attachments", json("POST", { action: "restore", ids: [item.id] }), t("drive.restored"), [item.id]) : mutate(`/api/drive/items/${item.id}`, json("PATCH", { trashed: false }), t("drive.restored"), [item.id]))}><RotateCcw size={16} />{t("drive.restore")}</DropdownMenu.Item>}
+														{item.trashedAt && <DropdownMenu.Item className={clsx(menuItemClass, "text-red-600")} onSelect={async () => { if (await confirmDestructive(t("drive.confirmDelete", { name: item.name }))) void (item.source ? mutate("/api/drive/attachments", json("POST", { action: "delete", ids: [item.id] }), t("drive.deleted"), [item.id]) : mutate(`/api/drive/items/${item.id}`, { method: "DELETE" }, t("drive.deleted"), [item.id])); }}><X size={16} />{t("drive.deleteForever")}</DropdownMenu.Item>}
 													</DropdownMenu.Content>
 												</DropdownMenu.Portal>
 											</DropdownMenu.Root>
@@ -730,7 +746,7 @@ export default function DrivePage() {
 					{preview && (
 						<div className="flex h-full flex-col">
 							<DialogTitle className="flex h-14 shrink-0 items-center justify-between gap-3 pl-5 pr-14 text-white">
-								<span className="truncate text-base font-medium">{preview.name}</span>
+								<span title={preview.name} className="truncate text-base font-medium">{preview.name}</span>
 								<span className="flex shrink-0 items-center gap-1">
 									{preview.source && <a href={emailUrl(preview.source)} target="_blank" rel="noopener noreferrer" className="flex items-center gap-2 rounded-full px-3 py-2 text-sm hover:bg-[rgb(255_255_255/0.15)]"><Mail size={16} />{t("drive.openEmail")}<ExternalLink size={12} aria-hidden="true" /><span className="sr-only"> ({t("common.opensInNewTab")})</span></a>}
 									<a href={driveFileUrl(preview, true)} onClick={(event) => void downloadAttachment(event, preview)} aria-label={t("drive.download")} className="rounded-full p-2 hover:bg-[rgb(255_255_255/0.15)]"><Download size={18} /></a>

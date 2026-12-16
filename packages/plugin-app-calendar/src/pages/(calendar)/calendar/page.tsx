@@ -30,6 +30,7 @@ import { DayEvents } from "./day-events";
 import { MonthGrid } from "./month-grid";
 import { CalendarSubscribeDialog } from "./subscribe-dialog";
 import { InviteResponseDialog } from "./invite-response-dialog";
+import { ParticipantsField, type CalendarMember } from "./participants-field";
 import { newVideoRequestId, useVideoCallsReady, VideoCallToggle } from "./video-call";
 import type { CalendarEvent, CalendarView, EventDragPreview, EventResizeEdge, EventResizeSession } from "./types";
 import {
@@ -143,7 +144,35 @@ export default function CalendarPage() {
   const { selectedMailbox } = useSelectedMailbox();
   // Invitations go out by mail, so with the Email app off the guest field is not offered (guests already on an event stay).
   const visibleApps = useVisibleApps();
+  // Mail invitations need the Email app; workspace members are invited in-app either way,
+  // so the participants field is always offered and only the external-mail hint depends on this.
   const canInvite = visibleApps === null || visibleApps.some((app) => app.id === "app-email");
+  const [members, setMembers] = useState<CalendarMember[]>([]);
+  useEffect(() => {
+    let active = true;
+    authFetch("/api/workspace/members")
+      .then(async (response) => (response.ok ? ((await response.json()) as { members?: CalendarMember[] }) : null))
+      .then((data) => { if (active && data?.members) setMembers(data.members); })
+      .catch(() => undefined);
+    return () => { active = false; };
+  }, []);
+  const guestResponseMap = (() => {
+    try { return JSON.parse(editing?.attendeeResponses || "{}") as Record<string, string>; } catch { return {}; }
+  })();
+  const editingInternalInvite = editing?.inviteMessageId?.startsWith("internal:") ? editing : null;
+  async function respondToInternalInvite(answer: "accepted" | "tentative" | "declined") {
+    if (!editingInternalInvite) return;
+    const seriesId = editingInternalInvite.id.includes("@") ? editingInternalInvite.id.slice(0, editingInternalInvite.id.lastIndexOf("@")) : editingInternalInvite.id;
+    try {
+      const response = await authFetch(`/api/calendar/events/${seriesId}/rsvp`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ response: answer }) });
+      if (!response.ok) throw new Error("rsvp failed");
+      toast.success(answer === "declined" ? t("invite.declined") : t("invite.added"));
+      setEventsVersion((version) => version + 1);
+      setClosingEventEditor(true);
+    } catch {
+      toast.error(t("invite.failed"));
+    }
+  }
   const { minimal: sidebarMinimal, mobile } = useSidebar();
   const minimal = sidebarMinimal || mobile;
 
@@ -857,12 +886,22 @@ export default function CalendarPage() {
                   <VideoCallToggle checked={videoCall} onChange={setVideoCall} />
                 </div>
               )}
-              {canInvite && <div className="grid grid-cols-[24px_minmax(0,1fr)] items-center gap-3">
-                <UsersRound aria-hidden="true" className="h-5 w-5 text-neutral-600" />
-                <Input value={guests} onChange={(event) => setGuests(event.target.value)} placeholder={t("calendar.addGuests")} aria-label={t("calendar.guestsLabel")} className={eventFieldClass} />
-                {guestReplies && <p className="mt-1 px-2 text-xs text-neutral-600">{t("calendar.guestResponses", { list: guestReplies })}</p>}
-                {occurrenceReplies && <p className="mt-1 px-2 text-xs text-neutral-600">{t("calendar.occurrenceResponses", { list: occurrenceReplies })}</p>}
-              </div>}
+              <div className="grid grid-cols-[24px_minmax(0,1fr)] items-start gap-3">
+                <UsersRound aria-hidden="true" className="mt-2 h-5 w-5 text-neutral-600" />
+                <div className="min-w-0">
+                  <ParticipantsField guests={guests} onChange={setGuests} members={members} mailInvitesOn={canInvite} responses={guestResponseMap} fieldClassName={eventFieldClass} />
+                  {editingInternalInvite && (
+                    <div className="flex flex-wrap items-center gap-2 px-2 pt-2 text-sm text-neutral-700">
+                      <span>{t("calendar.invitedBy", { name: editingInternalInvite.inviteSender ?? "" })}</span>
+                      <Button type="button" size="sm" variant={editingInternalInvite.responseStatus === "accepted" ? "default" : "outline"} onClick={() => void respondToInternalInvite("accepted")}>{t("invite.accept")}</Button>
+                      <Button type="button" size="sm" variant={editingInternalInvite.responseStatus === "tentative" ? "default" : "outline"} onClick={() => void respondToInternalInvite("tentative")}>{t("invite.maybe")}</Button>
+                      <Button type="button" size="sm" variant="outline" onClick={() => void respondToInternalInvite("declined")}>{t("invite.decline")}</Button>
+                    </div>
+                  )}
+                  {guestReplies && <p className="mt-1 px-2 text-xs text-neutral-600">{t("calendar.guestResponses", { list: guestReplies })}</p>}
+                  {occurrenceReplies && <p className="mt-1 px-2 text-xs text-neutral-600">{t("calendar.occurrenceResponses", { list: occurrenceReplies })}</p>}
+                </div>
+              </div>
               <div className="grid grid-cols-[24px_minmax(0,1fr)] items-center gap-3">
                 <MapPin aria-hidden="true" className="h-5 w-5 text-neutral-600" />
                 <Input value={location} onChange={(event) => setLocation(event.target.value)} placeholder={t("calendar.addLocation")} aria-label={t("calendar.location")} className={eventFieldClass} />

@@ -42,9 +42,12 @@ export function promotionsVisibleCondition(onIds: string[], offIds: string[]): S
 /**
  * The category predicate of a received-mail list, shared by the list route and reader navigation so both always agree:
  * `promotions` lists the promotions of mailboxes whose mode is not off, `inbox` hides the promotions of `separate`
- * mailboxes (undefined when none is). `scope` is the mailboxes the request can see.
+ * mailboxes (undefined when none is), and `newsletters` lists the Newsletters folder, which is standalone and not
+ * gated by the promotions mode — classification runs in every mode, so the folder works with Promotions off too.
+ * `scope` is the mailboxes the request can see.
  */
-export async function categoryScopeCondition(db: Db, scope: string[], view: "promotions" | "inbox"): Promise<SQL | undefined> {
+export async function categoryScopeCondition(db: Db, scope: string[], view: "promotions" | "inbox" | "newsletters"): Promise<SQL | undefined> {
+	if (view === "newsletters") return eq(messages.category, "newsletters");
 	const modes = await loadPromotionModes(db, scope);
 	if (view === "promotions") return promotionsVisibleCondition(scope.filter((id) => (modes.get(id) ?? "off") !== "off"), scope.filter((id) => (modes.get(id) ?? "off") === "off"));
 	return inboxVisibleCondition(scope.filter((id) => modes.get(id) === "separate"), scope.filter((id) => modes.get(id) !== "separate"));

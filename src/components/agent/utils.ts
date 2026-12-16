@@ -205,11 +205,19 @@ export function isAgentChangeAction(action: string): action is typeof AGENT_CHAN
 }
 
 /** Registry tools that only propose a destructive/sending action in chat (confirmInChat); the server re-checks the flag. */
-export const AGENT_CONFIRM_TOOL_NAMES = ["trash_drive_item", "delete_note", "delete_task", "delete_form", "send_chat_message", "delete_contact"] as const;
+export const AGENT_CONFIRM_TOOL_NAMES = ["trash_drive_item", "delete_note", "delete_task", "delete_form", "send_chat_message", "delete_contact", "draft_reply_with_tone", "proofread_text", "improve_text", "translate_text", "extract_event_from_email"] as const;
+
+/** Writing proposals get a readable card (proposed text and changes) instead of the raw JSON of other proposals. */
+export const AGENT_WRITING_TOOL_NAMES = ["draft_reply_with_tone", "proofread_text", "improve_text", "translate_text"] as const;
+
+export function isAgentWritingAction(action: string): action is typeof AGENT_WRITING_TOOL_NAMES[number] {
+	return (AGENT_WRITING_TOOL_NAMES as readonly string[]).includes(action);
+}
 
 export const AGENT_TOOL_NAMES = [
 	"list_emails", "get_current_email", "list_templates", "get_template", "read_file", "propose_emails", "read_attachment", "search_contacts", "list_folders", "list_follow_ups", "search_docs", ...AGENT_CHANGE_TOOL_NAMES, "mcp_list_servers", "mcp_list_tools", "mcp_call_tool", "get_email", "get_thread", "search_emails", "draft_email", "draft_reply", "mark_email_read", "move_email", "move_emails",
 	"discard_draft", "get_schedule", "search_events", "get_event", "create_event", "update_events", "delete_events", "find_free_time", "get_calendars",
+	"draft_reply_with_tone", "proofread_text", "improve_text", "translate_text", "summarize_thread", "summarize_text", "read_drive_file",
 ] as const;
 
 type AgentToolName = typeof AGENT_TOOL_NAMES[number];
@@ -248,7 +256,7 @@ export function agentActionProposal(content: string): AgentActionProposal | null
 
 export function agentToolLabel(name: string | null | undefined, state: AgentMessage["toolState"], content: string, t: Translator, detail?: string): { label: string; description: string } {
 	const display = baseToolLabel(name, state, content, t);
-	if ((name === "get_template" || name === "read_file" || name === "propose_emails") && state !== "failed") {
+	if ((name === "get_template" || name === "read_file" || name === "read_drive_file" || name === "propose_emails") && state !== "failed") {
 		const about = detail ?? agentToolDetail(name, parseAgentToolContent(content));
 		return { ...display, label: about ? `${display.label} — ${about}` : display.label };
 	}
@@ -272,7 +280,7 @@ function baseToolLabel(name: string | null | undefined, state: AgentMessage["too
 	if (description === null) return { label: fallback.charAt(0).toUpperCase() + fallback.slice(1), description: t("agent.tool.fallbackDescription") };
 	if (state === "running") return { label: agentToolText(name, "running", t)!, description };
 	const result = parseAgentToolContent(content);
-	if (isAgentChangeAction(name ?? "") && result?.status === "pending_approval") return { label: t("agent.action.waiting"), description };
+	if ((isAgentChangeAction(name ?? "") || isAgentWritingAction(name ?? "")) && result?.status === "pending_approval") return { label: t("agent.action.waiting"), description };
 	const emails = Array.isArray(result?.emails) ? result.emails.length : typeof result?.id === "string" || typeof result?.emailId === "string" ? 1 : null;
 	if ((name === "search_emails" || name === "list_emails") && emails !== null) return { label: t(name === "search_emails" ? "agent.tool.searchedCount" : "agent.tool.listedCount", { count: emails }), description };
 	if (name === "get_thread" && emails !== null) return { label: t("agent.tool.threadCount", { count: emails }), description };

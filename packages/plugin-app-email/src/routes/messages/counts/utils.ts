@@ -17,6 +17,7 @@ export function createEmptyFolderCounts(): MessageCounts["folders"] {
 	return {
 		inbox: { total: 0, unread: 0 },
 		promotions: { total: 0, unread: 0 },
+		newsletters: { total: 0, unread: 0 },
 		starred: { total: 0, unread: 0 },
 		snoozed: { total: 0, unread: 0 },
 		sent: { total: 0, unread: 0 },
@@ -92,6 +93,22 @@ export function applyPromotionCounts(
 		if (!row.read) counts.folders.inbox.unread -= weight;
 		const mailbox = counts.mailboxes.find((entry) => entry.mailboxId === row.mailboxId);
 		if (mailbox) mailbox.inbox -= weight;
+	}
+}
+
+/**
+ * Adds the Newsletters folder from its own grouped rows (received, unfiled, unsnoozed, category
+ * newsletters). Unlike Promotions it is not gated by a mailbox mode and its rows stay in the Inbox
+ * count too, the way `show`-mode promotions do.
+ */
+export function applyNewsletterCounts(
+	counts: MessageCounts,
+	rows: { read: boolean; total: number }[],
+): void {
+	for (const row of rows) {
+		const weight = Number(row.total) || 0;
+		counts.folders.newsletters.total += weight;
+		if (!row.read) counts.folders.newsletters.unread += weight;
 	}
 }
 

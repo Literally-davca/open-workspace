@@ -7,20 +7,30 @@
  *   one and silently roll the document back;
  * - edits made while a save is in flight stay dirty and are saved next,
  *   instead of being marked "saved" (or overwritten by the failed payload);
- * - every save carries the version token the editor loaded, so the server
- *   can answer 409 instead of last-write-wins overwriting a peer's work;
+ * - every save carries the drive_items.revision the editor loaded, so the
+ *   server can answer 409 instead of last-write-wins overwriting a peer;
  * - transient failures retry with backoff and stay visible as `error`
- *   until they succeed or the user retries manually.
+ *   until they succeed or the user retries manually;
+ * - while offline the newest payload is queued (status `offline`) and
+ *   synced on reconnect, and every unsaved payload is backed up to
+ *   localStorage so a closed tab does not lose work (offline-backup.ts).
  */
 
-export type EditorSaveStatus = "loading" | "saved" | "unsaved" | "saving" | "error" | "conflict";
+import { clearOfflineBackup, writeOfflineBackup } from "./offline-backup";
 
-/** Opaque version token: "<updatedAt ISO>|<content hash>" (hash may be empty). */
+export type EditorSaveStatus = "loading" | "saved" | "unsaved" | "saving" | "error" | "conflict" | "offline";
+
+/** Opaque version token wrapping drive_items.revision: "rev:<n>". */
 export type SaveResult = { token: string };
 
-export function makeVersionToken(updatedAt: string | null, version: string | null): string | null {
-	if (!updatedAt && !version) return null;
-	return `${updatedAt ?? ""}|${version ?? ""}`;
+export function makeVersionToken(revision: number | null | undefined): string | null {
+	if (revision === null || revision === undefined || !Number.isInteger(revision) || revision < 0) return null;
+	return `rev:${revision}`;
+}
+
+export function parseRevisionToken(token: string | null | undefined): number | null {
+	const match = /^rev:(\d+)$/.exec(token ?? "");
+	return match ? Number(match[1]) : null;
 }
 
 /** Error shape the editors' PUT wrapper throws; `status` is the HTTP status. */
@@ -46,6 +56,10 @@ export type EditorSaveSessionOptions<Payload> = {
 	onSaved?: (token: string) => void;
 	/** Backoff delays for automatic retries; after these, manual retry only. */
 	retryDelaysMs?: readonly number[];
+	/** When set, unsaved payloads are backed up to localStorage under this file id. */
+	backupFileId?: string;
+	/** Connectivity probe; while it returns false saves queue as `offline`. */
+	isOnline?: () => boolean;
 };
 
 const DEFAULT_RETRY_DELAYS = [2_000, 5_000, 15_000, 30_000] as const;
@@ -103,18 +117,67 @@ export class EditorSaveSession<Payload> {
 		this.setStatus("saved");
 	}
 
+	/**
+	 * Adopt a newer base revision without reloading: a co-editing peer saved
+	 * a document state that already includes everything this editor has
+	 * (their save seq <= our collab seq), so our next PUT may build on that
+	 * revision instead of 409ing against identical content.
+	 */
+	adoptBaseToken(token: string | null): void {
+		if (!token || token === this.baseToken || this.status === "conflict") return;
+		const current = parseRevisionToken(this.baseToken);
+		const next = parseRevisionToken(token);
+		if (current !== null && next !== null && next < current) return;
+		this.baseToken = token;
+		if (this.pending !== null) this.persistBackup(this.pending);
+	}
+
+	/**
+	 * Restore a localStorage backup after load. "sync" when the backup is
+	 * based on the revision just loaded (plain unsynced work); "conflict"
+	 * when the server moved on meanwhile — the user picks overwrite/reload
+	 * through the normal conflict banner.
+	 */
+	restoreBackup(payload: Payload, mode: "sync" | "conflict"): void {
+		this.pending = payload;
+		this.persistBackup(payload);
+		if (mode === "conflict") {
+			this.conflictServerToken = this.baseToken;
+			this.clearTimers();
+			this.setStatus("conflict");
+			return;
+		}
+		this.setStatus(this.isOffline() ? "offline" : "unsaved");
+		this.scheduleDebounce();
+	}
+
+	/** Connectivity changed (window online/offline events). */
+	setOnline(online: boolean): void {
+		if (!online) {
+			if (this.pending !== null && this.status !== "conflict") this.setStatus("offline");
+			return;
+		}
+		this.retryAttempt = 0;
+		this.clearRetry();
+		if (this.pending !== null && this.status !== "conflict") void this.run();
+	}
+
 	/** Record the newest editor state and schedule a debounced save. */
 	markDirty(payload: Payload): void {
 		if (this.disposed) return;
 		this.pending = payload;
+		this.persistBackup(payload);
 		if (this.status === "conflict") return; // wait for the user's choice
-		if (!this.running) this.setStatus("unsaved");
+		if (!this.running) this.setStatus(this.isOffline() ? "offline" : "unsaved");
 		this.scheduleDebounce();
 	}
 
 	/** Save the latest payload (or the given one) immediately. */
 	saveNow(payload?: Payload): Promise<void> {
-		if (payload !== undefined) this.pending = payload;
+		if (payload !== undefined) {
+			this.pending = payload;
+			this.persistBackup(payload);
+		}
 		this.clearDebounce();
 		this.clearRetry();
 		if (this.status === "conflict" && !this.forceNextSave) return Promise.resolve();
@@ -136,18 +199,37 @@ export class EditorSaveSession<Payload> {
 		if (choice === "discard") {
 			this.pending = null;
 			this.conflictServerToken = null;
+			this.clearBackup();
 			this.setStatus("saved");
 			return Promise.resolve();
 		}
 		this.forceNextSave = true;
 		this.conflictServerToken = null;
-		this.setStatus("unsaved");
+		this.setStatus(this.isOffline() ? "offline" : "unsaved");
 		return this.saveNow();
 	}
 
 	dispose(): void {
 		this.disposed = true;
 		this.clearTimers();
+	}
+
+	private isOffline(): boolean {
+		return this.options.isOnline ? !this.options.isOnline() : false;
+	}
+
+	private persistBackup(payload: Payload): void {
+		if (!this.options.backupFileId) return;
+		writeOfflineBackup({
+			fileId: this.options.backupFileId,
+			payload,
+			baseToken: this.baseToken,
+			savedAt: Date.now(),
+		});
+	}
+
+	private clearBackup(): void {
+		if (this.options.backupFileId) clearOfflineBackup(this.options.backupFileId);
 	}
 
 	private setStatus(status: EditorSaveStatus): void {
@@ -190,30 +272,49 @@ export class EditorSaveSession<Payload> {
 
 	private async drain(): Promise<void> {
 		while (this.pending !== null && !this.disposed) {
+			if (this.isOffline()) {
+				// Queued, not failed: setOnline(true) drains the queue.
+				this.setStatus("offline");
+				return;
+			}
 			const payload = this.pending;
+			const tokenAtStart = this.baseToken;
 			this.pending = null;
 			this.setStatus("saving");
 			try {
-				const result = await this.options.save(payload, this.baseToken, this.forceNextSave);
+				const result = await this.options.save(payload, tokenAtStart, this.forceNextSave);
 				this.forceNextSave = false;
-				this.baseToken = result.token;
+				// A peer-save adoption during the flight may already be newer.
+				const adopted = parseRevisionToken(this.baseToken);
+				const saved = parseRevisionToken(result.token);
+				if (adopted === null || saved === null || saved >= adopted) {
+					this.baseToken = result.token;
+				}
 				this.retryAttempt = 0;
 				this.options.onSaved?.(result.token);
-				// Newer edits may have arrived during the await; they are in
-				// `pending` and the loop saves them before reporting "saved".
-				if (this.pending === null) this.setStatus("saved");
+				if (this.pending === null) {
+					this.clearBackup();
+					this.setStatus("saved");
+				} else {
+					this.persistBackup(this.pending);
+				}
 			} catch (error) {
 				// Keep the newest payload: edits during the failed save win
 				// over the payload that just failed.
 				if (this.pending === null) this.pending = payload;
+				this.persistBackup(this.pending);
 				if (error instanceof EditorSaveError && error.status === 409) {
+					// A co-editing peer's save was adopted as the new base while
+					// this PUT was in flight: retry on top of it instead of
+					// surfacing a conflict over content we already include.
+					if (this.baseToken !== tokenAtStart && !this.forceNextSave) continue;
 					this.forceNextSave = false;
 					this.conflictServerToken = error.serverToken;
 					this.clearTimers();
 					this.setStatus("conflict");
 					return;
 				}
-				this.setStatus("error");
+				this.setStatus(this.isOffline() || !(error instanceof EditorSaveError) ? "offline" : "error");
 				this.scheduleRetry();
 				return;
 			}
@@ -233,9 +334,23 @@ export class EditorSaveSession<Payload> {
 	}
 }
 
+/** PUT body for a workspace file save (shared by autosave + pagehide flush). */
+export function workspaceFilePutBody(
+	payload: Record<string, unknown>,
+	baseToken: string | null,
+	force = false,
+): Record<string, unknown> {
+	const baseRevision = parseRevisionToken(baseToken);
+	return {
+		...payload,
+		...(baseRevision !== null ? { baseRevision } : {}),
+		...(force ? { force: true } : {}),
+	};
+}
+
 /**
  * PUT wrapper shared by the three editors: sends the payload plus the
- * optimistic-locking fields and normalizes failures to EditorSaveError.
+ * optimistic-locking revision and normalizes failures to EditorSaveError.
  */
 export async function putWorkspaceFile(
 	fileId: string,
@@ -244,24 +359,14 @@ export async function putWorkspaceFile(
 	force: boolean,
 	fetchImpl: typeof fetch,
 ): Promise<SaveResult> {
-	const [baseUpdatedAt, baseVersion] = (baseToken ?? "").split("|");
 	const res = await fetchImpl(`/api/workspace/files/${encodeURIComponent(fileId)}`, {
 		method: "PUT",
 		headers: { "Content-Type": "application/json" },
-		body: JSON.stringify({
-			...payload,
-			...(baseUpdatedAt ? { baseUpdatedAt } : {}),
-			...(baseVersion ? { baseVersion } : {}),
-			...(force ? { force: true } : {}),
-		}),
+		body: JSON.stringify(workspaceFilePutBody(payload, baseToken, force)),
 	});
-	const data = (await res.json().catch(() => ({}))) as { updatedAt?: string; version?: string | null; error?: string };
+	const data = (await res.json().catch(() => ({}))) as { revision?: number; error?: string };
 	if (!res.ok) {
-		throw new EditorSaveError(
-			res.status,
-			data.error ?? `HTTP ${res.status}`,
-			makeVersionToken(data.updatedAt ?? null, data.version ?? null),
-		);
+		throw new EditorSaveError(res.status, data.error ?? `HTTP ${res.status}`, makeVersionToken(data.revision ?? null));
 	}
-	return { token: makeVersionToken(data.updatedAt ?? new Date().toISOString(), data.version ?? null) ?? "" };
+	return { token: makeVersionToken(data.revision ?? null) ?? "" };
 }

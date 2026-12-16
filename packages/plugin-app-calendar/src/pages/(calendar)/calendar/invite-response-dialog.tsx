@@ -15,11 +15,17 @@ export function InviteResponseDialog({ event, onClose, onAnswered }: { event: Ca
 	const { t } = useLanguage();
 	const [pending, setPending] = useState<Answer | null>(null);
 
+	// A workspace invitation (`internal:<organizerEventId>`) is answered in the
+	// calendar itself; a mailed one through its message.
+	const internal = event?.inviteMessageId?.startsWith("internal:") ?? false;
+
 	async function respond(answer: Answer) {
 		if (!event?.inviteMessageId) return;
 		setPending(answer);
 		try {
-			const response = await authFetch(`/api/messages/${event.inviteMessageId}/invite`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ response: answer }) });
+			const seriesId = event.id.includes("@") ? event.id.slice(0, event.id.lastIndexOf("@")) : event.id;
+			const url = internal ? `/api/calendar/events/${seriesId}/rsvp` : `/api/messages/${event.inviteMessageId}/invite`;
+			const response = await authFetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ response: answer }) });
 			const data = await response.json().catch(() => ({})) as { error?: string };
 			if (!response.ok) throw new Error(data.error ?? t("invite.failed"));
 			toast.success(answer === "declined" ? t("invite.declined") : t("invite.added"));
@@ -43,6 +49,7 @@ export function InviteResponseDialog({ event, onClose, onAnswered }: { event: Ca
 						</DialogHeader>
 						<div className="space-y-1 text-sm text-neutral-700">
 							<p>{formatEventRange(event)}</p>
+						{event.inviteSender && <p className="break-words text-neutral-600">{t("calendar.invitedBy", { name: event.inviteSender })}</p>}
 							{event.location && <p className="break-words text-neutral-600">{event.location}</p>}
 							{event.description && <p className="whitespace-pre-wrap break-words text-neutral-600">{event.description}</p>}
 						</div>
@@ -50,7 +57,7 @@ export function InviteResponseDialog({ event, onClose, onAnswered }: { event: Ca
 							<Button disabled={pending !== null} onClick={() => void respond("accepted")}>{t("invite.accept")}</Button>
 							<Button disabled={pending !== null} onClick={() => void respond("tentative")} variant="outline">{t("invite.maybe")}</Button>
 							<Button disabled={pending !== null} onClick={() => void respond("declined")} variant="outline">{t("invite.decline")}</Button>
-							<a href={`/inbox/${event.inviteMessageId}`} className="text-sm font-medium text-blue-700 hover:underline">{t("invite.openMessage")}</a>
+							{!internal && <a href={`/inbox/${event.inviteMessageId}`} className="text-sm font-medium text-blue-700 hover:underline">{t("invite.openMessage")}</a>}
 						</div>
 					</>
 				)}

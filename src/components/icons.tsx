@@ -24,6 +24,7 @@ import {
 	BellIcon,
 	BellRingingIcon,
 	BellSlashIcon,
+	BriefcaseIcon,
 	BuildingsIcon,
 	CalendarBlankIcon,
 	CalendarDotIcon,
@@ -76,6 +77,8 @@ import {
 	GearIcon,
 	GlobeIcon,
 	HardDriveIcon,
+	HeartIcon,
+	HouseIcon,
 	HardDrivesIcon,
 	ImageIcon,
 	ImagesIcon,
@@ -120,6 +123,7 @@ import {
 	QuotesIcon,
 	RepeatIcon,
 	RobotIcon,
+	RocketIcon,
 	ShareNetworkIcon,
 	ShieldIcon as PhosphorShieldIcon,
 	ShieldCheckIcon,
@@ -133,6 +137,7 @@ import {
 	SquareIcon,
 	StarIcon,
 	TagIcon,
+	TargetIcon,
 	TextAaIcon,
 	TextAlignJustifyIcon,
 	TextAlignLeftIcon,
@@ -355,3 +360,9 @@ export const ShieldIcon = Shield;
 export const ShieldAlertIcon = ShieldAlert;
 export const Trash2Icon = Trash2;
 export const TrashIcon = Trash2;
+
+export const Briefcase = createIcon(BriefcaseIcon, "Briefcase");
+export const Heart = createIcon(HeartIcon, "Heart");
+export const Home = createIcon(HouseIcon, "Home");
+export const Rocket = createIcon(RocketIcon, "Rocket");
+export const Target = createIcon(TargetIcon, "Target");

@@ -48,3 +48,5 @@ CREATE UNIQUE INDEX "drive_shares_item_user_idx" ON "drive_shares" USING btree (
 CREATE INDEX "drive_shares_user_idx" ON "drive_shares" USING btree ("user_id");
 --> statement-breakpoint
 CREATE UNIQUE INDEX "drive_upload_parts_idx" ON "drive_upload_parts" USING btree ("item_id","part_number");
+--> statement-breakpoint
+ALTER TABLE "drive_items" ADD COLUMN "revision" integer NOT NULL DEFAULT 0;

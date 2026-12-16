@@ -8,12 +8,18 @@ import { activePlugins } from "@/lib/apps/registers";
 import { ToolFailure } from "./errors";
 import type { ToolRunContext } from "./types";
 import { workspaceTools } from "./workspace-tools";
+import { driveFileTools } from "./drive-file-tool";
+import { writingTools } from "@/lib/agent/writing-tools";
+import { productivityTools } from "@/lib/agent/productivity-tools";
 
 /*
  * One registry for every tool: plugins offer theirs (`registers.tools`), the core workspace modules (Keep, Tasks,
- * Forms, Chat) offer theirs from `./workspace-tools.ts`. This is the one place that turns them into what the chat
- * Assistant and MCP serve, per request: only modules that are on, only what the account may see. The same
- * definition (name, schema, run) backs both surfaces; `assistant`/`mcp` on an entry only say where it is offered.
+ * Forms, Chat) offer theirs from `./workspace-tools.ts`, the writing help (reply drafts with a tone,
+ * proofreading, improving, translating, summarising) from `@/lib/agent/writing-tools.ts`, and the productivity
+ * tools (event extraction from email, day brief, inbox triage) from `@/lib/agent/productivity-tools.ts`. This is the one place
+ * that turns them into what the chat Assistant and MCP serve, per request: only modules that are on, only what
+ * the account may see. The same definition (name, schema, run) backs both surfaces; `assistant`/`mcp` on an
+ * entry only say where it is offered.
  */
 
 const run = (tool: ToolEntry) => tool.run as (context: unknown, input: unknown) => Promise<unknown>;
@@ -21,8 +27,8 @@ const run = (tool: ToolEntry) => tool.run as (context: unknown, input: unknown) 
 /** The tools of every active plugin and enabled core module that this account may see, in plugin order. */
 export async function activeTools(env: CloudflareEnv, user: SessionUser): Promise<ToolEntry[]> {
 	const plugins = await activePlugins(env, (plugin) => !!plugin.registers?.tools);
-	const lists = await Promise.all([...plugins.map((plugin) => plugin.registers!.tools!()), workspaceTools(env)]);
-	return lists.flat().filter((tool) => !tool.available || tool.available(user));
+	const lists = await Promise.all([...plugins.map((plugin) => plugin.registers!.tools!()), workspaceTools(env), writingTools(env), productivityTools(env)]);
+	return [...lists.flat(), ...driveFileTools].filter((tool) => !tool.available || tool.available(user));
 }
 
 /** One line per tool call, on either surface, so reads and writes done by an agent can be traced afterwards. */

@@ -1,4 +1,4 @@
-import { and, eq, isNull } from "drizzle-orm";
+import { and, eq, isNull, sql } from "drizzle-orm";
 import { getDb } from "@/db";
 import { driveItems, users } from "@/db/schema";
 import { getClientIp } from "@/lib/auth/client-ip";
@@ -444,7 +444,7 @@ export async function handleDriveWebDavRequest(request: Request, env: Cloudflare
 			await env.BUCKET.put(key, bytes, { httpMetadata: { contentType } });
 			await db
 				.update(driveItems)
-				.set({ size: rawBytes.byteLength, contentType, updatedAt: now })
+				.set({ size: rawBytes.byteLength, contentType, updatedAt: now, revision: sql`${driveItems.revision} + 1` })
 				.where(eq(driveItems.id, currentItem.id));
 			await recordDriveVersion(env.DB, env.BUCKET, {
 				itemId: currentItem.id,

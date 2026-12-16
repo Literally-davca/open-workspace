@@ -36,6 +36,9 @@ export type MessageSnoozeDialogProps = {
 	messageId: string;
 	open: boolean;
 	onOpenChange: (open: boolean) => void;
+	/** For a snooze time suggested by a date the message mentions. */
+	subject?: string | null;
+	bodyText?: string | null;
 };
 
 export type ForwardDraftInput = {
@@ -68,6 +71,8 @@ export type ReplyDraftInput = {
 	bodyText?: string | null;
 	bodyHtml?: string | null;
 	sentAt?: string | null;
+	/** Plain text the reply starts with (a picked smart-reply suggestion), above the quote. */
+	initialText?: string | null;
 	recipients: ReplyRecipients;
 	threading?: {
 		inReplyTo: string | null;

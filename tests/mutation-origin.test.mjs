@@ -121,6 +121,7 @@ const EXEMPT = {
 	"email-client/refresh/route.ts": "stub that answers changed:false and does nothing",
 	"setup/mail/verify/route.ts": "first-run setup, proves the setup token",
 	"wopi/files/[id]/contents/route.ts": "Collabora WOPI PutFile, proves the signed WOPI access token; no session cookie",
+	"workspace/automate/webhook/[id]/route.ts": "OpenAutomate webhook, proves the per-flow secret token (hash compared constant-time); no session cookie",
 	"workspace/forms/[id]/submit/route.ts": "public form submission, designed to be posted unauthenticated (rate limited per client)",
 };
 const exemptReason = (relative) => Object.entries(EXEMPT).find(([prefix]) => relative === prefix || (prefix.endsWith("/") && relative.startsWith(prefix)))?.[1];

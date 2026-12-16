@@ -25,6 +25,7 @@ import type { BulkMessageAction } from "@mailflare/plugin-sdk/host/app/api/messa
 import type { Message } from "@mailflare/plugin-sdk/host/hooks/types";
 import { setMessageDragData } from "@mailflare/plugin-sdk/host/lib/messages/drag-utils";
 import { BulkMessageToolbar } from "./bulk-message-toolbar";
+import { BulkUnsubscribeBar } from "./bulk-unsubscribe-bar";
 import { MessageListRefreshButton } from "./message-list-refresh-button";
 import { useMessageListState } from "./message-list-state";
 import { MessageListPages } from "./message-list-pages";
@@ -73,14 +74,14 @@ import { hasActivePromotions, mergeUnreadDeltas, negateUnreadDeltas, unreadDelta
 const pageSize = 25;
 
 function supportsRowActions(folder: MessageFolderConfig["folder"]): boolean {
-	return folder === "inbox" || folder === "promotions" || folder === "snoozed" || folder === "archived" || folder === "spam" || folder === "trash";
+	return folder === "inbox" || folder === "promotions" || folder === "newsletters" || folder === "snoozed" || folder === "archived" || folder === "spam" || folder === "trash";
 }
 
 /** Whether the action takes the row out of the folder that is on screen. */
 function removesMessageFromFolder(config: MessageFolderConfig, action: RowMessageAction): boolean {
 	if (action === "archive" || action === "trash") return true;
 	if (action === "inbox") {
-		return config.folder === "archived" || config.folder === "spam" || config.folder === "trash" || !!config.folderId;
+		return config.folder === "archived" || config.folder === "spam" || config.folder === "trash" || config.folder === "newsletters" || !!config.folderId;
 	}
 	if (action === "delete") return config.folder === "trash" || config.folder === "spam";
 	return false;
@@ -958,6 +959,10 @@ export function MessageFolderPage({
 					</div>
 				)}
 			</div>
+
+			{config.folder === "newsletters" && selectedIds.length > 0 && (
+				<BulkUnsubscribeBar messages={messages.filter((message) => selectedIdSet.has(message.id))} onDone={() => setSelectedMessages([])} />
+			)}
 
 			{categoriesActive && (
 				<div role="tablist" aria-label={t("search.filterCategory")} className="flex shrink-0 items-center gap-1 overflow-x-auto border-b border-neutral-200 px-2 text-xs font-medium md:px-4">

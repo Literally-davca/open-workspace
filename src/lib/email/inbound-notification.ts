@@ -8,7 +8,7 @@ type NewMessageNotificationInput = {
 	fromAddr: string;
 	contact: ContactNameSource | null;
 	subject: string | null;
-	category?: "social" | "promotions" | "updates" | null;
+	category?: "social" | "promotions" | "updates" | "newsletters" | null;
 };
 
 /**
@@ -24,6 +24,7 @@ export function buildNewMessageNotification(input: NewMessageNotificationInput):
 		from: input.fromAddr,
 		fromName: getPartyDisplayName(input.fromAddr, input.contact),
 		subject: input.subject,
-		...(input.category ? { category: input.category } : {}),
+		// Newsletters has no realtime category of its own; only promotions move a count.
+		...(input.category && input.category !== "newsletters" ? { category: input.category } : {}),
 	};
 }

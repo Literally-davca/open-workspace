@@ -5,6 +5,7 @@ import { readJsonBody } from "@/lib/http/request";
 import { newId } from "@/lib/ids";
 import { ensureFormsTables, isValidRespondentEmail, validateFormSubmission, type FormField } from "@/lib/workspace/forms";
 import { isWorkspaceModuleEnabled } from "@/lib/workspace/modules";
+import { dispatchFormTrigger } from "@/lib/automate/service";
 
 type Params = { params: Promise<{ id: string }> };
 
@@ -33,9 +34,9 @@ export async function POST(request: Request, { params }: Params) {
 	await ensureFormsTables(env.DB);
 
 	const form = await env.DB
-		.prepare(`SELECT id, fields_json, accepting_responses FROM ep_forms WHERE id = ?`)
+		.prepare(`SELECT id, owner_id, title, fields_json, accepting_responses FROM ep_forms WHERE id = ?`)
 		.bind(id)
-		.first<{ id: string; fields_json: string; accepting_responses: number }>();
+		.first<{ id: string; owner_id: string; title: string; fields_json: string; accepting_responses: number }>();
 
 	if (!form) {
 		return NextResponse.json({ error: "Form not found" }, { status: 404 });
@@ -77,6 +78,16 @@ export async function POST(request: Request, { params }: Params) {
 		)
 		.bind(responseId, id, respondentEmail, JSON.stringify(validation.cleaned), now)
 		.run();
+
+	// OpenAutomate flows of the form owner (never blocks the submission).
+	await dispatchFormTrigger(env, {
+		formId: id,
+		formTitle: form.title,
+		ownerId: form.owner_id,
+		responseId,
+		respondentEmail,
+		answers: validation.cleaned,
+	});
 
 	return NextResponse.json({ ok: true, id: responseId, submittedAt: now }, { status: 201 });
 }

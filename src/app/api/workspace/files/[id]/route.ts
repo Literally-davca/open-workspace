@@ -1,4 +1,4 @@
-import { and, eq } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { getDb } from "@/db";
@@ -13,7 +13,7 @@ import { decryptDriveBytes, encryptDriveBytes, getDriveEncryptionPolicy, isDrive
 import { hasValidSessionMutationOrigin } from "@/lib/auth/origin";
 import { scanAndRecord } from "@/lib/scanning/service";
 import { isQuarantined } from "@/lib/scanning/store";
-import { computeBlobHash, recordDriveVersion } from "@/lib/drive/versions";
+import { recordDriveVersion } from "@/lib/drive/versions";
 import { readJsonBody } from "@/lib/http/request";
 import { classifyDriveFile, createPptxFromSlides, extractSlidesFromPptx, type SlideItem } from "@/lib/workspace/files";
 
@@ -29,6 +29,22 @@ const slideItemSchema = z.object({
 	align: z.enum(["left", "center"]).optional(),
 	bodySize: z.enum(["s", "m", "l"]).optional(),
 	layout: z.enum(["standard", "centered", "title-only"]).optional(),
+	shapes: z
+		.array(
+			z.object({
+				id: z.string().min(1).max(64),
+				kind: z.enum(["rect", "ellipse", "arrow", "line"]),
+				color: z.string().regex(/^#[0-9a-fA-F]{6}$/),
+				x: z.number().min(0).max(100),
+				y: z.number().min(0).max(100),
+				w: z.number().min(0).max(100),
+				h: z.number().min(0).max(100),
+			}),
+		)
+		.max(100)
+		.optional(),
+	transition: z.enum(["none", "fade", "slide", "zoom"]).optional(),
+	animation: z.enum(["none", "fade", "rise", "zoom"]).optional(),
 });
 
 /** The editor loads the whole file into memory and returns it as JSON text. */
@@ -38,15 +54,13 @@ const updateFileSchema = z.object({
 	name: z.string().trim().min(1).max(200).optional(),
 	content: z.string().max(10 * 1024 * 1024).optional(),
 	slides: z.array(slideItemSchema).min(1).max(200).optional(),
-	// Optimistic locking: the updatedAt the editor loaded / last saved.
-	// When it no longer matches, another writer saved in between and the
-	// PUT is refused with 409 instead of silently overwriting their work.
-	// `force` is the explicit user choice to overwrite after that warning.
+	// Optimistic locking: the drive_items.revision the editor loaded / last
+	// saved. When it no longer matches, another writer saved in between and
+	// the PUT is refused with 409 instead of silently overwriting their
+	// work. `force` is the explicit user choice to overwrite after that
+	// warning. baseUpdatedAt is the legacy token for older clients.
+	baseRevision: z.number().int().min(0).optional(),
 	baseUpdatedAt: z.string().datetime().optional(),
-	// SHA-256 of the stored bytes the editor loaded. updatedAt only has
-	// whole-second precision in SQLite, so the content hash is what catches
-	// a peer save (or Drive/WOPI write) inside the same second.
-	baseVersion: z.string().min(1).max(128).optional(),
 	force: z.boolean().optional(),
 });
 
@@ -76,11 +90,10 @@ export async function GET(request: Request, { params }: Params) {
 		return NextResponse.json({ error: "This file is too large to open in the workspace editor; download it from Drive instead." }, { status: 413 });
 	}
 	// Lightweight version probe for the editors' polling fallback when the
-	// collab WebSocket is unavailable: no content read, just the timestamp
-	// (editor saves bump it strictly, so a peer save is always visible).
+	// collab WebSocket is unavailable: no content read, just the revision.
 	if (new URL(request.url).searchParams.get("meta") === "1") {
 		return NextResponse.json(
-			{ file: { id: item.id, name: item.name, canWrite: canEditDrive(role), role, updatedAt: item.updatedAt.toISOString() } },
+			{ file: { id: item.id, name: item.name, canWrite: canEditDrive(role), role, updatedAt: item.updatedAt.toISOString(), revision: item.revision } },
 			{ headers: { "Cache-Control": "no-store" } },
 		);
 	}
@@ -101,9 +114,6 @@ export async function GET(request: Request, { params }: Params) {
 		throw error;
 	}
 	const content = fileKind === "slide" ? "" : plainBytes ? new TextDecoder().decode(plainBytes) : "";
-	// Optimistic-locking token: hash of the bytes as stored (pre-decryption),
-	// matching what PUT computes before accepting a save.
-	const version = storedBytes ? computeBlobHash(storedBytes) : null;
 	const slides: SlideItem[] | undefined =
 		fileKind === "slide" ? extractSlidesFromPptx(plainBytes ?? new Uint8Array(), item.name) : undefined;
 
@@ -144,7 +154,7 @@ export async function GET(request: Request, { params }: Params) {
 				canWrite,
 				role,
 				updatedAt: item.updatedAt.toISOString(),
-				version,
+				revision: item.revision,
 				collaboraEnabled: Boolean(collaboraBase) && isWopiConfigured(env),
 				collaboraUrl,
 			},
@@ -193,33 +203,19 @@ export async function PUT(request: Request, { params }: Params) {
 	}
 
 	// Optimistic locking, fast path: refuse before scanning/writing when the
-	// editor's base version is already stale. The conditional claim below
+	// editor's base revision is already stale. The conditional claim below
 	// closes the remaining race between this check and the content write.
 	const currentUpdatedAt = item.updatedAt.toISOString();
-	if (parsed.data.baseUpdatedAt && !parsed.data.force && parsed.data.baseUpdatedAt !== currentUpdatedAt) {
-		return NextResponse.json(
-			{ error: "This file was changed by someone else since you opened it.", code: "version_conflict", updatedAt: currentUpdatedAt },
+	const conflict = (revision: number, updatedAt: string) =>
+		NextResponse.json(
+			{ error: "This file was changed by someone else since you opened it.", code: "version_conflict", updatedAt, revision },
 			{ status: 409 },
 		);
+	if (!parsed.data.force && parsed.data.baseRevision !== undefined && parsed.data.baseRevision !== item.revision) {
+		return conflict(item.revision, currentUpdatedAt);
 	}
-	// Content-hash check: catches writes that landed inside the same
-	// whole second as the editor's base (peer autosave, Drive upload, WOPI),
-	// which the updatedAt comparison above cannot see.
-	let currentVersion: string | null = null;
-	if (parsed.data.baseVersion && !parsed.data.force) {
-		const existing = await env.BUCKET.get(item.r2Key ?? driveObjectKey(item.ownerId, item.id));
-		currentVersion = existing ? computeBlobHash(new Uint8Array(await existing.arrayBuffer())) : null;
-		if (currentVersion !== parsed.data.baseVersion) {
-			return NextResponse.json(
-				{
-					error: "This file was changed by someone else since you opened it.",
-					code: "version_conflict",
-					updatedAt: currentUpdatedAt,
-					version: currentVersion,
-				},
-				{ status: 409 },
-			);
-		}
+	if (!parsed.data.force && parsed.data.baseRevision === undefined && parsed.data.baseUpdatedAt && parsed.data.baseUpdatedAt !== currentUpdatedAt) {
+		return conflict(item.revision, currentUpdatedAt);
 	}
 
 	let nextSize = item.size;
@@ -251,33 +247,30 @@ export async function PUT(request: Request, { params }: Params) {
 		nextSize = rawBytes.byteLength;
 	}
 
-	// Claim the new version atomically: bump updatedAt only if it still
-	// equals the version this write is based on (or the row just read, for
-	// legacy callers without baseUpdatedAt). Losing the claim means a peer
+	// Claim the new revision atomically: bump revision only if it still
+	// equals the revision this write is based on (or the row just read, for
+	// legacy callers without baseRevision). Losing the claim means a peer
 	// saved first — answer 409 before touching the stored content, so the
 	// peer's bytes are never overwritten by a stale editor. `force` (the
 	// user's explicit overwrite choice) claims against the current row.
-	// Strictly increasing at whole-second precision, so the conditional
-	// claim below admits exactly one writer even for saves in the same
-	// second; the returned timestamp is floored to match what is stored.
-	const now = new Date(Math.floor(Math.max(Date.now(), item.updatedAt.getTime() + 1000) / 1000) * 1000);
-	const claimBase = parsed.data.force ? item.updatedAt : parsed.data.baseUpdatedAt ? new Date(parsed.data.baseUpdatedAt) : item.updatedAt;
+	const now = new Date();
+	const claimCondition = parsed.data.force
+		? eq(driveItems.revision, item.revision)
+		: parsed.data.baseRevision !== undefined
+			? eq(driveItems.revision, parsed.data.baseRevision)
+			: parsed.data.baseUpdatedAt
+				? eq(driveItems.updatedAt, new Date(parsed.data.baseUpdatedAt))
+				: eq(driveItems.revision, item.revision);
 	const claimed = await db
 		.update(driveItems)
-		.set({ name: nextName, size: nextSize, updatedAt: now })
-		.where(and(eq(driveItems.id, item.id), eq(driveItems.updatedAt, claimBase)))
-		.returning({ id: driveItems.id });
+		.set({ name: nextName, size: nextSize, updatedAt: now, revision: sql`${driveItems.revision} + 1` })
+		.where(and(eq(driveItems.id, item.id), claimCondition))
+		.returning({ id: driveItems.id, revision: driveItems.revision });
 	if (claimed.length === 0) {
 		const fresh = await getDriveItem(db, id);
-		return NextResponse.json(
-			{
-				error: "This file was changed by someone else since you opened it.",
-				code: "version_conflict",
-				updatedAt: fresh?.updatedAt.toISOString() ?? currentUpdatedAt,
-			},
-			{ status: 409 },
-		);
+		return conflict(fresh?.revision ?? item.revision, fresh?.updatedAt.toISOString() ?? currentUpdatedAt);
 	}
+	const nextRevision = claimed[0]!.revision;
 
 	if (rawBytes && storedBytes) {
 		const key = item.r2Key ?? driveObjectKey(item.ownerId, item.id);
@@ -289,8 +282,8 @@ export async function PUT(request: Request, { params }: Params) {
 			// against the original base version.
 			await db
 				.update(driveItems)
-				.set({ name: item.name, size: item.size, updatedAt: item.updatedAt })
-				.where(and(eq(driveItems.id, item.id), eq(driveItems.updatedAt, now)))
+				.set({ name: item.name, size: item.size, updatedAt: item.updatedAt, revision: item.revision })
+				.where(and(eq(driveItems.id, item.id), eq(driveItems.revision, nextRevision)))
 				.catch(() => undefined);
 			throw error;
 		}
@@ -306,7 +299,7 @@ export async function PUT(request: Request, { params }: Params) {
 	return NextResponse.json({
 		ok: true,
 		updatedAt: now.toISOString(),
-		version: storedBytes ? computeBlobHash(storedBytes) : currentVersion,
+		revision: nextRevision,
 		size: nextSize,
 	});
 }

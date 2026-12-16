@@ -6,6 +6,8 @@ import { getEnv } from "@mailflare/plugin-sdk/host/lib/cloudflare";
 import { newId } from "@mailflare/plugin-sdk/host/lib/ids";
 import { sendEmail } from "@mailflare/plugin-sdk/host/lib/email/send";
 import { sendToAttendees } from "../../../system/lib/calendar/invite-delivery";
+import { normalizeAttendeeEmails } from "../../../system/lib/calendar/internal-invite-utils";
+import { syncInternalInvites, type OrganizerEventRow } from "../../../system/lib/calendar/internal-invites";
 import { assertInviteesAllowed } from "@mailflare/plugin-sdk/host/lib/deliverability/suppression";
 import { SuppressedRecipientError, suppressedRecipientBody } from "@mailflare/plugin-sdk/host/lib/deliverability/suppression-utils";
 import { createCalendarInvitation } from "@mailflare/plugin-sdk/host/lib/calendar/utils";
@@ -73,7 +75,7 @@ async function postHandler(request: Request) {
 	if (repeat !== "monthly" && (repeatWeekday != null || repeatWeek != null)) return NextResponse.json({ error: "Weekday repeats are only valid for monthly events" }, { status: 400 });
 	if (repeat === "monthly" && (repeatWeekday == null) !== (repeatWeek == null)) return NextResponse.json({ error: "Set both a weekday and a week for this repeat" }, { status: 400 });
 	// A listed-days repeat steps day by day, so its interval is always 1.
-	const attendees = (input.attendees ?? []).map((email) => email.trim()).filter((email) => /^\S+@\S+\.\S+$/.test(email));
+	const attendees = normalizeAttendeeEmails(input.attendees ?? []);
 	if (attendees.length && input.mailboxId && !calendarKeyCanSendInvitations(key, input.mailboxId)) return NextResponse.json({ error: "Sending invitations requires mail send permission for this mailbox" }, { status: 403 });
 	if (attendees.length && input.mailboxId) {
 		// Before the event is stored: a refused invitation leaves nothing behind, so a retry cannot duplicate it.
@@ -111,6 +113,13 @@ async function postHandler(request: Request) {
 	const event = { id: eventId, userId: user.id, mailboxId: input.mailboxId ?? null, title: input.title.trim(), description, location: input.location?.trim() ?? "", attendees: JSON.stringify(attendees), color: normalizeCalendarColor(input.color), repeat, repeatDays: JSON.stringify(repeatDays), repeatAnchorDay: repeat === "monthly" && Number.isInteger(input.repeatAnchorDay) && input.repeatAnchorDay! >= 1 && input.repeatAnchorDay! <= 31 ? input.repeatAnchorDay : null, repeatInterval, repeatWeekday, repeatWeek, repeatUntil, allDay: input.allDay === true, eventSequence: 0, reminderMinutes: normalizeReminderMinutes(input.reminderMinutes), startsAt, endsAt };
 	const savedEvent = { ...event, timeZone: input.timeZone ? normalizeTimeZone(input.timeZone) : getRequestTimeZone(request, user.timeZone) };
 	await getDb(env).insert(calendarEvents).values(savedEvent);
+	// Workspace members among the attendees get the event in their own calendar
+	// (with RSVP + push) even when no invitation mail can go out.
+	await syncInternalInvites(env, {
+		organizer: { id: user.id, name: user.name, email: user.email },
+		event: { excludedOccurrences: "[]", rrule: null, responseStatus: null, inviteMessageId: null, inviteSender: null, inviteSequence: null, attendeeResponses: null, recurrenceId: null, davObjectId: null, lastRemindedStart: null, createdAt: new Date(), updatedAt: new Date(), ...savedEvent } as OrganizerEventRow,
+		previousAttendees: [],
+	});
 	let inviteErrors: string[] = [];
 	// Invitations go out once the link is saved. After a failed room they wait for a retry, unless the caller said to go without.
 	const holdInvites = meetingFailure !== null && input.sendWithoutVideo !== true;

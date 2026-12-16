@@ -162,6 +162,7 @@ async function postHandler(request: Request, { params }: SaveToDriveRouteParams)
 		uploadPartSize: null,
 		uploadFingerprint: null,
 		linkToken: null,
+		revision: 0,
 		trashedAt: null,
 		createdAt: now,
 		updatedAt: now,

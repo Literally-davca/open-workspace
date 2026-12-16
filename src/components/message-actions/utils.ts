@@ -349,11 +349,14 @@ export function prepareReplyDraft({
   bodyText,
   bodyHtml,
   sentAt,
+  initialText,
   recipients,
   threading,
 }: ReplyDraftInput) {
   if (recipients.to.length === 0) throw new Error("Sender address is required");
-  const html = buildReplyQuoteHtml(senderAddress, sentAt, bodyText, bodyHtml) ?? "";
+  const quote = buildReplyQuoteHtml(senderAddress, sentAt, bodyText, bodyHtml) ?? "";
+  const initial = initialText?.trim() ? textToHtml(initialText.trim()) : "";
+  const html = initial && quote ? `${initial}<div><br></div>${quote}` : initial || quote;
   return prepareDraft({
     mailboxId,
     // The API rejects the draft unless `from` matches the mailbox address.

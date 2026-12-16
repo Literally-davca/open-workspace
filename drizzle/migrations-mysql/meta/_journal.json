@@ -344,6 +344,34 @@
       "when": 1796004403183,
       "tag": "0048_ep_user_theme_preferences",
       "breakpoints": true
+    },
+    {
+      "idx": 49,
+      "version": "5",
+      "when": 1796004404183,
+      "tag": "0049_drive_items_revision",
+      "breakpoints": true
+    },
+    {
+      "idx": 50,
+      "version": "5",
+      "when": 1796004405183,
+      "tag": "0050_ep_drive_suggestions",
+      "breakpoints": true
+    },
+    {
+      "idx": 51,
+      "version": "7",
+      "when": 1796004406183,
+      "tag": "0051_ep_task_planner",
+      "breakpoints": true
+    },
+    {
+      "idx": 52,
+      "version": "7",
+      "when": 1796004407183,
+      "tag": "0052_ep_automate",
+      "breakpoints": true
     }
   ]
 }

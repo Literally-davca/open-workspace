@@ -1,4 +1,4 @@
-import { Archive, Clock, CalendarClock, Send, ShieldAlert, Star, Tag, Trash2 } from "@mailflare/plugin-sdk/host/components/icons";
+import { Archive, Clock, CalendarClock, Mail, Send, ShieldAlert, Star, Tag, Trash2 } from "@mailflare/plugin-sdk/host/components/icons";
 import type { MessageFolderConfig } from "@mailflare/plugin-sdk/host/components/messages/types";
 
 export const inboxFolderConfig: MessageFolderConfig = {
@@ -21,6 +21,17 @@ export const promotionsFolderConfig: MessageFolderConfig = {
 	emptyText: "No promotions",
 	hrefPrefix: "/promotions",
 	icon: Tag,
+	badgeVariant: "outline",
+};
+
+export const newslettersFolderConfig: MessageFolderConfig = {
+	folder: "newsletters",
+	title: "Newsletters",
+	titleKey: "navigation.newsletters",
+	emptyTextKey: "folder.empty.newsletters",
+	emptyText: "No newsletters",
+	hrefPrefix: "/newsletters",
+	icon: Mail,
 	badgeVariant: "outline",
 };
 

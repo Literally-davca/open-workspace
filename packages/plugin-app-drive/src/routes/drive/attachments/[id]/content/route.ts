@@ -23,7 +23,7 @@ async function getHandler(request: Request, { params }: DriveItemParams) {
 	const result = row ? await getAttachmentForUser(env, user, row.messageId, id) : null;
 	if (!result) return new Response("Not found", { status: 404 });
 	const { attachment } = result;
-	const file: DriveRow = { id: attachment.id, ownerId: row.messageId, parentId: null, kind: "file", name: attachment.filename, r2Key: attachment.r2Key, size: attachment.size, contentType: attachment.contentType, uploadId: null, uploadPartSize: null, uploadFingerprint: null, linkToken: null, trashedAt: null, createdAt: attachment.createdAt, updatedAt: attachment.createdAt };
+	const file: DriveRow = { id: attachment.id, ownerId: row.messageId, parentId: null, kind: "file", name: attachment.filename, r2Key: attachment.r2Key, size: attachment.size, contentType: attachment.contentType, uploadId: null, uploadPartSize: null, uploadFingerprint: null, linkToken: null, revision: 0, trashedAt: null, createdAt: attachment.createdAt, updatedAt: attachment.createdAt };
 	const url = new URL(request.url);
 	const download = url.searchParams.get("download") === "1";
 	// The same gate as the reader's download: a flagged file is sent only after the user has seen why.

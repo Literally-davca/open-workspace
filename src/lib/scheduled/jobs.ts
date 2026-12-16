@@ -14,6 +14,7 @@ import { isEmailAppOn } from "@/lib/apps/mail-app";
 import { runMailPolling } from "@/lib/mail-connectors/poll";
 import type { ScheduledJob } from "./jobs-types";
 import { refreshPlannerStatistics } from "./planner-statistics";
+import { runAutomateSweep } from "@/lib/automate/service";
 
 /*
  * The recurring jobs of every runtime: the Worker cron triggers (worker.ts), the self-hosted scheduler
@@ -37,6 +38,8 @@ export function frequentJobs(env: CloudflareEnv, now: Date): ScheduledJob[] {
 		{ name: "App jobs (every five minutes)", run: () => runAppJobs(env, now, "spaced"), everyFiveMinutes: true },
 		{ name: "Plugin jobs", run: () => runPluginCron(env, now, "frequent") },
 		{ name: "Plugin list sync", run: () => syncPluginList(env, now) },
+		// OpenAutomate: due schedule slots, new Drive files, expired approvals (dedupe keys make ticks idempotent).
+		{ name: "OpenAutomate sweep", run: () => runAutomateSweep(env, now) },
 	];
 }
 

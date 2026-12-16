@@ -454,7 +454,7 @@ export const messages = sqliteTable(
 		/** When the message last entered Trash or Spam; maintained by triggers (migration 0053). */
 		trashedAt: timestamp("trashed_at"),
 		/** Inbox category from sender/headers (`social`/`promotions`/`updates`) or a manual move. `primary` is an explicit "not categorized" marker (Move to Inbox) that the backfill must not reclassify. Null is a normal message or one not classified yet; every reader treats `primary` like null. Plain text column, so new values need no migration. */
-		category: text("category", { enum: ["promotions", "primary", "social", "updates"] }),
+		category: text("category", { enum: ["promotions", "primary", "social", "updates", "newsletters"] }),
 		/** Lower-cased bare From address, grouped on by Subscriptions. Null when longer than 191 characters (MySQL index limit), never truncated. */
 		senderAddress: text("sender_address"),
 		createdAt: timestamp("created_at")
@@ -1967,6 +1967,10 @@ export const driveItems = sqliteTable("drive_items", {
 	uploadPartSize: integer("upload_part_size"),
 	uploadFingerprint: text("upload_fingerprint"),
 	linkToken: text("link_token"),
+	// Optimistic-locking counter for editor saves: bumped on every content
+	// write (workspace PUT, WOPI, WebDAV, version restore), claimed
+	// conditionally by the workspace PUT instead of a content-hash token.
+	revision: integer("revision").notNull().default(0),
 	trashedAt: timestamp("trashed_at"),
 	createdAt: timestamp("created_at").notNull().$defaultFn(() => new Date()),
 	updatedAt: timestamp("updated_at").notNull().$defaultFn(() => new Date()),

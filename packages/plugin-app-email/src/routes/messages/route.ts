@@ -54,9 +54,12 @@ async function getHandler(request: Request) {
 	// that matches the filter. Drafts are never grouped.
 	const groupByThread = url.searchParams.get("group") === "thread" && status !== "draft";
 
-	const categoryView = category as InboxCategoryView | null;
-	if (category && (!["primary", "social", "promotions", "updates"].includes(category) || status !== "received" || folderId)) {
-		return NextResponse.json({ error: "category needs primary, social, promotions or updates with status=received and no folderId" }, { status: 400 });
+	// `newsletters` is the standalone Newsletters folder, not an inbox category tab:
+	// it is listed regardless of the mailbox's promotions mode.
+	const newslettersView = category === "newsletters";
+	const categoryView = newslettersView ? null : category as InboxCategoryView | null;
+	if (category && (!["primary", "social", "promotions", "updates", "newsletters"].includes(category) || status !== "received" || folderId)) {
+		return NextResponse.json({ error: "category needs primary, social, promotions, updates or newsletters with status=received and no folderId" }, { status: 400 });
 	}
 
 	const db = getDb(env);
@@ -104,9 +107,11 @@ async function getHandler(request: Request) {
 		// A category tab lists that category of mailboxes that turned categories on; without
 		// one, the Inbox hides what `separate` mailboxes moved to Promotions.
 		const scope = mailboxId ? [mailboxId] : accessibleMailboxIds;
-		const hidden = categoryView
-			? await inboxCategoryCondition(db, scope, categoryView)
-			: await categoryScopeCondition(db, scope, "inbox");
+		const hidden = newslettersView
+			? await categoryScopeCondition(db, scope, "newsletters")
+			: categoryView
+				? await inboxCategoryCondition(db, scope, categoryView)
+				: await categoryScopeCondition(db, scope, "inbox");
 		if (hidden) conditions.push(hidden);
 	}
 	if (starred === "true") {

@@ -1,4 +1,4 @@
-import { eq } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import { NextResponse } from "next/server";
 import { getDb } from "@/db";
 import { driveItems } from "@/db/schema";
@@ -111,7 +111,7 @@ export async function POST(request: Request, { params }: Params) {
 	});
 	await db
 		.update(driveItems)
-		.set({ size: bytes.byteLength, updatedAt: now })
+		.set({ size: bytes.byteLength, updatedAt: now, revision: sql`${driveItems.revision} + 1` })
 		.where(eq(driveItems.id, item.id));
 
 	return NextResponse.json({

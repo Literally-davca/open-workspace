@@ -1,17 +1,50 @@
 "use client";
 
-import { Checkbox } from "@/design-system";
+import { Checkbox, Select } from "@/design-system";
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import "@univerjs/preset-sheets-core/lib/index.css";
 import { useLanguage } from "@/components/language-provider";
+import { useBranding } from "@/components/branding-provider";
 import { WorkspaceEditorHeader, type EditorMenuGroup } from "@/components/workspace/editor-header";
 import { WORKSPACE_APP_ICONS } from "@/lib/apps/workspace-icons";
 import { authFetch } from "@/lib/auth/client";
-import { EditorSaveSession, makeVersionToken, putWorkspaceFile, type EditorSaveStatus } from "@/lib/editor/save-session";
-import { useCollabPresence, useRemoteVersionPoll } from "@/components/workspace/use-collab-presence";
+import { EditorSaveSession, makeVersionToken, parseRevisionToken, putWorkspaceFile, workspaceFilePutBody, type EditorSaveStatus } from "@/lib/editor/save-session";
+import { useRemoteVersionPoll } from "@/components/workspace/use-collab-presence";
+import { useEditorCollab } from "@/components/workspace/use-editor-collab";
+import { clearOfflineBackup, readOfflineBackup } from "@/lib/editor/offline-backup";
+import { diffWorkbook, type CollabOp } from "@/lib/editor/collab-ops";
 import { createUniverWorkbook, createXlsxFromWorkbookJson } from "@/lib/workspace/files";
+import { SheetChartView } from "@/components/workspace/sheet-chart-view";
+import {
+	columnLabel,
+	computePivot,
+	extractGrid,
+	parseA1Range,
+	sanitizeSheetCharts,
+	type PivotAgg,
+	type SheetChart,
+	type SheetChartType,
+} from "@/lib/workspace/sheets-charts";
 import { buildUniverTheme, currentThemeId } from "@/lib/workspace/univer-theme";
+import {
+	aiCacheKey,
+	flattenAiInputs,
+	MAX_AI_CALLS_PER_SESSION,
+	sanitizeAiCache,
+	seedAiCacheFromSnapshot,
+	validateCellAiInput,
+	type AiCache,
+	type ChartProposal,
+	type SheetsAiErrorCode,
+	type TableProposal,
+} from "@/lib/workspace/sheets-ai";
+import {
+	callSheetsAi,
+	sheetsAiErrorKey,
+	SheetsAiDialog,
+	type SheetsAiDialogKind,
+} from "@/components/workspace/sheets-ai-dialogs";
 import type { ThemeId } from "@/components/theme-utils";
 
 type SheetMeta = {
@@ -20,18 +53,47 @@ type SheetMeta = {
 	canWrite: boolean;
 	role?: string;
 	updatedAt: string;
-	version: string | null;
+	revision: number;
 	collaboraEnabled: boolean;
 	collaboraUrl: string | null;
 };
 
+type UniverRangeLike = {
+	getA1Notation: () => string;
+	setValues: (values: (string | number | null)[][]) => unknown;
+	setValue: (value: Record<string, unknown>) => unknown;
+};
+
+type UniverSheetLike = {
+	getSheetId: () => string;
+	getActiveRange: () => UniverRangeLike | null;
+	getRange: ((a1: string) => UniverRangeLike) & ((row: number, col: number) => UniverRangeLike);
+};
+
+type UniverWorkbookLike = {
+	save: () => Record<string, unknown>;
+	getActiveSheet: () => UniverSheetLike;
+	getSheetByName: (name: string) => UniverSheetLike | null;
+	getSheetBySheetId: (sheetId: string) => UniverSheetLike | null;
+	insertSheet: (name?: string) => UniverSheetLike;
+	setActiveSheet: (sheet: UniverSheetLike | string) => unknown;
+};
+
 type UniverApiLike = {
 	createWorkbook: (data: Record<string, unknown>) => unknown;
-	getActiveWorkbook: () => { save: () => Record<string, unknown> } | null;
+	getActiveWorkbook: () => UniverWorkbookLike | null;
 	onCommandExecuted?: (callback: (command: { id?: string; type?: number }) => void) => { dispose: () => void };
 	toggleDarkMode?: (isDarkMode: boolean) => void;
 	setTheme?: (theme: ReturnType<typeof buildUniverTheme>) => void;
 	executeCommand?: (id: string, params?: Record<string, unknown>) => Promise<boolean>;
+	getFormula?: () => {
+		registerAsyncFunction: (
+			name: string,
+			func: (...args: unknown[]) => Promise<string>,
+			description?: string,
+		) => { dispose: () => void };
+		executeCalculation: () => void;
+	};
 	dispose: () => void;
 };
 
@@ -53,6 +115,18 @@ function mergeLocaleCatalog(base: Record<string, unknown>, override: Record<stri
 				: value;
 	}
 	return merged;
+}
+
+/** Workbook JSON without our chart specs / AI cache, for diffing against Univer's own snapshot. */
+function stripEpCharts(json: string): string {
+	try {
+		const parsed = JSON.parse(json) as Record<string, unknown>;
+		delete parsed.epCharts;
+		delete parsed.epAiCache;
+		return JSON.stringify(parsed);
+	} catch {
+		return json;
+	}
 }
 
 function csvEscape(value: string): string {
@@ -97,6 +171,7 @@ function workbookSnapshotToCsv(snapshot: Record<string, unknown>): string {
 
 export function SheetsEditor({ fileId }: { fileId: string }) {
 	const { t, locale } = useLanguage();
+	const { appName } = useBranding();
 	const containerRef = useRef<HTMLDivElement | null>(null);
 	const apiRef = useRef<UniverApiLike | null>(null);
 	const univerDefaultThemeRef = useRef<Parameters<typeof buildUniverTheme>[1] | null>(null);
@@ -113,52 +188,128 @@ export function SheetsEditor({ fileId }: { fileId: string }) {
 	const [templateName, setTemplateName] = useState("");
 	const [templateShared, setTemplateShared] = useState(false);
 	const [reloadNonce, setReloadNonce] = useState(0);
+	const [charts, setCharts] = useState<SheetChart[]>([]);
+	const chartsRef = useRef<SheetChart[]>([]);
+	const [chartsPanelOpen, setChartsPanelOpen] = useState(false);
+	const [snapshot, setSnapshot] = useState<Record<string, unknown> | null>(null);
+	const snapshotJsonRef = useRef("");
+	const [chartDialog, setChartDialog] = useState<{ type: SheetChartType; sheetId: string; rangeText: string; title: string } | null>(null);
+	const [pivotDialog, setPivotDialog] = useState<{ sheetId: string; rangeText: string; groupCol: number; valueCol: number; agg: PivotAgg } | null>(null);
+	const [aiDialog, setAiDialog] = useState<{ kind: SheetsAiDialogKind; sheetId: string; rangeText: string } | null>(null);
+	// =AI() result cache, persisted in the workbook JSON as epAiCache (like
+	// epCharts) so reopening a file does not call the provider again.
+	const aiCacheRef = useRef<AiCache>({});
+	const aiInflightRef = useRef(new Map<string, Promise<string>>());
+	const aiFailedRef = useRef(new Map<string, string>());
+	const aiCallsRef = useRef(0);
+	const aiActiveRef = useRef(0);
+	const aiWaitersRef = useRef<(() => void)[]>([]);
 
 	const titleRef = useRef(title);
 	titleRef.current = title;
 	const canWriteRef = useRef(false);
 	const lastSavedJsonRef = useRef<string>("");
 	const checkTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+	// Co-editing state: serialized workbook (without epCharts), locally
+	// normalized through Univer's own snapshot after every remote apply.
+	const collabStateRef = useRef<string | null>(null);
+	const pendingRemoteStateRef = useRef<string | null>(null);
 
 	const buildPayload = useCallback((nextTitle?: string) => {
 		const wb = apiRef.current?.getActiveWorkbook();
 		if (!wb) return null;
 		const snapshot = wb.save();
-		const content = JSON.stringify(snapshot);
+		// Chart specs and the =AI() cache ride along in the workbook JSON;
+		// Univer never sees them.
+		const content = JSON.stringify({
+			...snapshot,
+			...(chartsRef.current.length ? { epCharts: chartsRef.current } : {}),
+			...(Object.keys(aiCacheRef.current).length ? { epAiCache: aiCacheRef.current } : {}),
+		});
 		const rawName = (nextTitle ?? titleRef.current).trim() || t("sheets.untitled");
 		const finalName = rawName.endsWith(".epsheet") || rawName.includes(".") ? rawName : `${rawName}.epsheet`;
 		return { name: finalName, content };
 	}, [t]);
 
-	const presence = useCollabPresence(fileId, {
-		enabled: Boolean(meta),
-		onRemoteSaved: (peer) => {
-			if (statusRef.current === "saved") setReloadNonce((n) => n + 1);
-			else if (statusRef.current !== "loading") setRemoteSavedBy(peer.name);
-		},
-	});
-	const notifySavedRef = useRef(presence.notifySaved);
-	notifySavedRef.current = presence.notifySaved;
-
+	const notifySavedRef = useRef<(revision: number | null) => void>(() => undefined);
 	const sessionRef = useRef<EditorSaveSession<{ name: string; content: string }> | null>(null);
 	if (!sessionRef.current) {
 		sessionRef.current = new EditorSaveSession({
 			debounceMs: 1500,
+			backupFileId: fileId,
+			isOnline: () => navigator.onLine,
 			save: async (payload, baseToken, force) => {
 				const result = await putWorkspaceFile(fileId, payload, baseToken, force, (input, init) =>
 					authFetch(input as string, init),
 				);
-				lastSavedJsonRef.current = payload.content;
+				lastSavedJsonRef.current = stripEpCharts(payload.content);
 				return result;
 			},
 			onStatus: setStatus,
 			onSaved: (token) => {
 				setRemoteSavedBy(null);
-				notifySavedRef.current(token.split("|")[0] ?? "");
+				notifySavedRef.current(parseRevisionToken(token));
 			},
 		});
 	}
 	const session = sessionRef.current;
+
+	const collab = useEditorCollab(fileId, {
+		enabled: Boolean(meta),
+		canWrite: Boolean(meta?.canWrite),
+		session,
+		getState: () => collabStateRef.current,
+		getBaseRevision: () => parseRevisionToken(session.baseVersion),
+		applyRemoteDoc: (doc, op: CollabOp | null) => {
+			const wb = apiRef.current?.getActiveWorkbook();
+			if (!wb || op?.kind === "snapshot" || op === null) {
+				// Structural change (or Univer not mounted yet): remount with
+				// the room state instead of refetching the last saved file.
+				if (collabStateRef.current === doc) return;
+				pendingRemoteStateRef.current = doc;
+				collabStateRef.current = doc;
+				if (wb) setReloadNonce((n) => n + 1);
+				return;
+			}
+			if (op.kind === "cells") {
+				for (const change of op.cells) {
+					try {
+						wb.getSheetBySheetId(change.sheet)
+							?.getRange(change.row, change.col)
+							.setValue(change.cell ?? { v: null, f: null, p: null });
+					} catch {
+						// sheet vanished locally; snapshot resync will follow
+					}
+				}
+			}
+			// Re-baseline to Univer's local normalization so change detection
+			// does not echo the remote edit back as a local op/autosave.
+			try {
+				const current = wb.save();
+				const currentJson = JSON.stringify(current);
+				collabStateRef.current = currentJson;
+				lastSavedJsonRef.current = currentJson;
+				snapshotJsonRef.current = currentJson;
+				setSnapshot(current);
+			} catch {
+				collabStateRef.current = doc;
+			}
+		},
+		onExternalSave: (peer) => {
+			if (statusRef.current === "saved") setReloadNonce((n) => n + 1);
+			else if (statusRef.current !== "loading") setRemoteSavedBy(peer.name);
+		},
+		onDiverged: () => {
+			const payload = buildPayload();
+			if (payload && statusRef.current !== "conflict") {
+				session.restoreBackup(payload, "conflict");
+			}
+		},
+	});
+	const presence = collab.presence;
+	notifySavedRef.current = collab.notifySaved;
+	const collabRef = useRef(collab);
+	collabRef.current = collab;
 
 	// Without the collab socket, poll for peer saves (clean editor only).
 	useRemoteVersionPoll(fileId, {
@@ -180,15 +331,31 @@ export function SheetsEditor({ fileId }: { fileId: string }) {
 	const scheduleAutosave = useCallback(() => {
 		if (!canWriteRef.current) return;
 		const payload = buildPayload();
-		if (payload) session.markDirty(payload);
+		if (!payload) return;
+		const stripped = stripEpCharts(payload.content);
+		if (collabStateRef.current !== null && stripped !== collabStateRef.current) {
+			collabRef.current.localEdit(stripped, diffWorkbook(collabStateRef.current, stripped));
+			collabStateRef.current = stripped;
+		}
+		session.markDirty(payload);
 	}, [buildPayload, session]);
+
+	const scheduleAutosaveRef = useRef(scheduleAutosave);
+	scheduleAutosaveRef.current = scheduleAutosave;
+	const tRef = useRef(t);
+	tRef.current = t;
 
 	const checkForSnapshotChanges = useCallback(() => {
 		if (!canWriteRef.current || !apiRef.current) return;
 		const wb = apiRef.current.getActiveWorkbook();
 		if (!wb) return;
 		try {
-			const currentJson = JSON.stringify(wb.save());
+			const current = wb.save();
+			const currentJson = JSON.stringify(current);
+			if (currentJson !== snapshotJsonRef.current) {
+				snapshotJsonRef.current = currentJson;
+				setSnapshot(current);
+			}
 			if (lastSavedJsonRef.current && currentJson !== lastSavedJsonRef.current) {
 				scheduleAutosave();
 			}
@@ -208,12 +375,7 @@ export function SheetsEditor({ fileId }: { fileId: string }) {
 		if (!canWriteRef.current) return;
 		const payload = session.pendingPayload ?? (session.isDirty ? buildPayload() : null);
 		if (!payload) return;
-		const [baseUpdatedAt, baseVersion] = (session.baseVersion ?? "").split("|");
-		const body = JSON.stringify({
-			...payload,
-			...(baseUpdatedAt ? { baseUpdatedAt } : {}),
-			...(baseVersion ? { baseVersion } : {}),
-		});
+		const body = JSON.stringify(workspaceFilePutBody(payload, session.baseVersion));
 		try {
 			void fetch(`/api/workspace/files/${encodeURIComponent(fileId)}`, {
 				method: "PUT",
@@ -271,8 +433,8 @@ export function SheetsEditor({ fileId }: { fileId: string }) {
 	}, [fileId, t]);
 
 	useEffect(() => {
-		document.title = title ? `${title} – Sheets` : "Sheets";
-	}, [title]);
+		document.title = title ? `${title} – ${t("module.sheets")} – ${appName}` : `${t("module.sheets")} – ${appName}`;
+	}, [title, t, appName]);
 
 	useEffect(() => {
 		const onBeforeUnload = (e: BeforeUnloadEvent) => {
@@ -302,6 +464,7 @@ export function SheetsEditor({ fileId }: { fileId: string }) {
 		let disposed = false;
 		let univerInstance: { dispose: () => void } | null = null;
 		let commandDisposable: { dispose: () => void } | null = null;
+		let aiFunctionDisposable: { dispose: () => void } | null = null;
 		let themeObserver: MutationObserver | null = null;
 		const containerEl = containerRef.current;
 
@@ -324,6 +487,20 @@ export function SheetsEditor({ fileId }: { fileId: string }) {
 				canWriteRef.current = Boolean(data.file.canWrite);
 				const cleanTitle = data.file.name.replace(/\.epsheet$/i, "");
 				setTitle(cleanTitle);
+				const token = makeVersionToken(data.file.revision);
+				const backup = data.file.canWrite
+					? readOfflineBackup<{ name: string; content: string }>(fileId)
+					: null;
+				const backupIsCurrent =
+					backup !== null && backup.payload.content === data.content && backup.payload.name === data.file.name;
+				if (backupIsCurrent) clearOfflineBackup(fileId);
+				const pendingRemote = pendingRemoteStateRef.current;
+				pendingRemoteStateRef.current = null;
+				const initialContent =
+					pendingRemote ?? (backup && !backupIsCurrent ? backup.payload.content : data.content);
+				if (backup && !backupIsCurrent && !pendingRemote) {
+					setTitle(backup.payload.name.replace(/\.epsheet$/i, ""));
+				}
 
 				const [{ createUniver, LocaleType, mergeLocales, defaultTheme }, { UniverSheetsCorePreset }, enUSModule, csModule] = await Promise.all([
 					import("@univerjs/presets"),
@@ -382,19 +559,127 @@ export function SheetsEditor({ fileId }: { fileId: string }) {
 
 				let workbookData: Record<string, unknown>;
 				try {
-					workbookData = data.content ? (JSON.parse(data.content) as Record<string, unknown>) : createUniverWorkbook(cleanTitle, {});
+					workbookData = initialContent ? (JSON.parse(initialContent) as Record<string, unknown>) : createUniverWorkbook(cleanTitle, {});
 				} catch {
 					workbookData = createUniverWorkbook(cleanTitle, {});
+				}
+				const loadedCharts = sanitizeSheetCharts(workbookData.epCharts);
+				delete workbookData.epCharts;
+				chartsRef.current = loadedCharts;
+				setCharts(loadedCharts);
+				setChartsPanelOpen(loadedCharts.length > 0);
+				// =AI() cache: stored results first, then seed from the last
+				// computed cell values so nothing recomputes on open.
+				aiCacheRef.current = seedAiCacheFromSnapshot(
+					workbookData,
+					sanitizeAiCache(workbookData.epAiCache),
+				);
+				delete workbookData.epAiCache;
+				aiFailedRef.current.clear();
+
+				// Register =AI("prompt", refs...) before the workbook loads so
+				// the initial calculation already resolves through the cache.
+				// Fresh calls are deduped, concurrency-capped and budgeted per
+				// session; failures are remembered per input hash so a broken
+				// provider is not retried on every recalculation (Tools → Retry
+				// AI cells clears that). Only editors may spend provider calls —
+				// viewers see the cached result or an explanatory error text.
+				const canWriteAi = Boolean(data.file.canWrite);
+				try {
+					aiFunctionDisposable = apiRef.current.getFormula?.().registerAsyncFunction(
+						"AI",
+						async (...args: unknown[]) => {
+							const translate = tRef.current;
+							const prompt = typeof args[0] === "string" ? args[0] : "";
+							const inputs = flattenAiInputs(args.slice(1));
+							const invalid = validateCellAiInput(prompt, inputs);
+							if (invalid) return translate(sheetsAiErrorKey(invalid));
+							const key = aiCacheKey(prompt, inputs);
+							const cached = aiCacheRef.current[key];
+							if (cached) return cached.result;
+							const failed = aiFailedRef.current.get(key);
+							if (failed) return failed;
+							if (!canWriteAi) return translate(sheetsAiErrorKey("forbidden"));
+							const inflight = aiInflightRef.current.get(key);
+							if (inflight) return inflight;
+							if (aiCallsRef.current >= MAX_AI_CALLS_PER_SESSION) {
+								const text = translate("sheets.aiErrorSessionLimit");
+								aiFailedRef.current.set(key, text);
+								return text;
+							}
+							aiCallsRef.current += 1;
+							const run = (async () => {
+								// At most 3 provider calls at once, however many
+								// =AI cells the sheet holds.
+								while (aiActiveRef.current >= 3) {
+									await new Promise<void>((resolve) => aiWaitersRef.current.push(resolve));
+								}
+								aiActiveRef.current += 1;
+								try {
+									const data = await callSheetsAi(fileId, locale, { kind: "cell", prompt, inputs });
+									if (data.kind !== "cell") throw new Error("provider_failed");
+									aiCacheRef.current = sanitizeAiCache({
+										...aiCacheRef.current,
+										[key]: { result: data.result, at: Date.now() },
+									});
+									scheduleAutosaveRef.current();
+									return data.result;
+								} catch (err) {
+									const code = (err instanceof Error ? err.message : "provider_failed") as SheetsAiErrorCode;
+									const text = translate(sheetsAiErrorKey(code));
+									aiFailedRef.current.set(key, text);
+									return text;
+								} finally {
+									aiActiveRef.current -= 1;
+									aiInflightRef.current.delete(key);
+									aiWaitersRef.current.shift()?.();
+								}
+							})();
+							aiInflightRef.current.set(key, run);
+							return run;
+						},
+						'AI("prompt", A1:B5) — generate, categorise or summarise text with the configured AI provider',
+					) ?? null;
+				} catch {
+					// Older Univer without async functions: =AI cells show the
+					// engine's own error; the dialogs still work.
+					aiFunctionDisposable = null;
 				}
 				apiRef.current.createWorkbook(workbookData);
 
 				const initialWb = apiRef.current.getActiveWorkbook();
-				lastSavedJsonRef.current = initialWb ? JSON.stringify(initialWb.save()) : "";
-				session.reset(makeVersionToken(data.file.updatedAt, data.file.version));
+				const initialSnapshot = initialWb ? initialWb.save() : null;
+				lastSavedJsonRef.current = initialSnapshot ? JSON.stringify(initialSnapshot) : "";
+				snapshotJsonRef.current = lastSavedJsonRef.current;
+				collabStateRef.current = lastSavedJsonRef.current || null;
+				setSnapshot(initialSnapshot);
+				session.reset(token);
+				if (backup && !backupIsCurrent) {
+					// pendingRemote = structural peer change remounted us while
+					// local work was unsaved: surface it as a conflict.
+					session.restoreBackup(
+						backup.payload,
+						pendingRemote || backup.baseToken !== token ? "conflict" : "sync",
+					);
+				}
+				if (collabStateRef.current) {
+					collabRef.current.seedIfNeeded(collabStateRef.current, data.file.revision);
+					collabRef.current.reseed(collabStateRef.current, data.file.revision);
+				}
 				setRemoteSavedBy(null);
 
 				if (typeof apiRef.current.onCommandExecuted === "function") {
 					commandDisposable = apiRef.current.onCommandExecuted((cmd) => {
+						if (cmd?.id?.includes("selection")) {
+							try {
+								const range = apiRef.current?.getActiveWorkbook()?.getActiveSheet().getActiveRange();
+								if (range) {
+									collabRef.current.sendCursor({ kind: "sheet", label: range.getA1Notation() });
+								}
+							} catch {
+								// ignore transient selection read
+							}
+						}
 						if (cmd?.type === 2 || (cmd?.id && !cmd.id.includes("selection") && !cmd.id.includes("scroll"))) {
 							scheduleCheck();
 						}
@@ -428,6 +713,11 @@ export function SheetsEditor({ fileId }: { fileId: string }) {
 				// ignore
 			}
 			try {
+				aiFunctionDisposable?.dispose();
+			} catch {
+				// ignore
+			}
+			try {
 				univerInstance?.dispose();
 			} catch {
 				// ignore disposal race
@@ -448,7 +738,11 @@ export function SheetsEditor({ fileId }: { fileId: string }) {
 				kind: "sheet",
 				name: finalName,
 				description: t("sheets.templateDescription"),
-				content: JSON.stringify(wb.save()),
+				content: JSON.stringify({
+					...wb.save(),
+					...(chartsRef.current.length ? { epCharts: chartsRef.current } : {}),
+					...(Object.keys(aiCacheRef.current).length ? { epAiCache: aiCacheRef.current } : {}),
+				}),
 				isShared: templateShared,
 			}),
 		});
@@ -458,6 +752,239 @@ export function SheetsEditor({ fileId }: { fileId: string }) {
 			setTimeout(() => setTemplateSaved(false), 2500);
 		}
 	}
+
+	const activeSelection = useCallback((): { sheetId: string; rangeText: string } => {
+		try {
+			const sheet = apiRef.current?.getActiveWorkbook()?.getActiveSheet();
+			if (sheet) {
+				return { sheetId: sheet.getSheetId(), rangeText: sheet.getActiveRange()?.getA1Notation() ?? "A1:B5" };
+			}
+		} catch {
+			// fall through to the snapshot's first sheet
+		}
+		const order = (snapshot?.sheetOrder as string[] | undefined) ?? [];
+		return { sheetId: order[0] ?? "sheet-01", rangeText: "A1:B5" };
+	}, [snapshot]);
+
+	const applyCharts = useCallback(
+		(next: SheetChart[]) => {
+			chartsRef.current = next;
+			setCharts(next);
+			scheduleAutosave();
+		},
+		[scheduleAutosave],
+	);
+
+	const openChartDialog = useCallback(
+		(type: SheetChartType) => {
+			checkForSnapshotChanges();
+			const { sheetId, rangeText } = activeSelection();
+			setChartDialog({ type, sheetId, rangeText, title: "" });
+		},
+		[activeSelection, checkForSnapshotChanges],
+	);
+
+	const insertChart = useCallback(() => {
+		if (!chartDialog) return;
+		const range = parseA1Range(chartDialog.rangeText);
+		if (!range) return;
+		const chart: SheetChart = {
+			id: `chart-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+			type: chartDialog.type,
+			title: chartDialog.title.trim(),
+			sheetId: chartDialog.sheetId,
+			range,
+		};
+		applyCharts([...chartsRef.current, chart]);
+		setChartsPanelOpen(true);
+		setChartDialog(null);
+	}, [applyCharts, chartDialog]);
+
+	const openPivotDialog = useCallback(() => {
+		checkForSnapshotChanges();
+		const { sheetId, rangeText } = activeSelection();
+		setPivotDialog({ sheetId, rangeText, groupCol: 0, valueCol: 1, agg: "sum" });
+	}, [activeSelection, checkForSnapshotChanges]);
+
+	const pivotPreview = useMemo(() => {
+		if (!pivotDialog) return null;
+		const range = parseA1Range(pivotDialog.rangeText);
+		if (!range) return null;
+		const grid = extractGrid(snapshot, pivotDialog.sheetId, range);
+		const width = range.endCol - range.startCol + 1;
+		const headers = Array.from({ length: width }, (_, i) => {
+			const raw = grid[0]?.[i];
+			return raw === null || raw === undefined || String(raw).trim() === ""
+				? columnLabel(range.startCol + i)
+				: String(raw);
+		});
+		const groupCol = Math.min(pivotDialog.groupCol, width - 1);
+		const valueCol = Math.min(pivotDialog.valueCol, width - 1);
+		const result = computePivot(grid, {
+			groupCol,
+			valueCol,
+			agg: pivotDialog.agg,
+			emptyLabel: t("sheets.pivotEmpty"),
+		});
+		return { range, headers, groupCol, valueCol, result };
+	}, [pivotDialog, snapshot, t]);
+
+	const insertPivot = useCallback(() => {
+		if (!pivotDialog || !pivotPreview) return;
+		const wb = apiRef.current?.getActiveWorkbook();
+		if (!wb) return;
+		try {
+			const base = t("sheets.pivotSheetName");
+			let name = base;
+			for (let suffix = 2; wb.getSheetByName(name); suffix += 1) name = `${base} ${suffix}`;
+			const sheet = wb.insertSheet(name);
+			const aggLabel = t(
+				pivotDialog.agg === "sum"
+					? "sheets.pivotAggSum"
+					: pivotDialog.agg === "count"
+						? "sheets.pivotAggCount"
+						: "sheets.pivotAggAvg",
+			);
+			const rows: (string | number | null)[][] = [
+				[
+					pivotPreview.headers[pivotPreview.groupCol] ?? "",
+					`${aggLabel}: ${pivotPreview.headers[pivotPreview.valueCol] ?? ""}`,
+				],
+				...pivotPreview.result.rows.map((row) => [row.key, row.value]),
+				[t("sheets.pivotTotal"), pivotPreview.result.total.value],
+			];
+			sheet.getRange(`A1:B${rows.length}`).setValues(rows);
+			wb.setActiveSheet(sheet);
+			setPivotDialog(null);
+			checkForSnapshotChanges();
+			scheduleAutosave();
+		} catch {
+			setError(t("workspace.editor.exportFailed"));
+		}
+	}, [checkForSnapshotChanges, pivotDialog, pivotPreview, scheduleAutosave, t]);
+
+	const openAiDialog = useCallback(
+		(kind: SheetsAiDialogKind) => {
+			checkForSnapshotChanges();
+			const { sheetId, rangeText } = activeSelection();
+			setAiDialog({ kind, sheetId, rangeText });
+		},
+		[activeSelection, checkForSnapshotChanges],
+	);
+
+	const retryAiCells = useCallback(() => {
+		aiFailedRef.current.clear();
+		try {
+			apiRef.current?.getFormula?.().executeCalculation();
+		} catch {
+			// ignore; editing a cell also retriggers calculation
+		}
+	}, []);
+
+	const insertAiFormula = useCallback(
+		(formula: string) => {
+			if (!aiDialog) return;
+			const wb = apiRef.current?.getActiveWorkbook();
+			const range = parseA1Range(aiDialog.rangeText);
+			if (!wb || !range) return;
+			try {
+				wb.getSheetBySheetId(aiDialog.sheetId)
+					?.getRange(range.startRow, range.startCol)
+					.setValue({ f: formula });
+				setAiDialog(null);
+				checkForSnapshotChanges();
+				scheduleAutosave();
+			} catch {
+				setError(t("workspace.editor.exportFailed"));
+			}
+		},
+		[aiDialog, checkForSnapshotChanges, scheduleAutosave, t],
+	);
+
+	const applySmartFill = useCallback(
+		(targetCol: number, valuesByRow: Map<number, string>) => {
+			if (!aiDialog) return;
+			const wb = apiRef.current?.getActiveWorkbook();
+			const sheet = wb?.getSheetBySheetId(aiDialog.sheetId);
+			if (!sheet) return;
+			try {
+				// Only the proposed empty cells are written; examples and any
+				// other filled cells in the column stay untouched.
+				for (const [row, value] of valuesByRow) {
+					sheet.getRange(row, targetCol).setValue({ v: value });
+				}
+				setAiDialog(null);
+				checkForSnapshotChanges();
+				scheduleAutosave();
+			} catch {
+				setError(t("workspace.editor.exportFailed"));
+			}
+		},
+		[aiDialog, checkForSnapshotChanges, scheduleAutosave, t],
+	);
+
+	const insertAiTable = useCallback(
+		(proposal: TableProposal) => {
+			const wb = apiRef.current?.getActiveWorkbook();
+			if (!wb) return;
+			try {
+				const base =
+					proposal.title.replace(/[[\]:*?/\\]/g, " ").trim().slice(0, 31) || t("sheets.aiTableSheetName");
+				let name = base;
+				for (let suffix = 2; wb.getSheetByName(name); suffix += 1) name = `${base} ${suffix}`;
+				const sheet = wb.insertSheet(name);
+				const rows: (string | number | null)[][] = [
+					proposal.columns,
+					...proposal.rows.map((row) =>
+						row.map((cell) => (typeof cell === "string" && cell.startsWith("=") ? null : cell)),
+					),
+				];
+				sheet
+					.getRange(`A1:${columnLabel(proposal.columns.length - 1)}${rows.length}`)
+					.setValues(rows);
+				proposal.rows.forEach((row, r) => {
+					row.forEach((cell, c) => {
+						if (typeof cell === "string" && cell.startsWith("=")) {
+							sheet.getRange(r + 1, c).setValue({ f: cell });
+						}
+					});
+				});
+				wb.setActiveSheet(sheet);
+				setAiDialog(null);
+				checkForSnapshotChanges();
+				scheduleAutosave();
+			} catch {
+				setError(t("workspace.editor.exportFailed"));
+			}
+		},
+		[checkForSnapshotChanges, scheduleAutosave, t],
+	);
+
+	const insertAiChart = useCallback(
+		(proposal: ChartProposal) => {
+			if (!aiDialog) return;
+			applyCharts([
+				...chartsRef.current,
+				{
+					id: `chart-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+					type: proposal.type,
+					title: proposal.title,
+					sheetId: aiDialog.sheetId,
+					range: proposal.range,
+				},
+			]);
+			setChartsPanelOpen(true);
+			setAiDialog(null);
+		},
+		[aiDialog, applyCharts],
+	);
+
+	const chartDraft = useMemo<SheetChart | null>(() => {
+		if (!chartDialog) return null;
+		const range = parseA1Range(chartDialog.rangeText);
+		if (!range) return null;
+		return { id: "draft", type: chartDialog.type, title: chartDialog.title.trim(), sheetId: chartDialog.sheetId, range };
+	}, [chartDialog]);
 
 	const runCommand = useCallback((id: string) => {
 		// Univer facade command ids (verified against the installed
@@ -514,6 +1041,12 @@ export function SheetsEditor({ fileId }: { fileId: string }) {
 					{ label: t("workspace.editor.newSheet"), onClick: () => runCommand("sheet.command.insert-sheet"), disabled: !meta?.canWrite },
 					{ label: t("workspace.editor.insertRowAbove"), dividerBefore: true, onClick: () => runCommand("sheet.command.insert-row-before"), disabled: !meta?.canWrite },
 					{ label: t("workspace.editor.insertColumnLeft"), onClick: () => runCommand("sheet.command.insert-col-before"), disabled: !meta?.canWrite },
+					{ label: t("sheets.chartBar"), dividerBefore: true, onClick: () => openChartDialog("bar"), disabled: !meta?.canWrite },
+					{ label: t("sheets.chartLine"), onClick: () => openChartDialog("line"), disabled: !meta?.canWrite },
+					{ label: t("sheets.chartPie"), onClick: () => openChartDialog("pie"), disabled: !meta?.canWrite },
+					{ label: t("sheets.aiGenerateTable"), dividerBefore: true, onClick: () => openAiDialog("table"), disabled: !meta?.canWrite },
+					{ label: t("sheets.aiGenerateChart"), onClick: () => openAiDialog("chart"), disabled: !meta?.canWrite },
+					{ label: t("sheets.aiFunction"), onClick: () => openAiDialog("function"), disabled: !meta?.canWrite },
 				],
 			},
 			{
@@ -529,14 +1062,19 @@ export function SheetsEditor({ fileId }: { fileId: string }) {
 			{
 				label: t("workspace.menu.data"),
 				items: [
-					{ label: t("workspace.editor.clearContent"), onClick: () => runCommand("sheet.command.clear-selection-content"), disabled: !meta?.canWrite },
+					{ label: t("sheets.pivot"), onClick: openPivotDialog, disabled: !meta?.canWrite },
+					{ label: t("sheets.smartFill"), onClick: () => openAiDialog("smart-fill"), disabled: !meta?.canWrite },
+					{ label: t("workspace.editor.clearContent"), dividerBefore: true, onClick: () => runCommand("sheet.command.clear-selection-content"), disabled: !meta?.canWrite },
 					{ label: t("workspace.editor.clearFormat"), onClick: () => runCommand("sheet.command.clear-selection-format"), disabled: !meta?.canWrite },
 				],
 			},
 			{
 				label: t("workspace.menu.tools"),
 				items: [
-					{ label: t("workspace.saveAsTemplate"), onClick: openTemplateModal },
+					{ label: t("sheets.aiFunction"), onClick: () => openAiDialog("function"), disabled: !meta?.canWrite },
+					{ label: t("sheets.smartFill"), onClick: () => openAiDialog("smart-fill"), disabled: !meta?.canWrite },
+					{ label: t("sheets.aiRetry"), onClick: retryAiCells, disabled: !meta?.canWrite },
+					{ label: t("workspace.saveAsTemplate"), dividerBefore: true, onClick: openTemplateModal },
 					{ label: t("sheets.syncTheme"), onClick: syncTheme },
 				],
 			},
@@ -545,7 +1083,7 @@ export function SheetsEditor({ fileId }: { fileId: string }) {
 				items: [{ label: t("workspace.editor.helpCenter"), onClick: () => window.open("/help", "_blank", "noopener") }],
 			},
 		],
-		[exportCsv, exportXlsx, meta?.canWrite, moveToTrash, openTemplateModal, runCommand, saveWorkbook, syncTheme, t],
+		[exportCsv, exportXlsx, meta?.canWrite, moveToTrash, openAiDialog, openChartDialog, openPivotDialog, openTemplateModal, retryAiCells, runCommand, saveWorkbook, syncTheme, t],
 	);
 
 	return (
@@ -568,6 +1106,7 @@ export function SheetsEditor({ fileId }: { fileId: string }) {
 				saveStatus={status}
 				presencePeers={presence.peers}
 				presenceSelfId={presence.selfId}
+				presenceCursors={presence.cursors}
 				onSaveRetry={() => void session.retryNow()}
 				onConflictReload={() => {
 					void session.resolveConflict("discard");
@@ -587,6 +1126,16 @@ export function SheetsEditor({ fileId }: { fileId: string }) {
 				actions={
 					<>
 						{templateSaved && <span className="hidden text-xs font-medium text-emerald-600 sm:inline">{t("workspace.templateSaved")}</span>}
+						{charts.length > 0 && (
+							<button
+								type="button"
+								onClick={() => setChartsPanelOpen((open) => !open)}
+								aria-pressed={chartsPanelOpen}
+								className={`inline-flex whitespace-nowrap rounded-full border px-3 py-1.5 text-xs font-medium transition-colors ${chartsPanelOpen ? "border-emerald-600/50 bg-emerald-600/10 text-fg" : "border-line text-fg-body hover:bg-surface-muted"}`}
+							>
+								{t("sheets.chartsPanel")} ({charts.length})
+							</button>
+						)}
 						<Link
 							href={`/craft/gridcraft/${fileId}`}
 							className="hidden whitespace-nowrap rounded-full border border-line px-3 py-1.5 text-xs font-medium text-fg-body transition-colors hover:bg-surface-muted xl:inline-flex"
@@ -618,8 +1167,48 @@ export function SheetsEditor({ fileId }: { fileId: string }) {
 					{error}
 				</div>
 			) : (
-				<div className="min-h-0 flex-1 w-full lg:pr-(--ep-right-rail-width) transition-[padding-right] duration-200 motion-reduce:transition-none">
-					<div ref={containerRef} className="ep-sheets-univer h-full w-full" />
+				<div className="relative flex min-h-0 flex-1 w-full lg:pr-(--ep-right-rail-width) transition-[padding-right] duration-200 motion-reduce:transition-none">
+					<div ref={containerRef} className="ep-sheets-univer h-full min-w-0 flex-1" />
+					{chartsPanelOpen && charts.length > 0 && (
+						<aside className="ep-drawer-in absolute inset-y-0 right-0 z-20 flex w-72 shrink-0 flex-col gap-4 overflow-y-auto border-l border-line bg-surface p-3 shadow-xl sm:static sm:w-80 sm:shadow-none">
+							<h2 className="text-xs font-semibold uppercase tracking-wide text-fg-muted">
+								{t("sheets.chartsPanel")}
+							</h2>
+							{charts.map((chart) => (
+								<div key={chart.id} className="rounded-xl border border-line bg-surface-subtle p-2">
+									<SheetChartView chart={chart} snapshot={snapshot} compact />
+									{meta?.canWrite && (
+										<div className="mt-1 flex items-center justify-between gap-2 px-1">
+											<Select
+												aria-label={t("sheets.insertChart")}
+												value={chart.type}
+												onChange={(e) =>
+													applyCharts(
+														chartsRef.current.map((c) =>
+															c.id === chart.id ? { ...c, type: e.target.value as SheetChartType } : c,
+														),
+													)
+												}
+												containerClassName="border-0 px-0"
+												className="rounded-md px-1.5 py-1 text-xs font-medium text-fg-body hover:bg-surface-muted"
+											>
+												<option value="bar">{t("sheets.chartBar")}</option>
+												<option value="line">{t("sheets.chartLine")}</option>
+												<option value="pie">{t("sheets.chartPie")}</option>
+											</Select>
+											<button
+												type="button"
+												onClick={() => applyCharts(chartsRef.current.filter((c) => c.id !== chart.id))}
+												className="whitespace-nowrap rounded-full px-2 py-1 text-xs font-medium text-red-600 hover:bg-red-500/10"
+											>
+												{t("sheets.chartDelete")}
+											</button>
+										</div>
+									)}
+								</div>
+							))}
+						</aside>
+					)}
 				</div>
 			)}
 
@@ -651,6 +1240,192 @@ export function SheetsEditor({ fileId }: { fileId: string }) {
 						</div>
 					</form>
 				</div>
+			)}
+
+			{chartDialog && (
+				<div
+					className="fixed inset-0 z-[300] flex items-center justify-center bg-black/45 p-4 backdrop-blur-[1px]"
+					onMouseDown={(e) => { if (e.target === e.currentTarget) setChartDialog(null); }}
+				>
+					<div className="ep-palette-in max-h-full w-full max-w-lg space-y-4 overflow-y-auto rounded-2xl border border-line bg-surface p-5 shadow-2xl">
+						<h3 className="text-base font-semibold text-fg">{t("sheets.insertChart")}</h3>
+						<div className="flex flex-wrap gap-1.5" role="group" aria-label={t("sheets.insertChart")}>
+							{(["bar", "line", "pie"] as SheetChartType[]).map((type) => (
+								<button
+									key={type}
+									type="button"
+									aria-pressed={chartDialog.type === type}
+									onClick={() => setChartDialog({ ...chartDialog, type })}
+									className={`whitespace-nowrap rounded-full px-3 py-1.5 text-xs font-medium transition-colors ${chartDialog.type === type ? "bg-emerald-600 text-white" : "bg-surface-muted text-fg-body hover:text-fg"}`}
+								>
+									{t(type === "bar" ? "sheets.chartBar" : type === "line" ? "sheets.chartLine" : "sheets.chartPie")}
+								</button>
+							))}
+						</div>
+						<label className="block space-y-1 text-xs font-medium text-fg-muted">
+							{t("sheets.chartTitle")}
+							<input
+								value={chartDialog.title}
+								onChange={(e) => setChartDialog({ ...chartDialog, title: e.target.value })}
+								placeholder={t("sheets.chartUntitled")}
+								className="w-full rounded-lg border border-line bg-surface-subtle px-3 py-2 text-sm text-fg outline-none focus:border-emerald-500"
+							/>
+						</label>
+						<label className="block space-y-1 text-xs font-medium text-fg-muted">
+							{t("sheets.chartRange")}
+							<input
+								value={chartDialog.rangeText}
+								onChange={(e) => setChartDialog({ ...chartDialog, rangeText: e.target.value })}
+								placeholder="A1:B5"
+								className="w-full rounded-lg border border-line bg-surface-subtle px-3 py-2 font-mono text-sm text-fg outline-none focus:border-emerald-500"
+							/>
+						</label>
+						<p className="text-xs text-fg-muted">{t("sheets.chartRangeHint")}</p>
+						{chartDraft ? (
+							<div className="rounded-xl border border-line bg-surface-subtle p-2">
+								<SheetChartView chart={chartDraft} snapshot={snapshot} compact />
+							</div>
+						) : (
+							<p className="text-xs font-medium text-red-600">{t("sheets.chartInvalidRange")}</p>
+						)}
+						<div className="flex justify-end gap-2">
+							<button type="button" onClick={() => setChartDialog(null)} className="whitespace-nowrap rounded-lg px-3.5 py-1.5 text-xs font-medium text-fg-muted hover:bg-surface-muted">
+								{t("common.cancel")}
+							</button>
+							<button
+								type="button"
+								disabled={!chartDraft}
+								onClick={insertChart}
+								className="whitespace-nowrap rounded-lg bg-emerald-600 px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-emerald-700 disabled:opacity-40"
+							>
+								{t("sheets.chartInsert")}
+							</button>
+						</div>
+					</div>
+				</div>
+			)}
+
+			{pivotDialog && (
+				<div
+					className="fixed inset-0 z-[300] flex items-center justify-center bg-black/45 p-4 backdrop-blur-[1px]"
+					onMouseDown={(e) => { if (e.target === e.currentTarget) setPivotDialog(null); }}
+				>
+					<div className="ep-palette-in max-h-full w-full max-w-lg space-y-4 overflow-y-auto rounded-2xl border border-line bg-surface p-5 shadow-2xl">
+						<h3 className="text-base font-semibold text-fg">{t("sheets.pivot")}</h3>
+						<label className="block space-y-1 text-xs font-medium text-fg-muted">
+							{t("sheets.pivotRange")}
+							<input
+								value={pivotDialog.rangeText}
+								onChange={(e) => setPivotDialog({ ...pivotDialog, rangeText: e.target.value })}
+								placeholder="A1:C10"
+								className="w-full rounded-lg border border-line bg-surface-subtle px-3 py-2 font-mono text-sm text-fg outline-none focus:border-emerald-500"
+							/>
+						</label>
+						<p className="text-xs text-fg-muted">{t("sheets.pivotHint")}</p>
+						{pivotPreview ? (
+							<>
+								<div className="grid grid-cols-3 gap-2">
+									<label className="space-y-1 text-xs font-medium text-fg-muted">
+										{t("sheets.pivotGroupBy")}
+										<Select
+											value={pivotPreview.groupCol}
+											onChange={(e) => setPivotDialog({ ...pivotDialog, groupCol: Number(e.target.value) })}
+											className="w-full rounded-lg border border-line bg-surface-subtle px-2 py-2 text-sm text-fg"
+										>
+											{pivotPreview.headers.map((header, i) => (
+												<option key={i} value={i}>{header}</option>
+											))}
+										</Select>
+									</label>
+									<label className="space-y-1 text-xs font-medium text-fg-muted">
+										{t("sheets.pivotValue")}
+										<Select
+											value={pivotPreview.valueCol}
+											onChange={(e) => setPivotDialog({ ...pivotDialog, valueCol: Number(e.target.value) })}
+											className="w-full rounded-lg border border-line bg-surface-subtle px-2 py-2 text-sm text-fg"
+										>
+											{pivotPreview.headers.map((header, i) => (
+												<option key={i} value={i}>{header}</option>
+											))}
+										</Select>
+									</label>
+									<label className="space-y-1 text-xs font-medium text-fg-muted">
+										{t("sheets.pivotValue")}
+										<Select
+											aria-label={t("sheets.pivot")}
+											value={pivotDialog.agg}
+											onChange={(e) => setPivotDialog({ ...pivotDialog, agg: e.target.value as PivotAgg })}
+											className="w-full rounded-lg border border-line bg-surface-subtle px-2 py-2 text-sm text-fg"
+										>
+											<option value="sum">{t("sheets.pivotAggSum")}</option>
+											<option value="count">{t("sheets.pivotAggCount")}</option>
+											<option value="avg">{t("sheets.pivotAggAvg")}</option>
+										</Select>
+									</label>
+								</div>
+								<div className="max-h-56 overflow-y-auto rounded-xl border border-line">
+									<table className="w-full text-sm">
+										<thead>
+											<tr className="bg-surface-muted text-left text-xs text-fg-muted">
+												<th className="px-3 py-2 font-semibold">{pivotPreview.headers[pivotPreview.groupCol]}</th>
+												<th className="px-3 py-2 text-right font-semibold">{pivotPreview.headers[pivotPreview.valueCol]}</th>
+											</tr>
+										</thead>
+										<tbody>
+											{pivotPreview.result.rows.map((row) => (
+												<tr key={row.key} className="border-t border-line/60">
+													<td className="px-3 py-1.5 text-fg">{row.key}</td>
+													<td className="px-3 py-1.5 text-right tabular-nums text-fg">
+														{row.value === null ? "—" : row.value.toLocaleString(locale === "cs" ? "cs-CZ" : undefined, { maximumFractionDigits: 2 })}
+													</td>
+												</tr>
+											))}
+											<tr className="border-t border-line bg-surface-subtle font-semibold">
+												<td className="px-3 py-1.5 text-fg">{t("sheets.pivotTotal")}</td>
+												<td className="px-3 py-1.5 text-right tabular-nums text-fg">
+													{pivotPreview.result.total.value === null
+														? "—"
+														: pivotPreview.result.total.value.toLocaleString(locale === "cs" ? "cs-CZ" : undefined, { maximumFractionDigits: 2 })}
+												</td>
+											</tr>
+										</tbody>
+									</table>
+								</div>
+							</>
+						) : (
+							<p className="text-xs font-medium text-red-600">{t("sheets.chartInvalidRange")}</p>
+						)}
+						<div className="flex justify-end gap-2">
+							<button type="button" onClick={() => setPivotDialog(null)} className="whitespace-nowrap rounded-lg px-3.5 py-1.5 text-xs font-medium text-fg-muted hover:bg-surface-muted">
+								{t("common.cancel")}
+							</button>
+							<button
+								type="button"
+								disabled={!pivotPreview || pivotPreview.result.rows.length === 0}
+								onClick={insertPivot}
+								className="whitespace-nowrap rounded-lg bg-emerald-600 px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-emerald-700 disabled:opacity-40"
+							>
+								{t("sheets.pivotInsert")}
+							</button>
+						</div>
+					</div>
+				</div>
+			)}
+
+			{aiDialog && (
+				<SheetsAiDialog
+					key={`${aiDialog.kind}-${aiDialog.sheetId}-${aiDialog.rangeText}`}
+					kind={aiDialog.kind}
+					fileId={fileId}
+					snapshot={snapshot}
+					sheetId={aiDialog.sheetId}
+					selectionRangeText={aiDialog.rangeText}
+					onClose={() => setAiDialog(null)}
+					onInsertFormula={insertAiFormula}
+					onApplySmartFill={applySmartFill}
+					onInsertTable={insertAiTable}
+					onInsertChart={insertAiChart}
+				/>
 			)}
 		</div>
 	);

@@ -3,7 +3,11 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { ArrowRight, List, Plus, Star } from "@/components/icons";
+import { ArrowRight, Copy, ExternalLink, Link2, List, MoreVertical, Pencil, Plus, Share2, Star, Trash2, X } from "@/components/icons";
+import { Button } from "@/components/ui/button";
+import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Input } from "@/components/ui/input";
+import { Select } from "@/components/ui/select";
 import { useLanguage } from "@/components/language-provider";
 import { AppHeader, HeaderPaletteSearch } from "@/components/app-header";
 import { WORKSPACE_APP_ICONS } from "@/lib/apps/workspace-icons";
@@ -166,6 +170,11 @@ export function OverviewHub() {
 	const [creating, setCreating] = useState<string | null>(null);
 	const [actionError, setActionError] = useState<string | null>(null);
 	const [newMenuOpen, setNewMenuOpen] = useState(false);
+	// Card context menu (right-click or the ⋮ button), rename/share dialogs, success notice.
+	const [cardMenu, setCardMenu] = useState<{ item: RecentItem; x: number; y: number } | null>(null);
+	const [renaming, setRenaming] = useState<{ item: RecentItem; value: string; busy: boolean } | null>(null);
+	const [sharing, setSharing] = useState<RecentItem | null>(null);
+	const [notice, setNotice] = useState<{ text: string; undo?: () => void } | null>(null);
 
 	const enabledIds = useMemo(
 		() => (visibleApps ? new Set(visibleApps.map((app) => app.id)) : null),
@@ -276,13 +285,13 @@ export function OverviewHub() {
 	}, [visibleItems, filter]);
 
 	useEffect(() => {
-		if (!newMenuOpen) return;
+		if (!newMenuOpen && !cardMenu) return;
 		const onKeyDown = (event: KeyboardEvent) => {
-			if (event.key === "Escape") setNewMenuOpen(false);
+			if (event.key === "Escape") { setNewMenuOpen(false); setCardMenu(null); }
 		};
 		window.addEventListener("keydown", onKeyDown);
 		return () => window.removeEventListener("keydown", onKeyDown);
-	}, [newMenuOpen]);
+	}, [newMenuOpen, cardMenu]);
 
 	const templates = TEMPLATES.filter((tpl) => moduleOn(KIND_APP_ID[tpl.kind]));
 	const showKeep = moduleOn("app-keep") && notes !== null;
@@ -357,6 +366,99 @@ export function OverviewHub() {
 			setItems((prev) => prev.map((entry) => (entry.id === item.id && entry.kind === item.kind ? { ...entry, starred: !next } : entry)));
 			setActionError(t("overview.starFailed"));
 		}
+	}
+
+	function openCardMenu(event: React.MouseEvent, item: RecentItem) {
+		event.preventDefault();
+		event.stopPropagation();
+		setCardMenu({
+			item,
+			x: Math.max(8, Math.min(event.clientX, window.innerWidth - 232)),
+			y: Math.max(8, Math.min(event.clientY, window.innerHeight - 224)),
+		});
+	}
+
+	async function trashCard(item: RecentItem) {
+		setCardMenu(null);
+		setActionError(null);
+		try {
+			if (item.kind === "form") {
+				// Forms have no trash; deleting is permanent, so it asks first.
+				if (!window.confirm(t("forms.deleteConfirm", { title: item.title }))) return;
+				const res = await authFetch(`/api/workspace/forms/${encodeURIComponent(item.id)}`, { method: "DELETE" });
+				if (!res.ok) throw new Error(`HTTP ${res.status}`);
+				setItems((prev) => prev.filter((entry) => !(entry.id === item.id && entry.kind === item.kind)));
+				setNotice({ text: t("drive.deleted") });
+				return;
+			}
+			const res = await authFetch(`/api/drive/items/${encodeURIComponent(item.id)}`, {
+				method: "PATCH",
+				headers: { "Content-Type": "application/json" },
+				body: JSON.stringify({ trashed: true }),
+			});
+			if (!res.ok) throw new Error(`HTTP ${res.status}`);
+			setItems((prev) => prev.filter((entry) => !(entry.id === item.id && entry.kind === item.kind)));
+			setNotice({
+				text: t("drive.trashed"),
+				undo: () => {
+					void authFetch(`/api/drive/items/${encodeURIComponent(item.id)}`, {
+						method: "PATCH",
+						headers: { "Content-Type": "application/json" },
+						body: JSON.stringify({ trashed: false }),
+					}).then((restoreRes) => { if (restoreRes.ok) void reload(); else setActionError(t("drive.actionFailed")); });
+				},
+			});
+		} catch {
+			setActionError(t("drive.actionFailed"));
+		}
+	}
+
+	async function submitRename(event: React.FormEvent) {
+		event.preventDefault();
+		if (!renaming || renaming.busy) return;
+		const { item } = renaming;
+		const value = renaming.value.trim();
+		if (!value || value === item.title) { setRenaming(null); return; }
+		setRenaming({ ...renaming, busy: true });
+		setActionError(null);
+		try {
+			let res: Response;
+			if (item.kind === "form") {
+				res = await authFetch(`/api/workspace/forms/${encodeURIComponent(item.id)}`, {
+					method: "PUT",
+					headers: { "Content-Type": "application/json" },
+					body: JSON.stringify({ title: value }),
+				});
+			} else {
+				// The card title has no extension; the Drive name keeps it.
+				const ext = FILE_EXT[item.kind];
+				const name = value.toLowerCase().endsWith(ext) ? value : `${value}${ext}`;
+				res = await authFetch(`/api/drive/items/${encodeURIComponent(item.id)}`, {
+					method: "PATCH",
+					headers: { "Content-Type": "application/json" },
+					body: JSON.stringify({ name }),
+				});
+			}
+			if (!res.ok) throw new Error(`HTTP ${res.status}`);
+			setItems((prev) => prev.map((entry) => (entry.id === item.id && entry.kind === item.kind ? { ...entry, title: value } : entry)));
+			setRenaming(null);
+			setNotice({ text: t("overview.renamed") });
+		} catch {
+			setRenaming((current) => (current ? { ...current, busy: false } : current));
+			setActionError(t("drive.actionFailed"));
+		}
+	}
+
+	function shareCard(item: RecentItem) {
+		setCardMenu(null);
+		if (item.kind === "form") {
+			// A form is shared by its public link, like on the Forms page.
+			void navigator.clipboard.writeText(`${window.location.origin}/f/${item.id}`)
+				.then(() => setNotice({ text: t("drive.linkCopied") }))
+				.catch(() => setActionError(t("drive.actionFailed")));
+			return;
+		}
+		setSharing(item);
 	}
 
 	// Shared "+ New" menu: blank file kinds reuse createFrom, note/task open
@@ -455,6 +557,22 @@ export function OverviewHub() {
 				</div>
 			)}
 
+			{notice && (
+				<div role="status" className="mx-auto mt-4 flex max-w-6xl items-center justify-between gap-4 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-800 dark:border-emerald-900/60 dark:bg-emerald-950/40 dark:text-emerald-200 sm:mx-6 lg:mx-auto">
+					<span className="min-w-0 truncate" title={notice.text}>{notice.text}</span>
+					<span className="flex shrink-0 items-center gap-3">
+						{notice.undo && (
+							<button type="button" onClick={() => { notice.undo?.(); setNotice(null); }} className="font-medium underline transition-transform duration-150 active:scale-[0.97] motion-reduce:transition-none">
+								{t("drive.undo")}
+							</button>
+						)}
+						<button type="button" onClick={() => setNotice(null)} className="font-medium underline transition-transform duration-150 active:scale-[0.97] motion-reduce:transition-none">
+							{t("overview.dismiss")}
+						</button>
+					</span>
+				</div>
+			)}
+
 			{templates.length > 0 && (
 				<section aria-label={t("overview.startNew")} className="border-b border-line bg-surface-subtle py-8">
 					<div className="mx-auto max-w-6xl px-4 sm:px-6">
@@ -483,10 +601,10 @@ export function OverviewHub() {
 												)}
 											</span>
 										</span>
-										<span className="mt-2 text-sm font-medium">
+										<span className="mt-2 truncate text-sm font-medium" title={t(tpl.titleKey)}>
 											{creating === key ? t("overview.creating") : t(tpl.titleKey)}
 										</span>
-										<span className="text-xs text-fg-muted">{t(tpl.subtitleKey)}</span>
+										<span className="truncate text-xs text-fg-muted" title={t(tpl.subtitleKey)}>{t(tpl.subtitleKey)}</span>
 									</button>
 								);
 							})}
@@ -567,44 +685,55 @@ export function OverviewHub() {
 					) : viewMode === "grid" ? (
 						<div className="grid grid-cols-1 gap-4 min-[480px]:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
 							{filteredItems.map((item) => (
-								<article key={`${item.kind}-${item.id}`} className="group relative flex flex-col overflow-hidden rounded-2xl border border-line bg-surface transition-shadow [@media(hover:hover)]:hover:shadow-md">
+								<article key={`${item.kind}-${item.id}`} onContextMenu={(event) => openCardMenu(event, item)} className="group relative flex flex-col overflow-hidden rounded-2xl border border-line bg-surface transition-shadow duration-200 [@media(hover:hover)]:hover:shadow-md">
 									<Link href={item.url} className="flex flex-1 flex-col">
 										<span className="flex h-32 flex-col justify-between bg-surface-subtle p-4">
 											<img src={KIND_ICON[item.kind]} alt="" className="h-9 w-9" />
-											<span className="line-clamp-2 text-sm font-medium">{item.title}</span>
-											{item.detail && <span className="line-clamp-1 text-xs text-fg-muted">{item.detail}</span>}
+											<span className="line-clamp-2 break-words text-sm font-medium" title={item.title}>{item.title}</span>
+											{item.detail && <span className="line-clamp-1 text-xs text-fg-muted" title={item.detail}>{item.detail}</span>}
 										</span>
 										<span className="flex items-center gap-2.5 px-4 py-3">
 											<img src={KIND_ICON[item.kind]} alt="" className="h-6 w-6 shrink-0" />
 											<span className="min-w-0">
-												<span className="block truncate text-sm font-medium">{item.title}</span>
+												<span className="block truncate text-sm font-medium" title={item.title}>{item.title}</span>
 												<span className="block text-xs text-fg-muted" title={new Intl.DateTimeFormat(locale, { dateStyle: "medium", timeStyle: "short" }).format(item.updatedAt)}>
 													{t(KIND_LABEL_KEY[item.kind])} · {relativeDate(item.updatedAt, locale)}
 												</span>
 											</span>
 										</span>
 									</Link>
-									{item.starred !== null && (
+									<span className="absolute right-2 top-2 flex gap-1">
+										{item.starred !== null && (
+											<button
+												type="button"
+												onClick={() => void toggleStar(item)}
+												aria-label={t(item.starred ? "overview.unstar" : "overview.star")}
+												aria-pressed={item.starred}
+												className={`grid h-8 w-8 place-items-center rounded-full bg-surface/90 shadow-xs transition-[color,background-color,transform] duration-150 hover:bg-surface active:scale-[0.97] motion-reduce:transition-none ${item.starred ? "text-amber-500" : "text-fg-muted"}`}
+											>
+												<Star size={15} weight={item.starred ? "fill" : "regular"} />
+											</button>
+										)}
 										<button
 											type="button"
-											onClick={() => void toggleStar(item)}
-											aria-label={t(item.starred ? "overview.unstar" : "overview.star")}
-											aria-pressed={item.starred}
-											className={`absolute right-2 top-2 grid h-8 w-8 place-items-center rounded-full bg-surface/90 shadow-xs transition-colors hover:bg-surface ${item.starred ? "text-amber-500" : "text-fg-muted"}`}
+											onClick={(event) => openCardMenu(event, item)}
+											aria-label={t("overview.cardActions", { title: item.title })}
+											aria-haspopup="menu"
+											className="grid h-8 w-8 place-items-center rounded-full bg-surface/90 text-fg-muted shadow-xs transition-[color,background-color,transform] duration-150 hover:bg-surface active:scale-[0.97] motion-reduce:transition-none"
 										>
-											<Star size={15} weight={item.starred ? "fill" : "regular"} />
+											<MoreVertical size={15} />
 										</button>
-									)}
+									</span>
 								</article>
 							))}
 						</div>
 					) : (
 						<div className="overflow-hidden rounded-2xl border border-line bg-surface">
 							{filteredItems.map((item, index) => (
-								<div key={`${item.kind}-${item.id}`} className={`flex items-center gap-3 px-4 py-3 ${index > 0 ? "border-t border-line" : ""}`}>
+								<div key={`${item.kind}-${item.id}`} onContextMenu={(event) => openCardMenu(event, item)} className={`flex items-center gap-3 px-4 py-3 transition-colors duration-150 hover:bg-surface-subtle ${index > 0 ? "border-t border-line" : ""}`}>
 									<Link href={item.url} className="flex min-w-0 flex-1 items-center gap-3">
 										<img src={KIND_ICON[item.kind]} alt="" className="h-6 w-6 shrink-0" />
-										<span className="min-w-0 flex-1 truncate text-sm font-medium">{item.title}</span>
+										<span className="min-w-0 flex-1 truncate text-sm font-medium" title={item.title}>{item.title}</span>
 										<span className="hidden shrink-0 rounded-full bg-surface-muted px-2.5 py-0.5 text-xs text-fg-secondary sm:inline">
 											{t(KIND_LABEL_KEY[item.kind])}
 										</span>
@@ -618,11 +747,20 @@ export function OverviewHub() {
 											onClick={() => void toggleStar(item)}
 											aria-label={t(item.starred ? "overview.unstar" : "overview.star")}
 											aria-pressed={item.starred}
-											className={`grid h-8 w-8 shrink-0 place-items-center rounded-full transition-colors hover:bg-surface-muted ${item.starred ? "text-amber-500" : "text-fg-muted"}`}
+											className={`grid h-8 w-8 shrink-0 place-items-center rounded-full transition-[color,background-color,transform] duration-150 hover:bg-surface-muted active:scale-[0.97] motion-reduce:transition-none ${item.starred ? "text-amber-500" : "text-fg-muted"}`}
 										>
 											<Star size={15} weight={item.starred ? "fill" : "regular"} />
 										</button>
 									)}
+									<button
+										type="button"
+										onClick={(event) => openCardMenu(event, item)}
+										aria-label={t("overview.cardActions", { title: item.title })}
+										aria-haspopup="menu"
+										className="grid h-8 w-8 shrink-0 place-items-center rounded-full text-fg-muted transition-[color,background-color,transform] duration-150 hover:bg-surface-muted active:scale-[0.97] motion-reduce:transition-none"
+									>
+										<MoreVertical size={15} />
+									</button>
 								</div>
 							))}
 						</div>
@@ -656,8 +794,8 @@ export function OverviewHub() {
 												href="/keep"
 												className={`block min-w-0 rounded-xl border px-3.5 py-2.5 transition-shadow [@media(hover:hover)]:hover:shadow-sm ${KEEP_COLOR_STYLES[note.color] ?? KEEP_COLOR_STYLES.default}`}
 											>
-												<span className="block truncate text-sm font-semibold">{note.title || t("overview.untitledNote")}</span>
-												{note.content && <span className="block truncate text-xs text-fg-secondary">{note.content}</span>}
+												<span className="block truncate text-sm font-semibold" title={note.title || t("overview.untitledNote")}>{note.title || t("overview.untitledNote")}</span>
+												{note.content && <span className="block truncate text-xs text-fg-secondary" title={note.content}>{note.content}</span>}
 											</Link>
 										))}
 									</div>
@@ -689,7 +827,7 @@ export function OverviewHub() {
 													className="flex items-center justify-between gap-3 rounded-xl border border-line bg-surface-subtle px-3.5 py-2.5 transition-colors hover:bg-surface-muted"
 												>
 													<span className="flex min-w-0 items-center gap-2">
-														<span className="truncate text-sm font-medium">{task.title}</span>
+														<span className="truncate text-sm font-medium" title={task.title}>{task.title}</span>
 														{task.starred && <Star size={13} weight="fill" className="shrink-0 text-amber-500" />}
 													</span>
 													{due && (
@@ -707,6 +845,178 @@ export function OverviewHub() {
 					</div>
 				)}
 			</main>
+
+			{cardMenu && (
+				<>
+					<button type="button" aria-hidden="true" tabIndex={-1} onClick={() => setCardMenu(null)} onContextMenu={(event) => { event.preventDefault(); setCardMenu(null); }} className="fixed inset-0 z-40 cursor-default" />
+					<div
+						role="menu"
+						aria-label={t("overview.cardActions", { title: cardMenu.item.title })}
+						style={{ left: cardMenu.x, top: cardMenu.y }}
+						className="ep-popover-in fixed z-50 w-56 max-w-[calc(100vw-1rem)] overflow-hidden rounded-2xl border border-line bg-surface p-1.5 shadow-xl"
+					>
+						<p className="truncate px-3 pb-1.5 pt-2 text-xs font-medium text-fg-muted" title={cardMenu.item.title}>{cardMenu.item.title}</p>
+						{([
+							{ icon: <ExternalLink size={16} />, label: t("drive.open"), run: () => { setCardMenu(null); router.push(cardMenu.item.url); } },
+							{ icon: <Pencil size={16} />, label: t("drive.rename"), run: () => { setRenaming({ item: cardMenu.item, value: cardMenu.item.title, busy: false }); setCardMenu(null); } },
+							{ icon: <Share2 size={16} />, label: t("drive.share"), run: () => shareCard(cardMenu.item) },
+							{ icon: <Trash2 size={16} />, label: cardMenu.item.kind === "form" ? t("drive.deleteForever") : t("drive.moveToTrash"), danger: true, run: () => void trashCard(cardMenu.item) },
+						] as { icon: React.ReactNode; label: string; danger?: boolean; run: () => void }[]).map((entry) => (
+							<button
+								key={entry.label}
+								type="button"
+								role="menuitem"
+								onClick={entry.run}
+								className={`flex w-full items-center gap-3 rounded-xl px-3 py-2 text-left text-sm transition-[background-color,transform] duration-150 hover:bg-surface-muted active:scale-[0.97] motion-reduce:transition-none ${entry.danger ? "text-red-600 dark:text-red-400" : "text-fg"}`}
+							>
+								{entry.icon}
+								<span className="truncate">{entry.label}</span>
+							</button>
+						))}
+					</div>
+				</>
+			)}
+
+			<Dialog open={!!renaming} onOpenChange={(open) => { if (!open) setRenaming(null); }}>
+				<DialogContent>
+					<DialogHeader><DialogTitle className="truncate pr-6" title={renaming?.item.title}>{t("drive.renameTitle")}</DialogTitle></DialogHeader>
+					<form onSubmit={(event) => void submitRename(event)} className="space-y-5">
+						<Input
+							autoFocus
+							value={renaming?.value ?? ""}
+							onChange={(event) => setRenaming((current) => (current ? { ...current, value: event.target.value } : current))}
+							onFocus={(event) => event.currentTarget.select()}
+							aria-label={t("overview.fileName")}
+							maxLength={200}
+						/>
+						<div className="flex justify-end gap-2">
+							<Button type="button" variant="ghost" onClick={() => setRenaming(null)}>{t("common.cancel")}</Button>
+							<Button type="submit" disabled={!renaming?.value.trim() || renaming.busy}>{t("common.save")}</Button>
+						</div>
+					</form>
+				</DialogContent>
+			</Dialog>
+
+			{sharing && (
+				<OverviewShareDialog
+					item={sharing}
+					onClose={() => setSharing(null)}
+					onNotice={(text) => setNotice({ text })}
+					onError={() => setActionError(t("drive.actionFailed"))}
+				/>
+			)}
 		</div>
+	);
+}
+
+type ShareEntry = { id: string; name: string; email: string; role: "view" | "comment" | "edit" };
+
+/** Sharing for a Drive-backed card, through the same shares API as the Drive page. */
+function OverviewShareDialog({ item, onClose, onNotice, onError }: { item: RecentItem; onClose: () => void; onNotice: (text: string) => void; onError: () => void }) {
+	const { t } = useLanguage();
+	const [shares, setShares] = useState<ShareEntry[]>([]);
+	const [linkToken, setLinkToken] = useState<string | null>(null);
+	const [email, setEmail] = useState("");
+	const [role, setRole] = useState<ShareEntry["role"]>("view");
+	const [busy, setBusy] = useState(false);
+
+	useEffect(() => {
+		let active = true;
+		void authFetch(`/api/drive/items/${encodeURIComponent(item.id)}/shares`).then(async (response) => {
+			if (!response.ok) { if (active) onError(); return; }
+			const data = (await response.json()) as { shares: ShareEntry[]; linkToken: string | null };
+			if (!active) return;
+			setShares(data.shares);
+			setLinkToken(data.linkToken);
+		}).catch(() => { if (active) onError(); });
+		return () => { active = false; };
+		// onError is a fresh closure each render; the fetch is per item only.
+		// eslint-disable-next-line react-hooks/exhaustive-deps
+	}, [item.id]);
+
+	async function request(input: string, init: RequestInit) {
+		setBusy(true);
+		try {
+			const response = await authFetch(input, init);
+			const data = (await response.json().catch(() => ({}))) as { shares?: ShareEntry[]; linkToken?: string | null };
+			if (!response.ok) { onError(); return null; }
+			return data;
+		} catch {
+			onError();
+			return null;
+		} finally {
+			setBusy(false);
+		}
+	}
+
+	async function addPerson(event: React.FormEvent) {
+		event.preventDefault();
+		if (!email.trim()) return;
+		const data = await request(`/api/drive/items/${encodeURIComponent(item.id)}/shares`, {
+			method: "POST",
+			headers: { "Content-Type": "application/json" },
+			body: JSON.stringify({ email: email.trim(), role }),
+		});
+		if (data?.shares) { setShares(data.shares); setEmail(""); }
+	}
+
+	async function removePerson(shareId: string) {
+		const data = await request(`/api/drive/items/${encodeURIComponent(item.id)}/shares?shareId=${encodeURIComponent(shareId)}`, { method: "DELETE" });
+		if (data?.shares) setShares(data.shares);
+	}
+
+	async function toggleLink() {
+		const data = await request(`/api/drive/items/${encodeURIComponent(item.id)}/link`, {
+			method: "POST",
+			headers: { "Content-Type": "application/json" },
+			body: JSON.stringify({ enabled: !linkToken }),
+		});
+		if (data) setLinkToken(data.linkToken ?? null);
+	}
+
+	const linkUrl = linkToken ? `${window.location.origin}/d/${linkToken}` : "";
+
+	return (
+		<Dialog open onOpenChange={(open) => { if (!open) onClose(); }}>
+			<DialogContent className="max-h-[calc(100dvh-4rem)] overflow-y-auto">
+				<DialogHeader><DialogTitle className="truncate pr-6" title={item.title}>{t("drive.shareTitle", { name: item.title })}</DialogTitle></DialogHeader>
+				<form onSubmit={(event) => void addPerson(event)} className="flex flex-wrap gap-2">
+					<Input type="email" value={email} onChange={(event) => setEmail(event.target.value)} placeholder={t("drive.shareEmail")} aria-label={t("drive.shareEmail")} className="min-w-0 flex-1" />
+					<Select value={role} onChange={(event) => setRole(event.target.value as ShareEntry["role"])} className="h-10 shrink-0 text-sm" aria-label={t("drive.peopleWithAccess")}>
+						<option value="view">{t("drive.canView")}</option>
+						<option value="comment">{t("drive.canComment")}</option>
+						<option value="edit">{t("drive.canEdit")}</option>
+					</Select>
+					<Button type="submit" disabled={busy || !email.trim()}>{t("drive.shareAdd")}</Button>
+				</form>
+				<h3 className="mb-2 mt-6 text-sm font-medium">{t("drive.peopleWithAccess")}</h3>
+				{shares.length === 0 ? <p className="text-sm text-fg-muted">{t("drive.noPeople")}</p> : (
+					<ul className="space-y-1">
+						{shares.map((share) => (
+							<li key={share.id} className="flex items-center gap-2 rounded-lg px-2 py-1.5 text-sm hover:bg-surface-muted">
+								<span className="min-w-0 flex-1">
+									<span className="block truncate" title={share.name}>{share.name}</span>
+									<span className="block truncate text-xs text-fg-muted" title={share.email}>{share.email}</span>
+								</span>
+								<span className="shrink-0 text-xs text-fg-muted">{t(share.role === "edit" ? "drive.canEdit" : share.role === "comment" ? "drive.canComment" : "drive.canView")}</span>
+								<button type="button" onClick={() => void removePerson(share.id)} disabled={busy} aria-label={t("drive.remove")} className="rounded-full p-1 text-fg-muted transition-[background-color,transform] duration-150 hover:bg-surface-muted active:scale-[0.97] motion-reduce:transition-none"><X size={14} /></button>
+							</li>
+						))}
+					</ul>
+				)}
+				<h3 className="mb-2 mt-6 text-sm font-medium">{t("drive.generalAccess")}</h3>
+				<div className="flex items-center gap-3 rounded-lg border border-line p-3 text-sm">
+					<Link2 size={18} className="shrink-0 text-fg-muted" />
+					<span className="min-w-0 flex-1">{linkToken ? t("drive.linkOn") : t("drive.linkOff")}</span>
+					<Button type="button" variant="outline" size="sm" disabled={busy} onClick={() => void toggleLink()}>{linkToken ? t("drive.linkDisable") : t("drive.linkEnable")}</Button>
+				</div>
+				{linkToken && (
+					<div className="mt-2 flex gap-2">
+						<Input readOnly value={linkUrl} onFocus={(event) => event.currentTarget.select()} aria-label={t("drive.copyLink")} className="min-w-0 flex-1" />
+						<Button type="button" variant="outline" onClick={() => { void navigator.clipboard.writeText(linkUrl).then(() => onNotice(t("drive.linkCopied"))).catch(onError); }}><Copy size={16} />{t("drive.copyLink")}</Button>
+					</div>
+				)}
+			</DialogContent>
+		</Dialog>
 	);
 }

@@ -5,7 +5,7 @@ import "./style.css"
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { usePathname } from "next/navigation";
 import { createPortal } from "react-dom";
-import { ArrowLeft, HelpCircle, ListChecks, Maximize2, MessageCircle, Minimize2, Pause, PauseCircle, Plus, Send, Server, Settings2, Sparkles, Square, Trash2, X } from "@/components/icons";
+import { ArrowLeft, CalendarDays, CheckSquare2, FileText, HelpCircle, ListChecks, Maximize2, MessageCircle, Minimize2, Note, Pause, PauseCircle, Plus, Presentation, Reply, Send, Server, Settings2, Sparkles, Square, Columns2, Trash2, Users, Video, X } from "@/components/icons";
 import { useLanguage } from "@/components/language-provider";
 import { authFetch } from "@/lib/auth/client";
 import { getUserTimeZone } from "@/lib/time/utils";
@@ -33,6 +33,12 @@ import type { McpTemporaryServer } from "@/lib/agent/mcp/types";
 import type { McpApprovalChoice, AgentConversation, AgentConversationsResponse, AgentErrorResponse, AgentEvent, AgentHistoryResponse, AgentJob, AgentJobsResponse, AgentMessage, AgentPanelProps, AgentPanelView, AgentSettings, AgentSettingsResponse, QueuedAgentMessage } from "./types";
 import { agentActionProposal, appendAgentReasoning, consumeAgentStream, editQueuedAgentMessage, enqueueAgentMessage, groupAgentMessages, isAgentScrollAtBottom, markAgentDraftSent, moveAgentTextToNote, normalizeAgentHistory, readAgentConversationId, removeQueuedAgentMessage, resizeAgentInput, saveAgentConversationId, shouldSubmitAgentInput, steerQueuedAgentMessage, uniqueAgentDraftActions } from "./utils";
 import { Select } from "@/components/ui/select";
+import { assistantContextFromRoute, assistantQuickActions, type AssistantApp, type AssistantContext } from "@/lib/agent/assistant-context";
+
+const QUICK_ACTION_ICONS: Record<AssistantApp, typeof Sparkles> = {
+	mail: Reply, drive: FileText, docs: FileText, sheets: Columns2, slides: Presentation, calendar: CalendarDays,
+	tasks: CheckSquare2, keep: Note, chat: MessageCircle, meet: Video, forms: ListChecks, contacts: Users, workspace: Sparkles,
+};
 
 export function AgentPanel({ open, fullSize, onClose, onToggleFullSize, variant = "panel", collapsed = false, headerSlot }: AgentPanelProps) {
 	const { t } = useLanguage();
@@ -84,16 +90,36 @@ export function AgentPanel({ open, fullSize, onClose, onToggleFullSize, variant 
 	const mailboxId = selectedMailbox?.id ?? "";
 	const scopeKey = mailboxId || "workspace";
 	const mailboxQuery = mailboxId ? `?mailboxId=${encodeURIComponent(mailboxId)}` : "";
-	const selectedMessageId = pathname.match(/^\/(?:inbox|sent|archived|spam|trash|starred|snoozed|folders\/[^/]+)\/([^/]+)/)?.[1] ?? null;
+	// Where the user is: app + open item id/name only. Content is loaded server-side through the
+	// tool registry with the user's permissions; it is never sent from here.
+	const [routeSearch, setRouteSearch] = useState("");
+	const [routeTitle, setRouteTitle] = useState("");
+	useEffect(() => {
+		const read = () => { setRouteSearch(window.location.search); setRouteTitle(document.title); };
+		read();
+		const title = document.querySelector("title");
+		const observer = title ? new MutationObserver(read) : null;
+		if (title && observer) observer.observe(title, { childList: true });
+		// Query-only navigation (Drive folder, calendar event) changes neither the pathname nor
+		// the title, and useSearchParams would force a Suspense bailout on the host layout.
+		const timer = open ? window.setInterval(read, 1_000) : null;
+		return () => { observer?.disconnect(); if (timer) window.clearInterval(timer); };
+	}, [pathname, open]);
+	const routeContext = assistantContextFromRoute(pathname ?? "", routeSearch) ?? { app: "workspace" as const };
+	// Editors title the tab "<name> – <module> – <app>"; only that shape carries a file name.
+	const titleParts = routeTitle.split(" \u2013 ");
+	const itemName = routeContext.itemId && ["docs", "sheets", "slides"].includes(routeContext.app) && titleParts.length >= 3
+		? titleParts.slice(0, -2).join(" \u2013 ").trim() || undefined
+		: undefined;
+	const assistantContext: AssistantContext = { ...routeContext, ...(itemName ? { itemName } : {}) };
+	const assistantContextRef = useRef(assistantContext);
+	useEffect(() => { assistantContextRef.current = assistantContext; });
+	const selectedMessageId = assistantContext.app === "mail" ? assistantContext.itemId ?? null : null;
 	const openEmailIdRef = useRef<string | null>(null);
+	// Mail quick actions need a mailbox; without one the workspace actions are the honest offer.
+	const quickActions = assistantQuickActions(assistantContext.app === "mail" && !mailboxId ? { app: "workspace" } : assistantContext);
 	const welcomePrompts = [
-		...(!mailboxId ? [
-			{ label: t("agent.welcome.workspace"), detail: t("agent.welcome.workspaceDetail"), prompt: "What can you help me with in this workspace? List the tools you have.", icon: Sparkles },
-		] : selectedMessageId ? [
-			{ label: t("agent.welcome.actionsThis"), detail: t("agent.welcome.actionsThisDetail"), prompt: `Read the thread containing email ${selectedMessageId} and list the action items.`, icon: ListChecks },
-		] : [
-			{ label: t("agent.welcome.actions"), detail: t("agent.welcome.actionsDetail"), prompt: "Find action items in my recent email.", icon: ListChecks },
-		]),
+		...quickActions.map((item) => ({ label: t(item.labelKey as Parameters<typeof t>[0]), detail: t(item.detailKey as Parameters<typeof t>[0]), prompt: item.prompt, icon: QUICK_ACTION_ICONS[assistantContext.app] })),
 		{ label: t("agent.welcome.mcp"), detail: t("agent.welcome.mcpDetail"), prompt: "List my MCP servers and what their tools can do. If none are connected, explain how to add one.", icon: Server },
 		{ label: t("agent.welcome.howTo"), detail: t("agent.welcome.howToDetail"), prompt: "How do I add a passkey in Open Workspace?", icon: HelpCircle },
 	];
@@ -327,7 +353,7 @@ export function AgentPanel({ open, fullSize, onClose, onToggleFullSize, variant 
 		setError(null);
 		setMessages((current) => [...current, ...(resume ? [] : [{ id: userMessageId, role: "user" as const, content: text, createdAt: new Date(startedAt).toISOString() }]), { id: assistantMessageId, role: "assistant", content: "", pending: true }]);
 		try {
-			const response = await authFetch("/api/agent/chat", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ...(mailboxId ? { mailboxId } : {}), ...(selectedConversationRef.current ? { conversationId: selectedConversationRef.current } : {}), ...(openEmailIdRef.current ? { currentMessageId: openEmailIdRef.current } : {}), ...(resume ? { resume: true } : { text }), timeZone: getUserTimeZone(), ...(temporaryMcpRef.current.length ? { mcpServers: temporaryMcpRef.current } : {}), ...(filesRef.current.length ? { files: filesRef.current } : {}) }), signal: controller.signal });
+			const response = await authFetch("/api/agent/chat", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ...(mailboxId ? { mailboxId } : {}), ...(selectedConversationRef.current ? { conversationId: selectedConversationRef.current } : {}), ...(openEmailIdRef.current ? { currentMessageId: openEmailIdRef.current } : {}), context: assistantContextRef.current, ...(resume ? { resume: true } : { text }), timeZone: getUserTimeZone(), ...(temporaryMcpRef.current.length ? { mcpServers: temporaryMcpRef.current } : {}), ...(filesRef.current.length ? { files: filesRef.current } : {}) }), signal: controller.signal });
 			if (!response.ok) throw new Error(((await response.json()) as AgentErrorResponse).error || t("agent.panel.unavailable"));
 			accepted = true;
 			const responseConversationId = response.headers.get("X-Conversation-Id");
@@ -534,6 +560,12 @@ export function AgentPanel({ open, fullSize, onClose, onToggleFullSize, variant 
 	</>;
 	return <section id="email-assistant-panel" onClick={page ? closeFromBeside : undefined} className={page ? "relative flex h-full w-full min-w-0 flex-col text-fg [&_.max-w-3xl]:max-w-150" : "flex h-full w-full min-w-0 flex-col overflow-hidden rounded-3xl border border-neutral-200/70 bg-white text-neutral-900 shadow-xl shadow-neutral-300/30 dark:shadow-black/15 max-md:rounded-b-none max-md:border-0 max-md:shadow-none"} aria-label={t("agent.panel.label")}>
 		{headerSlot ? header && createPortal(header, headerSlot) : header}
+		{!collapsed && !page && assistantContext.app !== "workspace" && (
+			<p className="flex shrink-0 items-center gap-1.5 border-b border-line bg-surface-subtle px-4 py-1.5 text-[11px] text-fg-muted">
+				<Sparkles size={12} className="shrink-0" aria-hidden="true" />
+				<span className="min-w-0 truncate">{t("agent.context.current", { app: t(`agent.context.app.${assistantContext.app}` as Parameters<typeof t>[0]) })}{assistantContext.itemName ? ` \u00b7 ${assistantContext.itemName}` : ""}</span>
+			</p>
+		)}
 		{!collapsed && error && <p role="alert" className="mx-4 mt-3 break-words rounded-xl border border-red-100 bg-red-50 p-3 text-sm text-red-700">{error}</p>}
 		{(view === "chat" || collapsed || page) && <>
 			{!collapsed && <div ref={chatScrollRef} onScroll={(event) => { stickToBottomRef.current = isAgentScrollAtBottom(event.currentTarget); }} className={cn("min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 text-sm sm:px-5", page ? "pt-1" : "py-5")} style={page ? { paddingBottom: dockHeight } : undefined}>
@@ -551,6 +583,15 @@ export function AgentPanel({ open, fullSize, onClose, onToggleFullSize, variant 
 			{!collapsed && <QueuedAgentMessages messages={queuedMessages} running={busy} onRemove={(id) => { queuedMessagesRef.current = removeQueuedAgentMessage(queuedMessagesRef.current, id); setQueuedMessages(queuedMessagesRef.current); }} onEdit={(id, text) => { queuedMessagesRef.current = editQueuedAgentMessage(queuedMessagesRef.current, id, text); setQueuedMessages(queuedMessagesRef.current); }} onSteer={(id) => { queuedMessagesRef.current = steerQueuedAgentMessage(queuedMessagesRef.current, id); setQueuedMessages(queuedMessagesRef.current); if (runningRef.current) abort.current?.abort(); else { const [next, ...remaining] = queuedMessagesRef.current; if (next) { queuedMessagesRef.current = remaining; setQueuedMessages(remaining); void send(next.text, next); } } }} />}
 			<McpPendingServers servers={temporaryMcp} busy={savingMcp || busy} onSave={(server, always) => void saveTemporaryMcp(server, always)} onRemove={(server) => setTemporaryMcp(temporaryMcpRef.current.filter((item) => item.id !== server.id))} />
 			<ChatFileChips files={files} onRemove={(name) => setFiles(filesRef.current.filter((file) => file.name !== name))} />
+			{!page && !collapsed && messages.length > 0 && settings && providerConfigured && (
+				<div className="mx-auto flex w-full max-w-3xl gap-1.5 overflow-x-auto px-4 pb-2 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden" aria-label={t("agent.quick.label")}>
+					{quickActions.map((item) => (
+						<button key={item.id} type="button" disabled={busy || loadingConversation} onClick={() => void submitMessage(item.prompt)} className="shrink-0 rounded-full border border-line bg-surface px-3 py-1.5 text-xs font-medium text-fg-secondary transition-[transform,background-color,color] duration-150 ease-[var(--ep-ease-out)] motion-reduce:transition-none hover:bg-surface-muted hover:text-fg active:scale-[0.97] disabled:cursor-not-allowed disabled:opacity-50">
+							{t(item.labelKey as Parameters<typeof t>[0])}
+						</button>
+					))}
+				</div>
+			)}
 			<form className="relative mx-auto w-full max-w-3xl pb-2" onSubmit={(event) => { event.preventDefault(); void submitMessage(input); }}><textarea ref={inputRef} rows={1} className={cn("block w-full resize-none rounded-4xl pr-14 outline-none focus:border-line-strong disabled:opacity-50", page ? "border border-line bg-surface dark:bg-neutral-50 py-3.5 pl-14 text-base leading-6 shadow-xl shadow-neutral-200/70 dark:shadow-black/15" : "bg-blue-100/40 py-3 pl-12 text-sm leading-5")} value={input} onChange={(event) => setInput(event.target.value)} onKeyDown={(event) => { if (!shouldSubmitAgentInput(event)) return; event.preventDefault(); if ((input.trim() || files.length) && settings && providerConfigured && !loadingConversation) event.currentTarget.form?.requestSubmit(); }} placeholder={t("agent.panel.promptPlaceholder")} name="message" disabled={!settings || !providerConfigured || loadingConversation} />
 				<Input ref={fileInputRef} type="file" multiple accept={CHAT_FILE_ACCEPT} className="hidden" onChange={(event) => { const picked = Array.from(event.target.files ?? []); event.target.value = ""; if (picked.length) void attachFiles(picked); }} />
 				<div className={cn("absolute flex", page ? "bottom-4.75 left-6" : "bottom-3.5 left-5")}>

@@ -8,7 +8,7 @@ import { getEnv } from "@mailflare/plugin-sdk/host/lib/cloudflare";
 import { scheduledMessageCondition } from "@mailflare/plugin-sdk/host/lib/email/scheduled";
 import { draftsVisibleTo } from "@mailflare/plugin-sdk/host/lib/email/draft-access";
 import { countInboxLabels } from "@mailflare/plugin-sdk/host/lib/labels/service";
-import { activePromotionModes, applyCategoryCounts, applyPromotionCounts, buildMessageCounts } from "./utils";
+import { activePromotionModes, applyCategoryCounts, applyNewsletterCounts, applyPromotionCounts, buildMessageCounts } from "./utils";
 import { loadPromotionModes } from "@mailflare/plugin-sdk/host/lib/promotions/settings";
 import { getMailboxAccessLevel, listAccessibleMailboxIds } from "@mailflare/plugin-sdk/host/lib/mailboxes/access";
 import { scopeUnifiedMailboxes } from "@mailflare/plugin-sdk/host/lib/plugins/host";
@@ -113,6 +113,24 @@ async function getHandler(request: Request) {
 			))
 			.groupBy(messages.category, messages.read);
 		applyCategoryCounts(counts, categoryRows);
+	}
+
+	// Newsletters is a standalone folder, counted for every mailbox in scope,
+	// promotions mode or not.
+	if (mailboxIds.length > 0) {
+		const newsletterRows = await db
+			.select({ read: messages.read, total: count() })
+			.from(messages)
+			.where(and(
+				inArray(messages.mailboxId, mailboxIds),
+				eq(messages.direction, "inbound"),
+				eq(messages.status, "received"),
+				isNull(messages.folderId),
+				eq(messages.category, "newsletters"),
+				or(isNull(messages.snoozedUntil), lte(messages.snoozedUntil, new Date())),
+			))
+			.groupBy(messages.read);
+		applyNewsletterCounts(counts, newsletterRows);
 	}
 
 	return NextResponse.json({ counts });

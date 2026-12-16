@@ -13,6 +13,8 @@ import { CUSTOM_DAY_LOCKED, editedTimeZone, keepsCustomRepeat, repeatForToolUpda
 import { deleteSeriesRows, shiftOverrides } from "../system/lib/calendar/series-rows";
 import { expandToolEvents } from "@mailflare/plugin-sdk/host/lib/calendar/tool-occurrences";
 import { createCalendarConfirmation, needsCalendarConfirmation } from "../system/lib/calendar/confirmation";
+import { normalizeAttendeeEmails } from "../system/lib/calendar/internal-invite-utils";
+import { deleteInternalInvites, syncInternalInvites, type OrganizerEventRow } from "../system/lib/calendar/internal-invites";
 import type { CalendarToolContext, CalendarToolName } from "../system/lib/calendar/tool-types";
 
 const id = z.string().min(1).max(160);
@@ -41,9 +43,9 @@ export const calendarToolDescriptions: Record<CalendarToolName, string> = {
 	get_schedule: "List the user's calendar events and recurring occurrences in an ISO 8601 time range, up to 90 days.",
 	search_events: "Search event title, description, and location in an ISO 8601 time range, up to 90 days.",
 	get_event: "Get an event or recurring occurrence by ID. Returns its series ID for edits.",
-	create_event: "Create an event in the user's personal calendar. In chat this only proposes the event: nothing is saved until the user approves it at the returned reviewUrl in Mailflare. Elsewhere it saves immediately. Attendees are recorded but invitations are not sent.",
-	update_events: "Propose changes to up to 20 owned event series by series ID. Nothing changes until the user approves it at the returned reviewUrl in Mailflare; changes apply to whole series and no invitations are sent.",
-	delete_events: "Propose deleting up to 20 owned event series by series ID. Nothing is deleted until the user approves it at the returned reviewUrl in Mailflare; no cancellations are sent.",
+	create_event: "Create an event in the user's personal calendar. In chat this only proposes the event: nothing is saved until the user approves it at the returned reviewUrl in Mailflare. Elsewhere it saves immediately. Attendees who are workspace members get the event in their calendar with RSVP; external addresses are recorded but no invitation email is sent.",
+	update_events: "Propose changes to up to 20 owned event series by series ID. Nothing changes until the user approves it at the returned reviewUrl in Mailflare; changes apply to whole series; workspace-member attendees see the update in their calendar, no invitation email is sent.",
+	delete_events: "Propose deleting up to 20 owned event series by series ID. Nothing is deleted until the user approves it at the returned reviewUrl in Mailflare; workspace-member attendees lose the event from their calendar, no cancellation email is sent.",
 	find_free_time: "Find available slots using the user's events in an ISO 8601 time range, up to 90 days. Returns UTC instants.",
 	get_calendars: "List the calendars available here. Mailflare currently has one personal calendar per user.",
 };
@@ -138,8 +140,13 @@ export async function runCalendarTool(context: CalendarToolContext, name: Calend
 		const repeatWeek = normalizeRepeatWeek(input.repeatWeek);
 		if (input.repeat !== "monthly" && (repeatWeekday != null || repeatWeek != null)) throw new Error("Weekday repeats are only valid for monthly events");
 		if (input.repeat === "monthly" && (repeatWeekday == null) !== (repeatWeek == null)) throw new Error("Set both a weekday and a week for this repeat");
-		const event = { id: newId("evt"), userId: context.user.id, title: input.title as string, startsAt, endsAt, description: input.description as string ?? "", location: input.location as string ?? "", timeZone, color: normalizeCalendarColor(input.color as string | undefined), repeat: input.repeat as "none" | "daily" | "weekly" | "monthly" | "weekdays" | "yearly", repeatDays: JSON.stringify(repeatDays), attendees: JSON.stringify(input.attendees ?? []), repeatInterval, repeatWeekday, repeatWeek, repeatAnchorDay: input.repeat === "monthly" ? zonedDateFields(startsAt, timeZone).getUTCDate() : null };
+		const event = { id: newId("evt"), userId: context.user.id, title: input.title as string, startsAt, endsAt, description: input.description as string ?? "", location: input.location as string ?? "", timeZone, color: normalizeCalendarColor(input.color as string | undefined), repeat: input.repeat as "none" | "daily" | "weekly" | "monthly" | "weekdays" | "yearly", repeatDays: JSON.stringify(repeatDays), attendees: JSON.stringify(normalizeAttendeeEmails((input.attendees as string[] | undefined) ?? [])), repeatInterval, repeatWeekday, repeatWeek, repeatAnchorDay: input.repeat === "monthly" ? zonedDateFields(startsAt, timeZone).getUTCDate() : null };
 		await db.insert(calendarEvents).values(event);
+		await syncInternalInvites(context.env, {
+			organizer: { id: context.user.id, name: context.user.name, email: context.user.email },
+			event: { mailboxId: null, repeatUntil: null, excludedOccurrences: "[]", reminderMinutes: null, lastRemindedStart: null, responseStatus: null, inviteMessageId: null, inviteSender: null, inviteSequence: null, eventSequence: 0, attendeeResponses: null, rrule: null, recurrenceId: null, davObjectId: null, allDay: false, createdAt: new Date(), updatedAt: new Date(), ...event } as OrganizerEventRow,
+			previousAttendees: [],
+		});
 		return { eventId: event.id, status: "created" };
 	}
 	if (name === "update_events") {
@@ -172,15 +179,30 @@ export async function runCalendarTool(context: CalendarToolContext, name: Calend
 			const effectiveInterval = repeatFields.repeat === "weekdays" || repeatFields.repeat === "custom" ? 1 : item.repeatInterval !== undefined ? normalizeRepeatInterval(item.repeatInterval) : normalizeRepeatInterval(row.repeatInterval);
 			const effectiveWeekday = repeatFields.repeat === "monthly" ? (item.repeatWeekday !== undefined ? normalizeRepeatWeekday(item.repeatWeekday) : normalizeRepeatWeekday(row.repeatWeekday)) : null;
 			const effectiveWeek = repeatFields.repeat === "monthly" ? (item.repeatWeek !== undefined ? normalizeRepeatWeek(item.repeatWeek) : normalizeRepeatWeek(row.repeatWeek)) : null;
-			await db.update(calendarEvents).set({ title: item.title ?? row.title, description: item.description ?? row.description, location: item.location ?? row.location, startsAt, endsAt, timeZone, color: item.color ? normalizeCalendarColor(item.color) : row.color, ...repeatFields, repeatInterval: effectiveInterval, repeatWeekday: effectiveWeekday, repeatWeek: effectiveWeek, ...(shifted ? { excludedOccurrences: shifted.excludedOccurrences } : {}), attendees: item.attendees ? JSON.stringify(item.attendees) : row.attendees, updatedAt: new Date() }).where(and(eq(calendarEvents.id, row.id), eq(calendarEvents.userId, context.user.id)));
+			await db.update(calendarEvents).set({ title: item.title ?? row.title, description: item.description ?? row.description, location: item.location ?? row.location, startsAt, endsAt, timeZone, color: item.color ? normalizeCalendarColor(item.color) : row.color, ...repeatFields, repeatInterval: effectiveInterval, repeatWeekday: effectiveWeekday, repeatWeek: effectiveWeek, ...(shifted ? { excludedOccurrences: shifted.excludedOccurrences } : {}), attendees: item.attendees ? JSON.stringify(normalizeAttendeeEmails(item.attendees)) : row.attendees, updatedAt: new Date() }).where(and(eq(calendarEvents.id, row.id), eq(calendarEvents.userId, context.user.id)));
 			if (shifted?.moved) await shiftOverrides(db, context.user.id, row.id, shifted.shift);
+			if (row.responseStatus == null && row.inviteMessageId == null) {
+				let previousAttendees: string[] = [];
+				try { previousAttendees = normalizeAttendeeEmails(JSON.parse(row.attendees || "[]") as string[]); } catch { previousAttendees = []; }
+				await syncInternalInvites(context.env, {
+					organizer: { id: context.user.id, name: context.user.name, email: context.user.email },
+					event: { ...row, title: item.title ?? row.title, description: item.description ?? row.description, location: item.location ?? row.location, startsAt, endsAt, timeZone, color: item.color ? normalizeCalendarColor(item.color) : row.color, ...repeatFields, repeatInterval: effectiveInterval, repeatWeekday: effectiveWeekday, repeatWeek: effectiveWeek, ...(shifted ? { excludedOccurrences: shifted.excludedOccurrences } : {}), attendees: item.attendees ? JSON.stringify(normalizeAttendeeEmails(item.attendees)) : row.attendees } as OrganizerEventRow,
+					previousAttendees,
+				});
+			}
 		}
 		return { eventIds: ids, status: "updated" };
 	}
 	const ids = input.eventIds as string[];
 	if (new Set(ids).size !== ids.length || ids.some((value) => parseCalendarOccurrenceId(value))) throw new Error("Use unique series IDs for deletion");
-	const existing = await Promise.all(ids.map(async (eventId) => (await db.select({ id: calendarEvents.id }).from(calendarEvents).where(and(eq(calendarEvents.id, eventId), eq(calendarEvents.userId, context.user.id))).limit(1))[0]));
+	const existing = await Promise.all(ids.map(async (eventId) => (await db.select().from(calendarEvents).where(and(eq(calendarEvents.id, eventId), eq(calendarEvents.userId, context.user.id))).limit(1))[0]));
 	if (existing.some((row) => !row)) throw new Error("Event not found");
-	for (const eventId of ids) await deleteSeriesRows(db, context.user.id, eventId);
+	for (const [index, eventId] of ids.entries()) {
+		await deleteSeriesRows(db, context.user.id, eventId);
+		const row = existing[index]!;
+		if (row.responseStatus == null && row.inviteMessageId == null) {
+			await deleteInternalInvites(context.env, { organizer: { id: context.user.id, name: context.user.name, email: context.user.email }, event: row });
+		}
+	}
 	return { eventIds: ids, status: "deleted" };
 }

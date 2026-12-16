@@ -89,7 +89,7 @@ async function postHandler(request: Request, { params }: DriveItemParams) {
 	const row: typeof driveItems.$inferSelect = {
 		id: copyId, ownerId: user.id, parentId, kind: "file", name, r2Key: key, size: item.size,
 		contentType: item.contentType, uploadId: null, uploadPartSize: null, uploadFingerprint: null,
-		linkToken: null, trashedAt: null, createdAt: now, updatedAt: now,
+		linkToken: null, revision: 0, trashedAt: null, createdAt: now, updatedAt: now,
 	};
 	try {
 		await db.insert(driveItems).values(row);

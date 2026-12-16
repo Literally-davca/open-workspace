@@ -129,8 +129,8 @@ test("the promotions count is answered from a covering index", async (t) => {
 		return statement;
 	};
 	await m.counts.GET(new Request("https://mail.test/api/messages/counts"));
-	// One query for Promotions, one for the remaining categories (Social/Updates/Primary).
-	assert.equal(captured.length, 2);
+	// One query for Promotions, one for the remaining categories (Social/Updates/Primary), one for Newsletters.
+	assert.equal(captured.length, 3);
 	const promotions = captured.find((entry) => entry.values.includes("promotions"));
 	assert.ok(promotions, "a promotions count query ran");
 	const plan = database.db.prepare(`EXPLAIN QUERY PLAN ${promotions.sql}`).all(...promotions.values).map((row) => row.detail).join("\n");

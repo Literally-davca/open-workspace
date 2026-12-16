@@ -74,7 +74,7 @@ function buildRows(folders: FolderNode[], moving: Set<string>): FolderRow[] {
 	return rows;
 }
 
-export function DriveBulkActions({ selected, trashView, starredIds, onBulkStar, onDone }: { selected: DriveItemDto[]; trashView: boolean; starredIds: Set<string>; onBulkStar: (ids: string[], star: boolean) => Promise<void>; onDone: () => void }) {
+export function DriveBulkActions({ selected, trashView, starredIds, onBulkStar, onDone }: { selected: DriveItemDto[]; trashView: boolean; starredIds: Set<string>; onBulkStar: (ids: string[], star: boolean) => Promise<void>; onDone: (removedIds?: string[]) => void }) {
 	const { t } = useLanguage();
 	const [folders, setFolders] = useState<FolderNode[] | null>(null);
 	const [name, setName] = useState("");
@@ -90,13 +90,13 @@ export function DriveBulkActions({ selected, trashView, starredIds, onBulkStar, 
 	const canTrash = driveItems.every((item) => item.role === "owner" || item.role === "edit");
 	const count = selected.length;
 
-	async function run(task: () => Promise<number | null>, message: (count: number) => string) {
+	async function run(task: () => Promise<number | null>, message: (count: number) => string, removedIds?: string[]) {
 		setBusy(true);
 		const done = await task();
 		setBusy(false);
 		if (done === null) return;
 		toast.success(message(done));
-		onDone();
+		onDone(removedIds);
 	}
 
 	/** Applies a trash action to the Drive items and the email attachments in the selection. */
@@ -153,7 +153,7 @@ export function DriveBulkActions({ selected, trashView, starredIds, onBulkStar, 
 		const done = await act("trash");
 		setBusy(false);
 		if (done === null) return;
-		onDone();
+		onDone(ids);
 		showUndoToast(t("drive.bulkTrashed", { count: done }), t("drive.undo"), () => {
 			void act("restore").then((restored) => {
 				if (restored !== null) { toast.success(t("drive.bulkRestored", { count: restored })); onDone(); }
@@ -185,7 +185,7 @@ export function DriveBulkActions({ selected, trashView, starredIds, onBulkStar, 
 									<DropdownMenu.Item onSelect={() => void move(null)} className="flex cursor-pointer items-center gap-2 rounded-lg px-2.5 py-2 text-sm text-neutral-700 outline-none data-[highlighted]:bg-neutral-100"><HardDrive size={16} className="shrink-0" />{t("drive.myDrive")}</DropdownMenu.Item>
 									{rows.map((folder) => (
 										<DropdownMenu.Item key={folder.id} disabled={folder.disabled} onSelect={() => void move(folder.id)} style={{ paddingLeft: 10 + folder.depth * 14 }} className={clsx("flex cursor-pointer items-center gap-2 rounded-lg py-2 pr-2.5 text-sm text-neutral-700 outline-none data-[disabled]:cursor-default data-[disabled]:opacity-40 data-[highlighted]:bg-neutral-100")}>
-											<Folder size={16} className="shrink-0 text-amber-500" /><span className="truncate">{folder.name}</span>
+											<Folder size={16} className="shrink-0 text-amber-500" /><span className="truncate" title={folder.name}>{folder.name}</span>
 										</DropdownMenu.Item>
 									))}
 									{folders && rows.length === 0 && <p className="px-2.5 py-2 text-xs text-neutral-500">{t("drive.noFolders")}</p>}
@@ -197,8 +197,8 @@ export function DriveBulkActions({ selected, trashView, starredIds, onBulkStar, 
 			)}
 			{ownsAll && trashView && (
 				<>
-					<Button type="button" variant="ghost" className={buttonClass} disabled={busy} onClick={() => void run(() => act("restore"), (done) => t("drive.bulkRestored", { count: done }))}><RotateCcw size={16} />{t("drive.restore")}</Button>
-					<Button type="button" variant="ghost" className={clsx(buttonClass, "text-red-600")} disabled={busy} onClick={async () => { if (await confirmDestructive(t("drive.confirmBulkDelete", { count }))) void run(() => act("delete"), (done) => t("drive.bulkDeleted", { count: done })); }}><X size={16} />{t("drive.deleteForever")}</Button>
+					<Button type="button" variant="ghost" className={buttonClass} disabled={busy} onClick={() => void run(() => act("restore"), (done) => t("drive.bulkRestored", { count: done }), ids)}><RotateCcw size={16} />{t("drive.restore")}</Button>
+					<Button type="button" variant="ghost" className={clsx(buttonClass, "text-red-600")} disabled={busy} onClick={async () => { if (await confirmDestructive(t("drive.confirmBulkDelete", { count }))) void run(() => act("delete"), (done) => t("drive.bulkDeleted", { count: done }), ids); }}><X size={16} />{t("drive.deleteForever")}</Button>
 				</>
 			)}
 		</div>

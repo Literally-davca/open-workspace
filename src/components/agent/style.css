@@ -28,6 +28,8 @@
 .agent-welcome-prompt:nth-child(2) { animation-delay: 200ms; }
 .agent-welcome-prompt:nth-child(3) { animation-delay: 300ms; }
 .agent-welcome-prompt:nth-child(4) { animation-delay: 400ms; }
+.agent-welcome-prompt:nth-child(5) { animation-delay: 500ms; }
+.agent-welcome-prompt:nth-child(6) { animation-delay: 600ms; }
 
 /* The top bar changes sideways, so it reads apart from the page moving up and down. */
 @keyframes agent-nav-from-left {

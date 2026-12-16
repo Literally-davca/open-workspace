@@ -1,10 +1,10 @@
 "use client";
 
-import { BellOff, CalendarDays, ChevronDown, Clock, FileText, FolderInput, HelpCircle, Inbox, LoaderCircle, MailCheck, MailOpen, MailPlus, Note, PenLine, Reply, Search, Send, Server, Sparkles, Star, Tag, Trash2, Users, Wrench } from "@/components/icons";
+import { AlignLeft, BellOff, CalendarDays, ChevronDown, Clock, FileText, FolderInput, Globe2, HelpCircle, Inbox, LoaderCircle, MailCheck, MailOpen, MailPlus, Note, PenLine, Reply, Search, Send, Server, Sparkles, Star, Tag, Trash2, Users, Wrench } from "@/components/icons";
 import { useLanguage } from "@/components/language-provider";
 import { Button } from "@/design-system";
 import type { AgentDraftAction, AgentEmailReference, AgentMessage, AgentTurnProps } from "./types";
-import { agentActionProposal, agentToolGroupLabel, agentToolLabel, formatAgentDuration, draftFromToolContent, isAgentChangeAction, parseAgentToolContent } from "./utils";
+import { agentActionProposal, agentToolGroupLabel, agentToolLabel, formatAgentDuration, draftFromToolContent, isAgentChangeAction, isAgentWritingAction, parseAgentToolContent } from "./utils";
 import { AgentEmailLink } from "./email-link";
 
 function emailReferences(value: Record<string, unknown>): AgentEmailReference[] {
@@ -19,6 +19,9 @@ const ROW = "flex w-fit max-w-full cursor-pointer list-none items-center gap-2 t
 const TOOL_ICONS: [RegExp, typeof Wrench][] = [
 	[/^mcp_/, Server],
 	[/search_docs/, HelpCircle],
+	[/translate/, Globe2],
+	[/summarize/, AlignLeft],
+	[/proofread|improve/, PenLine],
 	[/contact/, Users],
 	[/calendar|event|meeting|booking/, CalendarDays],
 	[/note/, Note],
@@ -91,8 +94,12 @@ export function AgentToolActivity({ item }: { item: AgentMessage }) {
 		<div className="mt-2 space-y-2 pl-6 text-xs text-fg-muted">
 			<p>{display.description}</p>
 			{emails.length > 0 && <ul className="space-y-1.5">{emails.map((email) => <li key={email.id} className="break-words"><AgentEmailLink email={email} className="font-medium text-blue-700 hover:underline" />{email.from && <span className="text-neutral-500"> · {email.from}</span>}{email.snippet && <p className="line-clamp-2 text-neutral-500">{email.snippet}</p>}</li>)}</ul>}
-			{result && Object.entries(result).filter(([key, value]) => !["emails", "text", "attachments", "result", "id", "subject", "from", "snippet", "url", "reviewUrl", "action", "status", "serverId", "serverUrl", "saved", "note", "body", "threadTruncated", "contentTrust"].includes(key) && value !== null && typeof value !== "object").map(([key, value]) => <p key={key} className="break-words"><span className="text-neutral-500">{key.replace(/([A-Z])/g, " $1")}: </span>{String(value)}</p>)}
+			{result && Object.entries(result).filter(([key, value]) => !["emails", "text", "attachments", "result", "id", "subject", "from", "snippet", "url", "reviewUrl", "action", "status", "serverId", "serverUrl", "saved", "note", "body", "threadTruncated", "contentTrust", "summary", "revisedText", "tone", "source", "truncated"].includes(key) && value !== null && typeof value !== "object").map(([key, value]) => <p key={key} className="break-words"><span className="text-neutral-500">{key.replace(/([A-Z])/g, " $1")}: </span>{String(value)}</p>)}
 			{Array.isArray(result?.templates) && result.templates.length > 0 && <p className="break-words">{result.templates.join(", ")}</p>}
+			{typeof result?.summary === "string" && <p className="whitespace-pre-wrap break-words">{result.summary}</p>}
+			{Array.isArray(result?.keyPoints) && result.keyPoints.length > 0 && <ul className="list-disc space-y-1 pl-4">{result.keyPoints.map((point: string, index: number) => <li key={index} className="break-words">{point}</li>)}</ul>}
+			{Array.isArray(result?.actionItems) && result.actionItems.length > 0 && <div><p className="font-medium">{t("agent.writing.actionItems")}</p><ul className="list-disc space-y-1 pl-4">{result.actionItems.map((point: string, index: number) => <li key={index} className="break-words">{point}</li>)}</ul></div>}
+			{typeof result?.revisedText === "string" && <p className="max-h-36 overflow-y-auto whitespace-pre-wrap break-words">{result.revisedText}</p>}
 			{typeof result?.body === "string" && <p className="max-h-36 overflow-y-auto whitespace-pre-wrap break-words">{result.body}</p>}
 			{typeof result?.text === "string" && <p className="max-h-36 overflow-y-auto whitespace-pre-wrap break-words">{result.text}</p>}
 			{Array.isArray(result?.attachments) && result.attachments.length > 0 && <p>{t("agent.activity.attachments", { list: result.attachments.map((file: { filename?: string }) => file.filename || t("agent.activity.attachment")).join(", ") })}</p>}
@@ -120,6 +127,23 @@ export function AgentPendingActions({ item, onApproveAction, approvingId }: Pick
 		<pre className="max-h-60 overflow-auto whitespace-pre-wrap break-words rounded bg-muted p-3">{JSON.stringify(proposal.changes, null, 2)}</pre>
 		<div className="flex justify-end"><Button type="button" size="sm" disabled={!item.recordId || approvingId === item.id} onClick={() => onApproveAction(item)}>{approvingId === item.id ? t("agent.activity.approving") : t("agent.action.approve")}</Button></div>
 	</div>;
+	if (isAgentWritingAction(proposal.action)) {
+		const changes = proposal.changes ?? {};
+		const proposedText = typeof changes.body === "string" ? changes.body : typeof changes.revisedText === "string" ? changes.revisedText : "";
+		const edits = Array.isArray(changes.changes) ? changes.changes.filter((edit): edit is { before?: string; after?: string; reason?: string } => !!edit && typeof edit === "object") : [];
+		const target = changes.target && typeof changes.target === "object" ? changes.target as { kind?: string; subject?: string | null; title?: string } : null;
+		return <div className="space-y-2 text-xs">
+			<p className="font-medium">{t(`agent.writing.${proposal.action}`)}{typeof changes.tone === "string" && (["formal", "friendly", "concise", "assertive", "apologetic", "enthusiastic"] as const).includes(changes.tone as never) ? ` · ${t(`agent.writing.tone.${changes.tone as "formal" | "friendly" | "concise" | "assertive" | "apologetic" | "enthusiastic"}`)}` : ""}{target?.kind === "note" && target.title ? ` · ${target.title}` : target?.kind === "draft" && target.subject ? ` · ${target.subject}` : ""}</p>
+			{proposal.emails && <ul className="space-y-1">{proposal.emails.map((email) => <li key={email.id}><AgentEmailLink email={email} className="font-medium underline" /></li>)}</ul>}
+			{proposedText && <pre className="max-h-60 overflow-auto whitespace-pre-wrap break-words rounded bg-muted p-3">{proposedText}</pre>}
+			{edits.length > 0 && <div className="space-y-1">
+				<p className="font-medium">{t("agent.writing.changes")}</p>
+				<ul className="list-disc space-y-1 pl-4">{edits.map((edit, index) => <li key={index} className="break-words">{edit.before && <span className="line-through">{edit.before}</span>}{edit.before && edit.after ? " → " : ""}{edit.after}{edit.reason ? <span className="text-neutral-500"> ({edit.reason})</span> : null}</li>)}</ul>
+			</div>}
+			<p className="text-neutral-500">{proposal.action === "draft_reply_with_tone" ? t("agent.writing.notSent") : t("agent.writing.notApplied")}</p>
+			<div className="flex justify-end"><Button type="button" size="sm" disabled={!item.recordId || approvingId === item.id} onClick={() => onApproveAction(item)}>{approvingId === item.id ? t("agent.activity.approving") : proposal.action === "draft_reply_with_tone" ? t("agent.writing.approveDraft") : t("agent.writing.approveApply")}</Button></div>
+		</div>;
+	}
 	if (proposal.action === "mcp_call_tool") return <div className="space-y-2 text-xs">
 		<p className="break-words font-medium">{t("agent.mcp.approvalTitle", { server: proposal.server ?? "", tool: proposal.tool ?? "" })}</p>
 		<pre className="max-h-60 overflow-auto whitespace-pre-wrap break-words rounded bg-muted p-3">{JSON.stringify(proposal.changes, null, 2)}</pre>

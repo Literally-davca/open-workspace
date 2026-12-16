@@ -43,12 +43,12 @@ test("toSenderAddress lower-cases, strips the display name and refuses over-long
 	assert.equal(m.toSenderAddress(`${"a".repeat(190)}@x.test`), null);
 });
 
-test("decideCategory: overrides beat headers, correspondents beat marketing, lists are never promotions", () => {
+test("decideCategory: overrides beat headers, correspondents beat marketing, lists are newsletters, never promotions", () => {
 	assert.equal(m.decideCategory({ verdict: marketing }), "promotions");
 	assert.equal(m.decideCategory({ verdict: marketing, override: "inbox" }), null);
 	assert.equal(m.decideCategory({ verdict: none, override: "promotions" }), "promotions");
 	assert.equal(m.decideCategory({ verdict: marketing, correspondent: true }), null);
-	assert.equal(m.decideCategory({ verdict: discussion }), null);
+	assert.equal(m.decideCategory({ verdict: discussion }), "newsletters");
 	assert.equal(m.decideCategory({ verdict: none }), null);
 });
 
@@ -124,6 +124,6 @@ test("decideCategory: transactional mail is Updates, plain human mail stays Prim
 	assert.equal(m.decideCategory({ verdict: marketing, from: "E-shop <objednavky@eshop.test>", subject: "Potvrzení objednávky" }), "updates");
 	// A person writing about an invoice is not Updates.
 	assert.equal(m.decideCategory({ verdict: none, from: "Maya <maya@acme.test>", subject: "Invoice attached" }), null);
-	// A newsletter from a notification address without transactional signals stays Promotions.
-	assert.equal(m.decideCategory({ verdict: marketing, from: "News <no-reply@news.test>", subject: "Weekly digest" }), "promotions");
+	// A newsletter from a notification address without transactional signals is a Newsletter, not a promotion.
+	assert.equal(m.decideCategory({ verdict: marketing, from: "News <no-reply@news.test>", subject: "Weekly digest" }), "newsletters");
 });

@@ -7,6 +7,8 @@ import { createCalendarInvitation } from "@mailflare/plugin-sdk/host/lib/calenda
 import { isEmailAppOn } from "@mailflare/plugin-sdk/host/lib/apps/mail-app";
 import { sendEmail } from "@mailflare/plugin-sdk/host/lib/email/send";
 import { sendToAttendees } from "../../../../system/lib/calendar/invite-delivery";
+import { normalizeAttendeeEmails } from "../../../../system/lib/calendar/internal-invite-utils";
+import { deleteInternalInvites, syncInternalInvites, type OrganizerEventRow } from "../../../../system/lib/calendar/internal-invites";
 import type { CalendarEventInput } from "../types";
 import type { CalendarEventRouteParams } from "./types";
 import { normalizeCalendarColor } from "@mailflare/plugin-sdk/host/lib/calendar/colors";
@@ -46,7 +48,10 @@ async function patchHandler(request: Request, { params }: CalendarEventRoutePara
 	if (existing.repeat !== "none" && effectiveFrom && existing.repeatUntil && effectiveFrom >= existing.repeatUntil) return NextResponse.json({ error: "No future occurrences remain" }, { status: 404 });
 	// A custom series has no repeat_until: its end lives in the rule, so ask the rule.
 	if (existing.rrule && effectiveFrom && rruleEndedBefore(existing.rrule, existing.startsAt, existing.timeZone, effectiveFrom)) return NextResponse.json({ error: "No future occurrences remain" }, { status: 404 });
-	const attendees = (input.attendees ?? []).map((email) => email.trim()).filter((email) => /^\S+@\S+\.\S+$/.test(email));
+	const attendees = normalizeAttendeeEmails(input.attendees ?? []);
+	let previousAttendees: string[] = [];
+	try { previousAttendees = normalizeAttendeeEmails(JSON.parse(existing.attendees || "[]") as string[]); } catch { previousAttendees = []; }
+	const organizer = { id: user.id, name: user.name, email: user.email };
 	if (attendees.length && existing.mailboxId && input.from && !calendarKeyCanSendInvitations(key, existing.mailboxId)) return NextResponse.json({ error: "Sending invitations requires mail send permission for this mailbox" }, { status: 403 });
 	const inviteErrors: string[] = [];
 	if (input.moveOccurrenceToPast) {
@@ -106,6 +111,11 @@ async function patchHandler(request: Request, { params }: CalendarEventRoutePara
 		for (const override of stored) {
 			if (override.occurrenceMs >= splitAt.getTime()) await db.update(calendarEventOverrides).set({ eventId: forkId, updatedAt: new Date() }).where(and(eq(calendarEventOverrides.eventId, existing.id), eq(calendarEventOverrides.occurrenceMs, override.occurrenceMs)));
 		}
+		if (!isInboundInvite) {
+			// Mirrors follow the split: the original series truncates, the fork invites afresh (silently; mail announces it).
+			await syncInternalInvites(env, { organizer, event: { ...existing, ...(existing.rrule ? { rrule: limitRrule(existing.rrule, splitAt, existing.startsAt, existing.timeZone, existing.allDay) } : { repeatUntil: splitAt }) } as OrganizerEventRow, previousAttendees });
+			await syncInternalInvites(env, { organizer, event: { ...event, id: forkId, eventSequence: 0, davObjectId: null, recurrenceId: null } as OrganizerEventRow, previousAttendees: [], notify: false });
+		}
 		if (attendees.length && existing.mailboxId && input.from && !isInboundInvite) {
 			const toOverrides = (rows: typeof stored) => rows.map((override) => ({ recurrenceId: new Date(override.occurrenceMs), startsAt: override.startsAt, endsAt: override.endsAt }));
 			const { truncationFile, forkFile } = buildSplitAnnouncement({
@@ -138,6 +148,7 @@ async function patchHandler(request: Request, { params }: CalendarEventRoutePara
 	}
 	await db.update(calendarEvents).set({ title: event.title, description: event.description, location: event.location, attendees: event.attendees, color: event.color, repeat: event.repeat, repeatDays: event.repeatDays, repeatAnchorDay: event.repeatAnchorDay, repeatInterval: event.repeatInterval, repeatWeekday: event.repeatWeekday, repeatWeek: event.repeatWeek, repeatUntil: event.repeatUntil, rrule: event.rrule, allDay: event.allDay, ...(shifted ? { excludedOccurrences: shifted.excludedOccurrences } : {}), eventSequence: nextSequence, reminderMinutes: event.reminderMinutes, lastRemindedStart: null, timeZone, startsAt, endsAt, updatedAt: new Date() }).where(eq(calendarEvents.id, existing.id));
 	if (shifted?.moved) await shiftOverrides(db, user.id, existing.id, shifted.shift);
+	if (!isInboundInvite) await syncInternalInvites(env, { organizer, event: { ...event, ...(shifted ? { excludedOccurrences: shifted.excludedOccurrences } : {}) } as OrganizerEventRow, previousAttendees });
 	if (attendees.length && existing.mailboxId && input.from && !isInboundInvite) {
 		const overrides = (await db.select().from(calendarEventOverrides).where(eq(calendarEventOverrides.eventId, existing.id))).map((override) => ({ recurrenceId: new Date(override.occurrenceMs), startsAt: override.startsAt, endsAt: override.endsAt }));
 		const file = createCalendarInvitation({ title: event.title, description: event.description, location: event.location, startsAt: event.startsAt, endsAt: event.endsAt, uid: existing.id, allDay: event.allDay, timeZone: event.timeZone, organizer: input.from, attendees, sequence: nextSequence, reminderMinutes: event.reminderMinutes, repeat: event.repeat, rrule: event.rrule, repeatDays, repeatAnchorDay: event.repeatAnchorDay, repeatUntil: event.repeatUntil, repeatInterval: event.repeatInterval, repeatWeekday: event.repeatWeekday, repeatWeek: event.repeatWeek, excludedOccurrences: parseExcludedOccurrences(event.excludedOccurrences), overrides });
@@ -166,9 +177,15 @@ async function deleteHandler(request: Request, { params }: CalendarEventRoutePar
 		await db.update(calendarEvents).set(existing.rrule ? { rrule: limitRrule(existing.rrule, effectiveFrom, existing.startsAt, existing.timeZone, existing.allDay), updatedAt: new Date() } : { repeatUntil: endLegacySeries(existing.repeatUntil, effectiveFrom), updatedAt: new Date() }).where(eq(calendarEvents.id, existing.id));
 		// Moved occurrences of a DAV series that fall in the part being deleted go with it.
 		if (existing.davObjectId === existing.id) await deleteOverridesFrom(db, user.id, existing.id, effectiveFrom);
+		if (!isInboundInvite) {
+			let keptAttendees: string[] = [];
+			try { keptAttendees = normalizeAttendeeEmails(JSON.parse(existing.attendees || "[]") as string[]); } catch { keptAttendees = []; }
+			await syncInternalInvites(env, { organizer: { id: user.id, name: user.name, email: user.email }, event: { ...existing, ...(existing.rrule ? { rrule: limitRrule(existing.rrule, effectiveFrom, existing.startsAt, existing.timeZone, existing.allDay) } : { repeatUntil: endLegacySeries(existing.repeatUntil, effectiveFrom) }) } as OrganizerEventRow, previousAttendees: keptAttendees });
+		}
 		return NextResponse.json({ ok: true });
 	}
 	await deleteSeriesRows(db, user.id, existing.id);
+	if (!isInboundInvite) await deleteInternalInvites(env, { organizer: { id: user.id, name: user.name, email: user.email }, event: existing });
 	// The room goes with the event. Not being able to close it never stops the delete.
 	await cancelMeetingForEvent(env, user.id, existing.id).catch((cause) => console.error("Cancelling the meeting failed", cause));
 	if (!isInboundInvite && existing.mailboxId && input.from) {

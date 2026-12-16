@@ -1,6 +1,6 @@
 "use client";
 
-import { lazy, Suspense, useState } from "react";
+import { lazy, Suspense, useEffect } from "react";
 import { usePathname } from "next/navigation";
 import { Sparkles } from "@/components/icons";
 import { useLanguage } from "@/components/language-provider";
@@ -8,6 +8,7 @@ import { MailboxProvider } from "@/components/mailbox-provider";
 import { ComposeProvider } from "@/components/compose/compose-context";
 import { FloatingComposer } from "@/components/compose/floating-composer";
 import { useAssistantAvailability } from "@/app/(dashboard)/use-assistant-availability";
+import { useDashboardState } from "@/app/(dashboard)/dashboard-state";
 import { cn } from "@/lib/utils";
 
 // Only downloaded when the assistant is opened on one of these surfaces.
@@ -15,33 +16,62 @@ const AgentPanel = lazy(() => import("./agent-panel").then((module) => ({ defaul
 
 /**
  * Surfaces whose layout has no assistant button of its own. Mail, Drive, Calendar, Admin and the
- * launcher already place the panel in their header, so they are not listed here.
+ * launcher already place the panel in their header, so they are not listed here; every other app
+ * (Docs, Sheets, Slides, Keep, Tasks, Chat, Meet, Forms, Contacts) gets this right-edge drawer.
  */
-const FLOATING_PREFIXES = ["/keep", "/tasks", "/chat", "/forms", "/contacts", "/settings"];
+const FLOATING_PREFIXES = ["/docs", "/sheets", "/slides", "/keep", "/tasks", "/chat", "/meet", "/forms", "/contacts", "/settings", "/shared-drives"];
 
 /**
- * Floating AI assistant for the main surfaces without a header button. It is gated only by the
- * assistant's own availability (admin toggle; the panel explains a missing AI provider), never by
- * the Mail app: with no mailbox selected the chat is workspace-scoped.
+ * Floating AI assistant side panel for the surfaces without a header button. It is gated only by
+ * the assistant's own availability (admin toggle; the panel explains a missing AI provider), never
+ * by the Mail app: with no mailbox selected the chat is workspace-scoped. Open/full-size state is
+ * the shared per-user preference, so the panel stays as the user left it across apps and devices.
  */
 export function FloatingAssistant() {
-	const { t } = useLanguage();
 	const pathname = usePathname() ?? "";
 	const enabled = useAssistantAvailability();
-	const [open, setOpen] = useState(false);
-	const [fullSize, setFullSize] = useState(false);
+	const onSurface = FLOATING_PREFIXES.some((prefix) => pathname === prefix || pathname.startsWith(`${prefix}/`));
+	// The state hook lives in the inner component so it only runs on these surfaces: it must not
+	// fight the inline panel's copy in Mail/Drive/Calendar, and remounting on the way back from
+	// there re-reads the remembered state instead of holding a stale one.
+	if (!enabled || !onSurface) return null;
+	return <FloatingAssistantPanel pathname={pathname} />;
+}
 
-	if (!enabled || !FLOATING_PREFIXES.some((prefix) => pathname === prefix || pathname.startsWith(`${prefix}/`))) return null;
+function FloatingAssistantPanel({ pathname }: { pathname: string }) {
+	const { t } = useLanguage();
+	const { assistantOpen: open, setAssistantOpen: setOpen, assistantFullSize: fullSize, setAssistantFullSize: setFullSize } = useDashboardState();
+	// Chat and Meet keep their own bottom bar; the toggle and drawer sit above it.
+	const lifted = pathname.startsWith("/chat") || pathname.startsWith("/meet");
+
+	useEffect(() => {
+		if (!open) return;
+		const onKeyDown = (event: KeyboardEvent) => {
+			const target = event.target as HTMLElement | null;
+			if (target && (target.tagName === "TEXTAREA" || target.tagName === "INPUT" || target.isContentEditable)) return;
+			if (event.key === "Escape") {
+				setOpen(false);
+				setFullSize(false);
+			}
+		};
+		document.addEventListener("keydown", onKeyDown);
+		return () => document.removeEventListener("keydown", onKeyDown);
+	}, [open, setOpen, setFullSize]);
 
 	return (
 		<>
 			{open && (
 				<div
 					className={cn(
-						"fixed z-40",
+						"ep-drawer-in fixed z-40 motion-reduce:animate-none",
 						fullSize
-							? "inset-4"
-							: "bottom-36 right-4 h-[min(640px,calc(100dvh-11rem))] w-[min(390px,calc(100vw-2rem))] lg:bottom-24 lg:right-[calc(var(--ep-right-rail-width)+1rem)]",
+							? "inset-3 sm:inset-4"
+							: cn(
+									"inset-x-3 bottom-36 h-[min(620px,calc(100dvh-10rem))] sm:inset-x-auto sm:right-4 sm:w-[min(390px,calc(100vw-2rem))]",
+									lifted
+										? "lg:bottom-40 lg:top-4 lg:h-auto lg:right-[calc(var(--ep-right-rail-width)+1rem)]"
+										: "lg:bottom-24 lg:top-4 lg:h-auto lg:right-[calc(var(--ep-right-rail-width)+1rem)]",
+								),
 					)}
 				>
 					<MailboxProvider>
@@ -67,7 +97,8 @@ export function FloatingAssistant() {
 				aria-label={open ? t("agent.assistant.close") : t("agent.assistant.open")}
 				title={open ? t("agent.assistant.close") : t("agent.assistant.open")}
 				className={cn(
-					"fixed bottom-20 right-4 z-40 flex h-12 w-12 items-center justify-center rounded-full border border-[var(--ep-border-subtle)] bg-surface/95 shadow-lg backdrop-blur-xs transition-[right,background-color,color] duration-200 motion-reduce:transition-none hover:bg-surface-muted lg:bottom-6 lg:right-[calc(var(--ep-right-rail-width)+1rem)]",
+					"fixed bottom-20 right-4 z-40 flex h-12 w-12 items-center justify-center rounded-full border border-[var(--ep-border-subtle)] bg-surface/95 shadow-lg backdrop-blur-xs transition-[right,background-color,color,transform] duration-200 ease-[var(--ep-ease-out)] motion-reduce:transition-none hover:bg-surface-muted active:scale-[0.97] lg:right-[calc(var(--ep-right-rail-width)+1rem)]",
+					lifted ? "lg:bottom-24" : "lg:bottom-6",
 					open ? "text-blue-700" : "text-fg-muted hover:text-fg",
 				)}
 			>

@@ -46,6 +46,7 @@ function selectMessageChunk(db: AppDatabase, chunk: string[]) {
 		direction: messages.direction,
 		rawR2Key: messages.rawR2Key,
 		status: messages.status,
+		category: messages.category,
 		privateDraft: messages.privateDraft,
 	})
 		.from(messages)
@@ -155,6 +156,16 @@ async function postHandler(request: Request) {
 		if (normalMessageIds.length) {
 			for (let index = 0; index < normalMessageIds.length; index += MESSAGE_ID_CHUNK) {
 				await db.update(messages).set(values).where(inArray(messages.id, normalMessageIds.slice(index, index + MESSAGE_ID_CHUNK)));
+			}
+			// "Move to Inbox" from the Newsletters folder also un-files the category
+			// (explicit `primary`, which the backfill leaves alone), or the rows
+			// would stay in Newsletters. Other categories keep theirs: restoring a
+			// promotion from Archive/Spam is not a move out of Promotions.
+			const newsletterIds = selectedMessages
+				.filter((message) => message.category === "newsletters" && normalMessageIds.includes(message.id))
+				.map((message) => message.id);
+			for (let index = 0; index < newsletterIds.length; index += MESSAGE_ID_CHUNK) {
+				await db.update(messages).set({ category: "primary" }).where(inArray(messages.id, newsletterIds.slice(index, index + MESSAGE_ID_CHUNK)));
 			}
 		}
 		return NextResponse.json({ ok: true });

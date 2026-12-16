@@ -1,0 +1,1 @@
+CREATE TABLE IF NOT EXISTS ep_drive_suggestions (id TEXT PRIMARY KEY, item_id TEXT NOT NULL, user_id TEXT NOT NULL, author_name TEXT NOT NULL, original TEXT NOT NULL DEFAULT '', replacement TEXT NOT NULL DEFAULT '', anchor TEXT, status TEXT NOT NULL DEFAULT 'pending', created_at BIGINT NOT NULL, decided_by TEXT, decided_at BIGINT);

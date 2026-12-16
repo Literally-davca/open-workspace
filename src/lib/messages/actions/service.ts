@@ -9,6 +9,8 @@ import { createAuditLogs } from "@/lib/mailboxes/audit";
 import { getMailboxAccessLevel } from "@/lib/mailboxes/access";
 import type { MailboxAccessLevel } from "@/lib/mailboxes/types";
 import { applySpamFeedback } from "@/lib/spam/feedback";
+import { isWorkspaceModuleEnabled } from "@/lib/workspace/modules";
+import { createTasksFromStarredMessages } from "@/lib/workspace/planner-server";
 import { claimMessageActionUndoToken, releaseMessageActionUndoClaim } from "./claims";
 import {
 	actionNeedsManage,
@@ -398,6 +400,24 @@ export async function applyMessageActionForUser(
 			records: changedRecords,
 		})
 		: undefined;
+
+	// Flagging a mail (star) creates its OpenTasks task, one per thread.
+	// Best-effort and only when Tasks is enabled: a planner hiccup must never
+	// fail the star itself. Undoing the star keeps the task (it may already
+	// carry notes); completing the task takes the flag off again.
+	if (action === "star" && changedRecords.length > 0) {
+		try {
+			if (await isWorkspaceModuleEnabled(env.DB, "tasks")) {
+				await createTasksFromStarredMessages(
+					env.DB,
+					user.id,
+					changedRecords.map((record) => record.id),
+				);
+			}
+		} catch (error) {
+			console.error("Flagged-mail task creation failed", error);
+		}
+	}
 
 	return { ok: true, action, applied, skipped, undoToken };
 }

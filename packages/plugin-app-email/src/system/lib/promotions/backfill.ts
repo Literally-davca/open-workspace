@@ -121,7 +121,7 @@ async function loadDecisionContext(db: Db, mailboxId: string, rows: Candidate[])
  * and the stale-takeover logic retries it.
  */
 async function categorizedIds(env: CloudflareEnv, rows: Candidate[], context: Awaited<ReturnType<typeof loadDecisionContext>>) {
-	const categorized: Array<{ id: string; category: "social" | "promotions" | "updates"; senderAddress: string | null }> = [];
+	const categorized: Array<{ id: string; category: "social" | "promotions" | "updates" | "newsletters"; senderAddress: string | null }> = [];
 	for (const row of rows) {
 		const object = await env.BUCKET.get(row.rawR2Key!, { range: { offset: 0, length: BACKFILL_HEAD_BYTES } });
 		if (!object) continue;

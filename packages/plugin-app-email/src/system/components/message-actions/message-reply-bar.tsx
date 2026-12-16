@@ -4,6 +4,7 @@ import { Forward, Reply, ReplyAll } from "@mailflare/plugin-sdk/host/components/
 import { useLanguage } from "@mailflare/plugin-sdk/host/components/language-provider";
 import { Button } from "@mailflare/plugin-sdk/host/design-system";
 import type { ReplyActionsInput } from "@mailflare/plugin-sdk/host/components/message-actions/types";
+import { SmartReplies } from "./smart-replies";
 import { useReplyActions } from "./use-reply-actions";
 
 /** Reply, reply all and forward, pinned under the reader and lined up with the message body. */
@@ -17,14 +18,23 @@ export function MessageReplyBar(props: ReplyActionsInput) {
 	];
 
 	return (
-		<div className="flex shrink-0 flex-wrap items-center gap-2 bg-surface px-4 py-3 sm:pl-[var(--reader-indent,30px)]">
-			{actions.filter((action) => action.show).map(({ label, Icon, run }) => (
-				<Button key={label} type="button" variant="outline" size="default" disabled={pending} onClick={() => void run()}>
-					<Icon size={18} />
-					{label}
-				</Button>
-			))}
-			{error && <span role="alert" className="text-xs text-danger">{error}</span>}
+		<div className="flex shrink-0 flex-col gap-2 bg-surface px-4 py-3 sm:pl-[var(--reader-indent,30px)]">
+			{props.direction === "inbound" && props.messageMeta && (
+				<SmartReplies
+					messageId={props.messageMeta.id}
+					disabled={pending}
+					onPick={(text) => handleReply("reply", text)}
+				/>
+			)}
+			<div className="flex flex-wrap items-center gap-2">
+				{actions.filter((action) => action.show).map(({ label, Icon, run }) => (
+					<Button key={label} type="button" variant="outline" size="default" disabled={pending} onClick={() => void run()}>
+						<Icon size={18} />
+						{label}
+					</Button>
+				))}
+				{error && <span role="alert" className="text-xs text-danger">{error}</span>}
+			</div>
 		</div>
 	);
 }

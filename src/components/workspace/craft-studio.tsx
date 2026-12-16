@@ -24,7 +24,7 @@ type FileMeta = {
 	canWrite: boolean;
 	contentType: string;
 	updatedAt?: string;
-	version?: string | null;
+	revision?: number;
 };
 
 export function CraftStudio({ appId, fileId }: { appId: CraftAppId; fileId?: string }) {
@@ -162,8 +162,7 @@ export function CraftStudio({ appId, fileId }: { appId: CraftAppId; fileId?: str
 			headers: { "Content-Type": "application/json" },
 			body: JSON.stringify({
 				name: title.trim(),
-				...(meta.updatedAt ? { baseUpdatedAt: meta.updatedAt } : {}),
-				...(meta.version ? { baseVersion: meta.version } : {}),
+				...(typeof meta.revision === "number" ? { baseRevision: meta.revision } : {}),
 			}),
 		});
 		if (res.status === 409) {
@@ -180,8 +179,8 @@ export function CraftStudio({ appId, fileId }: { appId: CraftAppId; fileId?: str
 			return;
 		}
 		if (res.ok) {
-			const data = (await res.json().catch(() => ({}))) as { updatedAt?: string; version?: string | null };
-			setMeta((cur) => (cur ? { ...cur, name: title.trim(), updatedAt: data.updatedAt ?? cur.updatedAt, version: data.version ?? cur.version } : cur));
+			const data = (await res.json().catch(() => ({}))) as { updatedAt?: string; revision?: number };
+			setMeta((cur) => (cur ? { ...cur, name: title.trim(), updatedAt: data.updatedAt ?? cur.updatedAt, revision: data.revision ?? cur.revision } : cur));
 		}
 		if (wsRef.current?.readyState === WebSocket.OPEN) {
 			wsRef.current.send(JSON.stringify({ type: "saved", updatedAt: new Date().toISOString() }));

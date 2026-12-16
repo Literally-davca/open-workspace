@@ -26,7 +26,7 @@ await build({
 	format: "esm",
 	target: "node22",
 	tsconfig: join(root, "tsconfig.json"),
-	external: ["better-sqlite3", "drizzle-orm", "drizzle-orm/*", "postal-mime", "cloudflare:workers", "agents", "agents/*"],
+	external: ["better-sqlite3", "drizzle-orm", "drizzle-orm/*", "postal-mime", "cloudflare:workers", "agents", "agents/*", "ai", "@ai-sdk/*", "@vercel/oidc"],
 	logLevel: "silent",
 });
 const load = (name) => import(pathToFileURL(join(outDir, `${name}.mjs`)).href);

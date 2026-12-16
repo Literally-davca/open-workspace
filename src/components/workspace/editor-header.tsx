@@ -27,7 +27,8 @@ import { useCurrentUser } from "@/hooks/use-current-user";
 import { getAvatarColorStyle } from "@/lib/avatar-colors";
 import { authFetch } from "@/lib/auth/client";
 import type { EditorSaveStatus } from "@/lib/editor/save-session";
-import type { CollabPeer } from "@/components/workspace/use-collab-presence";
+import type { CollabCursor, CollabPeer } from "@/components/workspace/use-collab-presence";
+import { anchorLabel, mentionSlug, type CommentAnchor, type DiffSegment } from "@/lib/workspace/doc-review";
 
 export type EditorMenuItem = {
 	label: string;
@@ -74,8 +75,37 @@ export function EditorToolbarSeparator() {
 	return <span aria-hidden="true" className="mx-1 h-4 w-px shrink-0 bg-line" />;
 }
 
-type VersionItem = { id: string; shortHash?: string; message?: string; size: number; createdAt: number };
-type CommentItem = { id: string; authorName: string; body: string; createdAt: number; canDelete?: boolean };
+type VersionItem = { id: string; shortHash?: string; message?: string; size: number; createdAt: number; createdByName?: string | null };
+type CommentItem = {
+	id: string;
+	authorName: string;
+	body: string;
+	createdAt: number;
+	canDelete?: boolean;
+	parentId?: string | null;
+	anchor?: CommentAnchor | null;
+	resolvedAt?: number | null;
+};
+type PersonItem = { userId: string; name: string; email: string };
+type VersionPreview = {
+	version: VersionItem;
+	readable: boolean;
+	text: string;
+	truncated: boolean;
+	comparedTo: { id: string; createdAt: number } | "current" | null;
+	diff: { segments: DiffSegment[]; addedWords: number; removedWords: number; changed: boolean; approximate: boolean };
+};
+
+/** Renders @mentions in a comment body as highlighted names. */
+function renderCommentBody(body: string) {
+	return body.split(/(@[\p{L}\p{N}][\p{L}\p{N}._+-]*(?:@[\p{L}\p{N}-]+(?:\.[\p{L}\p{N}-]+)+)?)/gu).map((part, index) =>
+		part.startsWith("@") ? (
+			<span key={index} className="font-semibold text-blue-700 dark:text-blue-300">{part}</span>
+		) : (
+			<span key={index}>{part}</span>
+		),
+	);
+}
 type DriveFolder = { id: string; name: string; parentId: string | null };
 type ShareRole = "view" | "comment" | "edit";
 type SharePerson = { id: string; userId: string; name: string; email: string; role: ShareRole; inherited?: boolean };
@@ -127,6 +157,7 @@ export function WorkspaceEditorHeader({
 	onVersionRestored,
 	presencePeers,
 	presenceSelfId,
+	presenceCursors,
 	onSaveRetry,
 	onConflictReload,
 	onConflictOverwrite,
@@ -134,6 +165,9 @@ export function WorkspaceEditorHeader({
 	canComment = true,
 	onRemoteSavedReload,
 	onRemoteSavedDismiss,
+	pendingCommentAnchor,
+	onPendingAnchorConsumed,
+	onAnchorClick,
 }: {
 	fileId: string;
 	backHref: string;
@@ -157,6 +191,8 @@ export function WorkspaceEditorHeader({
 	/** Live peers from the collab hub (native editors); avatars + soft-lock notice. */
 	presencePeers?: CollabPeer[];
 	presenceSelfId?: string | null;
+	/** Live cursor/selection per peer clientId, shown in presence tooltips. */
+	presenceCursors?: Record<string, { peer: CollabPeer; cursor: CollabCursor }>;
 	/** Manual retry shown next to the error save status. */
 	onSaveRetry?: () => void;
 	/** 409 conflict resolution; banner shows when saveStatus is "conflict". */
@@ -168,6 +204,11 @@ export function WorkspaceEditorHeader({
 	canComment?: boolean;
 	onRemoteSavedReload?: () => void;
 	onRemoteSavedDismiss?: () => void;
+	/** Editor captured a selection/cell/slide to comment on: opens the comments tab pinned to it. */
+	pendingCommentAnchor?: { anchor: CommentAnchor; nonce: number } | null;
+	onPendingAnchorConsumed?: () => void;
+	/** Clicking an anchored thread asks the editor to reveal that passage. */
+	onAnchorClick?: (anchor: CommentAnchor) => void;
 }) {
 	const { t, locale } = useLanguage();
 	const pathname = usePathname() ?? backHref;
@@ -193,6 +234,13 @@ export function WorkspaceEditorHeader({
 	const [loadingHistory, setLoadingHistory] = useState(false);
 	const [historyError, setHistoryError] = useState<string | null>(null);
 	const [postingComment, setPostingComment] = useState(false);
+	const [people, setPeople] = useState<PersonItem[]>([]);
+	const [replyDrafts, setReplyDrafts] = useState<Record<string, string>>({});
+	const [replyOpenFor, setReplyOpenFor] = useState<string | null>(null);
+	const [showResolved, setShowResolved] = useState(false);
+	const [versionPreview, setVersionPreview] = useState<VersionPreview | null>(null);
+	const [previewLoading, setPreviewLoading] = useState<string | null>(null);
+	const [previewCompare, setPreviewCompare] = useState<"previous" | "current">("previous");
 	const [softLockDismissedFor, setSoftLockDismissedFor] = useState<string | null>(null);
 
 	// Share modal + split-button dropdown
@@ -334,13 +382,23 @@ export function WorkspaceEditorHeader({
 				setVersions(v.versions ?? []);
 			}
 			if (actRes.ok) {
-				const a = (await actRes.json()) as { comments?: CommentItem[] };
+				const a = (await actRes.json()) as { comments?: CommentItem[]; people?: PersonItem[] };
 				setComments(a.comments ?? []);
+				setPeople(a.people ?? []);
 			}
 		} finally {
 			setLoadingHistory(false);
 		}
 	}, [fileId]);
+
+	const pendingAnchorNonce = pendingCommentAnchor?.nonce;
+	useEffect(() => {
+		if (pendingAnchorNonce === undefined) return;
+		setHistoryTab("comments");
+		setHistoryOpen(true);
+		void loadHistory();
+		// eslint-disable-next-line react-hooks/exhaustive-deps
+	}, [pendingAnchorNonce]);
 
 	function openHistory(tab: "versions" | "comments") {
 		closePopovers();
@@ -349,27 +407,67 @@ export function WorkspaceEditorHeader({
 		void loadHistory();
 	}
 
-	async function postComment(e: React.FormEvent) {
-		e.preventDefault();
-		if (!commentDraft.trim() || postingComment) return;
+	async function submitComment(body: string, parentId?: string): Promise<boolean> {
+		if (!body.trim() || postingComment) return false;
 		setPostingComment(true);
 		setHistoryError(null);
 		try {
 			const res = await authFetch(`/api/drive/items/${encodeURIComponent(fileId)}/activity`, {
 				method: "POST",
 				headers: { "Content-Type": "application/json" },
-				body: JSON.stringify({ body: commentDraft.trim() }),
+				body: JSON.stringify({
+					body: body.trim(),
+					...(parentId ? { parentId } : {}),
+					...(!parentId && pendingCommentAnchor ? { anchor: pendingCommentAnchor.anchor } : {}),
+				}),
 			});
-			if (res.ok) {
-				setCommentDraft("");
-				await loadHistory();
-			} else {
+			if (!res.ok) {
 				setHistoryError(t("workspace.editor.commentFailed"));
+				return false;
 			}
+			if (!parentId) onPendingAnchorConsumed?.();
+			await loadHistory();
+			return true;
 		} catch {
 			setHistoryError(t("workspace.editor.commentFailed"));
+			return false;
 		} finally {
 			setPostingComment(false);
+		}
+	}
+
+	async function postComment(e: React.FormEvent) {
+		e.preventDefault();
+		if (await submitComment(commentDraft)) setCommentDraft("");
+	}
+
+	async function toggleResolved(comment: CommentItem) {
+		setHistoryError(null);
+		const res = await authFetch(`/api/drive/items/${encodeURIComponent(fileId)}/activity`, {
+			method: "PATCH",
+			headers: { "Content-Type": "application/json" },
+			body: JSON.stringify({ commentId: comment.id, resolved: !comment.resolvedAt }),
+		}).catch(() => null);
+		if (res?.ok) await loadHistory();
+		else setHistoryError(t("workspace.editor.commentFailed"));
+	}
+
+	async function loadVersionPreview(version: VersionItem, compare: "previous" | "current") {
+		setPreviewCompare(compare);
+		setPreviewLoading(version.id);
+		setHistoryError(null);
+		try {
+			const res = await authFetch(
+				`/api/drive/items/${encodeURIComponent(fileId)}/versions?versionId=${encodeURIComponent(version.id)}${compare === "current" ? "&compare=current" : ""}`,
+				{ redirectOnUnauthorized: false },
+			);
+			if (!res.ok) throw new Error(String(res.status));
+			const data = (await res.json()) as { preview?: VersionPreview };
+			setVersionPreview(data.preview ?? null);
+		} catch {
+			setHistoryError(t("workspace.editor.restoreFailed"));
+		} finally {
+			setPreviewLoading(null);
 		}
 	}
 
@@ -511,7 +609,7 @@ export function WorkspaceEditorHeader({
 			className={`inline-flex shrink-0 items-center gap-1 whitespace-nowrap text-xs ${
 				saveStatus === "error" || saveStatus === "conflict"
 					? "text-red-600 dark:text-red-400"
-					: saveStatus === "unsaved"
+					: saveStatus === "unsaved" || saveStatus === "offline"
 						? "text-amber-600 dark:text-amber-400"
 						: "text-fg-muted"
 			}`}
@@ -534,6 +632,7 @@ export function WorkspaceEditorHeader({
 						saved: t("common.saved"),
 						error: t("workspace.status.error"),
 						conflict: t("workspace.status.conflict"),
+						offline: t("workspace.status.offline"),
 					}}
 				/>
 			</span>
@@ -564,15 +663,36 @@ export function WorkspaceEditorHeader({
 	const softLockKey = otherEditors.map((peer) => peer.userId).sort().join(",");
 	const showSoftLock = otherEditors.length > 0 && softLockDismissedFor !== softLockKey && saveStatus !== "conflict";
 
+	// Comment threads: roots newest-first, replies oldest-first inside.
+	const commentThreads = useMemo(() => {
+		const roots = comments.filter((comment) => !comment.parentId);
+		const repliesByRoot = new Map<string, CommentItem[]>();
+		for (const comment of comments) {
+			if (!comment.parentId) continue;
+			const list = repliesByRoot.get(comment.parentId) ?? [];
+			list.push(comment);
+			repliesByRoot.set(comment.parentId, list);
+		}
+		return roots
+			.map((root) => ({ root, replies: (repliesByRoot.get(root.id) ?? []).sort((a, b) => a.createdAt - b.createdAt) }))
+			.sort((a, b) => b.root.createdAt - a.root.createdAt);
+	}, [comments]);
+	const resolvedCount = commentThreads.filter((thread) => thread.root.resolvedAt).length;
+
+	const peerLabel = (peer: CollabPeer) => {
+		const cursor = presenceCursors?.[peer.clientId]?.cursor ?? peer.cursor;
+		return cursor?.label ? `${peer.name} · ${cursor.label}` : peer.name;
+	};
 	const presenceNode = otherPeers.length > 0 ? (
 		<div
 			className="hidden shrink-0 items-center -space-x-1.5 sm:flex"
-			title={t("workspace.editor.presenceOnline", { names: otherPeers.map((peer) => peer.name).join(", ") })}
-			aria-label={t("workspace.editor.presenceOnline", { names: otherPeers.map((peer) => peer.name).join(", ") })}
+			title={t("workspace.editor.presenceOnline", { names: otherPeers.map(peerLabel).join(", ") })}
+			aria-label={t("workspace.editor.presenceOnline", { names: otherPeers.map(peerLabel).join(", ") })}
 		>
 			{otherPeers.slice(0, 4).map((peer) => (
 				<span
 					key={peer.clientId}
+					title={peerLabel(peer)}
 					className="flex h-7 w-7 items-center justify-center rounded-full border-2 border-surface text-[10px] font-semibold text-white"
 					style={{ backgroundColor: peer.color }}
 				>
@@ -942,7 +1062,7 @@ export function WorkspaceEditorHeader({
 					className="fixed inset-0 z-[300] flex items-center justify-center bg-black/45 p-4 backdrop-blur-[1px]"
 					onMouseDown={(e) => { if (e.target === e.currentTarget) setHistoryOpen(false); }}
 				>
-					<div className="ep-palette-in max-h-[80dvh] w-full max-w-lg overflow-y-auto rounded-2xl border border-line bg-surface p-5 shadow-2xl">
+					<div className="ep-palette-in max-h-[85dvh] w-full max-w-2xl overflow-y-auto rounded-2xl border border-line bg-surface p-5 shadow-2xl">
 						<div className="mb-4 flex items-center justify-between gap-2">
 							<div className="inline-flex items-center rounded-full border border-line bg-surface-subtle p-0.5" role="tablist">
 								<button
@@ -977,22 +1097,93 @@ export function WorkspaceEditorHeader({
 								{versions.length === 0 ? (
 									<p className="text-xs text-fg-muted">{t("workspace.editor.noVersions")}</p>
 								) : (
-									<ul className="space-y-1.5">
+									<ul className="ep-stagger space-y-1.5">
 										{versions.map((v) => (
-											<li key={v.id} className="flex items-center justify-between gap-2 rounded-lg border border-line px-3 py-2 text-xs">
-												<span className="min-w-0">
-													<strong>{v.message || t("workspace.editor.versionSaved")}</strong>
-													{v.shortHash ? <span className="font-mono text-fg-muted"> · {v.shortHash}</span> : null}
-													<span className="text-fg-muted"> · {new Intl.NumberFormat(locale).format(v.size)} B · {new Date(v.createdAt).toLocaleString(locale)}</span>
-												</span>
-												{canWrite && (
-													<button
-														type="button"
-														onClick={() => void restoreVersion(v.id)}
-														className="whitespace-nowrap rounded-full border border-line px-2.5 py-0.5 text-[11px] font-medium hover:bg-surface-muted"
-													>
-														{t("common.restore")}
-													</button>
+											<li key={v.id} className="rounded-lg border border-line px-3 py-2 text-xs">
+												<div className="flex items-center justify-between gap-2">
+													<span className="min-w-0">
+														<strong>{v.message || t("workspace.editor.versionSaved")}</strong>
+														{v.createdByName ? <span className="text-fg-muted"> · {v.createdByName}</span> : null}
+														<span className="text-fg-muted"> · {new Date(v.createdAt).toLocaleString(locale)}</span>
+													</span>
+													<span className="flex shrink-0 gap-1.5">
+														<button
+															type="button"
+															onClick={() => void loadVersionPreview(v, previewCompare)}
+															disabled={previewLoading === v.id}
+															className="whitespace-nowrap rounded-full border border-line px-2.5 py-0.5 text-[11px] font-medium transition-colors hover:bg-surface-muted active:scale-[0.97] motion-reduce:transition-none disabled:opacity-50"
+														>
+															{previewLoading === v.id ? t("workspace.status.loading") : t("workspace.editor.versionPreview")}
+														</button>
+														{canWrite && (
+															<button
+																type="button"
+																onClick={() => void restoreVersion(v.id)}
+																className="whitespace-nowrap rounded-full border border-line px-2.5 py-0.5 text-[11px] font-medium transition-colors hover:bg-surface-muted active:scale-[0.97] motion-reduce:transition-none"
+															>
+																{t("common.restore")}
+															</button>
+														)}
+													</span>
+												</div>
+												{versionPreview?.version.id === v.id && (
+													<div className="ep-popover-in mt-2 space-y-2 rounded-lg bg-surface-subtle p-3">
+														<div className="flex flex-wrap items-center justify-between gap-2">
+															<span className="font-semibold text-fg">{t("workspace.editor.versionChanges")}</span>
+															<span className="inline-flex items-center rounded-full border border-line bg-surface p-0.5">
+																{(["previous", "current"] as const).map((mode) => (
+																	<button
+																		key={mode}
+																		type="button"
+																		onClick={() => void loadVersionPreview(v, mode)}
+																		className={`whitespace-nowrap rounded-full px-2 py-0.5 text-[11px] font-medium transition-colors ${previewCompare === mode ? "bg-surface-muted text-fg" : "text-fg-muted hover:text-fg"}`}
+																	>
+																		{mode === "previous" ? t("workspace.editor.comparePrevious") : t("workspace.editor.compareCurrent")}
+																	</button>
+																))}
+															</span>
+														</div>
+														{!versionPreview.readable ? (
+															<p className="text-fg-muted">{t("workspace.editor.versionNotReadable")}</p>
+														) : (
+															<>
+																<p className="text-fg-muted">
+																	{versionPreview.comparedTo === null
+																		? t("workspace.editor.versionFirst")
+																		: versionPreview.comparedTo === "current"
+																			? t("workspace.editor.versionComparedCurrent")
+																			: t("workspace.editor.versionComparedPrevious")}
+																	{" · "}
+																	{versionPreview.diff.changed
+																		? t("workspace.editor.versionDiffSummary", {
+																				added: versionPreview.diff.addedWords,
+																				removed: versionPreview.diff.removedWords,
+																			})
+																		: t("workspace.editor.versionNoChanges")}
+																</p>
+																{versionPreview.diff.changed && (
+																	<p className="max-h-56 overflow-y-auto whitespace-pre-wrap rounded-lg bg-surface p-2.5 leading-relaxed text-fg-body">
+																		{versionPreview.diff.segments.map((segment, index) =>
+																			segment.type === "add" ? (
+																				<ins key={index} className="rounded-sm bg-emerald-100 px-0.5 text-emerald-900 no-underline dark:bg-emerald-900/60 dark:text-emerald-100">{segment.text}</ins>
+																			) : segment.type === "remove" ? (
+																				<del key={index} className="rounded-sm bg-red-100 px-0.5 text-red-900 line-through decoration-red-400 dark:bg-red-900/60 dark:text-red-100">{segment.text}</del>
+																			) : (
+																				<span key={index}>{segment.text}</span>
+																			),
+																		)}
+																	</p>
+																)}
+																<details>
+																	<summary className="cursor-pointer font-medium text-fg-muted hover:text-fg">{t("workspace.editor.versionFullText")}</summary>
+																	<p className="mt-1.5 max-h-56 overflow-y-auto whitespace-pre-wrap rounded-lg bg-surface p-2.5 leading-relaxed text-fg-body">
+																		{versionPreview.text || "—"}
+																	</p>
+																	{versionPreview.truncated && <p className="mt-1 text-fg-muted">{t("workspace.editor.versionTruncated")}</p>}
+																</details>
+															</>
+														)}
+													</div>
 												)}
 											</li>
 										))}
@@ -1002,42 +1193,179 @@ export function WorkspaceEditorHeader({
 						) : (
 							<div>
 								<p className="mb-2 text-xs font-semibold uppercase tracking-wide text-fg-muted">{t("workspace.editor.comments")}</p>
-								{canComment && (
-								<form onSubmit={(e) => void postComment(e)} className="mb-3 flex gap-2">
-									<input
-										value={commentDraft}
-										onChange={(e) => setCommentDraft(e.target.value)}
-										placeholder={t("workspace.editor.addCommentPlaceholder")}
-										className="min-w-0 flex-1 rounded-lg border border-line bg-surface-subtle px-3 py-1.5 text-xs text-fg outline-none focus:border-blue-500"
-									/>
-									<button type="submit" disabled={!commentDraft.trim() || postingComment} className="whitespace-nowrap rounded-lg bg-blue-600 px-3 py-1.5 text-xs font-semibold text-white disabled:opacity-50">
-										{t("workspace.editor.post")}
-									</button>
-								</form>
+								{pendingCommentAnchor && anchorLabel(pendingCommentAnchor.anchor) && (
+									<p className="mb-2 flex items-center justify-between gap-2 rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-900 dark:bg-amber-950/50 dark:text-amber-200">
+										<span className="min-w-0 truncate">„{anchorLabel(pendingCommentAnchor.anchor)}“</span>
+										<button
+											type="button"
+											onClick={() => onPendingAnchorConsumed?.()}
+											aria-label={t("navigation.close")}
+											className="shrink-0 rounded-full p-0.5 transition-colors hover:bg-amber-100 dark:hover:bg-amber-900/60"
+										>
+											<X size={13} />
+										</button>
+									</p>
 								)}
-								{comments.length === 0 ? (
+								{canComment && (
+									<>
+										<form onSubmit={(e) => void postComment(e)} className="mb-1.5 flex gap-2">
+											<input
+												value={commentDraft}
+												onChange={(e) => setCommentDraft(e.target.value)}
+												placeholder={t("workspace.editor.addCommentPlaceholder")}
+													className="min-w-0 flex-1 rounded-lg border border-line bg-surface-subtle px-3 py-1.5 text-xs text-fg outline-none transition-colors focus:border-blue-500"
+											/>
+											<button type="submit" disabled={!commentDraft.trim() || postingComment} className="whitespace-nowrap rounded-lg bg-blue-600 px-3 py-1.5 text-xs font-semibold text-white transition-colors hover:bg-blue-700 active:scale-[0.97] motion-reduce:transition-none disabled:opacity-50">
+												{t("workspace.editor.post")}
+											</button>
+										</form>
+										<p className="mb-1.5 text-[11px] text-fg-muted">{t("workspace.editor.mentionHint")}</p>
+										{people.length > 0 && (
+											<p className="mb-3 flex flex-wrap gap-1">
+												{people.slice(0, 8).map((person) => (
+													<button
+														key={person.userId}
+														type="button"
+														title={person.email}
+														onClick={() => setCommentDraft((draft) => `${draft}${draft && !draft.endsWith(" ") ? " " : ""}@${mentionSlug(person.name)} `)}
+														className="whitespace-nowrap rounded-full border border-line px-2 py-0.5 text-[11px] font-medium text-fg-body transition-colors hover:bg-surface-muted active:scale-[0.97] motion-reduce:transition-none"
+													>
+														@{mentionSlug(person.name)}
+													</button>
+												))}
+											</p>
+										)}
+									</>
+								)}
+								{commentThreads.length === 0 ? (
 									<p className="text-xs text-fg-muted">{t("workspace.editor.noComments")}</p>
 								) : (
-									<ul className="space-y-2">
-										{comments.map((c) => (
-											<li key={c.id} className="rounded-lg bg-surface-subtle px-3 py-2 text-xs">
-												<p className="flex items-baseline justify-between gap-2">
-													<span className="font-semibold text-fg">{c.authorName}</span>
-													<span className="shrink-0 text-[11px] text-fg-muted">{new Date(c.createdAt).toLocaleString(locale)}</span>
-												</p>
-												<p className="mt-0.5 whitespace-pre-wrap text-fg-body">{c.body}</p>
-												{c.canDelete && (
-													<button
-														type="button"
-														onClick={() => void deleteComment(c.id)}
-														className="mt-1 text-[11px] font-medium text-red-600 hover:underline dark:text-red-400"
+									<>
+										<ul className="ep-stagger space-y-2">
+											{commentThreads
+												.filter((thread) => showResolved || !thread.root.resolvedAt)
+												.map(({ root, replies }) => (
+													<li
+														key={root.id}
+														className={`rounded-xl border border-line bg-surface-subtle px-3 py-2 text-xs transition-opacity ${root.resolvedAt ? "opacity-60" : ""}`}
 													>
-														{t("workspace.editor.deleteComment")}
-													</button>
-												)}
-											</li>
-										))}
-									</ul>
+														{anchorLabel(root.anchor) && (
+															<button
+																type="button"
+																disabled={!onAnchorClick || !root.anchor}
+																onClick={() => {
+																	if (root.anchor) {
+																		setHistoryOpen(false);
+																		onAnchorClick?.(root.anchor);
+																	}
+																}}
+																className="mb-1.5 block max-w-full truncate rounded-md bg-amber-100 px-2 py-1 text-left font-medium text-amber-900 transition-colors enabled:hover:bg-amber-200 dark:bg-amber-950/70 dark:text-amber-200 dark:enabled:hover:bg-amber-900/70"
+															>
+																„{anchorLabel(root.anchor)}“
+															</button>
+														)}
+														<p className="flex items-baseline justify-between gap-2">
+															<span className="font-semibold text-fg">{root.authorName}</span>
+															<span className="shrink-0 text-[11px] text-fg-muted">{new Date(root.createdAt).toLocaleString(locale)}</span>
+														</p>
+														<p className="mt-0.5 whitespace-pre-wrap text-fg-body">{renderCommentBody(root.body)}</p>
+														{replies.length > 0 && (
+															<ul className="mt-2 space-y-2 border-l-2 border-line pl-3">
+																{replies.map((reply) => (
+																	<li key={reply.id}>
+																		<p className="flex items-baseline justify-between gap-2">
+																			<span className="font-semibold text-fg">{reply.authorName}</span>
+																			<span className="shrink-0 text-[11px] text-fg-muted">{new Date(reply.createdAt).toLocaleString(locale)}</span>
+																		</p>
+																		<p className="mt-0.5 whitespace-pre-wrap text-fg-body">{renderCommentBody(reply.body)}</p>
+																		{reply.canDelete && (
+																			<button
+																				type="button"
+																				onClick={() => void deleteComment(reply.id)}
+																				className="mt-0.5 text-[11px] font-medium text-red-600 hover:underline dark:text-red-400"
+																			>
+																				{t("workspace.editor.deleteComment")}
+																			</button>
+																		)}
+																	</li>
+																))}
+															</ul>
+														)}
+														<div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1">
+															{canComment && (
+																<button
+																	type="button"
+																	onClick={() => setReplyOpenFor(replyOpenFor === root.id ? null : root.id)}
+																	className="text-[11px] font-semibold text-blue-700 hover:underline dark:text-blue-300"
+																>
+																	{t("workspace.editor.reply")}
+																</button>
+															)}
+															{canComment && (
+																<button
+																	type="button"
+																	onClick={() => void toggleResolved(root)}
+																	className="inline-flex items-center gap-1 text-[11px] font-medium text-fg-muted hover:text-fg"
+																>
+																	{root.resolvedAt ? t("workspace.editor.reopenThread") : <><Check size={12} /> {t("workspace.editor.resolveThread")}</>}
+																</button>
+															)}
+															{root.resolvedAt ? (
+																<span className="text-[11px] font-medium text-emerald-600 dark:text-emerald-400">{t("workspace.editor.resolved")}</span>
+															) : null}
+															{root.canDelete && (
+																<button
+																	type="button"
+																	onClick={() => void deleteComment(root.id)}
+																	className="text-[11px] font-medium text-red-600 hover:underline dark:text-red-400"
+																>
+																	{t("workspace.editor.deleteComment")}
+																</button>
+															)}
+														</div>
+														{canComment && replyOpenFor === root.id && (
+															<form
+																className="ep-popover-in mt-2 flex gap-2"
+																onSubmit={(e) => {
+																	e.preventDefault();
+																	const draft = replyDrafts[root.id] ?? "";
+																	void submitComment(draft, root.id).then((ok) => {
+																		if (ok) {
+																			setReplyDrafts((cur) => ({ ...cur, [root.id]: "" }));
+																			setReplyOpenFor(null);
+																		}
+																	});
+																}}
+															>
+																<input
+																	autoFocus
+																	value={replyDrafts[root.id] ?? ""}
+																	onChange={(e) => setReplyDrafts((cur) => ({ ...cur, [root.id]: e.target.value }))}
+																	placeholder={t("workspace.editor.replyPlaceholder")}
+																							className="min-w-0 flex-1 rounded-lg border border-line bg-surface px-2.5 py-1.5 text-xs text-fg outline-none transition-colors focus:border-blue-500"
+																/>
+																<button
+																	type="submit"
+																	disabled={!(replyDrafts[root.id] ?? "").trim() || postingComment}
+																	className="whitespace-nowrap rounded-lg bg-blue-600 px-3 py-1.5 text-xs font-semibold text-white transition-colors hover:bg-blue-700 active:scale-[0.97] motion-reduce:transition-none disabled:opacity-50"
+																>
+																	{t("workspace.editor.reply")}
+																</button>
+															</form>
+														)}
+													</li>
+												))}
+										</ul>
+										{resolvedCount > 0 && (
+											<button
+												type="button"
+												onClick={() => setShowResolved((value) => !value)}
+												className="mt-3 text-[11px] font-medium text-fg-muted transition-colors hover:text-fg"
+											>
+												{showResolved ? t("workspace.editor.hideResolved") : t("workspace.editor.showResolved", { count: resolvedCount })}
+											</button>
+										)}
+									</>
 								)}
 							</div>
 						)}

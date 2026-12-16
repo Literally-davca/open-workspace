@@ -336,6 +336,24 @@ export async function processInboundMessage(
 	}
 	// Spam and blocked mail carry an unauthenticated From; consumers acting on it would be fooled.
 	if (status !== "spam" && status !== "trash") {
+		// OpenAutomate flows of the mailbox owner; the chain header stops a
+		// flow from triggering itself through its own outgoing mail.
+		const chainHeader = Object.entries(payload.headers ?? {}).find(
+			([name]) => name.toLowerCase() === "x-openautomate-chain",
+		)?.[1];
+		const { dispatchMailTrigger } = await import("@/lib/automate/service");
+		await dispatchMailTrigger(env, {
+			messageId,
+			mailboxId: decision.mailbox.mailboxId,
+			ownerId: decision.mailbox.userId,
+			from: fromAddr,
+			to: payload.to,
+			subject: parsed.subject ?? "",
+			snippet,
+			body: parsed.text ?? "",
+			threadId,
+			chainHeader,
+		});
 		await dispatchWebhooks(env, decision.mailbox.userId, "message.inbound", {
 			messageId,
 			from: fromAddr,

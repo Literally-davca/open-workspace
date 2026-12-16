@@ -50,6 +50,7 @@ import * as r47 from "./routes/subscriptions/preference/route";
 import * as r48 from "./routes/subscriptions/trash/route";
 import * as r49 from "./routes/templates/route";
 import * as r50 from "./routes/templates/[id]/route";
+import * as r51 from "./routes/messages/[messageId]/smart-replies/route";
 
 /** Route handlers by the path they answer under /api, picked up by the build's generated app registry. */
 export default {
@@ -105,4 +106,5 @@ export default {
 	"subscriptions/trash": r48,
 	"templates": r49,
 	"templates/[id]": r50,
+	"messages/[messageId]/smart-replies": r51,
 };

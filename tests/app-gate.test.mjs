@@ -57,7 +57,7 @@ test("an app is available when built, on, and everything it requires is availabl
 test("an account sees the apps that are on and that its own switches allow, in menu order", () => {
 	const ids = (account, states = new Map()) => visibleApps(catalog, built, states, account).map((app) => app.id);
 	// The workspace module apps are always listed here; getVisibleApps filters them by module.
-	const workspace = ["app-meet", "app-chat", "app-forms", "app-keep", "app-tasks", "app-pdfcraft", "app-figcraft", "app-photocraft", "app-vectorcraft", "app-designcraft"];
+	const workspace = ["app-meet", "app-chat", "app-forms", "app-keep", "app-tasks", "app-automate", "app-pdfcraft", "app-figcraft", "app-photocraft", "app-vectorcraft", "app-designcraft"];
 	assert.deepEqual(ids({}), ["app-overview", "app-email", "app-calendar", "app-booking", ...workspace]);
 	assert.deepEqual(ids({ calendarEnabled: false }), ["app-overview", "app-email", ...workspace]);
 	assert.deepEqual(ids({ calendarEnabled: true, driveEnabled: false }), ["app-overview", "app-email", "app-calendar", "app-booking", ...workspace]);

@@ -38,7 +38,7 @@ export function useReplyActions({
 	const canForward = !!message && !!messageMeta;
 
 	const sentAt = messageMeta?.createdAt;
-	const handleReply = useCallback((mode: ReplyMode) => {
+	const handleReply = useCallback((mode: ReplyMode, initialText?: string) => {
 		setError(null);
 		try {
 			const prepared = prepareReplyDraft({
@@ -49,6 +49,7 @@ export function useReplyActions({
 				bodyText,
 				bodyHtml,
 				sentAt,
+				initialText,
 				recipients: getReplyRecipients(replyable, ownAddresses, mode),
 				threading: getReplyThreading(replyable),
 			});
