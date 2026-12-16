@@ -1195,6 +1195,12 @@
         "INSERT INTO `agent_chat_messages` (`id`, `conversation_id`, `role`, `content`, `tool_name`, `created_at`) SELECT `id`, `conversation_id`, `role`, `content`, `tool_name`, `created_at` FROM `__agent_chat_messages_backup`;",
         "DROP TABLE `__agent_chat_messages_backup`;"
       ]
+    },
+    {
+      "name": "0124_ep_user_theme_preferences.sql",
+      "statements": [
+        "CREATE TABLE IF NOT EXISTS ep_user_theme_preferences (user_id TEXT PRIMARY KEY, global_theme TEXT NOT NULL DEFAULT 'system', module_themes TEXT NOT NULL DEFAULT '{}', updated_at BIGINT NOT NULL DEFAULT 0);"
+      ]
     }
   ]
 }

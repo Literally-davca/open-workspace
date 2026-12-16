@@ -185,9 +185,12 @@ test("P0 regressions: Drive dialog pointer-events cleanup, upload encryption + R
 	const sheetsSrc = fs.readFileSync(path.join(process.cwd(), "src/components/workspace/sheets-editor.tsx"), "utf8");
 	const docsSrc = fs.readFileSync(path.join(process.cwd(), "src/components/workspace/docs-editor.tsx"), "utf8");
 	const editorHeaderSrc = fs.readFileSync(path.join(process.cwd(), "src/components/workspace/editor-header.tsx"), "utf8");
-	// Sheets keeps dirty/autosave/unload logic; the unsaved label moved into the shared editor header (saveStatus prop).
-	assert.ok(sheetsSrc.includes("dirtyRef") && sheetsSrc.includes("scheduleAutosave") && sheetsSrc.includes("saveStatus={status}") && sheetsSrc.includes("beforeunload") && sheetsSrc.includes("keepalive: true") && editorHeaderSrc.includes("workspace.status.unsaved"), "Sheets editor must track dirty state, autosave, and guard unload");
-	assert.ok(docsSrc.includes("saveStatus={status}") && docsSrc.includes("beforeunload") && docsSrc.includes("keepalive: true") && editorHeaderSrc.includes("workspace.status.unsaved"), "Docs editor must flush pending autosave on exit");
+	// Dirty/autosave state lives in the shared EditorSaveSession
+	// (markDirty/isDirty); the unsaved label is in the shared editor
+	// header (saveStatus prop). keepalive is conditional because
+	// keepalive bodies are capped at ~64 KB.
+	assert.ok(sheetsSrc.includes("EditorSaveSession") && sheetsSrc.includes("session.markDirty") && sheetsSrc.includes("scheduleAutosave") && sheetsSrc.includes("saveStatus={status}") && sheetsSrc.includes("beforeunload") && sheetsSrc.includes("keepalive: body.length < 60_000") && editorHeaderSrc.includes("workspace.status.unsaved"), "Sheets editor must track dirty state, autosave, and guard unload");
+	assert.ok(docsSrc.includes("EditorSaveSession") && docsSrc.includes("saveStatus={status}") && docsSrc.includes("beforeunload") && docsSrc.includes("keepalive: body.length < 60_000") && editorHeaderSrc.includes("workspace.status.unsaved"), "Docs editor must flush pending autosave on exit");
 });
 
 test("P1 regressions: valid PPTX zip generator, Czech catalog flattening, PDF JSON convert, module gates, and Chat DM recipient", () => {

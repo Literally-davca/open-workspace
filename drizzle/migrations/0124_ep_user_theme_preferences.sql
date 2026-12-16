@@ -1,0 +1,1 @@
+CREATE TABLE IF NOT EXISTS ep_user_theme_preferences (user_id TEXT PRIMARY KEY, global_theme TEXT NOT NULL DEFAULT 'system', module_themes TEXT NOT NULL DEFAULT '{}', updated_at BIGINT NOT NULL DEFAULT 0);

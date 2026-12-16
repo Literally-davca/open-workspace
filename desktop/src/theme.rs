@@ -885,11 +885,12 @@ mod tests {
         assert_eq!(out.palette.nav_active_bg, d.nav_active_bg);
         assert_eq!(out.palette.text_faint, d.text_faint);
         // oklch border keeps its alpha (near-white at 12%; Color
-        // stores premultiplied components, so r is ~246*31/255).
+        // stores unmultiplied components for the CSS form, so the
+        // near-white channels stay near-white).
         assert_eq!(out.palette.border.a, 31);
         assert!(
-            out.palette.border.r < 200,
-            "premultiplied: {:?}",
+            out.palette.border.r > 200,
+            "unmultiplied: {:?}",
             out.palette.border
         );
     }

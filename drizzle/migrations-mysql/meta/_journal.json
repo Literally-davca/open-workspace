@@ -337,6 +337,13 @@
       "when": 1796004402183,
       "tag": "0047_agent_conversations_mailbox_optional",
       "breakpoints": true
+    },
+    {
+      "idx": 48,
+      "version": "5",
+      "when": 1796004403183,
+      "tag": "0048_ep_user_theme_preferences",
+      "breakpoints": true
     }
   ]
 }
