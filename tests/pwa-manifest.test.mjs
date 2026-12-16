@@ -54,10 +54,8 @@ test("maskable icon artwork fits inside the safe-zone circle", async () => {
 	const iconPath = join(root, "public/icon-maskable-512.png");
 	const { data, info } = await sharp(iconPath).ensureAlpha().raw().toBuffer({ resolveWithObject: true });
 	const svg = readFileSync(join(root, "public/icon.svg"), "utf8");
-	const backgroundSvg = svg
-		.replace(/<rect x="112"[^>]*\/>\s*/s, "")
-		.replace(/<path[^>]*\/>\s*/s, "")
-		.replace(/<circle[^>]*\/>\s*/s, "");
+	// The artwork is the four white squares; what remains is the gradient background.
+	const backgroundSvg = svg.replace(/<rect[^>]*fill="#fff"[^>]*\/>\s*/g, "");
 	const background = await sharp(Buffer.from(backgroundSvg)).resize(info.width, info.height).ensureAlpha().raw().toBuffer();
 	let x0 = Infinity, y0 = Infinity, x1 = -1, y1 = -1;
 	for (let y = 0; y < info.height; y++) {
@@ -69,6 +67,7 @@ test("maskable icon artwork fits inside the safe-zone circle", async () => {
 			}
 		}
 	}
+	assert.ok(x1 >= 0, "artwork differs from the background");
 	const centre = info.width / 2;
 	for (const [x, y] of [[x0, y0], [x1, y0], [x0, y1], [x1, y1]]) {
 		assert.ok(Math.hypot(x - centre, y - centre) <= 205, `corner ${x},${y} outside the safe zone`);

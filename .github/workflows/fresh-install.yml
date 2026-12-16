@@ -108,10 +108,21 @@ jobs:
       - name: Wait for ClamAV signatures
         if: matrix.name == 'clamav'
         run: |
-          for i in $(seq 1 60); do
-            status=$(docker inspect --format '{{.State.Health.Status}}' "$(docker compose -f docker-compose.yml -f docker-compose.ci.yml --profile scanning ps -q open-workspace-clamav)" 2>/dev/null || echo starting)
-            echo "clamav health: $status"
+          # The Compose healthcheck allows a 600 s start_period (signature
+          # load, or a full freshclam download on an empty volume) plus
+          # retries, so wait up to 15 minutes — but fail fast if the
+          # container is not running at all (e.g. OOM-killed, exit 137).
+          for i in $(seq 1 90); do
+            cid=$(docker compose -f docker-compose.yml -f docker-compose.ci.yml --profile scanning ps -q open-workspace-clamav)
+            state=$(docker inspect --format '{{.State.Status}}' "$cid" 2>/dev/null || echo unknown)
+            status=$(docker inspect --format '{{.State.Health.Status}}' "$cid" 2>/dev/null || echo starting)
+            echo "clamav state: $state, health: $status"
             [ "$status" = "healthy" ] && exit 0
+            if [ "$state" != "running" ] && [ "$state" != "created" ]; then
+              echo "ClamAV container is not running (state: $state)" >&2
+              docker inspect --format 'exit={{.State.ExitCode}} oom={{.State.OOMKilled}}' "$cid" >&2 || true
+              exit 1
+            fi
             sleep 10
           done
           echo "ClamAV did not become healthy in time" >&2

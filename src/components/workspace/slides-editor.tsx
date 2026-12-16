@@ -4,8 +4,7 @@ import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ArrowDown, ArrowUp, ChevronLeft, ChevronRight, Copy, Image as ImageIcon, Plus, Trash2, X } from "@/components/icons";
 import { useLanguage } from "@/components/language-provider";
-import { TextStateSwap } from "@/components/ui/micro-interactions";
-import { WorkspaceEditorHeader, type EditorMenuGroup } from "@/components/workspace/editor-header";
+import { EditorToolbar, EditorToolbarSeparator, WorkspaceEditorHeader, type EditorMenuGroup } from "@/components/workspace/editor-header";
 import { WORKSPACE_APP_ICONS } from "@/lib/apps/workspace-icons";
 import { authFetch } from "@/lib/auth/client";
 import type { TranslationKey } from "@/lib/i18n/types";
@@ -301,48 +300,119 @@ export function SlidesEditor({ fileId }: { fileId: string }) {
 	}, [activeSlide.imageUrl, updateActiveSlide, t]);
 
 	const menus = useMemo<EditorMenuGroup[]>(
-		() => [
-			{
-				label: t("workspace.menu.file"),
-				items: [
-					{ label: t("workspace.saveNow"), shortcut: "Ctrl+S", onClick: () => void persistSlides(), disabled: !meta?.canWrite || mode !== "native" },
-					{
-						label: t("slides.downloadPptx"),
-						dividerBefore: true,
-						onClick: () => {
-							window.open(`/api/drive/items/${encodeURIComponent(fileId)}/download`, "_blank");
+		() => {
+			const native = mode === "native";
+			const canEdit = Boolean(meta?.canWrite) && native;
+			return [
+				{
+					label: t("workspace.menu.file"),
+					items: [
+						{ label: t("workspace.saveNow"), shortcut: "Ctrl+S", onClick: () => void persistSlides(), disabled: !canEdit },
+						{
+							label: t("slides.downloadPptx"),
+							dividerBefore: true,
+							onClick: () => {
+								window.open(`/api/drive/items/${encodeURIComponent(fileId)}/download`, "_blank");
+							},
 						},
-					},
-					{ label: t("workspace.print"), shortcut: "Ctrl+P", onClick: () => window.print() },
-				],
-			},
-			{
-				label: t("workspace.menu.slide"),
-				items: [
-					{ label: t("slides.newSlide"), onClick: addSlide, disabled: !meta?.canWrite || mode !== "native" },
-					{ label: t("slides.duplicateSlide"), onClick: duplicateSlide, disabled: !meta?.canWrite || mode !== "native" },
-					{ label: t("slides.moveSlideUp"), onClick: () => moveSlide(-1), disabled: !meta?.canWrite || mode !== "native" || activeIndex === 0 },
-					{ label: t("slides.moveSlideDown"), onClick: () => moveSlide(1), disabled: !meta?.canWrite || mode !== "native" || activeIndex >= slides.length - 1 },
-					{ label: t("slides.deleteSlide"), dividerBefore: true, onClick: deleteSlide, disabled: !meta?.canWrite || mode !== "native" || slides.length <= 1 },
-				],
-			},
-			{
-				label: t("workspace.menu.insert"),
-				items: [
-					{ label: t("slides.imageUrl"), onClick: promptImage, disabled: !meta?.canWrite || mode !== "native" },
-				],
-			},
-			{
-				label: t("workspace.menu.view"),
-				items: [
-					{ label: t("slides.presentSlideshow"), onClick: () => setPresenting(true) },
-					{ label: t("slides.nativeEditor"), dividerBefore: true, onClick: () => setMode("native") },
-					{ label: "Collabora Online", onClick: () => setMode("collabora"), disabled: !meta?.collaboraUrl },
-				],
-			},
-		],
-		[activeIndex, addSlide, deleteSlide, duplicateSlide, fileId, meta?.canWrite, meta?.collaboraUrl, mode, moveSlide, persistSlides, promptImage, slides.length, t],
+						{ label: t("workspace.print"), shortcut: "Ctrl+P", onClick: () => window.print() },
+					],
+				},
+				{
+					label: t("workspace.menu.edit"),
+					items: [
+						{ label: t("slides.duplicateSlide"), onClick: duplicateSlide, disabled: !canEdit },
+						{ label: t("slides.deleteSlide"), onClick: deleteSlide, disabled: !canEdit || slides.length <= 1 },
+					],
+				},
+				{
+					label: t("workspace.menu.view"),
+					items: [
+						{ label: t("slides.presentSlideshow"), onClick: () => setPresenting(true) },
+						{ label: t("slides.nativeEditor"), dividerBefore: true, onClick: () => setMode("native") },
+						{ label: "Collabora Online", onClick: () => setMode("collabora"), disabled: !meta?.collaboraUrl },
+					],
+				},
+				{
+					label: t("workspace.menu.insert"),
+					items: [
+						{ label: t("slides.newSlide"), onClick: addSlide, disabled: !canEdit },
+						{ label: t("slides.imageUrl"), onClick: promptImage, disabled: !canEdit },
+					],
+				},
+				{
+					label: t("workspace.menu.format"),
+					items: [
+						...(Object.keys(SLIDE_THEMES) as SlideBg[]).map((bgKey) => ({
+							label: t(SLIDE_THEMES[bgKey].labelKey),
+							onClick: () => updateActiveSlide({ bg: bgKey }),
+							disabled: !canEdit,
+						})),
+						{ label: t("slides.applyThemeToAll"), dividerBefore: true, onClick: applyThemeToAll, disabled: !canEdit || slides.length <= 1 },
+					],
+				},
+				{
+					label: t("workspace.menu.slide"),
+					items: [
+						{ label: t("slides.newSlide"), onClick: addSlide, disabled: !canEdit },
+						{ label: t("slides.duplicateSlide"), onClick: duplicateSlide, disabled: !canEdit },
+						{ label: t("slides.moveSlideUp"), onClick: () => moveSlide(-1), disabled: !canEdit || activeIndex === 0 },
+						{ label: t("slides.moveSlideDown"), onClick: () => moveSlide(1), disabled: !canEdit || activeIndex >= slides.length - 1 },
+						{ label: t("slides.deleteSlide"), dividerBefore: true, onClick: deleteSlide, disabled: !canEdit || slides.length <= 1 },
+					],
+				},
+				{
+					label: t("workspace.menu.help"),
+					items: [{ label: t("workspace.editor.helpCenter"), onClick: () => window.open("/help", "_blank", "noopener") }],
+				},
+			];
+		},
+		[activeIndex, addSlide, applyThemeToAll, deleteSlide, duplicateSlide, fileId, meta?.canWrite, meta?.collaboraUrl, mode, moveSlide, persistSlides, promptImage, slides.length, t, updateActiveSlide],
 	);
+
+	const slidesToolbar = mode === "native" && meta?.canWrite ? (
+		<EditorToolbar label={t("workspace.editor.toolbar")}>
+			<button type="button" onClick={addSlide} className="inline-flex items-center gap-1 whitespace-nowrap rounded-full px-2 py-1 text-xs text-fg-body hover:bg-surface-muted">
+				<Plus size={14} /> {t("slides.addSlide")}
+			</button>
+			<button type="button" onClick={duplicateSlide} className="inline-flex items-center gap-1 whitespace-nowrap rounded-full px-2 py-1 text-xs text-fg-body hover:bg-surface-muted">
+				<Copy size={13} /> {t("slides.duplicate")}
+			</button>
+			<button type="button" onClick={() => moveSlide(-1)} disabled={activeIndex === 0} className="rounded-full p-1 text-fg-body hover:bg-surface-muted disabled:opacity-35" title={t("forms.moveUp")}>
+				<ArrowUp size={14} />
+			</button>
+			<button type="button" onClick={() => moveSlide(1)} disabled={activeIndex >= slides.length - 1} className="rounded-full p-1 text-fg-body hover:bg-surface-muted disabled:opacity-35" title={t("forms.moveDown")}>
+				<ArrowDown size={14} />
+			</button>
+			<button type="button" onClick={deleteSlide} disabled={slides.length <= 1} className="inline-flex items-center gap-1 whitespace-nowrap rounded-full px-2 py-1 text-xs text-red-600 hover:bg-red-500/10 disabled:opacity-35">
+				<Trash2 size={13} /> {t("common.delete")}
+			</button>
+			<EditorToolbarSeparator />
+			<button type="button" onClick={promptImage} className="inline-flex items-center gap-1 whitespace-nowrap rounded-full px-2 py-1 text-xs text-fg-body hover:bg-surface-muted">
+				<ImageIcon size={14} /> {activeSlide.imageUrl ? t("slides.changeImage") : t("slides.addImage")}
+			</button>
+			<EditorToolbarSeparator />
+			<span className="whitespace-nowrap text-[11px] text-fg-muted">{t("forms.theme")}</span>
+			{(Object.keys(SLIDE_THEMES) as SlideBg[]).map((bgKey) => (
+				<button
+					key={bgKey}
+					type="button"
+					title={t(SLIDE_THEMES[bgKey].labelKey)}
+					onClick={() => updateActiveSlide({ bg: bgKey })}
+					className={`h-5 w-5 rounded-full border border-line transition-transform hover:scale-110 ${activeSlide.bg === bgKey ? "ring-2 ring-amber-500 ring-offset-1" : ""}`}
+					style={{ backgroundColor: SLIDE_THEMES[bgKey].swatch }}
+				/>
+			))}
+			<button
+				type="button"
+				onClick={applyThemeToAll}
+				disabled={slides.length <= 1}
+				className="ml-1 whitespace-nowrap rounded-full px-2 py-1 text-xs text-fg-body hover:bg-surface-muted disabled:opacity-35"
+			>
+				{t("slides.applyThemeToAll")}
+			</button>
+		</EditorToolbar>
+	) : undefined;
 
 	return (
 		<div className="flex h-dvh flex-col bg-canvas text-fg">
@@ -358,17 +428,12 @@ export function SlidesEditor({ fileId }: { fileId: string }) {
 				focusRingClass="focus:ring-amber-500"
 				menus={menus}
 				onVersionRestored={() => setReloadNonce((n) => n + 1)}
-				statusNode={
-					<span aria-live="polite">
-						<TextStateSwap
-							activeKey={status}
-							states={{ loading: t("workspace.status.loading"), unsaved: t("workspace.status.unsaved"), saving: t("workspace.status.saving"), saved: t("workspace.status.savedToDrive"), error: t("workspace.status.error") }}
-						/>
-					</span>
-				}
+				saveStatus={status}
+				accent="amber"
+				toolbar={slidesToolbar}
 				actions={
 					<>
-						<div className="hidden items-center rounded-full border border-line bg-surface-subtle p-0.5 sm:inline-flex">
+						<div className="hidden items-center rounded-full border border-line bg-surface-subtle p-0.5 xl:inline-flex">
 							<button
 								type="button"
 								onClick={() => setMode("native")}
@@ -388,14 +453,14 @@ export function SlidesEditor({ fileId }: { fileId: string }) {
 						</div>
 						<Link
 							href={`/craft/deckcraft/${fileId}`}
-							className="hidden whitespace-nowrap rounded-full border border-line px-3 py-1.5 text-xs font-medium text-fg-body transition-colors hover:bg-surface-muted md:inline-flex"
+							className="hidden whitespace-nowrap rounded-full border border-line px-3 py-1.5 text-xs font-medium text-fg-body transition-colors hover:bg-surface-muted xl:inline-flex"
 						>
 							DeckCraft (WASM)
 						</Link>
 						<button
 							type="button"
 							onClick={() => setPresenting(true)}
-							className="whitespace-nowrap rounded-full border border-line px-3 py-1.5 text-xs font-semibold text-fg transition-colors hover:bg-surface-muted"
+							className="hidden whitespace-nowrap rounded-full border border-line px-3 py-1.5 text-xs font-semibold text-fg transition-colors hover:bg-surface-muted sm:inline-flex"
 						>
 							{t("slides.present")}
 						</button>
@@ -410,7 +475,7 @@ export function SlidesEditor({ fileId }: { fileId: string }) {
 						)}
 						<Link
 							href="/drive"
-							className="hidden whitespace-nowrap rounded-full border border-line px-3 py-1.5 text-xs font-medium text-fg-body transition-colors hover:bg-surface-muted md:inline-flex"
+							className="hidden whitespace-nowrap rounded-full border border-line px-3 py-1.5 text-xs font-medium text-fg-body transition-colors hover:bg-surface-muted xl:inline-flex"
 						>
 							{t("drive.title")}
 						</Link>
@@ -455,7 +520,7 @@ export function SlidesEditor({ fileId }: { fileId: string }) {
 			) : (
 				<div className="flex min-h-0 flex-1 overflow-hidden lg:pr-(--ep-right-rail-width) transition-[padding-right] duration-200 motion-reduce:transition-none">
 					{/* Left slide filmstrip */}
-					<aside className="flex w-52 shrink-0 flex-col border-r border-line bg-surface-subtle">
+					<aside className="flex w-28 shrink-0 flex-col border-r border-line bg-surface-subtle sm:w-52">
 						<div className="flex items-center justify-between border-b border-line px-3 py-2">
 							<span className="text-xs font-semibold text-fg-muted">{t("slides.slidesCount", { count: slides.length })}</span>
 							{meta?.canWrite && (
@@ -494,56 +559,9 @@ export function SlidesEditor({ fileId }: { fileId: string }) {
 
 					{/* Center stage + toolbar + speaker notes */}
 					<div className="flex min-w-0 flex-1 flex-col overflow-hidden">
-						{/* Slide toolbar */}
-						{meta?.canWrite && (
-							<div className="flex flex-wrap items-center gap-2 border-b border-line bg-surface px-4 py-2 text-xs">
-								<button type="button" onClick={addSlide} className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-fg-body hover:bg-surface-muted">
-									<Plus size={14} /> {t("slides.addSlide")}
-								</button>
-								<button type="button" onClick={duplicateSlide} className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-fg-body hover:bg-surface-muted">
-									<Copy size={13} /> {t("slides.duplicate")}
-								</button>
-								<button type="button" onClick={() => moveSlide(-1)} disabled={activeIndex === 0} className="rounded-lg p-1 text-fg-body hover:bg-surface-muted disabled:opacity-35" title={t("forms.moveUp")}>
-									<ArrowUp size={14} />
-								</button>
-								<button type="button" onClick={() => moveSlide(1)} disabled={activeIndex >= slides.length - 1} className="rounded-lg p-1 text-fg-body hover:bg-surface-muted disabled:opacity-35" title={t("forms.moveDown")}>
-									<ArrowDown size={14} />
-								</button>
-								<button type="button" onClick={deleteSlide} disabled={slides.length <= 1} className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-red-600 hover:bg-red-500/10 disabled:opacity-35">
-									<Trash2 size={13} /> {t("common.delete")}
-								</button>
-								<span className="mx-1 h-4 w-px bg-line" />
-								<button type="button" onClick={promptImage} className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-fg-body hover:bg-surface-muted">
-									<ImageIcon size={14} /> {activeSlide.imageUrl ? t("slides.changeImage") : t("slides.addImage")}
-								</button>
-								<span className="mx-1 h-4 w-px bg-line" />
-								<div className="flex items-center gap-1.5">
-									<span className="text-[11px] text-fg-muted">{t("forms.theme")}</span>
-									{(Object.keys(SLIDE_THEMES) as SlideBg[]).map((bgKey) => (
-										<button
-											key={bgKey}
-											type="button"
-											title={t(SLIDE_THEMES[bgKey].labelKey)}
-											onClick={() => updateActiveSlide({ bg: bgKey })}
-											className={`h-5 w-5 rounded-full border border-line transition-transform hover:scale-110 ${activeSlide.bg === bgKey ? "ring-2 ring-amber-500 ring-offset-1" : ""}`}
-											style={{ backgroundColor: SLIDE_THEMES[bgKey].swatch }}
-										/>
-									))}
-									<button
-										type="button"
-										onClick={applyThemeToAll}
-										disabled={slides.length <= 1}
-										className="ml-1 whitespace-nowrap rounded-lg px-2 py-1 text-fg-body hover:bg-surface-muted disabled:opacity-35"
-									>
-										{t("slides.applyThemeToAll")}
-									</button>
-								</div>
-							</div>
-						)}
-
 						{/* 16:9 Slide Canvas */}
-						<div className="flex min-h-0 flex-1 items-center justify-center overflow-auto p-6 sm:p-10">
-							<div className={`relative flex aspect-video w-full max-w-4xl flex-col justify-between overflow-hidden rounded-xl border border-line p-8 shadow-xl sm:p-12 ${theme.canvas}`}>
+						<div className="flex min-h-0 flex-1 items-center justify-center overflow-auto p-3 sm:p-10">
+							<div className={`relative flex aspect-video w-full max-w-4xl flex-col justify-between overflow-hidden rounded-xl border border-line p-4 shadow-xl sm:p-12 ${theme.canvas}`}>
 								<input
 									value={activeSlide.title}
 									onChange={(e) => updateActiveSlide({ title: e.target.value })}

@@ -54,6 +54,19 @@ export async function getAgentChatHistory(context: AgentToolContext, conversatio
 	return getDb(context.env).select().from(agentChatMessages).where(eq(agentChatMessages.conversationId, conversationId)).orderBy(asc(agentChatMessages.createdAt)).limit(200);
 }
 
+/**
+ * A failed tool's own message, not a provider error: tool failures carry correction guidance the model
+ * retries from (e.g. an invalid pagination cursor), and the same text is what MCP returns to its caller.
+ * Provider/stream failures go through `agentProviderErrorMessage` instead, which keeps raw provider text
+ * out of the headline.
+ */
+function toolErrorMessage(error: unknown, locale?: string): string {
+	const message = error instanceof Error ? error.message
+		: error !== null && typeof error === "object" && typeof (error as { message?: unknown }).message === "string" ? (error as { message: string }).message
+		: "";
+	return message.trim() ? message.slice(0, 2_000) : agentProviderErrorMessage(error, locale);
+}
+
 /** Tool results are trimmed for storage, but a proposal is applied from the stored copy and must stay whole. */
 function storedToolOutput(output: unknown): string {
 	const content = JSON.stringify(output) ?? "null";
@@ -160,7 +173,7 @@ export async function createAgentChatStream(context: AgentToolContext, text: str
 						await db.insert(agentChatMessages).values({ id: recordId, conversationId: id, role: "tool", toolName: part.toolName, content: storedToolOutput(part.output) });
 						emit({ type: "tool", id: part.toolCallId, name: part.toolName, state: "complete", result: part.output, recordId });
 					} else if (part.type === "tool-error") {
-						const message = agentProviderErrorMessage(part.error, locale);
+						const message = toolErrorMessage(part.error, locale);
 						await db.insert(agentChatMessages).values({ id: newId("chat"), conversationId: id, role: "tool", toolName: part.toolName, content: message });
 						emit({ type: "tool", id: part.toolCallId, name: part.toolName, state: "failed", result: message });
 					} else if (part.type === "error") {

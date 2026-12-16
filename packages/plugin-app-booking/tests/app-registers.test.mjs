@@ -143,12 +143,24 @@ test("tools come from the apps that are on, and from an account only what it may
 
 test("over MCP a key sees only tools its scopes allow, and none without an mcp scope", async (t) => {
 	const { env } = await fixture(t);
-	const registered = [];
-	const server = { registerTool: (name) => registered.push(name) };
+	const handlers = new Map();
+	const server = { registerTool: (name, _config, handler) => handlers.set(name, handler) };
 	const principal = (scopes) => ({ keyId: "k", user: { id: "u1", calendarEnabled: true }, scopes, mailboxIds: [], canApproveOwnSends: false });
 	await m.registerPluginMcpTools(server, env, principal(["jmap"]), "http://x", "");
-	assert.deepEqual(registered, []);
+	assert.deepEqual([...handlers.keys()], []);
 	await m.registerPluginMcpTools(server, env, principal(["mcp:read"]), "http://x", "");
-	assert.ok(registered.includes("list_emails") && registered.includes("list_mailboxes"));
-	assert.ok(!registered.includes("search_contacts"), "Assistant-only tools are not offered over MCP");
+	assert.ok(handlers.has("list_emails") && handlers.has("list_mailboxes"));
+	for (const name of ["edit_draft", "review_draft_send", "get_current_email", "propose_emails"]) {
+		assert.ok(!handlers.has(name), `Assistant-only tool ${name} is not offered over MCP`);
+	}
+	// Contacts are offered over MCP since the shared registry, but only under their own scope:
+	// a mail-read key is refused at call time, a workspace-read key gets the (empty) result.
+	const refused = await handlers.get("search_contacts")({ query: "u" });
+	assert.equal(refused.isError, true);
+	assert.match(refused.content[0].text, /Permission denied/);
+	handlers.clear();
+	await m.registerPluginMcpTools(server, env, principal(["mcp:workspace-read"]), "http://x", "");
+	const allowed = await handlers.get("search_contacts")({ query: "u" });
+	assert.equal(allowed.isError, false);
+	assert.deepEqual(JSON.parse(allowed.content[0].text), { contacts: [] });
 });

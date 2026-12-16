@@ -5,7 +5,12 @@ import type { Locale, Messages } from "./types";
 
 /** The locale chosen in the preference cookie, for server code that must render in it. */
 export async function getRequestLocale() {
-	return resolveLocale((await cookies()).get(LOCALE_COOKIE)?.value);
+	try {
+		return resolveLocale((await cookies()).get(LOCALE_COOKIE)?.value);
+	} catch {
+		// Outside a request scope (background jobs, direct handler calls in tests) there is no cookie to read.
+		return resolveLocale(undefined);
+	}
 }
 
 /** Server-side catalog load through the static assets binding; English when the catalog cannot be read. */

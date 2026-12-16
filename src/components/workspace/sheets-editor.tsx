@@ -6,7 +6,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import "@univerjs/preset-sheets-core/lib/index.css";
 import { useLanguage } from "@/components/language-provider";
 import { TextStateSwap } from "@/components/ui/micro-interactions";
-import { WorkspaceEditorHeader, type EditorMenuGroup } from "@/components/workspace/editor-header";
+import { EditorToolbar, EditorToolbarSeparator, WorkspaceEditorHeader, type EditorMenuGroup } from "@/components/workspace/editor-header";
 import { WORKSPACE_APP_ICONS } from "@/lib/apps/workspace-icons";
 import { authFetch } from "@/lib/auth/client";
 import { createUniverWorkbook } from "@/lib/workspace/files";
@@ -25,6 +25,7 @@ type UniverApiLike = {
 	getActiveWorkbook: () => { save: () => Record<string, unknown> } | null;
 	onCommandExecuted?: (callback: (command: { id?: string; type?: number }) => void) => { dispose: () => void };
 	toggleDarkMode?: (isDarkMode: boolean) => void;
+	executeCommand?: (id: string, params?: Record<string, unknown>) => Promise<boolean>;
 	dispose: () => void;
 };
 
@@ -382,38 +383,117 @@ export function SheetsEditor({ fileId }: { fileId: string }) {
 		}
 	}
 
+	const runCommand = useCallback((id: string) => {
+		// Univer facade command ids (verified against the installed
+		// @univerjs/sheets + core packages); a rejected command is a no-op
+		// rather than a crash when the selection cannot take it.
+		void apiRef.current?.executeCommand?.(id).catch(() => undefined);
+	}, []);
+
+	const syncTheme = useCallback(() => {
+		const isDark = document.documentElement.classList.contains("dark");
+		apiRef.current?.toggleDarkMode?.(isDark);
+	}, []);
+
+	const openTemplateModal = useCallback(() => {
+		setTemplateName(title || t("sheets.templateDefault"));
+		setTemplateShared(false);
+		setTemplateModalOpen(true);
+	}, [title, t]);
+
 	const menus = useMemo<EditorMenuGroup[]>(
 		() => [
 			{
 				label: t("workspace.menu.file"),
 				items: [
 					{ label: t("workspace.saveNow"), shortcut: "Ctrl+S", onClick: () => void saveWorkbook(), disabled: !meta?.canWrite },
-					{
-						label: t("workspace.saveAsTemplate"),
-						onClick: () => {
-							setTemplateName(title || t("sheets.templateDefault"));
-							setTemplateShared(false);
-							setTemplateModalOpen(true);
-						},
-					},
+					{ label: t("workspace.saveAsTemplate"), onClick: openTemplateModal },
 					{ label: t("forms.exportCsv"), dividerBefore: true, onClick: exportCsv },
 					{ label: t("workspace.print"), shortcut: "Ctrl+P", onClick: () => window.print() },
 				],
 			},
 			{
-				label: t("workspace.menu.view"),
+				label: t("workspace.menu.edit"),
 				items: [
-					{
-						label: t("sheets.syncTheme"),
-						onClick: () => {
-							const isDark = document.documentElement.classList.contains("dark");
-							apiRef.current?.toggleDarkMode?.(isDark);
-						},
-					},
+					{ label: t("workspace.undo"), shortcut: "Ctrl+Z", onClick: () => runCommand("univer.command.undo"), disabled: !meta?.canWrite },
+					{ label: t("workspace.redo"), shortcut: "Ctrl+Y", onClick: () => runCommand("univer.command.redo"), disabled: !meta?.canWrite },
 				],
 			},
+			{
+				label: t("workspace.menu.view"),
+				items: [
+					{ label: t("workspace.editor.toggleGridlines"), onClick: () => runCommand("sheet.command.toggle-gridlines") },
+					{ label: t("sheets.syncTheme"), onClick: syncTheme },
+				],
+			},
+			{
+				label: t("workspace.menu.insert"),
+				items: [
+					{ label: t("workspace.editor.newSheet"), onClick: () => runCommand("sheet.command.insert-sheet"), disabled: !meta?.canWrite },
+					{ label: t("workspace.editor.insertRowAbove"), dividerBefore: true, onClick: () => runCommand("sheet.command.insert-row-before"), disabled: !meta?.canWrite },
+					{ label: t("workspace.editor.insertColumnLeft"), onClick: () => runCommand("sheet.command.insert-col-before"), disabled: !meta?.canWrite },
+				],
+			},
+			{
+				label: t("workspace.menu.format"),
+				items: [
+					{ label: t("docs.bold"), shortcut: "Ctrl+B", onClick: () => runCommand("sheet.command.set-bold"), disabled: !meta?.canWrite },
+					{ label: t("docs.italic"), shortcut: "Ctrl+I", onClick: () => runCommand("sheet.command.set-italic"), disabled: !meta?.canWrite },
+					{ label: t("docs.underline"), shortcut: "Ctrl+U", onClick: () => runCommand("sheet.command.set-underline"), disabled: !meta?.canWrite },
+					{ label: t("workspace.editor.textWrap"), dividerBefore: true, onClick: () => runCommand("sheet.command.set-text-wrap"), disabled: !meta?.canWrite },
+					{ label: t("workspace.editor.mergeCells"), onClick: () => runCommand("sheet.command.add-worksheet-merge"), disabled: !meta?.canWrite },
+				],
+			},
+			{
+				label: t("workspace.menu.data"),
+				items: [
+					{ label: t("forms.exportCsv"), onClick: exportCsv },
+					{ label: t("workspace.editor.clearContent"), dividerBefore: true, onClick: () => runCommand("sheet.command.clear-selection-content"), disabled: !meta?.canWrite },
+					{ label: t("workspace.editor.clearFormat"), onClick: () => runCommand("sheet.command.clear-selection-format"), disabled: !meta?.canWrite },
+				],
+			},
+			{
+				label: t("workspace.menu.tools"),
+				items: [
+					{ label: t("workspace.saveAsTemplate"), onClick: openTemplateModal },
+					{ label: t("sheets.syncTheme"), onClick: syncTheme },
+				],
+			},
+			{
+				label: t("workspace.menu.help"),
+				items: [{ label: t("workspace.editor.helpCenter"), onClick: () => window.open("/help", "_blank", "noopener") }],
+			},
 		],
-		[exportCsv, meta?.canWrite, saveWorkbook, title, t],
+		[exportCsv, meta?.canWrite, openTemplateModal, runCommand, saveWorkbook, syncTheme, t],
+	);
+
+	const toolbarBtnClass =
+		"rounded-md px-2 py-1 text-xs font-medium text-fg-body transition-colors hover:bg-surface-muted hover:text-fg disabled:opacity-40";
+	const sheetsToolbar = (
+		<EditorToolbar label={t("workspace.editor.toolbar")}>
+			<button type="button" onClick={() => runCommand("univer.command.undo")} disabled={!meta?.canWrite} title={t("workspace.undoShortcut")} className={toolbarBtnClass}>{t("workspace.undo")}</button>
+			<button type="button" onClick={() => runCommand("univer.command.redo")} disabled={!meta?.canWrite} title={t("workspace.redoShortcut")} className={toolbarBtnClass}>{t("workspace.redo")}</button>
+			<button type="button" onClick={() => window.print()} title={t("workspace.print")} className={toolbarBtnClass}>{t("workspace.print")}</button>
+			<EditorToolbarSeparator />
+			<button type="button" onClick={() => runCommand("sheet.command.set-bold")} disabled={!meta?.canWrite} title={t("docs.bold")} className={toolbarBtnClass}><strong>B</strong></button>
+			<button type="button" onClick={() => runCommand("sheet.command.set-italic")} disabled={!meta?.canWrite} title={t("docs.italic")} className={toolbarBtnClass}><em>I</em></button>
+			<button type="button" onClick={() => runCommand("sheet.command.set-underline")} disabled={!meta?.canWrite} title={t("docs.underline")} className={toolbarBtnClass}><u>U</u></button>
+			<EditorToolbarSeparator />
+			<button type="button" onClick={() => runCommand("sheet.command.insert-sheet")} disabled={!meta?.canWrite} className={toolbarBtnClass}>{t("workspace.editor.newSheet")}</button>
+			<button type="button" onClick={() => runCommand("sheet.command.insert-row-before")} disabled={!meta?.canWrite} className={toolbarBtnClass}>{t("workspace.editor.insertRowAbove")}</button>
+			<button type="button" onClick={() => runCommand("sheet.command.insert-col-before")} disabled={!meta?.canWrite} className={toolbarBtnClass}>{t("workspace.editor.insertColumnLeft")}</button>
+			<EditorToolbarSeparator />
+			<button type="button" onClick={exportCsv} className={toolbarBtnClass}>{t("forms.exportCsv")}</button>
+			{meta?.canWrite && (
+				<button
+					type="button"
+					onClick={() => void saveWorkbook()}
+					className="ml-auto rounded-full bg-surface-muted px-3 py-1 text-xs font-medium text-fg transition-colors hover:bg-surface-hover"
+				>
+					{t("common.save")}
+				</button>
+			)}
+		</EditorToolbar>
 	);
 
 	return (
@@ -433,14 +513,9 @@ export function SheetsEditor({ fileId }: { fileId: string }) {
 				focusRingClass="focus:ring-emerald-500"
 				menus={menus}
 				onVersionRestored={() => setReloadNonce((n) => n + 1)}
-				statusNode={
-					<span aria-live="polite">
-						<TextStateSwap
-							activeKey={status}
-							states={{ loading: t("workspace.status.loading"), unsaved: t("workspace.status.unsaved"), saving: t("workspace.status.saving"), saved: t("common.saved"), error: t("workspace.status.error") }}
-						/>
-					</span>
-				}
+				saveStatus={status}
+				accent="emerald"
+				toolbar={sheetsToolbar}
 				actions={
 					<>
 						{templateSaved && <span className="hidden text-xs font-medium text-emerald-600 sm:inline">{t("workspace.templateSaved")}</span>}
@@ -448,7 +523,7 @@ export function SheetsEditor({ fileId }: { fileId: string }) {
 							<button
 								type="button"
 								onClick={() => void saveWorkbook()}
-								className="whitespace-nowrap rounded-full bg-emerald-600 px-3.5 py-1.5 text-xs font-semibold text-white transition-[transform,background-color] duration-150 ease-[var(--ep-ease-out)] hover:bg-emerald-700 active:scale-[0.97]"
+								className="hidden whitespace-nowrap rounded-full bg-emerald-600 px-3.5 py-1.5 text-xs font-semibold text-white sm:inline-flex transition-[transform,background-color] duration-150 ease-[var(--ep-ease-out)] hover:bg-emerald-700 active:scale-[0.97]"
 							>
 								<TextStateSwap
 									activeKey={status === "saving" ? "saving" : "idle"}
@@ -458,7 +533,7 @@ export function SheetsEditor({ fileId }: { fileId: string }) {
 						)}
 						<Link
 							href={`/craft/gridcraft/${fileId}`}
-							className="hidden whitespace-nowrap rounded-full border border-line px-3 py-1.5 text-xs font-medium text-fg-body transition-colors hover:bg-surface-muted md:inline-flex"
+							className="hidden whitespace-nowrap rounded-full border border-line px-3 py-1.5 text-xs font-medium text-fg-body transition-colors hover:bg-surface-muted xl:inline-flex"
 						>
 							GridCraft (WASM)
 						</Link>
@@ -467,14 +542,14 @@ export function SheetsEditor({ fileId }: { fileId: string }) {
 								href={meta.collaboraUrl}
 								target="_blank"
 								rel="noopener noreferrer"
-								className="hidden whitespace-nowrap rounded-full border border-line px-3 py-1.5 text-xs font-medium text-fg-body transition-colors hover:bg-surface-muted md:inline-flex"
+								className="hidden whitespace-nowrap rounded-full border border-line px-3 py-1.5 text-xs font-medium text-fg-body transition-colors hover:bg-surface-muted xl:inline-flex"
 							>
 								Collabora
 							</a>
 						)}
 						<Link
 							href="/drive"
-							className="hidden whitespace-nowrap rounded-full border border-line px-3 py-1.5 text-xs font-medium text-fg-body transition-colors hover:bg-surface-muted sm:inline-flex"
+							className="hidden whitespace-nowrap rounded-full border border-line px-3 py-1.5 text-xs font-medium text-fg-body transition-colors hover:bg-surface-muted xl:inline-flex"
 						>
 							{t("drive.title")}
 						</Link>

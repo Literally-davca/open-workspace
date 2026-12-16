@@ -1,12 +1,30 @@
 "use client";
 
 import Link from "next/link";
-import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
-import { Check, Clock, Copy, Share2, Star, X } from "@/components/icons";
+import { usePathname } from "next/navigation";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import {
+	Check,
+	ChevronDown,
+	Clock,
+	Cloud,
+	Copy,
+	Folder,
+	FolderInput,
+	Globe2,
+	LockKeyhole,
+	Menu,
+	MessageCircle,
+	Star,
+	UploadCloud,
+	X,
+} from "@/components/icons";
 import { useLanguage } from "@/components/language-provider";
 import { Select } from "@/design-system";
 import { IconSwap, TextStateSwap } from "@/components/ui/micro-interactions";
 import { WorkspaceAppControls } from "@/components/workspace/workspace-app-controls";
+import { useCurrentUser } from "@/hooks/use-current-user";
+import { getAvatarColorStyle } from "@/lib/avatar-colors";
 import { authFetch } from "@/lib/auth/client";
 
 export type EditorMenuItem = {
@@ -22,8 +40,64 @@ export type EditorMenuGroup = {
 	items: EditorMenuItem[];
 };
 
+export type EditorSaveStatus = "loading" | "saved" | "unsaved" | "saving" | "error";
+
+export type EditorAccent = "blue" | "emerald" | "amber";
+
+const ACCENT_CLASSES: Record<EditorAccent, string> = {
+	blue: "bg-blue-600 text-white hover:bg-blue-700",
+	emerald: "bg-emerald-600 text-white hover:bg-emerald-700",
+	amber: "bg-amber-400 text-amber-950 hover:bg-amber-300",
+};
+
+/**
+ * The rounded light toolbar strip under the editor header (Google
+ * Docs/Sheets/Slides style). Tools scroll horizontally on narrow screens
+ * instead of wrapping or overlapping; separate tool groups with
+ * <EditorToolbarSeparator />.
+ */
+export function EditorToolbar({ label, children }: { label: string; children: ReactNode }) {
+	return (
+		<div
+			role="toolbar"
+			aria-label={label}
+			className="flex max-w-full flex-nowrap items-center gap-0.5 overflow-x-auto rounded-full bg-[#edf2fa] px-2 py-1 [scrollbar-width:none] [&>*]:shrink-0 [&::-webkit-scrollbar]:hidden"
+		>
+			{children}
+		</div>
+	);
+}
+
+export function EditorToolbarSeparator() {
+	return <span aria-hidden="true" className="mx-1 h-4 w-px shrink-0 bg-line" />;
+}
+
 type VersionItem = { id: string; versionNumber: number; size: number; createdAt: number };
 type CommentItem = { id: string; authorName: string; body: string; createdAt: number };
+type DriveFolder = { id: string; name: string; parentId: string | null };
+type ShareState = { linkToken: string | null; sharesCount: number; role: string | null };
+
+/** Flatten the folder list into a depth-annotated tree for the move menu. */
+function flattenFolders(folders: DriveFolder[]): { folder: DriveFolder; depth: number }[] {
+	const byParent = new Map<string | null, DriveFolder[]>();
+	const ids = new Set(folders.map((f) => f.id));
+	for (const folder of folders) {
+		const parent = folder.parentId && ids.has(folder.parentId) ? folder.parentId : null;
+		const siblings = byParent.get(parent) ?? [];
+		siblings.push(folder);
+		byParent.set(parent, siblings);
+	}
+	const out: { folder: DriveFolder; depth: number }[] = [];
+	const walk = (parent: string | null, depth: number) => {
+		const siblings = [...(byParent.get(parent) ?? [])].sort((a, b) => a.name.localeCompare(b.name));
+		for (const folder of siblings) {
+			out.push({ folder, depth });
+			walk(folder.id, depth + 1);
+		}
+	};
+	walk(null, 0);
+	return out;
+}
 
 export function WorkspaceEditorHeader({
 	fileId,
@@ -35,9 +109,12 @@ export function WorkspaceEditorHeader({
 	onTitleBlur,
 	canWrite,
 	statusNode,
+	saveStatus,
 	focusRingClass = "focus:ring-blue-500",
+	accent = "blue",
 	menus,
 	actions,
+	toolbar,
 	onVersionRestored,
 }: {
 	fileId: string;
@@ -49,30 +126,56 @@ export function WorkspaceEditorHeader({
 	onTitleBlur: () => void;
 	canWrite: boolean;
 	statusNode?: ReactNode;
+	/** Cloud save indicator next to the title; takes precedence over statusNode. */
+	saveStatus?: EditorSaveStatus;
 	focusRingClass?: string;
+	/** Share-button colour per editor (Docs blue, Sheets green, Slides yellow). */
+	accent?: EditorAccent;
 	menus?: EditorMenuGroup[];
 	actions?: ReactNode;
+	/** Pill toolbar rendered under the header row, inside the sticky header. */
+	toolbar?: ReactNode;
 	onVersionRestored?: () => void;
 }) {
 	const { t, locale } = useLanguage();
+	const pathname = usePathname() ?? backHref;
+	const user = useCurrentUser();
+	const [avatarFailed, setAvatarFailed] = useState(false);
 	const [starred, setStarred] = useState(false);
 	const [openMenu, setOpenMenu] = useState<string | null>(null);
-	const menuBarRef = useRef<HTMLDivElement | null>(null);
+	const [hamburgerOpen, setHamburgerOpen] = useState(false);
+	const headerRef = useRef<HTMLElement | null>(null);
 
-	// Versions & Comments modal
+	// Move-to-folder menu
+	const [moveOpen, setMoveOpen] = useState(false);
+	const [folders, setFolders] = useState<DriveFolder[] | null>(null);
+	const [moveMessage, setMoveMessage] = useState<string | null>(null);
+	const [moving, setMoving] = useState(false);
+
+	// Versions & comments modal (separate history / comments entry points)
 	const [historyOpen, setHistoryOpen] = useState(false);
+	const [historyTab, setHistoryTab] = useState<"versions" | "comments">("versions");
 	const [versions, setVersions] = useState<VersionItem[]>([]);
 	const [comments, setComments] = useState<CommentItem[]>([]);
 	const [commentDraft, setCommentDraft] = useState("");
 	const [loadingHistory, setLoadingHistory] = useState(false);
 
-	// Share modal
+	// Share modal + split-button dropdown
 	const [shareOpen, setShareOpen] = useState(false);
+	const [shareMenuOpen, setShareMenuOpen] = useState(false);
+	const [shareState, setShareState] = useState<ShareState | null>(null);
 	const [shareLink, setShareLink] = useState<string | null>(null);
 	const [shareEmail, setShareEmail] = useState("");
 	const [shareRole, setShareRole] = useState<"view" | "edit">("edit");
 	const [shareMessage, setShareMessage] = useState<string | null>(null);
 	const [copiedLink, setCopiedLink] = useState(false);
+
+	const closePopovers = useCallback(() => {
+		setOpenMenu(null);
+		setHamburgerOpen(false);
+		setMoveOpen(false);
+		setShareMenuOpen(false);
+	}, []);
 
 	useEffect(() => {
 		let active = true;
@@ -86,16 +189,38 @@ export function WorkspaceEditorHeader({
 		return () => { active = false; };
 	}, [fileId]);
 
+	const loadShareState = useCallback(async () => {
+		try {
+			const res = await authFetch(`/api/drive/items/${encodeURIComponent(fileId)}/shares`, { redirectOnUnauthorized: false });
+			if (!res.ok) return;
+			const data = (await res.json()) as { shares?: unknown[]; linkToken?: string | null; role?: string };
+			const linkToken = data.linkToken ?? null;
+			setShareState({ linkToken, sharesCount: data.shares?.length ?? 0, role: data.role ?? null });
+			setShareLink(linkToken ? `${window.location.origin}/d/${linkToken}` : null);
+		} catch {
+			// Share state is decorative (lock/globe); the dialog still works.
+		}
+	}, [fileId]);
+
 	useEffect(() => {
-		if (!openMenu) return;
+		void loadShareState();
+	}, [loadShareState]);
+
+	useEffect(() => {
+		if (!openMenu && !hamburgerOpen && !moveOpen && !shareMenuOpen) return;
 		const onDocClick = (e: MouseEvent) => {
-			if (menuBarRef.current && !menuBarRef.current.contains(e.target as Node)) {
-				setOpenMenu(null);
-			}
+			if (headerRef.current && !headerRef.current.contains(e.target as Node)) closePopovers();
+		};
+		const onKey = (e: KeyboardEvent) => {
+			if (e.key === "Escape") closePopovers();
 		};
 		document.addEventListener("mousedown", onDocClick);
-		return () => document.removeEventListener("mousedown", onDocClick);
-	}, [openMenu]);
+		document.addEventListener("keydown", onKey);
+		return () => {
+			document.removeEventListener("mousedown", onDocClick);
+			document.removeEventListener("keydown", onKey);
+		};
+	}, [openMenu, hamburgerOpen, moveOpen, shareMenuOpen, closePopovers]);
 
 	async function toggleStar() {
 		const next = !starred;
@@ -109,6 +234,43 @@ export function WorkspaceEditorHeader({
 			: await authFetch(`/api/drive/starred?itemId=${encodeURIComponent(fileId)}`, { method: "DELETE" });
 		if (!res.ok) setStarred(!next);
 	}
+
+	async function openMoveMenu() {
+		setMoveOpen((cur) => !cur);
+		setMoveMessage(null);
+		if (folders !== null) return;
+		try {
+			const res = await authFetch("/api/drive/folders", { redirectOnUnauthorized: false });
+			if (!res.ok) throw new Error(String(res.status));
+			const data = (await res.json()) as { folders?: DriveFolder[] };
+			setFolders(data.folders ?? []);
+		} catch {
+			setFolders([]);
+			setMoveMessage(t("workspace.editor.moveFailed"));
+		}
+	}
+
+	async function moveToFolder(parentId: string | null, folderName: string) {
+		if (moving) return;
+		setMoving(true);
+		setMoveMessage(null);
+		try {
+			const res = await authFetch("/api/drive/items/bulk", {
+				method: "POST",
+				headers: { "Content-Type": "application/json" },
+				body: JSON.stringify({ action: "move", ids: [fileId], parentId }),
+			});
+			if (!res.ok) throw new Error(String(res.status));
+			setMoveMessage(t("workspace.editor.moved", { folder: folderName }));
+			setTimeout(() => setMoveOpen(false), 900);
+		} catch {
+			setMoveMessage(t("workspace.editor.moveFailed"));
+		} finally {
+			setMoving(false);
+		}
+	}
+
+	const folderTree = useMemo(() => flattenFolders(folders ?? []), [folders]);
 
 	const loadHistory = useCallback(async () => {
 		setLoadingHistory(true);
@@ -129,6 +291,13 @@ export function WorkspaceEditorHeader({
 			setLoadingHistory(false);
 		}
 	}, [fileId]);
+
+	function openHistory(tab: "versions" | "comments") {
+		closePopovers();
+		setHistoryTab(tab);
+		setHistoryOpen(true);
+		void loadHistory();
+	}
 
 	async function postComment(e: React.FormEvent) {
 		e.preventDefault();
@@ -156,16 +325,30 @@ export function WorkspaceEditorHeader({
 		}
 	}
 
-	async function createPublicLink() {
+	async function setPublicLink(enabled: boolean) {
 		setShareMessage(null);
-		const res = await authFetch(`/api/drive/items/${encodeURIComponent(fileId)}/link`, { method: "POST" });
-		const data = (await res.json().catch(() => ({}))) as { token?: string; error?: string };
-		if (res.ok && data.token) {
-			const url = `${window.location.origin}/d/${data.token}`;
+		const res = await authFetch(`/api/drive/items/${encodeURIComponent(fileId)}/link`, {
+			method: "POST",
+			headers: { "Content-Type": "application/json" },
+			body: JSON.stringify({ enabled }),
+		});
+		const data = (await res.json().catch(() => ({}))) as { linkToken?: string | null; error?: string };
+		if (res.ok) {
+			const url = data.linkToken ? `${window.location.origin}/d/${data.linkToken}` : null;
 			setShareLink(url);
-		} else {
-			setShareMessage(data.error || t("workspace.editor.errorCreateLink"));
+			setShareState((cur) => ({ linkToken: data.linkToken ?? null, sharesCount: cur?.sharesCount ?? 0, role: cur?.role ?? null }));
+			return url;
 		}
+		setShareMessage(data.error || t("workspace.editor.errorCreateLink"));
+		return null;
+	}
+
+	async function copyShareLink() {
+		const url = shareLink ?? (await setPublicLink(true));
+		if (!url) return;
+		await navigator.clipboard.writeText(url).catch(() => undefined);
+		setCopiedLink(true);
+		setTimeout(() => setCopiedLink(false), 1800);
 	}
 
 	async function shareWithUser(e: React.FormEvent) {
@@ -181,184 +364,450 @@ export function WorkspaceEditorHeader({
 		if (res.ok) {
 			setShareEmail("");
 			setShareMessage(t("workspace.editor.shared"));
+			void loadShareState();
 		} else {
 			setShareMessage(data.error || t("workspace.editor.errorShare"));
 		}
 	}
 
+	const linkOn = Boolean(shareState?.linkToken);
+	const shareStatusLabel = linkOn
+		? t("workspace.editor.shareAnyone")
+		: shareState && shareState.sharesCount > 0
+			? t("workspace.editor.sharePeople", { count: shareState.sharesCount })
+			: t("workspace.editor.shareRestricted");
+
+	const saveStatusNode = saveStatus ? (
+		<span
+			aria-live="polite"
+			className={`inline-flex shrink-0 items-center gap-1 whitespace-nowrap text-xs ${
+				saveStatus === "error" ? "text-red-600 dark:text-red-400" : saveStatus === "unsaved" ? "text-amber-600 dark:text-amber-400" : "text-fg-muted"
+			}`}
+		>
+			{saveStatus === "saving" || saveStatus === "loading" ? (
+				<UploadCloud size={16} className="animate-pulse" />
+			) : (
+				<span className="relative inline-flex">
+					<Cloud size={16} />
+					{saveStatus === "saved" && <Check size={9} strokeWidth={3.5} className="absolute inset-0 m-auto mt-[5px] text-emerald-600 dark:text-emerald-400" />}
+				</span>
+			)}
+			<span className="hidden md:inline">
+				<TextStateSwap
+					activeKey={saveStatus}
+					states={{
+						loading: t("workspace.status.loading"),
+						unsaved: t("workspace.status.unsaved"),
+						saving: t("workspace.status.saving"),
+						saved: t("common.saved"),
+						error: t("workspace.status.error"),
+					}}
+				/>
+			</span>
+		</span>
+	) : statusNode ? (
+		<span className="hidden shrink-0 whitespace-nowrap text-xs text-fg-muted lg:inline">{statusNode}</span>
+	) : null;
+
+	const menuItemButton = (item: EditorMenuItem, keyPrefix: string) => (
+		<div key={`${keyPrefix}-${item.label}`}>
+			{item.dividerBefore && <div className="my-1 h-px bg-line" />}
+			<button
+				type="button"
+				disabled={item.disabled}
+				onClick={() => {
+					closePopovers();
+					item.onClick();
+				}}
+				className="flex w-full items-center justify-between gap-4 rounded-lg px-3 py-1.5 text-left text-[13px] text-fg hover:bg-surface-muted disabled:opacity-40"
+			>
+				<span className="truncate">{item.label}</span>
+				{item.shortcut && <kbd className="shrink-0 font-mono text-[10px] text-fg-muted">{item.shortcut}</kbd>}
+			</button>
+		</div>
+	);
+
+	const initials = (user?.name || user?.email || "U").trim().charAt(0).toUpperCase();
+	const showAvatar = Boolean(user?.hasAvatar) && !avatarFailed;
+
 	return (
 		<>
-			<header className="sticky top-0 z-20 shrink-0 border-b border-line bg-surface px-3 py-2 sm:px-4 lg:pr-[calc(var(--ep-right-rail-width)+0.5rem)] transition-[padding-right] duration-200 motion-reduce:transition-none">
-				<div className="flex items-center justify-between gap-3">
-					<div className="flex min-w-0 items-center gap-2.5">
-						<Link href={backHref} title={backTitle} className="shrink-0">
-							<img src={icon} alt="" className="h-8 w-8" />
+			<header
+				ref={headerRef}
+				className={`sticky top-0 z-20 shrink-0 bg-surface px-3 pt-2 sm:px-4 lg:pr-[calc(var(--ep-right-rail-width)+0.5rem)] transition-[padding-right] duration-200 motion-reduce:transition-none ${toolbar ? "pb-2" : "border-b border-line pb-2"}`}
+			>
+				<div className="flex items-start justify-between gap-2 sm:gap-3">
+					<div className="flex min-w-0 flex-1 items-start gap-2 sm:gap-2.5">
+						<Link href={backHref} title={backTitle} aria-label={backTitle} className="shrink-0 pt-0.5">
+							<img src={icon} alt="" className="h-8 w-8 sm:h-10 sm:w-10" />
 						</Link>
-						<div className="min-w-0">
-							<div className="flex items-center gap-1.5">
+						<div className="min-w-0 flex-1">
+							<div className="flex min-w-0 items-center gap-0.5 sm:gap-1">
+								{menus && menus.length > 0 && (
+									<div className="relative shrink-0 lg:hidden">
+										<button
+											type="button"
+											onClick={() => {
+												setHamburgerOpen((cur) => !cur);
+												setOpenMenu(null);
+												setMoveOpen(false);
+												setShareMenuOpen(false);
+											}}
+											aria-haspopup="menu"
+											aria-expanded={hamburgerOpen}
+											aria-label={t("workspace.editor.openMenu")}
+											title={t("workspace.editor.openMenu")}
+											className="flex h-8 w-8 items-center justify-center rounded-full text-fg-muted transition-colors hover:bg-surface-muted hover:text-fg"
+										>
+											<Menu size={17} />
+										</button>
+										{hamburgerOpen && (
+											<div role="menu" className="ep-popover-in absolute left-0 top-full z-50 mt-1 max-h-[70dvh] w-64 max-w-[calc(100vw-5rem)] overflow-y-auto rounded-xl border border-line bg-surface p-1 shadow-xl">
+												{menus.map((group) => (
+													<div key={group.label}>
+														<p className="px-3 pb-0.5 pt-2 text-[11px] font-semibold uppercase tracking-wide text-fg-muted">{group.label}</p>
+														{group.items.map((item) => menuItemButton(item, `hamburger-${group.label}`))}
+													</div>
+												))}
+												<div className="my-1 h-px bg-line" />
+												<button
+													type="button"
+													onClick={() => openHistory("versions")}
+													className="flex w-full items-center gap-2 rounded-lg px-3 py-1.5 text-left text-[13px] text-fg hover:bg-surface-muted"
+												>
+													<Clock size={14} /> {t("workspace.editor.history")}
+												</button>
+												<button
+													type="button"
+													onClick={() => openHistory("comments")}
+													className="flex w-full items-center gap-2 rounded-lg px-3 py-1.5 text-left text-[13px] text-fg hover:bg-surface-muted"
+												>
+													<MessageCircle size={14} /> {t("workspace.editor.comments")}
+												</button>
+											</div>
+										)}
+									</div>
+								)}
 								<input
 									value={title}
 									onChange={(e) => onTitleChange(e.target.value)}
 									onBlur={onTitleBlur}
 									disabled={!canWrite}
-									className={`min-w-0 flex-1 basis-40 max-w-[260px] truncate rounded px-1.5 py-0.5 text-base font-medium text-fg outline-none hover:bg-surface-muted focus:bg-surface focus:ring-2 ${focusRingClass}`}
+									aria-label={t("workspace.editor.documentTitle")}
+									className={`min-w-0 flex-1 basis-24 truncate rounded px-1.5 py-0.5 text-[15px] font-medium text-fg outline-none hover:bg-surface-muted focus:bg-surface focus:ring-2 sm:max-w-[320px] sm:text-base ${focusRingClass}`}
 								/>
 								<button
 									type="button"
 									onClick={() => void toggleStar()}
 									title={starred ? t("workspace.editor.unstar") : t("workspace.editor.star")}
 									aria-label={starred ? t("workspace.editor.unstar") : t("workspace.editor.star")}
-									className="rounded-full p-1 text-fg-muted transition-colors hover:bg-surface-muted hover:text-fg"
+									aria-pressed={starred}
+									className="shrink-0 rounded-full p-1 text-fg-muted transition-colors hover:bg-surface-muted hover:text-fg"
 								>
 									<Star size={15} className={starred ? "fill-amber-400 text-amber-500" : ""} />
 								</button>
-								{statusNode && <span className="hidden shrink-0 whitespace-nowrap text-xs text-fg-muted lg:inline">{statusNode}</span>}
+								<div className="relative shrink-0">
+									<button
+										type="button"
+										onClick={() => {
+											setOpenMenu(null);
+											setHamburgerOpen(false);
+											setShareMenuOpen(false);
+											void openMoveMenu();
+										}}
+										aria-haspopup="menu"
+										aria-expanded={moveOpen}
+										title={t("drive.moveToFolder")}
+										aria-label={t("drive.moveToFolder")}
+										className="rounded-full p-1 text-fg-muted transition-colors hover:bg-surface-muted hover:text-fg"
+									>
+										<FolderInput size={15} />
+									</button>
+									{moveOpen && (
+										<div role="menu" className="ep-popover-in absolute right-0 top-full z-50 mt-1 max-h-80 w-64 max-w-[calc(100vw-1rem)] overflow-y-auto rounded-xl border border-line bg-surface p-1 shadow-xl">
+											<p className="px-3 pb-1 pt-2 text-[11px] font-semibold uppercase tracking-wide text-fg-muted">{t("drive.moveToFolder")}</p>
+											<button
+												type="button"
+												disabled={moving}
+												onClick={() => void moveToFolder(null, t("drive.myDrive"))}
+												className="flex w-full items-center gap-2 rounded-lg px-3 py-1.5 text-left text-[13px] text-fg hover:bg-surface-muted disabled:opacity-40"
+											>
+												<Folder size={14} className="shrink-0 text-fg-muted" />
+												<span className="truncate">{t("drive.myDrive")}</span>
+											</button>
+											{folders === null ? (
+												<p className="px-3 py-2 text-xs text-fg-muted">{t("workspace.status.loading")}</p>
+											) : folderTree.length === 0 ? (
+												<p className="px-3 py-2 text-xs text-fg-muted">{t("workspace.editor.noFolders")}</p>
+											) : (
+												folderTree.map(({ folder, depth }) => (
+													<button
+														key={folder.id}
+														type="button"
+														disabled={moving}
+														onClick={() => void moveToFolder(folder.id, folder.name)}
+														style={{ paddingLeft: `${12 + depth * 14}px` }}
+														className="flex w-full items-center gap-2 rounded-lg py-1.5 pr-3 text-left text-[13px] text-fg hover:bg-surface-muted disabled:opacity-40"
+													>
+														<Folder size={14} className="shrink-0 text-fg-muted" />
+														<span className="truncate">{folder.name}</span>
+													</button>
+												))
+											)}
+											{moveMessage && <p className="px-3 py-2 text-xs text-fg-muted" aria-live="polite">{moveMessage}</p>}
+										</div>
+									)}
+								</div>
+								{saveStatusNode}
 							</div>
 
 							{menus && menus.length > 0 && (
-								<div ref={menuBarRef} className="mt-0.5 flex max-w-full flex-nowrap items-center gap-0.5 overflow-x-auto [&>*]:shrink-0">
+								<nav aria-label={t("workspace.editor.openMenu")} className="mt-0.5 hidden flex-nowrap items-center gap-0.5 lg:flex">
 									{menus.map((group) => (
-										<div key={group.label} className="relative">
+										<div key={group.label} className="relative shrink-0">
 											<button
 												type="button"
-												onClick={() => setOpenMenu((cur) => (cur === group.label ? null : group.label))}
-												className={`rounded px-2 py-0.5 text-xs text-fg-body transition-colors hover:bg-surface-muted ${openMenu === group.label ? "bg-surface-muted text-fg" : ""}`}
+												aria-haspopup="menu"
+												aria-expanded={openMenu === group.label}
+												onClick={() => {
+													setOpenMenu((cur) => (cur === group.label ? null : group.label));
+													setMoveOpen(false);
+													setShareMenuOpen(false);
+												}}
+												onMouseEnter={() => {
+													if (openMenu && openMenu !== group.label) setOpenMenu(group.label);
+												}}
+												className={`whitespace-nowrap rounded px-2 py-0.5 text-[13px] text-fg-body transition-colors hover:bg-surface-muted ${openMenu === group.label ? "bg-surface-muted text-fg" : ""}`}
 											>
 												{group.label}
 											</button>
 											{openMenu === group.label && (
-												<div className="ep-popover-in absolute left-0 top-full z-50 mt-1 min-w-48 rounded-xl border border-line bg-surface p-1 shadow-xl">
-													{group.items.map((item) => (
-														<div key={item.label}>
-															{item.dividerBefore && <div className="my-1 h-px bg-line" />}
-															<button
-																type="button"
-																disabled={item.disabled}
-																onClick={() => {
-																	setOpenMenu(null);
-																	item.onClick();
-																}}
-																className="flex w-full items-center justify-between gap-4 rounded-lg px-3 py-1.5 text-left text-xs text-fg hover:bg-surface-muted disabled:opacity-40"
-															>
-																<span>{item.label}</span>
-																{item.shortcut && <kbd className="font-mono text-[10px] text-fg-muted">{item.shortcut}</kbd>}
-															</button>
-														</div>
-													))}
+												<div role="menu" className="ep-popover-in absolute left-0 top-full z-50 mt-1 min-w-52 rounded-xl border border-line bg-surface p-1 shadow-xl">
+													{group.items.map((item) => menuItemButton(item, group.label))}
 												</div>
 											)}
 										</div>
 									))}
-								</div>
+								</nav>
 							)}
 						</div>
 					</div>
 
-					<div className="flex shrink-0 items-center gap-1.5">
+					<div className="flex shrink-0 items-center gap-1 pt-0.5 sm:gap-1.5">
 						{actions}
 						<button
 							type="button"
-							onClick={() => {
-								setHistoryOpen(true);
-								void loadHistory();
-							}}
-							title={t("workspace.editor.historyComments")}
-							aria-label={t("workspace.editor.historyComments")}
-							className="flex h-9 w-9 items-center justify-center rounded-full text-fg-muted transition-colors hover:bg-surface-muted hover:text-fg"
+							onClick={() => openHistory("versions")}
+							title={t("workspace.editor.history")}
+							aria-label={t("workspace.editor.history")}
+							className="hidden h-9 w-9 items-center justify-center rounded-full text-fg-muted transition-colors hover:bg-surface-muted hover:text-fg sm:flex"
 						>
 							<Clock size={17} />
 						</button>
 						<button
 							type="button"
-							onClick={() => {
-								setShareOpen(true);
-								setShareMessage(null);
-							}}
-							className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-full bg-blue-600 px-3.5 py-1.5 text-xs font-semibold text-white transition-[transform,background-color] duration-150 ease-[var(--ep-ease-out)] hover:bg-blue-700 active:scale-[0.97]"
+							onClick={() => openHistory("comments")}
+							title={t("workspace.editor.comments")}
+							aria-label={t("workspace.editor.comments")}
+							className="hidden h-9 w-9 items-center justify-center rounded-full text-fg-muted transition-colors hover:bg-surface-muted hover:text-fg sm:flex"
 						>
-							<Share2 size={13} />
-							{t("drive.share")}
+							<MessageCircle size={17} />
 						</button>
-						<WorkspaceAppControls />
+						<div className="relative shrink-0">
+							<div className={`inline-flex items-stretch overflow-hidden rounded-full text-[13px] font-semibold transition-[transform] duration-150 ease-[var(--ep-ease-out)] active:scale-[0.97] ${ACCENT_CLASSES[accent]}`}>
+								<button
+									type="button"
+									onClick={() => {
+										closePopovers();
+										setShareOpen(true);
+										setShareMessage(null);
+									}}
+									title={shareStatusLabel}
+									className="inline-flex items-center gap-1.5 whitespace-nowrap py-1.5 pl-3.5 pr-2"
+								>
+									{linkOn ? <Globe2 size={13} /> : <LockKeyhole size={13} />}
+									{t("drive.share")}
+								</button>
+								<button
+									type="button"
+									aria-haspopup="menu"
+									aria-expanded={shareMenuOpen}
+									aria-label={t("workspace.editor.openSharing")}
+									onClick={() => {
+										setShareMenuOpen((cur) => !cur);
+										setOpenMenu(null);
+										setHamburgerOpen(false);
+										setMoveOpen(false);
+									}}
+									className="inline-flex items-center border-l border-current/25 py-1.5 pl-1.5 pr-2.5"
+								>
+									<ChevronDown size={13} />
+								</button>
+							</div>
+							{shareMenuOpen && (
+								<div role="menu" className="ep-popover-in absolute right-0 top-full z-50 mt-1 w-64 rounded-xl border border-line bg-surface p-1 shadow-xl">
+									<p className="flex items-center gap-2 px-3 pb-1 pt-2 text-xs text-fg-muted">
+										{linkOn ? <Globe2 size={13} /> : <LockKeyhole size={13} />}
+										{shareStatusLabel}
+									</p>
+									<button
+										type="button"
+										onClick={() => {
+											closePopovers();
+											setShareOpen(true);
+											setShareMessage(null);
+										}}
+										className="flex w-full items-center rounded-lg px-3 py-1.5 text-left text-[13px] text-fg hover:bg-surface-muted"
+									>
+										{t("workspace.editor.openSharing")}
+									</button>
+									<button
+										type="button"
+										onClick={() => void copyShareLink()}
+										className="flex w-full items-center gap-2 rounded-lg px-3 py-1.5 text-left text-[13px] text-fg hover:bg-surface-muted"
+									>
+										<IconSwap swapped={copiedLink} icon={<Copy size={13} />} swappedIcon={<Check size={13} className="text-emerald-500" />} />
+										<TextStateSwap activeKey={copiedLink ? "copied" : "idle"} states={{ idle: t("drive.copyLink"), copied: t("common.copied") }} />
+									</button>
+									{linkOn && (
+										<button
+											type="button"
+											onClick={() => void setPublicLink(false)}
+											className="flex w-full items-center rounded-lg px-3 py-1.5 text-left text-[13px] text-fg hover:bg-surface-muted"
+										>
+											{t("workspace.editor.turnOffLink")}
+										</button>
+									)}
+									{shareMessage && <p className="px-3 py-2 text-xs text-fg-muted" aria-live="polite">{shareMessage}</p>}
+								</div>
+							)}
+						</div>
+						{/* Full app controls (help/settings/apps/avatar) on wide screens;
+						    below lg only the avatar stays, to keep the header overlap-free. */}
+						<div className="hidden lg:block">
+							<WorkspaceAppControls />
+						</div>
+						<Link
+							href={`${pathname}?settings=account`}
+							title={user ? `${user.name} (${user.email})` : t("workspace.controls.account")}
+							aria-label={t("workspace.controls.accountSettings")}
+							className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full transition-colors hover:bg-surface-muted lg:hidden"
+						>
+							{showAvatar ? (
+								<img
+									src="/api/profile/avatar"
+									alt=""
+									className="h-8 w-8 rounded-full border border-line object-cover"
+									onError={() => setAvatarFailed(true)}
+								/>
+							) : (
+								<span
+									className="flex h-8 w-8 items-center justify-center rounded-full text-sm font-semibold"
+									style={getAvatarColorStyle(user?.email || user?.name || "U")}
+									aria-hidden="true"
+								>
+									{initials}
+								</span>
+							)}
+						</Link>
 					</div>
 				</div>
+				{toolbar && <div className="mt-2">{toolbar}</div>}
 			</header>
 
-			{/* Versions & Comments Modal */}
+			{/* Version history / comments modal */}
 			{historyOpen && (
 				<div
 					className="fixed inset-0 z-[300] flex items-center justify-center bg-black/45 p-4 backdrop-blur-[1px]"
 					onMouseDown={(e) => { if (e.target === e.currentTarget) setHistoryOpen(false); }}
 				>
 					<div className="ep-palette-in max-h-[80dvh] w-full max-w-lg overflow-y-auto rounded-2xl border border-line bg-surface p-5 shadow-2xl">
-						<div className="mb-4 flex items-center justify-between">
-							<h3 className="text-base font-semibold text-fg">{t("workspace.editor.historyComments")}</h3>
+						<div className="mb-4 flex items-center justify-between gap-2">
+							<div className="inline-flex items-center rounded-full border border-line bg-surface-subtle p-0.5" role="tablist">
+								<button
+									type="button"
+									role="tab"
+									aria-selected={historyTab === "versions"}
+									onClick={() => setHistoryTab("versions")}
+									className={`whitespace-nowrap rounded-full px-3 py-1 text-xs font-medium transition-colors ${historyTab === "versions" ? "bg-surface text-fg shadow-2xs" : "text-fg-muted hover:text-fg"}`}
+								>
+									{t("workspace.editor.history")}
+								</button>
+								<button
+									type="button"
+									role="tab"
+									aria-selected={historyTab === "comments"}
+									onClick={() => setHistoryTab("comments")}
+									className={`whitespace-nowrap rounded-full px-3 py-1 text-xs font-medium transition-colors ${historyTab === "comments" ? "bg-surface text-fg shadow-2xs" : "text-fg-muted hover:text-fg"}`}
+								>
+									{t("workspace.editor.comments")}
+								</button>
+							</div>
 							<button type="button" onClick={() => setHistoryOpen(false)} aria-label={t("navigation.close")} className="rounded-full p-1 text-fg-muted hover:bg-surface-muted">
 								<X size={16} />
 							</button>
 						</div>
 						{loadingHistory ? (
 							<p className="text-xs text-fg-muted">{t("workspace.status.loading")}</p>
+						) : historyTab === "versions" ? (
+							<div>
+								<p className="mb-2 text-xs font-semibold uppercase tracking-wide text-fg-muted">{t("workspace.editor.versions")}</p>
+								{versions.length === 0 ? (
+									<p className="text-xs text-fg-muted">{t("workspace.editor.noVersions")}</p>
+								) : (
+									<ul className="space-y-1.5">
+										{versions.map((v) => (
+											<li key={v.id} className="flex items-center justify-between gap-2 rounded-lg border border-line px-3 py-2 text-xs">
+												<span>
+													<strong>v{v.versionNumber}</strong> · {new Intl.NumberFormat(locale).format(v.size)} B · {new Date(v.createdAt).toLocaleString(locale)}
+												</span>
+												{canWrite && (
+													<button
+														type="button"
+														onClick={() => void restoreVersion(v.id)}
+														className="whitespace-nowrap rounded-full border border-line px-2.5 py-0.5 text-[11px] font-medium hover:bg-surface-muted"
+													>
+														{t("common.restore")}
+													</button>
+												)}
+											</li>
+										))}
+									</ul>
+								)}
+							</div>
 						) : (
-							<div className="space-y-5">
-								<div>
-									<p className="mb-2 text-xs font-semibold uppercase tracking-wide text-fg-muted">{t("workspace.editor.versions")}</p>
-									{versions.length === 0 ? (
-										<p className="text-xs text-fg-muted">{t("workspace.editor.noVersions")}</p>
-									) : (
-										<ul className="space-y-1.5">
-											{versions.map((v) => (
-												<li key={v.id} className="flex items-center justify-between gap-2 rounded-lg border border-line px-3 py-2 text-xs">
-													<span>
-														<strong>v{v.versionNumber}</strong> · {new Intl.NumberFormat(locale).format(v.size)} B · {new Date(v.createdAt).toLocaleString(locale)}
-													</span>
-													{canWrite && (
-														<button
-															type="button"
-															onClick={() => void restoreVersion(v.id)}
-															className="whitespace-nowrap rounded-full border border-line px-2.5 py-0.5 text-[11px] font-medium hover:bg-surface-muted"
-														>
-															{t("common.restore")}
-														</button>
-													)}
-												</li>
-											))}
-										</ul>
-									)}
-								</div>
-								<div>
-									<p className="mb-2 text-xs font-semibold uppercase tracking-wide text-fg-muted">{t("workspace.editor.comments")}</p>
-									<form onSubmit={(e) => void postComment(e)} className="mb-3 flex gap-2">
-										<input
-											value={commentDraft}
-											onChange={(e) => setCommentDraft(e.target.value)}
-											placeholder={t("workspace.editor.addCommentPlaceholder")}
-											className="min-w-0 flex-1 rounded-lg border border-line bg-surface-subtle px-3 py-1.5 text-xs text-fg outline-none focus:border-blue-500"
-										/>
-										<button type="submit" disabled={!commentDraft.trim()} className="whitespace-nowrap rounded-lg bg-blue-600 px-3 py-1.5 text-xs font-semibold text-white disabled:opacity-50">
-											{t("workspace.editor.post")}
-										</button>
-									</form>
-									{comments.length === 0 ? (
-										<p className="text-xs text-fg-muted">{t("workspace.editor.noComments")}</p>
-									) : (
-										<ul className="space-y-2">
-											{comments.map((c) => (
-												<li key={c.id} className="rounded-lg bg-surface-subtle px-3 py-2 text-xs">
-													<p className="font-semibold text-fg">{c.authorName}</p>
-													<p className="mt-0.5 text-fg-body">{c.body}</p>
-												</li>
-											))}
-										</ul>
-									)}
-								</div>
+							<div>
+								<p className="mb-2 text-xs font-semibold uppercase tracking-wide text-fg-muted">{t("workspace.editor.comments")}</p>
+								<form onSubmit={(e) => void postComment(e)} className="mb-3 flex gap-2">
+									<input
+										value={commentDraft}
+										onChange={(e) => setCommentDraft(e.target.value)}
+										placeholder={t("workspace.editor.addCommentPlaceholder")}
+										className="min-w-0 flex-1 rounded-lg border border-line bg-surface-subtle px-3 py-1.5 text-xs text-fg outline-none focus:border-blue-500"
+									/>
+									<button type="submit" disabled={!commentDraft.trim()} className="whitespace-nowrap rounded-lg bg-blue-600 px-3 py-1.5 text-xs font-semibold text-white disabled:opacity-50">
+										{t("workspace.editor.post")}
+									</button>
+								</form>
+								{comments.length === 0 ? (
+									<p className="text-xs text-fg-muted">{t("workspace.editor.noComments")}</p>
+								) : (
+									<ul className="space-y-2">
+										{comments.map((c) => (
+											<li key={c.id} className="rounded-lg bg-surface-subtle px-3 py-2 text-xs">
+												<p className="font-semibold text-fg">{c.authorName}</p>
+												<p className="mt-0.5 text-fg-body">{c.body}</p>
+											</li>
+										))}
+									</ul>
+								)}
 							</div>
 						)}
 					</div>
 				</div>
 			)}
 
-			{/* Share Modal */}
+			{/* Share modal */}
 			{shareOpen && (
 				<div
 					className="fixed inset-0 z-[300] flex items-center justify-center bg-black/45 p-4 backdrop-blur-[1px]"
@@ -366,11 +815,15 @@ export function WorkspaceEditorHeader({
 				>
 					<div className="ep-palette-in w-full max-w-md space-y-4 rounded-2xl border border-line bg-surface p-5 shadow-2xl">
 						<div className="flex items-center justify-between">
-							<h3 className="text-base font-semibold text-fg">{t("workspace.editor.shareTitle", { title })}</h3>
-							<button type="button" onClick={() => setShareOpen(false)} aria-label={t("navigation.close")} className="rounded-full p-1 text-fg-muted hover:bg-surface-muted">
+							<h3 className="min-w-0 truncate text-base font-semibold text-fg">{t("workspace.editor.shareTitle", { title })}</h3>
+							<button type="button" onClick={() => setShareOpen(false)} aria-label={t("navigation.close")} className="shrink-0 rounded-full p-1 text-fg-muted hover:bg-surface-muted">
 								<X size={16} />
 							</button>
 						</div>
+						<p className="flex items-center gap-2 text-xs text-fg-muted">
+							{linkOn ? <Globe2 size={13} /> : <LockKeyhole size={13} />}
+							{shareStatusLabel}
+						</p>
 						<form onSubmit={(e) => void shareWithUser(e)} className="flex gap-2">
 							<input
 								type="email"
@@ -397,22 +850,27 @@ export function WorkspaceEditorHeader({
 							<div className="flex items-center justify-between gap-2">
 								<span className="text-xs text-fg-muted">{t("workspace.editor.anyoneWithLink")}</span>
 								{shareLink ? (
-									<button
-										type="button"
-										onClick={() => {
-											void navigator.clipboard.writeText(shareLink);
-											setCopiedLink(true);
-											setTimeout(() => setCopiedLink(false), 1800);
-										}}
-										className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-full border border-line px-3 py-1 text-xs font-medium text-fg hover:bg-surface-muted"
-									>
-										<IconSwap swapped={copiedLink} icon={<Copy size={13} />} swappedIcon={<Check size={13} className="text-emerald-500" />} />
-										<TextStateSwap activeKey={copiedLink ? "copied" : "idle"} states={{ idle: t("drive.copyLink"), copied: t("common.copied") }} />
-									</button>
+									<span className="inline-flex items-center gap-1.5">
+										<button
+											type="button"
+											onClick={() => void copyShareLink()}
+											className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-full border border-line px-3 py-1 text-xs font-medium text-fg hover:bg-surface-muted"
+										>
+											<IconSwap swapped={copiedLink} icon={<Copy size={13} />} swappedIcon={<Check size={13} className="text-emerald-500" />} />
+											<TextStateSwap activeKey={copiedLink ? "copied" : "idle"} states={{ idle: t("drive.copyLink"), copied: t("common.copied") }} />
+										</button>
+										<button
+											type="button"
+											onClick={() => void setPublicLink(false)}
+											className="whitespace-nowrap rounded-full border border-line px-3 py-1 text-xs font-medium text-fg hover:bg-surface-muted"
+										>
+											{t("workspace.editor.turnOffLink")}
+										</button>
+									</span>
 								) : (
 									<button
 										type="button"
-										onClick={() => void createPublicLink()}
+										onClick={() => void setPublicLink(true)}
 										className="whitespace-nowrap rounded-full border border-line px-3 py-1 text-xs font-medium text-fg hover:bg-surface-muted"
 									>
 										{t("workspace.editor.createLink")}

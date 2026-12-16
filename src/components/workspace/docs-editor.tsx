@@ -16,8 +16,7 @@ import Placeholder from "@tiptap/extension-placeholder";
 import { ChevronLeft, Menu } from "@/components/icons";
 import { useLanguage } from "@/components/language-provider";
 import { Select, Checkbox } from "@/design-system";
-import { TextStateSwap } from "@/components/ui/micro-interactions";
-import { WorkspaceEditorHeader, type EditorMenuGroup } from "@/components/workspace/editor-header";
+import { EditorToolbar, EditorToolbarSeparator, WorkspaceEditorHeader, type EditorMenuGroup } from "@/components/workspace/editor-header";
 import { WORKSPACE_APP_ICONS } from "@/lib/apps/workspace-icons";
 import { authFetch } from "@/lib/auth/client";
 import type { TranslationKey } from "@/lib/i18n/types";
@@ -143,6 +142,7 @@ export function DocsEditor({ fileId }: { fileId: string }) {
 	const [error, setError] = useState<string | null>(null);
 	const [templateSaved, setTemplateSaved] = useState(false);
 	const [templateModalOpen, setTemplateModalOpen] = useState(false);
+	const [wordCountOpen, setWordCountOpen] = useState(false);
 	const [templateName, setTemplateName] = useState("");
 	const [templateShared, setTemplateShared] = useState(false);
 
@@ -451,6 +451,59 @@ export function DocsEditor({ fileId }: { fileId: string }) {
 				items: [
 					{ label: t("workspace.undo"), shortcut: "Ctrl+Z", onClick: () => editor?.chain().focus().undo().run(), disabled: !meta?.canWrite },
 					{ label: t("workspace.redo"), shortcut: "Ctrl+Y", onClick: () => editor?.chain().focus().redo().run(), disabled: !meta?.canWrite },
+					{
+						label: t("workspace.editor.cut"),
+						shortcut: "Ctrl+X",
+						dividerBefore: true,
+						disabled: !meta?.canWrite,
+						onClick: () => {
+							if (!editor) return;
+							const { from, to } = editor.state.selection;
+							const text = editor.state.doc.textBetween(from, to, "\n");
+							void navigator.clipboard?.writeText(text).catch(() => undefined);
+							editor.chain().focus().deleteSelection().run();
+						},
+					},
+					{
+						label: t("common.copy"),
+						shortcut: "Ctrl+C",
+						onClick: () => {
+							if (!editor) return;
+							const { from, to } = editor.state.selection;
+							void navigator.clipboard?.writeText(editor.state.doc.textBetween(from, to, "\n")).catch(() => undefined);
+							editor.commands.focus();
+						},
+					},
+					{
+						label: t("workspace.editor.paste"),
+						shortcut: "Ctrl+V",
+						disabled: !meta?.canWrite,
+						onClick: () => {
+							void navigator.clipboard
+								?.readText()
+								.then((text) => {
+									if (text) editor?.chain().focus().insertContent(escapeHtml(text).replace(/\n/g, "<br>")).run();
+								})
+								.catch(() => undefined);
+						},
+					},
+					{
+						label: t("workspace.editor.selectAll"),
+						shortcut: "Ctrl+A",
+						dividerBefore: true,
+						onClick: () => editor?.chain().focus().selectAll().run(),
+					},
+				],
+			},
+			{
+				label: t("workspace.menu.view"),
+				items: [
+					{ label: t("docs.toggleOutline"), onClick: () => setOutlineOpen((v) => !v) },
+					...ZOOM_LEVELS.map((z, idx) => ({
+						label: `${t("docs.zoom")} ${z} %`,
+						dividerBefore: idx === 0,
+						onClick: () => setZoom(z),
+					})),
 				],
 			},
 			{
@@ -476,6 +529,24 @@ export function DocsEditor({ fileId }: { fileId: string }) {
 					{ label: t("docs.clearFormatting"), onClick: () => editor?.chain().focus().unsetAllMarks().clearNodes().run(), disabled: !meta?.canWrite },
 				],
 			},
+			{
+				label: t("workspace.menu.tools"),
+				items: [
+					{ label: t("workspace.editor.wordCount"), onClick: () => setWordCountOpen(true) },
+					{
+						label: t("workspace.saveAsTemplate"),
+						onClick: () => {
+							setTemplateName(title || t("docs.templateDefault"));
+							setTemplateShared(false);
+							setTemplateModalOpen(true);
+						},
+					},
+				],
+			},
+			{
+				label: t("workspace.menu.help"),
+				items: [{ label: t("workspace.editor.helpCenter"), onClick: () => window.open("/help", "_blank", "noopener") }],
+			},
 		],
 		[editor, exportPdf, exportHtml, exportMarkdown, meta?.canWrite, persist, promptLink, title, t],
 	);
@@ -483,6 +554,88 @@ export function DocsEditor({ fileId }: { fileId: string }) {
 	const activeFontCss = FONT_FAMILIES.find((f) => f.id === fontFamily)?.value ?? FONT_FAMILIES[0].value;
 	const btnClass = (active?: boolean) =>
 		`rounded-md px-2 py-1 text-xs font-medium transition-colors ${active ? "bg-blue-600/15 text-blue-700 dark:bg-blue-400/20 dark:text-blue-200" : "text-fg-body hover:bg-surface-muted hover:text-fg"}`;
+
+	const docsToolbar = editor && meta?.canWrite ? (
+		<EditorToolbar label={t("workspace.editor.toolbar")}>
+				<button type="button" onClick={() => setOutlineOpen((v) => !v)} title={t("docs.toggleOutline")} className={btnClass(outlineOpen)}>
+					<Menu size={14} />
+				</button>
+				<button type="button" onClick={() => editor.chain().focus().undo().run()} title={t("workspace.undoShortcut")} className={btnClass()}>{t("workspace.undo")}</button>
+				<button type="button" onClick={() => editor.chain().focus().redo().run()} title={t("workspace.redoShortcut")} className={btnClass()}>{t("workspace.redo")}</button>
+				<button type="button" onClick={() => window.print()} title={t("workspace.print")} className={btnClass()}>{t("workspace.print")}</button>
+				<EditorToolbarSeparator />
+
+				<Select
+					aria-label={t("docs.zoom")}
+					value={zoom}
+					onChange={(e) => setZoom(Number(e.target.value))}
+					containerClassName="border-0 px-0" className="rounded-md px-1.5 py-1 text-xs font-medium text-fg-body hover:bg-surface-muted"
+				>
+					{ZOOM_LEVELS.map((z) => (
+						<option key={z} value={z}>{z}%</option>
+					))}
+				</Select>
+
+				<Select
+					aria-label={t("docs.fontFamily")}
+					value={fontFamily}
+					onChange={(e) => setFontFamily(e.target.value as (typeof FONT_FAMILIES)[number]["id"])}
+					containerClassName="border-0 px-0" className="rounded-md px-1.5 py-1 text-xs font-medium text-fg-body hover:bg-surface-muted"
+				>
+					{FONT_FAMILIES.map((f) => (
+						<option key={f.id} value={f.id}>{t(f.labelKey)}</option>
+					))}
+				</Select>
+
+				<div className="inline-flex items-center rounded-md border border-line px-1">
+					<button type="button" onClick={() => setFontSize((s) => Math.max(11, s - 1))} className="px-1 text-xs text-fg-muted hover:text-fg" title={t("docs.decreaseFontSize")}>−</button>
+					<span className="min-w-6 text-center text-[11px] font-medium text-fg">{fontSize}</span>
+					<button type="button" onClick={() => setFontSize((s) => Math.min(26, s + 1))} className="px-1 text-xs text-fg-muted hover:text-fg" title={t("docs.increaseFontSize")}>+</button>
+				</div>
+
+				<EditorToolbarSeparator />
+				<button type="button" onClick={() => editor.chain().focus().toggleHeading({ level: 1 }).run()} className={btnClass(editor.isActive("heading", { level: 1 }))}>H1</button>
+				<button type="button" onClick={() => editor.chain().focus().toggleHeading({ level: 2 }).run()} className={btnClass(editor.isActive("heading", { level: 2 }))}>H2</button>
+				<button type="button" onClick={() => editor.chain().focus().toggleHeading({ level: 3 }).run()} className={btnClass(editor.isActive("heading", { level: 3 }))}>H3</button>
+				<EditorToolbarSeparator />
+				<button type="button" onClick={() => editor.chain().focus().toggleBold().run()} title={t("docs.bold")} className={btnClass(editor.isActive("bold"))}><strong>B</strong></button>
+				<button type="button" onClick={() => editor.chain().focus().toggleItalic().run()} title={t("docs.italic")} className={btnClass(editor.isActive("italic"))}><em>I</em></button>
+				<button type="button" onClick={() => editor.chain().focus().toggleUnderline().run()} title={t("docs.underline")} className={btnClass(editor.isActive("underline"))}><u>U</u></button>
+				<button type="button" onClick={() => editor.chain().focus().toggleStrike().run()} title={t("docs.strikethrough")} className={btnClass(editor.isActive("strike"))}><s>S</s></button>
+
+				<div className="inline-flex items-center gap-0.5 pl-1" title={t("docs.highlight")}>
+					{HIGHLIGHT_SWATCHES.map((sw) => (
+						<button
+							key={sw.nameKey}
+							type="button"
+							onClick={() => editor.chain().focus().toggleHighlight({ color: sw.color }).run()}
+							title={t("docs.highlightNamed", { color: t(sw.nameKey) })}
+							className={`h-4 w-4 rounded-full border border-line transition-transform hover:scale-110 ${editor.isActive("highlight", { color: sw.color }) ? "ring-2 ring-blue-500" : ""}`}
+							style={{ backgroundColor: sw.color }}
+						/>
+					))}
+				</div>
+
+				<EditorToolbarSeparator />
+				<button type="button" onClick={promptLink} title={t("docs.insertLink")} className={btnClass(editor.isActive("link"))}>{t("docs.link")}</button>
+				<button type="button" onClick={() => editor.chain().focus().setTextAlign("left").run()} className={btnClass(editor.isActive({ textAlign: "left" }))}>{t("docs.alignLeft")}</button>
+				<button type="button" onClick={() => editor.chain().focus().setTextAlign("center").run()} className={btnClass(editor.isActive({ textAlign: "center" }))}>{t("docs.alignCenter")}</button>
+				<button type="button" onClick={() => editor.chain().focus().setTextAlign("right").run()} className={btnClass(editor.isActive({ textAlign: "right" }))}>{t("docs.alignRight")}</button>
+				<button type="button" onClick={() => editor.chain().focus().setTextAlign("justify").run()} className={btnClass(editor.isActive({ textAlign: "justify" }))}>{t("docs.alignJustify")}</button>
+				<EditorToolbarSeparator />
+				<button type="button" onClick={() => editor.chain().focus().toggleBulletList().run()} className={btnClass(editor.isActive("bulletList"))}>{t("docs.bullets")}</button>
+				<button type="button" onClick={() => editor.chain().focus().toggleOrderedList().run()} className={btnClass(editor.isActive("orderedList"))}>{t("docs.numbered")}</button>
+				<button type="button" onClick={() => editor.chain().focus().toggleBlockquote().run()} className={btnClass(editor.isActive("blockquote"))}>{t("docs.quote")}</button>
+				<button type="button" onClick={() => editor.chain().focus().insertTable({ rows: 3, cols: 3, withHeaderRow: true }).run()} className={btnClass(editor.isActive("table"))}>{t("docs.addTable")}</button>
+				<button
+					type="button"
+					onClick={() => void persist(editor.getHTML())}
+					className="ml-auto rounded-full bg-surface-muted px-3 py-1 text-xs font-medium text-fg transition-colors hover:bg-surface-hover"
+				>
+					{t("common.save")}
+				</button>
+		</EditorToolbar>
+	) : undefined;
 
 	return (
 		<div className="flex min-h-dvh flex-col bg-canvas text-fg">
@@ -499,14 +652,9 @@ export function DocsEditor({ fileId }: { fileId: string }) {
 					focusRingClass="focus:ring-blue-500"
 					menus={menus}
 					onVersionRestored={() => setReloadNonce((n) => n + 1)}
-					statusNode={
-						<span aria-live="polite">
-							<TextStateSwap
-								activeKey={status}
-								states={{ loading: t("workspace.status.loading"), unsaved: t("workspace.status.unsaved"), saving: t("workspace.status.saving"), saved: t("workspace.status.savedToDrive"), error: t("workspace.status.error") }}
-							/>
-						</span>
-					}
+					saveStatus={status}
+					accent="blue"
+					toolbar={docsToolbar}
 					actions={
 						<>
 							{templateSaved && <span className="hidden text-xs font-medium text-emerald-600 sm:inline">{t("workspace.templateSaved")}</span>}
@@ -536,90 +684,6 @@ export function DocsEditor({ fileId }: { fileId: string }) {
 					}
 				/>
 
-				{/* Google Docs Formatting Toolbar */}
-				{editor && meta?.canWrite && (
-					<div className="sticky top-[62px] z-10 border-b border-line bg-canvas/95 px-3 py-2 backdrop-blur-xs lg:pr-[calc(var(--ep-right-rail-width)+0.5rem)] transition-[padding-right] duration-200 motion-reduce:transition-none">
-						<div className="mx-auto flex max-w-5xl flex-nowrap items-center gap-0.5 overflow-x-auto rounded-full border border-line bg-surface px-3 py-1 shadow-2xs [&>*]:shrink-0">
-							<button type="button" onClick={() => setOutlineOpen((v) => !v)} title={t("docs.toggleOutline")} className={btnClass(outlineOpen)}>
-								<Menu size={14} />
-							</button>
-							<button type="button" onClick={() => editor.chain().focus().undo().run()} title={t("workspace.undoShortcut")} className={btnClass()}>{t("workspace.undo")}</button>
-							<button type="button" onClick={() => editor.chain().focus().redo().run()} title={t("workspace.redoShortcut")} className={btnClass()}>{t("workspace.redo")}</button>
-							<button type="button" onClick={() => window.print()} title={t("workspace.print")} className={btnClass()}>{t("workspace.print")}</button>
-							<span className="mx-1 h-4 w-px bg-line" />
-
-							<Select
-								aria-label={t("docs.zoom")}
-								value={zoom}
-								onChange={(e) => setZoom(Number(e.target.value))}
-								containerClassName="border-0 px-0" className="rounded-md px-1.5 py-1 text-xs font-medium text-fg-body hover:bg-surface-muted"
-							>
-								{ZOOM_LEVELS.map((z) => (
-									<option key={z} value={z}>{z}%</option>
-								))}
-							</Select>
-
-							<Select
-								aria-label={t("docs.fontFamily")}
-								value={fontFamily}
-								onChange={(e) => setFontFamily(e.target.value as (typeof FONT_FAMILIES)[number]["id"])}
-								containerClassName="border-0 px-0" className="rounded-md px-1.5 py-1 text-xs font-medium text-fg-body hover:bg-surface-muted"
-							>
-								{FONT_FAMILIES.map((f) => (
-									<option key={f.id} value={f.id}>{t(f.labelKey)}</option>
-								))}
-							</Select>
-
-							<div className="inline-flex items-center rounded-md border border-line px-1">
-								<button type="button" onClick={() => setFontSize((s) => Math.max(11, s - 1))} className="px-1 text-xs text-fg-muted hover:text-fg" title={t("docs.decreaseFontSize")}>−</button>
-								<span className="min-w-6 text-center text-[11px] font-medium text-fg">{fontSize}</span>
-								<button type="button" onClick={() => setFontSize((s) => Math.min(26, s + 1))} className="px-1 text-xs text-fg-muted hover:text-fg" title={t("docs.increaseFontSize")}>+</button>
-							</div>
-
-							<span className="mx-1 h-4 w-px bg-line" />
-							<button type="button" onClick={() => editor.chain().focus().toggleHeading({ level: 1 }).run()} className={btnClass(editor.isActive("heading", { level: 1 }))}>H1</button>
-							<button type="button" onClick={() => editor.chain().focus().toggleHeading({ level: 2 }).run()} className={btnClass(editor.isActive("heading", { level: 2 }))}>H2</button>
-							<button type="button" onClick={() => editor.chain().focus().toggleHeading({ level: 3 }).run()} className={btnClass(editor.isActive("heading", { level: 3 }))}>H3</button>
-							<span className="mx-1 h-4 w-px bg-line" />
-							<button type="button" onClick={() => editor.chain().focus().toggleBold().run()} title={t("docs.bold")} className={btnClass(editor.isActive("bold"))}><strong>B</strong></button>
-							<button type="button" onClick={() => editor.chain().focus().toggleItalic().run()} title={t("docs.italic")} className={btnClass(editor.isActive("italic"))}><em>I</em></button>
-							<button type="button" onClick={() => editor.chain().focus().toggleUnderline().run()} title={t("docs.underline")} className={btnClass(editor.isActive("underline"))}><u>U</u></button>
-							<button type="button" onClick={() => editor.chain().focus().toggleStrike().run()} title={t("docs.strikethrough")} className={btnClass(editor.isActive("strike"))}><s>S</s></button>
-
-							<div className="inline-flex items-center gap-0.5 pl-1" title={t("docs.highlight")}>
-								{HIGHLIGHT_SWATCHES.map((sw) => (
-									<button
-										key={sw.nameKey}
-										type="button"
-										onClick={() => editor.chain().focus().toggleHighlight({ color: sw.color }).run()}
-										title={t("docs.highlightNamed", { color: t(sw.nameKey) })}
-										className={`h-4 w-4 rounded-full border border-line transition-transform hover:scale-110 ${editor.isActive("highlight", { color: sw.color }) ? "ring-2 ring-blue-500" : ""}`}
-										style={{ backgroundColor: sw.color }}
-									/>
-								))}
-							</div>
-
-							<span className="mx-1 h-4 w-px bg-line" />
-							<button type="button" onClick={promptLink} title={t("docs.insertLink")} className={btnClass(editor.isActive("link"))}>{t("docs.link")}</button>
-							<button type="button" onClick={() => editor.chain().focus().setTextAlign("left").run()} className={btnClass(editor.isActive({ textAlign: "left" }))}>{t("docs.alignLeft")}</button>
-							<button type="button" onClick={() => editor.chain().focus().setTextAlign("center").run()} className={btnClass(editor.isActive({ textAlign: "center" }))}>{t("docs.alignCenter")}</button>
-							<button type="button" onClick={() => editor.chain().focus().setTextAlign("right").run()} className={btnClass(editor.isActive({ textAlign: "right" }))}>{t("docs.alignRight")}</button>
-							<button type="button" onClick={() => editor.chain().focus().setTextAlign("justify").run()} className={btnClass(editor.isActive({ textAlign: "justify" }))}>{t("docs.alignJustify")}</button>
-							<span className="mx-1 h-4 w-px bg-line" />
-							<button type="button" onClick={() => editor.chain().focus().toggleBulletList().run()} className={btnClass(editor.isActive("bulletList"))}>{t("docs.bullets")}</button>
-							<button type="button" onClick={() => editor.chain().focus().toggleOrderedList().run()} className={btnClass(editor.isActive("orderedList"))}>{t("docs.numbered")}</button>
-							<button type="button" onClick={() => editor.chain().focus().toggleBlockquote().run()} className={btnClass(editor.isActive("blockquote"))}>{t("docs.quote")}</button>
-							<button type="button" onClick={() => editor.chain().focus().insertTable({ rows: 3, cols: 3, withHeaderRow: true }).run()} className={btnClass(editor.isActive("table"))}>{t("docs.addTable")}</button>
-							<button
-								type="button"
-								onClick={() => void persist(editor.getHTML())}
-								className="ml-auto rounded-full bg-surface-muted px-3 py-1 text-xs font-medium text-fg transition-colors hover:bg-surface-hover"
-							>
-								{t("common.save")}
-							</button>
-						</div>
-					</div>
-				)}
 			</div>
 
 			{/* Main workspace: Collapsible Document Outline + Paper + Ruler */}
@@ -717,6 +781,24 @@ export function DocsEditor({ fileId }: { fileId: string }) {
 					<span>{zoom}%</span>
 				</div>
 			</footer>
+
+			{wordCountOpen && (
+				<div
+					className="fixed inset-0 z-[300] flex items-center justify-center bg-black/45 p-4 backdrop-blur-[1px]"
+					onMouseDown={(e) => { if (e.target === e.currentTarget) setWordCountOpen(false); }}
+				>
+					<div className="ep-palette-in w-full max-w-xs space-y-3 rounded-2xl border border-line bg-surface p-5 shadow-2xl">
+						<h3 className="text-base font-semibold text-fg">{t("workspace.editor.wordCount")}</h3>
+						<p className="text-sm text-fg-body">{t("docs.words", { count: wordCount })}</p>
+						<p className="text-sm text-fg-body">{t("docs.characters", { count: charCount })}</p>
+						<div className="flex justify-end">
+							<button type="button" onClick={() => setWordCountOpen(false)} className="whitespace-nowrap rounded-lg px-3.5 py-1.5 text-xs font-medium text-fg-muted hover:bg-surface-muted">
+								{t("navigation.close")}
+							</button>
+						</div>
+					</div>
+				</div>
+			)}
 
 			{templateModalOpen && (
 				<div

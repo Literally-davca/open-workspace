@@ -123,17 +123,37 @@ services:
   # ~2x the resident size. ConcurrentDatabaseReload=no below trades a brief
   # scan pause during reload for roughly half the peak; the app's 30 s scan
   # timeout covers the pause and otherwise degrades visibly to heuristics.
-  # First start downloads the full signature set (~300 MB) into the volume and
-  # loads it, which takes minutes on a slow link/disk — hence the long
-  # healthcheck start_period, so Coolify does not mark the deploy failed (and
-  # stop the container) while signatures are still downloading.
+  # First start loads the signature set into memory, which takes minutes on
+  # a slow disk — hence the long healthcheck start_period, so Coolify does
+  # not mark the deploy failed (and stop the container) while clamd is still
+  # loading. The non-"_base" image ships preloaded signatures, which seed an
+  # empty named volume, so freshclam only fetches incremental updates; a
+  # volume that starts truly empty still triggers a full (~300 MB) download.
+  #
+  # Image: official Cisco Talos ClamAV image (hub.docker.com/r/clamav/clamav).
+  # Pinned to the 1.5 feature line instead of "latest"/"stable" so a redeploy
+  # cannot silently jump to a new feature release — upstream recommends
+  # feature-version tags for stability and security, and warns that
+  # latest/stable track new feature releases immediately; bump this tag
+  # deliberately (and check the ClamAV EOL policy) when moving feature lines.
+  # The "-debian" variant is multi-arch (amd64/arm64/ppc64le); the plain
+  # Alpine tags are amd64-only and fail to pull on ARM hosts.
   open-workspace-clamav:
     profiles: ["scanning"]
-    image: clamav/clamav:latest
+    image: clamav/clamav:1.5-debian
     restart: unless-stopped
+    # Internal only: clamd's TCP protocol has no authentication, so never
+    # publish 3310 on the host; the app reaches it over the Compose network.
     expose:
       - "3310"
     environment:
+      # The official image runs clamd + the freshclam daemon by default
+      # (freshclam checks for signature updates once a day); the milter
+      # daemon is not needed here.
+      CLAMAV_NO_FRESHCLAMD: "false"
+      CLAMAV_NO_MILTERD: "true"
+      CLAMD_CONF_TCPSocket: "3310"
+      CLAMD_CONF_TCPAddr: "0.0.0.0"
       CLAMD_CONF_StreamMaxLength: "100M"
       CLAMD_CONF_MaxScanSize: "100M"
       CLAMD_CONF_MaxFileSize: "100M"
@@ -141,7 +161,9 @@ services:
     volumes:
       - workspace_clamav:/var/lib/clamav
     healthcheck:
-      test: ["CMD-SHELL", "clamdscan --ping 3 || exit 1"]
+      # clamdcheck.sh ships in the official image and is what its own
+      # Dockerfile HEALTHCHECK runs (ping clamd, expect pong).
+      test: ["CMD", "clamdcheck.sh"]
       interval: 30s
       timeout: 10s
       retries: 10

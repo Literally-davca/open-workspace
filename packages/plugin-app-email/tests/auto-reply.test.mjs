@@ -392,7 +392,7 @@ test("a queued job still runs once the responder's window has expired", async (t
 	// assertion is that it ran past the responder check instead of skipping.
 	assert.equal(job.attempts, 1);
 	assert.equal(job.status, "pending");
-	assert.equal(job.reason, "AI provider is not configured");
+	assert.equal(job.reason, "AI provider is not configured. An administrator can set one up in Admin → AI assistant.");
 });
 
 test("the mailbox PATCH stamps the activation when the responder turns on", async (t) => {

@@ -17,7 +17,7 @@ function parseResponseBody(value: unknown): Record<string, unknown> | null {
 
 export type AgentProviderErrorCode =
 	| "key_limit" | "invalid_key" | "insufficient_credit" | "rate_limited"
-	| "provider_unavailable" | "provider_error" | "unknown";
+	| "provider_unavailable" | "provider_error" | "not_configured" | "unknown";
 
 export type AgentProviderError = {
 	code: AgentProviderErrorCode;
@@ -54,6 +54,10 @@ const MESSAGES: Record<AgentProviderErrorCode, { cs: string; en: string }> = {
 		cs: "AI poskytovatel vrátil chybu a požadavek se nepodařilo dokončit. Zkuste to znovu, případně zvolte jiný model; pokud chyba trvá, může administrátor zkontrolovat nastavení v Administrace → AI asistent.",
 		en: "The AI provider returned an error and the request could not be completed. Try again or choose another model; if it persists, an administrator can check the settings in Admin → AI assistant.",
 	},
+	not_configured: {
+		cs: "AI poskytovatel není nastavený. Administrátor ho může nastavit v Administrace → AI asistent.",
+		en: "AI provider is not configured. An administrator can set one up in Admin → AI assistant.",
+	},
 	unknown: {
 		cs: "Asistent nedokázal požadavek dokončit. Zkuste to prosím znovu.",
 		en: "The assistant could not finish this request. Please try again.",
@@ -61,6 +65,8 @@ const MESSAGES: Record<AgentProviderErrorCode, { cs: string; en: string }> = {
 };
 
 function classify(status: number | null, raw: string | null): AgentProviderErrorCode {
+	// Our own sentinel (chat route, draft jobs) when no provider is set up at all.
+	if (raw === "AI provider is not configured") return "not_configured";
 	const text = (raw ?? "").toLowerCase();
 	// OpenRouter reports an exhausted per-key cap as 403 "Key limit exceeded (total
 	// limit)…" even with credit on the account; that is a key setting, not a balance.

@@ -38,9 +38,21 @@ ClamAV is an optional Compose profile so it only consumes RAM when you want it:
 docker compose --profile scanning up -d
 ```
 
-The app reaches it via `CLAMAV_HOST` / `CLAMAV_PORT` (defaults in Compose point at the
-`open-workspace-clamav` service). Signatures persist in the `workspace_clamav` volume
-and update via freshclam inside the container. When clamd is unreachable, medium and
+Compose runs the official Cisco Talos image, `clamav/clamav:1.5-debian`
+([Docker Hub](https://hub.docker.com/r/clamav/clamav/tags)). The tag is pinned to the
+1.5 feature line — upstream recommends feature-version tags for stability and security,
+while `latest`/`stable` would silently jump to a new feature release on redeploy — so
+bump it deliberately when moving feature lines (mind the ClamAV EOL policy; signature
+downloads are blocked for end-of-life versions). The `-debian` variant is multi-arch
+(amd64/arm64/ppc64le); the plain Alpine tags are amd64-only and fail to pull on ARM
+hosts. The non-`_base` image ships preloaded signatures.
+
+The app reaches clamd via `CLAMAV_HOST` / `CLAMAV_PORT` (defaults in Compose point at
+the `open-workspace-clamav` service, port 3310). Port 3310 is only exposed inside the
+Compose network, never published on the host: clamd's TCP protocol has no
+authentication. Signatures persist in the `workspace_clamav` volume and the freshclam
+daemon inside the container checks for updates once a day; the healthcheck runs the
+image's own `clamdcheck.sh`. When clamd is unreachable, medium and
 thorough scans **degrade to heuristics and say so** — the admin page shows ClamAV as
 unavailable and each affected result is marked degraded. Nothing fails silently.
 
@@ -55,14 +67,17 @@ fine but gets OOM-killed (exit 137, looks like a plain "exited" container in
 Coolify) at the first daily signature reload. If the host cannot spare ~3 GiB,
 leave the profile off and stay on the mild level.
 
-**First start is slow.** On first start freshclam downloads the full signature
-set (~300 MB) into the volume and clamd then loads it; on a slow link or disk
+**First start is slow.** The image's preloaded signatures seed an empty named
+volume, so freshclam normally only fetches incremental updates on first start,
+but clamd still has to load the full signature set into memory; on a slow disk
 that takes several minutes before the container turns healthy (the Compose
-healthcheck allows 10 minutes for this). Subsequent starts reuse the volume
-and only fetch incremental updates. If the container keeps exiting, check
-`docker logs` / `docker inspect` for `OOMKilled` before anything else, and
-note that repeated freshclam downloads from the same IP can be rate-limited
-(HTTP 429) by the ClamAV mirror — the persisted volume avoids re-downloading.
+healthcheck allows 10 minutes for this). If the volume starts truly empty
+(e.g. a bind mount, or after wiping it), freshclam first downloads the full
+signature set (~300 MB). Subsequent starts reuse the volume and only fetch
+incremental updates. If the container keeps exiting, check `docker logs` /
+`docker inspect` for `OOMKilled` before anything else, and note that repeated
+full freshclam downloads from the same IP can be rate-limited (HTTP 429) by
+the ClamAV mirror — the persisted volume avoids re-downloading.
 
 On Cloudflare Workers there is no raw TCP, so ClamAV is unavailable there and scanning
 runs at heuristic level regardless of the setting.
