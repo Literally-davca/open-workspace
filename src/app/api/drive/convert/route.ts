@@ -54,6 +54,15 @@ export async function POST(request: Request) {
 		filename = `${base}.html`;
 		content = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength);
 		mimeType = "text/html; charset=utf-8";
+	} else if (request.headers.get("x-convert-filename")) {
+		// Raw body upload (PDF tools): the runtime treats multipart POSTs as server
+		// actions with a much smaller limit, so large office files arrive raw.
+		filename = decodeURIComponent(request.headers.get("x-convert-filename")!);
+		content = await request.arrayBuffer();
+		if (content.byteLength > MAX_CONVERT_FILE_BYTES) {
+			return NextResponse.json({ error: "File exceeds 25 MB limit" }, { status: 413 });
+		}
+		mimeType = contentTypeHeader || "application/octet-stream";
 	} else {
 		const formData = await request.formData().catch(() => null);
 		const file = formData?.get("file");

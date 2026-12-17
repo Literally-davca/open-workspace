@@ -10,7 +10,7 @@ import toast from "react-hot-toast";
 import { AppToaster } from "@mailflare/plugin-sdk/host/components/app-toaster";
 import * as DropdownMenu from "@radix-ui/react-dropdown-menu";
 import clsx from "clsx";
-import { ArrowDown, ArrowUp, ChevronRight, Copy, Download, ExternalLink, FolderPlus, Info, Mail, MoreVertical, Pencil, Plus, RotateCcw, Share2, Star, Trash2, UploadCloud, X } from "@mailflare/plugin-sdk/host/components/icons";
+import { ArrowDown, ArrowUp, ChevronRight, Copy, Download, ExternalLink, FolderPlus, Info, Mail, MoreVertical, Pencil, Plus, RefreshCw, RotateCcw, Share2, Star, Trash2, UploadCloud, X } from "@mailflare/plugin-sdk/host/components/icons";
 import { useLanguage } from "@mailflare/plugin-sdk/host/components/language-provider";
 import { Button } from "@mailflare/plugin-sdk/host/components/ui/button";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@mailflare/plugin-sdk/host/components/ui/dialog";
@@ -21,6 +21,8 @@ import type { DriveItemDto } from "@mailflare/plugin-sdk/host/lib/drive/types";
 import { DRIVE_FOLDERS_EVENT, DRIVE_NEW_FOLDER_EVENT, DRIVE_REFRESH_EVENT, DRIVE_STORAGE_EVENT, DRIVE_UPLOAD_EVENT } from "../drive-events";
 import { DrivePreviewBody } from "../drive-preview";
 import { DriveShareDialog } from "../drive-share-dialog";
+import { DriveConvertDialog } from "../drive-convert-dialog";
+import { isConvertible } from "../drive-convert";
 import { downloadDriveExport, driveDisplayName, driveEditorTarget, driveExportExtension, driveFileUrl, driveIconFor, driveTypeLabelKey, emailUrl, formatDriveDate, formatDriveDateTime, sortDriveItems } from "../drive-utils";
 import { useVisibleApps } from "@mailflare/plugin-sdk/host/plugins/use-visible-apps";
 import type { DriveSortKey } from "../drive-utils";
@@ -90,6 +92,7 @@ export default function DrivePage() {
 	const headerTarget = useSyncExternalStore(subscribeToHeaderSlot, getHeaderSlot, getServerHeaderSlot);
 	const [preview, setPreview] = useState<DriveItemDto | null>(null);
 	const [sharing, setSharing] = useState<DriveItemDto | null>(null);
+	const [converting, setConverting] = useState<DriveItemDto | null>(null);
 	const [naming, setNaming] = useState<{ mode: "create" | "rename"; item?: DriveItemDto; value: string } | null>(null);
 	const [viewMode, setViewMode] = useState<"list" | "grid">(() => (readDrivePrefs<DriveViewPrefs>("local", "mailflare-drive-view").viewMode === "grid" ? "grid" : "list"));
 	const [modifiedFilter, setModifiedFilter] = useState<"any" | "today" | "week" | "month">(() => {
@@ -700,6 +703,7 @@ export default function DrivePage() {
 														{!item.trashedAt && <DropdownMenu.Item className={menuItemClass} onSelect={() => open(item)}>{t("drive.open")}</DropdownMenu.Item>}
 														{item.kind === "file" && !(item.source && item.trashedAt) && <DropdownMenu.Item asChild className={menuItemClass}><a href={driveFileUrl(item, true)} onClick={(event) => void downloadAttachment(event, item)}><Download size={16} />{driveExportExtension(item) ? t("drive.downloadOriginal") : t("drive.download")}</a></DropdownMenu.Item>}
 														{driveExportExtension(item) && !item.trashedAt && <DropdownMenu.Item className={menuItemClass} onSelect={() => void downloadDriveExport(item).catch(() => toast.error(t("drive.exportFailed")))}><Download size={16} />{t("drive.exportAs", { format: driveExportExtension(item)! })}</DropdownMenu.Item>}
+									{item.kind === "file" && !item.trashedAt && isConvertible(item.name, item.contentType) && <DropdownMenu.Item className={menuItemClass} onSelect={() => window.setTimeout(() => setConverting(item), 0)}><RefreshCw size={16} />{t("drive.convert.menu")}</DropdownMenu.Item>}
 														{item.source && !item.trashedAt && <DropdownMenu.Item asChild className={menuItemClass}><a href={emailUrl(item.source)} target="_blank" rel="noopener noreferrer"><Mail size={16} />{t("drive.openEmail")}<span className="sr-only"> ({t("common.opensInNewTab")})</span></a></DropdownMenu.Item>}
 														{!item.trashedAt && !item.source && <DropdownMenu.Item className={menuItemClass} onSelect={() => void toggleStar(item)}><Star size={16} className={starredIds.has(item.id) ? "fill-amber-400 text-amber-500" : ""} />{starredIds.has(item.id) ? t("drive.removeStar") : t("drive.addStar")}</DropdownMenu.Item>}
 														{!item.trashedAt && !item.source && <DropdownMenu.Item className={menuItemClass} onSelect={() => window.setTimeout(() => setInspecting(item), 0)}><Info size={16} />{t("drive.details")}</DropdownMenu.Item>}
@@ -787,6 +791,7 @@ export default function DrivePage() {
 			<DriveUploadPanel uploads={uploads} onClose={closeUploadPanel} />
 
 			<DriveShareDialog item={sharing} onClose={() => setSharing(null)} onChanged={() => void refresh()} />
+			<DriveConvertDialog item={converting} onClose={() => setConverting(null)} onSaved={() => void refresh()} />
 		</div>
 	);
 }

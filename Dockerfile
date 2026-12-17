@@ -35,8 +35,12 @@ RUN npm run build:node && rm -rf .next-node/cache
 # Production dependencies only. The Workers toolchain arrives as transitive
 # dependencies of the Cloudflare adapter and is never loaded here, so it goes.
 FROM deps AS prod-deps
+# PDF tools run in the browser: pdf-lib/pdf.js/tesseract are bundled into the client
+# chunks and the OCR assets are copied to public/ at build time, so the packages
+# themselves (tesseract data/core alone are ~70 MB) never ship in the runtime image.
 RUN npm prune --omit=dev --ignore-scripts \
-	&& rm -rf node_modules/wrangler node_modules/miniflare node_modules/workerd node_modules/@cloudflare node_modules/cloudflare node_modules/@aws-sdk node_modules/esbuild node_modules/@esbuild node_modules/typescript node_modules/mysql2 node_modules/@libsql node_modules/@neondatabase node_modules/@planetscale node_modules/@electric-sql node_modules/drizzle-kit
+	&& rm -rf node_modules/wrangler node_modules/miniflare node_modules/workerd node_modules/@cloudflare node_modules/cloudflare node_modules/@aws-sdk node_modules/esbuild node_modules/@esbuild node_modules/typescript node_modules/mysql2 node_modules/@libsql node_modules/@neondatabase node_modules/@planetscale node_modules/@electric-sql node_modules/drizzle-kit \
+	&& rm -rf node_modules/@cantoo node_modules/pdfjs-dist node_modules/tesseract.js node_modules/tesseract.js-core node_modules/@tesseract.js-data
 
 FROM base AS runtime
 ENV NODE_ENV=production DATA_DIR=/data PORT=3000 SMTP_INBOUND_PORT=25 NODE_OPTIONS="--max-old-space-size=384"

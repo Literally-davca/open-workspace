@@ -6,7 +6,7 @@ import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import clsx from "clsx";
 import * as DropdownMenu from "@radix-ui/react-dropdown-menu";
 import toast from "react-hot-toast";
-import { ChevronRight, Clock, Folder, FolderPlus, Server, Paperclip, Plus, Star, Trash2, UploadCloud, UsersRound } from "@mailflare/plugin-sdk/host/components/icons";
+import { ChevronRight, Clock, Folder, FolderPlus, Server, Paperclip, Plus, Star, Trash2, UploadCloud, UsersRound, Wrench } from "@mailflare/plugin-sdk/host/components/icons";
 import { useLanguage } from "@mailflare/plugin-sdk/host/components/language-provider";
 import { Button } from "@mailflare/plugin-sdk/host/components/ui/button";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@mailflare/plugin-sdk/host/components/ui/dialog";
@@ -292,6 +292,15 @@ export function DriveNav({ onNavigate }: { onNavigate?: () => void }) {
 						);
 					})}
 				</nav>
+				<Link
+					href="/drive/pdf-tools"
+					onClick={onNavigate}
+					aria-current={pathname === "/drive/pdf-tools" ? "page" : undefined}
+					title={compact ? t("pdfTools.title") : undefined}
+					className={clsx("mt-1 flex h-10 items-center gap-3 rounded-full text-sm [@media(max-height:640px)]:h-9", compact ? "w-10 justify-center" : "px-4", pathname === "/drive/pdf-tools" ? "bg-blue-100 font-medium text-blue-900" : "text-neutral-700 hover:bg-neutral-200/60")}
+				>
+					<Wrench size={16} />{!compact && t("pdfTools.title")}
+				</Link>
 				{!compact && (
 					<div className="mt-3">
 						<div className="flex items-center gap-1">

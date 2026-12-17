@@ -8,6 +8,9 @@ import { useLanguage } from "@/components/language-provider";
 import { useBranding } from "@/components/branding-provider";
 import { WorkspaceEditorHeader, type EditorMenuGroup } from "@/components/workspace/editor-header";
 import { trashEditorFile } from "@/components/workspace/editor-trash";
+import { EditorPrintDialog, usePrintShortcut } from "@/components/workspace/editor-print";
+import { buildSheetPrintPages } from "@/lib/workspace/print-content";
+import type { PrintPage, PrintSettings } from "@/lib/workspace/print";
 import { WORKSPACE_APP_ICONS } from "@/lib/apps/workspace-icons";
 import { authFetch } from "@/lib/auth/client";
 import { EditorSaveSession, makeVersionToken, parseRevisionToken, putWorkspaceFile, workspaceFilePutBody, type EditorSaveStatus } from "@/lib/editor/save-session";
@@ -208,6 +211,11 @@ export function SheetsEditor({ fileId }: { fileId: string }) {
 	const chartsRef = useRef<SheetChart[]>([]);
 	const [chartsPanelOpen, setChartsPanelOpen] = useState(false);
 	const [snapshot, setSnapshot] = useState<Record<string, unknown> | null>(null);
+	const [printOpen, setPrintOpen] = useState(false);
+	const [printActiveSheet, setPrintActiveSheet] = useState<{ id: string | null; label: string }>({
+		id: null,
+		label: "",
+	});
 	const snapshotJsonRef = useRef("");
 	const [chartDialog, setChartDialog] = useState<{ type: SheetChartType; sheetId: string; rangeText: string; title: string } | null>(null);
 	const [pivotDialog, setPivotDialog] = useState<{ sheetId: string; rangeText: string; groupCol: number; valueCol: number; agg: PivotAgg } | null>(null);
@@ -1252,6 +1260,24 @@ export function SheetsEditor({ fileId }: { fileId: string }) {
 		setTemplateModalOpen(true);
 	}, [title, t]);
 
+	const openPrint = useCallback(() => {
+		const workbook = apiRef.current?.getActiveWorkbook();
+		const activeId = workbook?.getActiveSheet().getSheetId() ?? null;
+		const fresh = workbook?.save() ?? snapshot;
+		const sheets = (fresh?.sheets ?? {}) as Record<string, { name?: string }>;
+		setPrintActiveSheet({ id: activeId, label: (activeId && sheets[activeId]?.name) || "" });
+		setPrintOpen(true);
+	}, [snapshot]);
+	usePrintShortcut(openPrint);
+
+	const buildPrintPages = useCallback(
+		(settings: PrintSettings): PrintPage[] => {
+			const fresh = apiRef.current?.getActiveWorkbook()?.save() ?? snapshot;
+			return buildSheetPrintPages(fresh, settings, printActiveSheet.id).pages;
+		},
+		[snapshot, printActiveSheet.id],
+	);
+
 	const menus = useMemo<EditorMenuGroup[]>(
 		() => [
 			{
@@ -1262,7 +1288,7 @@ export function SheetsEditor({ fileId }: { fileId: string }) {
 					{ label: t("sheets.exportXlsx"), dividerBefore: true, onClick: exportXlsx },
 					{ label: t("forms.exportCsv"), onClick: exportCsv },
 					{ label: t("drive.moveToTrash"), dividerBefore: true, onClick: () => void moveToTrash(), disabled: !meta?.canWrite },
-					{ label: t("workspace.print"), shortcut: "Ctrl+P", onClick: () => window.print() },
+					{ label: t("workspace.print"), shortcut: "Ctrl+P", onClick: openPrint },
 				],
 			},
 			{
@@ -1277,6 +1303,9 @@ export function SheetsEditor({ fileId }: { fileId: string }) {
 				items: [
 					{ label: t("workspace.editor.toggleGridlines"), onClick: () => runCommand("sheet.command.toggle-gridlines") },
 					{ label: t("sheets.syncTheme"), onClick: syncTheme },
+					{ label: t("sheets.freezeFirstRow"), dividerBefore: true, onClick: () => runCommand("sheet.command.set-first-row-frozen"), disabled: !meta?.canWrite },
+					{ label: t("sheets.freezeFirstColumn"), onClick: () => runCommand("sheet.command.set-first-column-frozen"), disabled: !meta?.canWrite },
+					{ label: t("sheets.unfreeze"), onClick: () => runCommand("sheet.command.cancel-frozen"), disabled: !meta?.canWrite },
 				],
 			},
 			{
@@ -1285,6 +1314,9 @@ export function SheetsEditor({ fileId }: { fileId: string }) {
 					{ label: t("workspace.editor.newSheet"), onClick: () => runCommand("sheet.command.insert-sheet"), disabled: !meta?.canWrite },
 					{ label: t("workspace.editor.insertRowAbove"), dividerBefore: true, onClick: () => runCommand("sheet.command.insert-row-before"), disabled: !meta?.canWrite },
 					{ label: t("workspace.editor.insertColumnLeft"), onClick: () => runCommand("sheet.command.insert-col-before"), disabled: !meta?.canWrite },
+					{ label: t("sheets.insertRowBelow"), onClick: () => runCommand("sheet.command.insert-row-after"), disabled: !meta?.canWrite },
+					{ label: t("sheets.insertColumnRight"), onClick: () => runCommand("sheet.command.insert-col-after"), disabled: !meta?.canWrite },
+					{ label: t("sheets.duplicateSheet"), dividerBefore: true, onClick: () => runCommand("sheet.command.copy-sheet"), disabled: !meta?.canWrite },
 					{ label: t("sheets.chartBar"), dividerBefore: true, onClick: () => openChartDialog("bar"), disabled: !meta?.canWrite },
 					{ label: t("sheets.chartLine"), onClick: () => openChartDialog("line"), disabled: !meta?.canWrite },
 					{ label: t("sheets.chartPie"), onClick: () => openChartDialog("pie"), disabled: !meta?.canWrite },
@@ -1301,6 +1333,9 @@ export function SheetsEditor({ fileId }: { fileId: string }) {
 					{ label: t("docs.underline"), shortcut: "Ctrl+U", onClick: () => runCommand("sheet.command.set-underline"), disabled: !meta?.canWrite },
 					{ label: t("workspace.editor.textWrap"), dividerBefore: true, onClick: () => runCommand("sheet.command.set-text-wrap"), disabled: !meta?.canWrite },
 					{ label: t("workspace.editor.mergeCells"), onClick: () => runCommand("sheet.command.add-worksheet-merge"), disabled: !meta?.canWrite },
+					{ label: t("sheets.strikethrough"), dividerBefore: true, onClick: () => runCommand("sheet.command.set-stroke"), disabled: !meta?.canWrite },
+					{ label: t("sheets.superscript"), onClick: () => runCommand("sheet.command.set-range-superscript"), disabled: !meta?.canWrite },
+					{ label: t("sheets.subscript"), onClick: () => runCommand("sheet.command.set-range-subscript"), disabled: !meta?.canWrite },
 				],
 			},
 			{
@@ -1310,6 +1345,9 @@ export function SheetsEditor({ fileId }: { fileId: string }) {
 					{ label: t("sheets.smartFill"), onClick: () => openAiDialog("smart-fill"), disabled: !meta?.canWrite },
 					{ label: t("workspace.editor.clearContent"), dividerBefore: true, onClick: () => runCommand("sheet.command.clear-selection-content"), disabled: !meta?.canWrite },
 					{ label: t("workspace.editor.clearFormat"), onClick: () => runCommand("sheet.command.clear-selection-format"), disabled: !meta?.canWrite },
+					{ label: t("sheets.deleteRow"), dividerBefore: true, onClick: () => runCommand("sheet.command.remove-row"), disabled: !meta?.canWrite },
+					{ label: t("sheets.deleteColumn"), onClick: () => runCommand("sheet.command.remove-col"), disabled: !meta?.canWrite },
+					{ label: t("sheets.pasteValues"), dividerBefore: true, onClick: () => runCommand("sheet.command.paste-value"), disabled: !meta?.canWrite },
 				],
 			},
 			{
@@ -1327,7 +1365,7 @@ export function SheetsEditor({ fileId }: { fileId: string }) {
 				items: [{ label: t("workspace.editor.helpCenter"), onClick: () => window.open("/help", "_blank", "noopener") }],
 			},
 		],
-		[exportCsv, exportXlsx, meta?.canWrite, moveToTrash, openAiDialog, openChartDialog, openPivotDialog, openTemplateModal, retryAiCells, runCommand, saveWorkbook, syncTheme, t],
+		[exportCsv, exportXlsx, meta?.canWrite, moveToTrash, openAiDialog, openChartDialog, openPivotDialog, openPrint, openTemplateModal, retryAiCells, runCommand, saveWorkbook, syncTheme, t],
 	);
 
 	return (
@@ -1411,10 +1449,10 @@ export function SheetsEditor({ fileId }: { fileId: string }) {
 					{error}
 				</div>
 			) : (
-				<div className="relative flex min-h-0 flex-1 w-full lg:pr-(--ep-right-rail-width) transition-[padding-right] duration-200 motion-reduce:transition-none">
+				<div className="relative flex min-h-0 w-full min-w-0 flex-1 lg:pr-(--ep-right-rail-width) transition-[padding-right] duration-200 motion-reduce:transition-none">
 					<div ref={containerRef} className="ep-sheets-univer relative h-full min-w-0 flex-1 overflow-hidden" />
 					{chartsPanelOpen && charts.length > 0 && (
-						<aside className="ep-drawer-in absolute inset-y-0 right-0 z-20 flex w-72 shrink-0 flex-col gap-4 overflow-y-auto border-l border-line bg-surface p-3 shadow-xl sm:relative sm:w-80 sm:shadow-none">
+						<aside className="ep-drawer-in absolute inset-y-0 right-0 z-20 flex w-[min(20rem,100vw)] shrink-0 flex-col gap-4 overflow-y-auto border-l border-line bg-surface p-3 shadow-xl sm:relative sm:w-80 sm:shadow-none">
 							<h2 className="text-xs font-semibold uppercase tracking-wide text-fg-muted">
 								{t("sheets.chartsPanel")}
 							</h2>
@@ -1662,6 +1700,15 @@ export function SheetsEditor({ fileId }: { fileId: string }) {
 					</div>
 				</div>
 			)}
+
+			<EditorPrintDialog
+				open={printOpen}
+				onClose={() => setPrintOpen(false)}
+				kind="sheets"
+				title={title}
+				buildPages={buildPrintPages}
+				currentLabel={printActiveSheet.label || undefined}
+			/>
 
 			{aiDialog && (
 				<SheetsAiDialog

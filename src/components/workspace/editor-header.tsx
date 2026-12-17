@@ -27,6 +27,8 @@ import { authFetch } from "@/lib/auth/client";
 import type { EditorSaveStatus } from "@/lib/editor/save-session";
 import type { CollabCursor, CollabPeer } from "@/components/workspace/use-collab-presence";
 import { anchorLabel, mentionSlug, type CommentAnchor, type DiffSegment } from "@/lib/workspace/doc-review";
+import { FileMentionText, MentionInput } from "@/components/workspace/file-mentions";
+import { openContextMenu } from "@/components/context-menu";
 
 export type EditorMenuItem = {
 	label: string;
@@ -53,17 +55,19 @@ const ACCENT_CLASSES: Record<EditorAccent, string> = {
 
 /**
  * The rounded light toolbar strip under the editor header (Google
- * Docs/Sheets/Slides style). Tools wrap onto extra rows on narrow screens
- * instead of overflowing/clipping (a horizontal scroll strip hid tools
- * behind a hidden scrollbar and clipped dropdowns); separate tool groups
- * with <EditorToolbarSeparator />.
+ * Docs/Sheets/Slides style). On phones it is a single horizontally
+ * scrollable row (wrapping ate half the sticky header at 375px);
+ * from `sm` up tools wrap onto extra rows instead of overflowing.
+ * Dropdowns inside must not rely on overflow visibility: Radix Select
+ * portals out and the colour picker is fixed-positioned. Separate tool
+ * groups with <EditorToolbarSeparator />.
  */
 export function EditorToolbar({ label, children }: { label: string; children: ReactNode }) {
 	return (
 		<div
 			role="toolbar"
 			aria-label={label}
-			className="flex max-w-full flex-wrap items-center gap-x-0.5 gap-y-1 rounded-[1.25rem] bg-[#edf2fa] px-2 py-1 [&>*]:shrink-0"
+			className="ep-scroll-x flex max-w-full flex-nowrap items-center gap-x-0.5 gap-y-1 overflow-x-auto rounded-[1.25rem] bg-[#edf2fa] px-2 py-1 [&>*]:shrink-0 sm:flex-wrap sm:overflow-x-visible"
 		>
 			{children}
 		</div>
@@ -101,14 +105,23 @@ type VersionPreview = {
 	diff: { segments: DiffSegment[]; addedWords: number; removedWords: number; changed: boolean; approximate: boolean };
 };
 
-/** Renders @mentions in a comment body as highlighted names. */
+/** Renders a comment body: file mentions as link chips, @person mentions highlighted. */
 function renderCommentBody(body: string) {
-	return body.split(/(@[\p{L}\p{N}][\p{L}\p{N}._+-]*(?:@[\p{L}\p{N}-]+(?:\.[\p{L}\p{N}-]+)+)?)/gu).map((part, index) =>
-		part.startsWith("@") ? (
-			<span key={index} className="font-semibold text-blue-700 dark:text-blue-300">{part}</span>
-		) : (
-			<span key={index}>{part}</span>
-		),
+	return (
+		<FileMentionText
+			text={body}
+			renderText={(text, key) => (
+				<span key={key}>
+					{text.split(/(@[\p{L}\p{N}][\p{L}\p{N}._+-]*(?:@[\p{L}\p{N}-]+(?:\.[\p{L}\p{N}-]+)+)?)/gu).map((part, index) =>
+						part.startsWith("@") ? (
+							<span key={index} className="font-semibold text-blue-700 dark:text-blue-300">{part}</span>
+						) : (
+							<span key={index}>{part}</span>
+						),
+					)}
+				</span>
+			)}
+		/>
 	);
 }
 type DriveFolder = { id: string; name: string; parentId: string | null };
@@ -732,10 +745,10 @@ export function WorkspaceEditorHeader({
 		<>
 			<header
 				ref={headerRef}
-				className={`sticky top-0 z-20 shrink-0 bg-surface px-3 pt-2 sm:px-4 lg:pr-[calc(var(--ep-right-rail-width)+0.5rem)] transition-[padding-right] duration-200 motion-reduce:transition-none ${toolbar ? "pb-2" : "border-b border-line pb-2"}`}
+				className="ep-no-print sticky top-0 z-30 shrink-0 border-b border-line bg-surface px-3 pb-2 pt-2 shadow-[0_1px_6px_rgba(60,64,67,0.08)] sm:px-4 lg:pr-[calc(var(--ep-right-rail-width)+0.5rem)] transition-[padding-right] duration-200 motion-reduce:transition-none"
 			>
 				<div className="flex flex-wrap items-start justify-between gap-x-2 gap-y-1 sm:gap-x-3">
-					<div className="flex min-w-[min(20rem,100%)] flex-1 items-start gap-2 sm:gap-2.5">
+					<div className="flex min-w-0 flex-1 basis-64 items-start gap-2 sm:gap-2.5">
 						<Link href={backHref} title={backTitle} aria-label={backTitle} className="shrink-0 pt-0.5">
 							<img src={icon} alt="" className="h-8 w-8 sm:h-10 sm:w-10" />
 						</Link>
@@ -792,7 +805,7 @@ export function WorkspaceEditorHeader({
 									onBlur={onTitleBlur}
 									disabled={!canWrite}
 									aria-label={t("workspace.editor.documentTitle")}
-									className={`w-44 min-w-44 flex-1 truncate rounded px-1.5 py-0.5 text-[15px] font-medium text-fg outline-none hover:bg-surface-muted focus:bg-surface focus:ring-2 sm:w-60 sm:min-w-60 sm:max-w-[320px] sm:text-base ${focusRingClass}`}
+									className={`w-32 min-w-20 flex-1 truncate rounded px-1.5 py-0.5 text-[15px] font-medium text-fg outline-none hover:bg-surface-muted focus:bg-surface focus:ring-2 sm:w-60 sm:min-w-44 sm:max-w-[320px] sm:text-base ${focusRingClass}`}
 								/>
 								<button
 									type="button"
@@ -944,7 +957,7 @@ export function WorkspaceEditorHeader({
 								</button>
 							</div>
 							{shareMenuOpen && (
-								<div role="menu" className="ep-popover-in absolute right-0 top-full z-50 mt-1 w-64 rounded-xl border border-line bg-surface p-1 shadow-xl">
+								<div role="menu" className="ep-popover-in absolute right-0 top-full z-50 mt-1 w-64 max-w-[calc(100vw-1rem)] rounded-xl border border-line bg-surface p-1 shadow-xl">
 									<p className="flex items-center gap-2 px-3 pb-1 pt-2 text-xs text-fg-muted">
 										{linkOn ? <Globe2 size={13} /> : <LockKeyhole size={13} />}
 										{shareStatusLabel}
@@ -1198,12 +1211,12 @@ export function WorkspaceEditorHeader({
 								)}
 								{canComment && (
 									<>
-										<form onSubmit={(e) => void postComment(e)} className="mb-1.5 flex gap-2">
-											<input
+										<form onSubmit={(e) => void postComment(e)} className="mb-1.5 flex items-start gap-2">
+											<MentionInput
 												value={commentDraft}
-												onChange={(e) => setCommentDraft(e.target.value)}
+												onChange={setCommentDraft}
 												placeholder={t("workspace.editor.addCommentPlaceholder")}
-													className="min-w-0 flex-1 rounded-lg border border-line bg-surface-subtle px-3 py-1.5 text-xs text-fg outline-none transition-colors focus:border-blue-500"
+												className="w-full rounded-lg border border-line bg-surface-subtle px-3 py-1.5 text-xs text-fg outline-none transition-colors focus:border-blue-500"
 											/>
 											<button type="submit" disabled={!commentDraft.trim() || postingComment} className="whitespace-nowrap rounded-lg bg-blue-600 px-3 py-1.5 text-xs font-semibold text-white transition-colors hover:bg-blue-700 active:scale-[0.97] motion-reduce:transition-none disabled:opacity-50">
 												{t("workspace.editor.post")}
@@ -1238,6 +1251,29 @@ export function WorkspaceEditorHeader({
 													<li
 														key={root.id}
 														className={`rounded-xl border border-line bg-surface-subtle px-3 py-2 text-xs transition-opacity ${root.resolvedAt ? "opacity-60" : ""}`}
+														onContextMenu={(event) => {
+															// Text fields inside (reply box) keep the native menu.
+															if ((event.target as Element).closest("input, textarea, [contenteditable]")) return;
+															event.preventDefault();
+															event.stopPropagation();
+															openContextMenu({
+																x: event.clientX,
+																y: event.clientY,
+																label: root.authorName,
+																items: [
+																	{ label: t("contextMenu.copyText"), icon: <Copy size={15} />, onSelect: () => void navigator.clipboard?.writeText(root.body).catch(() => undefined) },
+																	...(canComment
+																		? [
+																				{ label: t("workspace.editor.reply"), icon: <MessageCircle size={15} />, onSelect: () => setReplyOpenFor(root.id) },
+																				{ label: root.resolvedAt ? t("workspace.editor.reopenThread") : t("workspace.editor.resolveThread"), icon: <Check size={15} />, onSelect: () => void toggleResolved(root) },
+																			]
+																		: []),
+																	...(root.canDelete
+																		? [{ separator: true } as const, { label: t("workspace.editor.deleteComment"), danger: true, onSelect: () => void deleteComment(root.id) }]
+																		: []),
+																],
+															});
+														}}
 													>
 														{anchorLabel(root.anchor) && (
 															<button
@@ -1327,12 +1363,12 @@ export function WorkspaceEditorHeader({
 																	});
 																}}
 															>
-																<input
+																<MentionInput
 																	autoFocus
 																	value={replyDrafts[root.id] ?? ""}
-																	onChange={(e) => setReplyDrafts((cur) => ({ ...cur, [root.id]: e.target.value }))}
+																	onChange={(next) => setReplyDrafts((cur) => ({ ...cur, [root.id]: next }))}
 																	placeholder={t("workspace.editor.replyPlaceholder")}
-																							className="min-w-0 flex-1 rounded-lg border border-line bg-surface px-2.5 py-1.5 text-xs text-fg outline-none transition-colors focus:border-blue-500"
+																	className="w-full rounded-lg border border-line bg-surface px-2.5 py-1.5 text-xs text-fg outline-none transition-colors focus:border-blue-500"
 																/>
 																<button
 																	type="submit"

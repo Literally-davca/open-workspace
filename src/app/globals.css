@@ -108,6 +108,16 @@ body {
 	overflow-x: clip;
 }
 
+/* Single-row scroll strips (editor toolbar on phones): scrollable, but
+   without a visible scrollbar eating into the sticky header. */
+.ep-scroll-x {
+	scrollbar-width: none;
+	-webkit-overflow-scrolling: touch;
+}
+.ep-scroll-x::-webkit-scrollbar {
+	display: none;
+}
+
 body {
 	background: var(--background);
 	color: var(--foreground);

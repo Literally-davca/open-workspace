@@ -207,6 +207,8 @@ export type SlideShape = {
 	y: number;
 	w: number;
 	h: number;
+	/** Rotation in degrees (0-359); absent means unrotated. */
+	rotation?: number;
 };
 
 /** Transition played when entering the slide in presentation mode. */
@@ -261,6 +263,7 @@ export function sanitizeSlideShapes(value: unknown): SlideShape[] | undefined {
 			y,
 			w: Math.min(100 - x, Math.max(1, clampPercent(s.w, 20))),
 			h: Math.min(100 - y, Math.max(1, clampPercent(s.h, 14))),
+			rotation: typeof s.rotation === "number" && Number.isFinite(s.rotation) ? ((Math.round(s.rotation) % 360) + 360) % 360 || undefined : undefined,
 		});
 	}
 	return shapes.length ? shapes : undefined;
@@ -332,7 +335,7 @@ function buildShapesXml(slide: SlideItem): string {
 					: `<a:solidFill><a:srgbClr val="${hex}"/></a:solidFill><a:ln><a:noFill/></a:ln>`;
 			return `    <p:sp>
       <p:nvSpPr><p:cNvPr id="${10 + idx}" name="Shape ${idx + 1}"/><p:cNvSpPr/><p:nvPr/></p:nvSpPr>
-      <p:spPr><a:xfrm><a:off x="${x}" y="${y}"/><a:ext cx="${cx}" cy="${cy}"/></a:xfrm><a:prstGeom prst="${SHAPE_PRESET[shape.kind]}"><a:avLst/></a:prstGeom>${fill}</p:spPr>
+      <p:spPr><a:xfrm${shape.rotation ? ` rot="${shape.rotation * 60000}"` : ""}><a:off x="${x}" y="${y}"/><a:ext cx="${cx}" cy="${cy}"/></a:xfrm><a:prstGeom prst="${SHAPE_PRESET[shape.kind]}"><a:avLst/></a:prstGeom>${fill}</p:spPr>
     </p:sp>`;
 		})
 		.join("\n");

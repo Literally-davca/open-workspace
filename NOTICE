@@ -24,3 +24,6 @@ Third-party editor libraries:
 - TipTap (MIT License)
 - Univer (Apache-2.0 License)
 - Collabora Online (MPL-2.0, connected externally via WOPI HTTP protocol)
+- File conversion in Drive is inspired by VERT (https://github.com/VERT-sh/VERT,
+  AGPL-3.0, the same licence as this project). No VERT code is included; the
+  converter is an original implementation on browser primitives.

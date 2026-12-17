@@ -119,8 +119,7 @@ test("editor header: title cannot collapse, toolbar wraps, dates are localized",
 	const header = readFileSync(join(root, "src/components/workspace/editor-header.tsx"), "utf8");
 	assert.match(header, /min-w-44/);
 	assert.match(header, /flex-wrap items-start/);
-	assert.match(header, /flex max-w-full flex-wrap/);
-	assert.doesNotMatch(header, /overflow-x-auto/);
+	assert.match(header, /flex max-w-full flex-nowrap[^"]*overflow-x-auto[^"]*sm:flex-wrap sm:overflow-x-visible/);
 	assert.match(header, /locale === "en" \? "en-GB" : locale === "cs" \? "cs-CZ"/);
 	assert.doesNotMatch(header, /toLocaleString\(locale\)/);
 });

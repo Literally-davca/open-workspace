@@ -14,6 +14,7 @@ import { WORKSPACE_APP_ICONS } from "@/lib/apps/workspace-icons";
 import { authFetch } from "@/lib/auth/client";
 import type { TranslationKey } from "@/lib/i18n/types";
 import { useVisibleApps } from "@/plugins/use-visible-apps";
+import { openContextMenu } from "@/components/context-menu";
 
 /**
  * Unified overview ("Přehled"), ported from docs-google-com HomeHub: a
@@ -171,7 +172,6 @@ export function OverviewHub() {
 	const [actionError, setActionError] = useState<string | null>(null);
 	const [newMenuOpen, setNewMenuOpen] = useState(false);
 	// Card context menu (right-click or the ⋮ button), rename/share dialogs, success notice.
-	const [cardMenu, setCardMenu] = useState<{ item: RecentItem; x: number; y: number } | null>(null);
 	const [renaming, setRenaming] = useState<{ item: RecentItem; value: string; busy: boolean } | null>(null);
 	const [sharing, setSharing] = useState<RecentItem | null>(null);
 	const [notice, setNotice] = useState<{ text: string; undo?: () => void } | null>(null);
@@ -285,13 +285,13 @@ export function OverviewHub() {
 	}, [visibleItems, filter]);
 
 	useEffect(() => {
-		if (!newMenuOpen && !cardMenu) return;
+		if (!newMenuOpen) return;
 		const onKeyDown = (event: KeyboardEvent) => {
-			if (event.key === "Escape") { setNewMenuOpen(false); setCardMenu(null); }
+			if (event.key === "Escape") setNewMenuOpen(false);
 		};
 		window.addEventListener("keydown", onKeyDown);
 		return () => window.removeEventListener("keydown", onKeyDown);
-	}, [newMenuOpen, cardMenu]);
+	}, [newMenuOpen]);
 
 	const templates = TEMPLATES.filter((tpl) => moduleOn(KIND_APP_ID[tpl.kind]));
 	const showKeep = moduleOn("app-keep") && notes !== null;
@@ -371,15 +371,40 @@ export function OverviewHub() {
 	function openCardMenu(event: React.MouseEvent, item: RecentItem) {
 		event.preventDefault();
 		event.stopPropagation();
-		setCardMenu({
-			item,
-			x: Math.max(8, Math.min(event.clientX, window.innerWidth - 232)),
-			y: Math.max(8, Math.min(event.clientY, window.innerHeight - 224)),
+		// The shared app context menu (keyboard navigation, focus return,
+		// viewport clamping) instead of a one-off popover.
+		openContextMenu({
+			x: event.clientX,
+			y: event.clientY,
+			label: item.title,
+			items: [
+				{ icon: <ExternalLink size={16} />, label: t("drive.open"), onSelect: () => router.push(item.url) },
+				{
+					icon: <Link2 size={16} />,
+					label: t("drive.copyLink"),
+					onSelect: () =>
+						void navigator.clipboard
+							.writeText(new URL(item.url, window.location.origin).href)
+							.then(() => setNotice({ text: t("drive.linkCopied") }))
+							.catch(() => setActionError(t("drive.actionFailed"))),
+				},
+				...(item.starred !== null
+					? [{ icon: <Star size={16} />, label: item.starred ? t("workspace.editor.unstar") : t("workspace.editor.star"), onSelect: () => void toggleStar(item) }]
+					: []),
+				{ icon: <Pencil size={16} />, label: t("drive.rename"), onSelect: () => setRenaming({ item, value: item.title, busy: false }) },
+				{ icon: <Share2 size={16} />, label: t("drive.share"), onSelect: () => shareCard(item) },
+				{ separator: true },
+				{
+					icon: <Trash2 size={16} />,
+					label: item.kind === "form" ? t("drive.deleteForever") : t("drive.moveToTrash"),
+					danger: true,
+					onSelect: () => void trashCard(item),
+				},
+			],
 		});
 	}
 
 	async function trashCard(item: RecentItem) {
-		setCardMenu(null);
 		setActionError(null);
 		try {
 			if (item.kind === "form") {
@@ -450,7 +475,6 @@ export function OverviewHub() {
 	}
 
 	function shareCard(item: RecentItem) {
-		setCardMenu(null);
 		if (item.kind === "form") {
 			// A form is shared by its public link, like on the Forms page.
 			void navigator.clipboard.writeText(`${window.location.origin}/f/${item.id}`)
@@ -771,6 +795,20 @@ export function OverviewHub() {
 					)}
 				</section>
 
+				{moduleOn("app-drive") && (
+					<Link
+						href="/drive/pdf-tools"
+						className="mt-10 flex items-center gap-4 rounded-2xl border border-line bg-surface p-5 transition-shadow duration-200 [@media(hover:hover)]:hover:shadow-md"
+					>
+						<img src={WORKSPACE_APP_ICONS.pdfcraft} alt="" className="h-10 w-10 shrink-0" />
+						<span className="min-w-0 flex-1">
+							<span className="block font-semibold">{t("pdfTools.overviewCard")}</span>
+							<span className="block truncate text-sm text-fg-muted">{t("pdfTools.overviewCardDesc")}</span>
+						</span>
+						<ArrowRight size={18} className="shrink-0 text-fg-muted" />
+					</Link>
+				)}
+
 				{(showKeep || showTasks) && (
 					<div className={`mt-10 grid gap-4 ${showKeep && showTasks ? "lg:grid-cols-2" : ""}`}>
 						{showKeep && (
@@ -845,37 +883,6 @@ export function OverviewHub() {
 					</div>
 				)}
 			</main>
-
-			{cardMenu && (
-				<>
-					<button type="button" aria-hidden="true" tabIndex={-1} onClick={() => setCardMenu(null)} onContextMenu={(event) => { event.preventDefault(); setCardMenu(null); }} className="fixed inset-0 z-40 cursor-default" />
-					<div
-						role="menu"
-						aria-label={t("overview.cardActions", { title: cardMenu.item.title })}
-						style={{ left: cardMenu.x, top: cardMenu.y }}
-						className="ep-popover-in fixed z-50 w-56 max-w-[calc(100vw-1rem)] overflow-hidden rounded-2xl border border-line bg-surface p-1.5 shadow-xl"
-					>
-						<p className="truncate px-3 pb-1.5 pt-2 text-xs font-medium text-fg-muted" title={cardMenu.item.title}>{cardMenu.item.title}</p>
-						{([
-							{ icon: <ExternalLink size={16} />, label: t("drive.open"), run: () => { setCardMenu(null); router.push(cardMenu.item.url); } },
-							{ icon: <Pencil size={16} />, label: t("drive.rename"), run: () => { setRenaming({ item: cardMenu.item, value: cardMenu.item.title, busy: false }); setCardMenu(null); } },
-							{ icon: <Share2 size={16} />, label: t("drive.share"), run: () => shareCard(cardMenu.item) },
-							{ icon: <Trash2 size={16} />, label: cardMenu.item.kind === "form" ? t("drive.deleteForever") : t("drive.moveToTrash"), danger: true, run: () => void trashCard(cardMenu.item) },
-						] as { icon: React.ReactNode; label: string; danger?: boolean; run: () => void }[]).map((entry) => (
-							<button
-								key={entry.label}
-								type="button"
-								role="menuitem"
-								onClick={entry.run}
-								className={`flex w-full items-center gap-3 rounded-xl px-3 py-2 text-left text-sm transition-[background-color,transform] duration-150 hover:bg-surface-muted active:scale-[0.97] motion-reduce:transition-none ${entry.danger ? "text-red-600 dark:text-red-400" : "text-fg"}`}
-							>
-								{entry.icon}
-								<span className="truncate">{entry.label}</span>
-							</button>
-						))}
-					</div>
-				</>
-			)}
 
 			<Dialog open={!!renaming} onOpenChange={(open) => { if (!open) setRenaming(null); }}>
 				<DialogContent>

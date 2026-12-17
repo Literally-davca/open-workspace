@@ -99,3 +99,6 @@ investigation.cany/
 
 # Craft WASM bundles are downloaded at image build time (scripts/fetch-craft-wasm.mjs); never commit them (~550 MB)
 /public/craft-bundles/
+
+# OCR engine + language data copied from node_modules at build time (scripts/copy-pdf-ocr-assets.mjs)
+/public/pdf-tools/

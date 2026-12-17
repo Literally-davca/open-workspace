@@ -2,7 +2,8 @@
 
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { EditorContent, Mark, useEditor } from "@tiptap/react";
+import { EditorContent, Mark, Node as TiptapNode, useEditor } from "@tiptap/react";
+import { DOMSerializer } from "@tiptap/pm/model";
 import StarterKit from "@tiptap/starter-kit";
 import Underline from "@tiptap/extension-underline";
 import TiptapLink from "@tiptap/extension-link";
@@ -19,6 +20,15 @@ import { useBranding } from "@/components/branding-provider";
 import { Select, Checkbox } from "@/design-system";
 import { EditorToolbar, EditorToolbarSeparator, WorkspaceEditorHeader, type EditorMenuGroup } from "@/components/workspace/editor-header";
 import { trashEditorFile } from "@/components/workspace/editor-trash";
+import { EditorPrintDialog, usePrintShortcut } from "@/components/workspace/editor-print";
+import { EditorColorPicker } from "@/components/workspace/editor-color-picker";
+import {
+	chunkDocHtml,
+	defaultPrintSettings,
+	docCharsPerPage,
+	type PrintPage,
+	type PrintSettings,
+} from "@/lib/workspace/print";
 import { InsertLinkedChartDialog, LinkedChartNode } from "@/components/workspace/linked-chart";
 import type { LinkedChartRef } from "@/lib/workspace/linked-chart";
 import { WORKSPACE_APP_ICONS } from "@/lib/apps/workspace-icons";
@@ -70,13 +80,6 @@ const FONT_FAMILIES = [
 ] as const satisfies readonly { id: string; labelKey: TranslationKey; value: string }[];
 
 const ZOOM_LEVELS = [75, 90, 100, 115, 125, 150] as const;
-
-const HIGHLIGHT_SWATCHES = [
-	{ nameKey: "keep.color.yellow", color: "#fef08a" },
-	{ nameKey: "keep.color.green", color: "#bbf7d0" },
-	{ nameKey: "keep.color.blue", color: "#bfdbfe" },
-	{ nameKey: "keep.color.pink", color: "#fbcfe8" },
-] as const satisfies readonly { nameKey: TranslationKey; color: string }[];
 
 /** Custom event the companion panel dispatches to insert a Keep note here. */
 export const INSERT_KEEP_NOTE_EVENT = "ep:insert-keep-note";
@@ -160,8 +163,6 @@ function htmlToMarkdown(html: string): string {
 		.concat("\n");
 }
 
-const TEXT_COLORS = ["#111827", "#dc2626", "#ea580c", "#16a34a", "#2563eb", "#7c3aed", "#db2777"] as const;
-
 /** Minimal text-color mark (no extra TipTap dependency): <span style="color:…">. */
 const TextColor = Mark.create({
 	name: "textColor",
@@ -180,6 +181,50 @@ const TextColor = Mark.create({
 	},
 	renderHTML({ HTMLAttributes }: { HTMLAttributes: Record<string, unknown> }) {
 		return ["span", HTMLAttributes, 0];
+	},
+});
+
+/** Superscript / subscript marks (Collabora/WordCraft basics) without extra deps. */
+const Superscript = Mark.create({
+	name: "superscript",
+	addAttributes() {
+		return { footnote: { default: null, parseHTML: (el: HTMLElement) => el.getAttribute("data-footnote"), renderHTML: (attrs: { footnote?: string | null }) => attrs.footnote ? { "data-footnote": attrs.footnote } : {} } };
+	},
+	parseHTML() { return [{ tag: "sup" }]; },
+	renderHTML({ HTMLAttributes }: { HTMLAttributes: Record<string, unknown> }) { return ["sup", HTMLAttributes, 0]; },
+});
+const Subscript = Mark.create({
+	name: "subscript",
+	parseHTML() { return [{ tag: "sub" }]; },
+	renderHTML({ HTMLAttributes }: { HTMLAttributes: Record<string, unknown> }) { return ["sub", HTMLAttributes, 0]; },
+});
+
+/** Inline image (URL or uploaded data URL), stored in the document HTML. */
+const DocImage = TiptapNode.create({
+	name: "docImage",
+	group: "block",
+	atom: true,
+	draggable: true,
+	addAttributes() {
+		return {
+			src: { default: null },
+			alt: { default: "" },
+		};
+	},
+	parseHTML() { return [{ tag: "img[src]" }]; },
+	renderHTML({ HTMLAttributes }: { HTMLAttributes: Record<string, unknown> }) {
+		return ["img", { ...HTMLAttributes, style: "max-width:100%;height:auto;border-radius:8px" }];
+	},
+});
+
+/** Explicit page break: honoured by print/PDF export, shown as a divider. */
+const PageBreak = TiptapNode.create({
+	name: "pageBreak",
+	group: "block",
+	atom: true,
+	parseHTML() { return [{ tag: "div[data-page-break]" }]; },
+	renderHTML() {
+		return ["div", { "data-page-break": "true", style: "break-after:page;border-top:2px dashed #d1d5db;margin:24px 0" }];
 	},
 });
 
@@ -221,6 +266,10 @@ export function DocsEditor({ fileId }: { fileId: string }) {
 	const [hasSelection, setHasSelection] = useState(false);
 	const [reviewNotice, setReviewNotice] = useState<string | null>(null);
 	const [chartDialogOpen, setChartDialogOpen] = useState(false);
+	const [printOpen, setPrintOpen] = useState(false);
+	// Last used colours, re-applied by the split-button main half.
+	const [textColor, setTextColor] = useState("#202124");
+	const [highlightColor, setHighlightColor] = useState("#fef08a");
 
 	const titleRef = useRef(title);
 	titleRef.current = title;
@@ -378,6 +427,10 @@ export function DocsEditor({ fileId }: { fileId: string }) {
 			TableCell,
 			Placeholder.configure({ placeholder: t("docs.placeholder") }),
 			TextColor,
+			Superscript,
+			Subscript,
+			DocImage,
+			PageBreak,
 			SearchHighlight,
 			RemoteCursors,
 			LinkedChartNode,
@@ -745,6 +798,78 @@ export function DocsEditor({ fileId }: { fileId: string }) {
 		}
 	}
 
+	usePrintShortcut(() => setPrintOpen(true));
+
+	// Chunk the flowing document into print pages for the chosen page
+	// geometry; the current selection rides along as one extra page that
+	// only the "selection" print range includes.
+	const buildPrintPages = useCallback(
+		(settings: PrintSettings): PrintPage[] => {
+			if (!editor) return [{ label: "1", html: "<p></p>" }];
+			const pages = chunkDocHtml(editor.getHTML(), docCharsPerPage(settings)).map((html, index) => ({
+				label: String(index + 1),
+				html,
+			}));
+			const { from, to } = editor.state.selection;
+			if (to > from) {
+				const fragment = DOMSerializer.fromSchema(editor.schema).serializeFragment(
+					editor.state.doc.slice(from, to).content,
+				);
+				const holder = document.createElement("div");
+				holder.appendChild(fragment);
+				pages.push({ label: t("workspace.print.rangeSelection"), html: holder.innerHTML });
+			}
+			return pages;
+		},
+		[editor, t],
+	);
+
+	// Approximate page the caret sits on, for the "current page" range.
+	const printCurrentIndex = (() => {
+		if (!printOpen || !editor) return 0;
+		const pageCount = chunkDocHtml(
+			editor.getHTML(),
+			docCharsPerPage(defaultPrintSettings("docs")),
+		).length;
+		const fraction = editor.state.selection.from / Math.max(editor.state.doc.content.size, 1);
+		return Math.min(pageCount - 1, Math.floor(fraction * pageCount));
+	})();
+
+	const imageInputRef = useRef<HTMLInputElement | null>(null);
+	const insertImage = useCallback((src: string, alt = "") => {
+		if (!/^(https?:\/\/|data:image\/|\/)/i.test(src)) return;
+		editor?.chain().focus().insertContent({ type: "docImage", attrs: { src, alt } }).run();
+	}, [editor]);
+	const promptImage = useCallback(() => {
+		const url = window.prompt(t("docs.insertImagePrompt"), "");
+		if (url?.trim()) insertImage(url.trim());
+	}, [insertImage, t]);
+	const uploadImage = useCallback((file: File | undefined) => {
+		if (!file || !file.type.startsWith("image/") || file.size > 2_000_000) return;
+		const reader = new FileReader();
+		reader.onload = () => insertImage(String(reader.result), file.name);
+		reader.readAsDataURL(file);
+	}, [insertImage]);
+	const insertTableOfContents = useCallback(() => {
+		if (!editor) return;
+		if (headings.length === 0) { setError(t("docs.tocEmpty")); return; }
+		const items = headings.map((h) => `<li style="margin-left:${(h.level - 1) * 16}px">${escapeHtml(h.text)}</li>`).join("");
+		editor.chain().focus().insertContent(`<h2>${escapeHtml(t("docs.tableOfContents"))}</h2><ul>${items}</ul><p></p>`).run();
+	}, [editor, headings, t]);
+	const insertFootnote = useCallback(() => {
+		if (!editor) return;
+		const text = window.prompt(t("docs.footnotePrompt"), "");
+		if (!text?.trim()) return;
+		const existing = (editor.getHTML().match(/data-footnote=/g) ?? []).length;
+		const number = existing + 1;
+		editor.chain().focus().insertContent(`<sup data-footnote="${number}">[${number}]</sup>`).run();
+		const end = editor.state.doc.content.size;
+		editor.chain().insertContentAt(end, `<p><small>[${number}] ${escapeHtml(text.trim())}</small></p>`).run();
+	}, [editor, t]);
+	const insertChecklist = useCallback(() => {
+		editor?.chain().focus().insertContent("<ul><li>☐ </li><li>☐ </li><li>☐ </li></ul>").run();
+	}, [editor]);
+
 	const menus = useMemo<EditorMenuGroup[]>(
 		() => [
 			{
@@ -764,7 +889,7 @@ export function DocsEditor({ fileId }: { fileId: string }) {
 					{ label: t("docs.exportMarkdown"), onClick: exportMarkdown },
 					{ label: t("docs.exportDocx"), onClick: exportDocx },
 					{ label: t("drive.moveToTrash"), dividerBefore: true, onClick: () => void moveToTrash(), disabled: !meta?.canWrite },
-					{ label: t("workspace.print"), shortcut: "Ctrl+P", onClick: () => window.print() },
+					{ label: t("workspace.print"), shortcut: "Ctrl+P", onClick: () => setPrintOpen(true) },
 				],
 			},
 			{
@@ -837,6 +962,17 @@ export function DocsEditor({ fileId }: { fileId: string }) {
 					{ label: t("workspace.linkedChart.insert"), onClick: () => setChartDialogOpen(true), disabled: !meta?.canWrite },
 					{ label: t("docs.divider"), onClick: () => editor?.chain().focus().setHorizontalRule().run(), disabled: !meta?.canWrite },
 					{ label: t("docs.codeBlock"), onClick: () => editor?.chain().focus().toggleCodeBlock().run(), disabled: !meta?.canWrite },
+					{ label: t("docs.insertImage"), dividerBefore: true, onClick: promptImage, disabled: !meta?.canWrite },
+					{ label: t("docs.insertImageUpload"), onClick: () => imageInputRef.current?.click(), disabled: !meta?.canWrite },
+					{ label: t("docs.tableOfContents"), onClick: insertTableOfContents, disabled: !meta?.canWrite },
+					{ label: t("docs.footnote"), onClick: insertFootnote, disabled: !meta?.canWrite },
+					{ label: t("docs.checklist"), onClick: insertChecklist, disabled: !meta?.canWrite },
+					{ label: t("docs.pageBreak"), onClick: () => editor?.chain().focus().insertContent({ type: "pageBreak" }).run(), disabled: !meta?.canWrite },
+					{ label: t("docs.tableAddRow"), dividerBefore: true, onClick: () => editor?.chain().focus().addRowAfter().run(), disabled: !meta?.canWrite },
+					{ label: t("docs.tableAddColumn"), onClick: () => editor?.chain().focus().addColumnAfter().run(), disabled: !meta?.canWrite },
+					{ label: t("docs.tableDeleteRow"), onClick: () => editor?.chain().focus().deleteRow().run(), disabled: !meta?.canWrite },
+					{ label: t("docs.tableDeleteColumn"), onClick: () => editor?.chain().focus().deleteColumn().run(), disabled: !meta?.canWrite },
+					{ label: t("docs.tableDelete"), onClick: () => editor?.chain().focus().deleteTable().run(), disabled: !meta?.canWrite },
 				],
 			},
 			{
@@ -846,6 +982,8 @@ export function DocsEditor({ fileId }: { fileId: string }) {
 					{ label: t("docs.italic"), shortcut: "Ctrl+I", onClick: () => editor?.chain().focus().toggleItalic().run(), disabled: !meta?.canWrite },
 					{ label: t("docs.underline"), shortcut: "Ctrl+U", onClick: () => editor?.chain().focus().toggleUnderline().run(), disabled: !meta?.canWrite },
 					{ label: t("docs.strikethrough"), onClick: () => editor?.chain().focus().toggleStrike().run(), disabled: !meta?.canWrite },
+					{ label: t("docs.superscript"), onClick: () => editor?.chain().focus().toggleMark("superscript").run(), disabled: !meta?.canWrite },
+					{ label: t("docs.subscript"), onClick: () => editor?.chain().focus().toggleMark("subscript").run(), disabled: !meta?.canWrite },
 					{ label: t("docs.heading1"), dividerBefore: true, onClick: () => editor?.chain().focus().toggleHeading({ level: 1 }).run(), disabled: !meta?.canWrite },
 					{ label: t("docs.heading2"), onClick: () => editor?.chain().focus().toggleHeading({ level: 2 }).run(), disabled: !meta?.canWrite },
 					{ label: t("docs.heading3"), onClick: () => editor?.chain().focus().toggleHeading({ level: 3 }).run(), disabled: !meta?.canWrite },
@@ -877,7 +1015,7 @@ export function DocsEditor({ fileId }: { fileId: string }) {
 				items: [{ label: t("workspace.editor.helpCenter"), onClick: () => window.open("/help", "_blank", "noopener") }],
 			},
 		],
-		[commentOnSelection, editor, exportPdf, exportHtml, exportMarkdown, exportDocx, hasSelection, meta?.canWrite, meta?.role, moveToTrash, openFind, persist, promptLink, title, t],
+		[commentOnSelection, editor, exportPdf, exportHtml, exportMarkdown, exportDocx, hasSelection, insertChecklist, insertFootnote, insertTableOfContents, meta?.canWrite, meta?.role, moveToTrash, openFind, persist, promptImage, promptLink, title, t],
 	);
 
 	const activeFontCss = FONT_FAMILIES.find((f) => f.id === fontFamily)?.value ?? FONT_FAMILIES[0].value;
@@ -886,12 +1024,13 @@ export function DocsEditor({ fileId }: { fileId: string }) {
 
 	const docsToolbar = editor && meta?.canWrite && mode === "editing" ? (
 		<EditorToolbar label={t("workspace.editor.toolbar")}>
+				<input ref={imageInputRef} type="file" accept="image/*" className="hidden" aria-hidden="true" tabIndex={-1} onChange={(e) => { uploadImage(e.target.files?.[0]); e.target.value = ""; }} />
 				<button type="button" onClick={() => setOutlineOpen((v) => !v)} title={t("docs.toggleOutline")} className={btnClass(outlineOpen)}>
 					<Menu size={14} />
 				</button>
 				<button type="button" onClick={() => editor.chain().focus().undo().run()} title={t("workspace.undoShortcut")} className={btnClass()}>{t("workspace.undo")}</button>
 				<button type="button" onClick={() => editor.chain().focus().redo().run()} title={t("workspace.redoShortcut")} className={btnClass()}>{t("workspace.redo")}</button>
-				<button type="button" onClick={() => window.print()} title={t("workspace.print")} className={btnClass()}>{t("workspace.print")}</button>
+				<button type="button" onClick={() => setPrintOpen(true)} title={t("workspace.print")} className={btnClass()}>{t("workspace.print")}</button>
 				<EditorToolbarSeparator />
 
 				<Select
@@ -932,42 +1071,30 @@ export function DocsEditor({ fileId }: { fileId: string }) {
 				<button type="button" onClick={() => editor.chain().focus().toggleUnderline().run()} title={t("docs.underline")} className={btnClass(editor.isActive("underline"))}><u>U</u></button>
 				<button type="button" onClick={() => editor.chain().focus().toggleStrike().run()} title={t("docs.strikethrough")} className={btnClass(editor.isActive("strike"))}><s>S</s></button>
 
-				<div className="inline-flex items-center gap-0.5 pl-1" title={t("docs.highlight")}>
-					{HIGHLIGHT_SWATCHES.map((sw) => (
-						<button
-							key={sw.nameKey}
-							type="button"
-							onClick={() => editor.chain().focus().toggleHighlight({ color: sw.color }).run()}
-							title={t("docs.highlightNamed", { color: t(sw.nameKey) })}
-							className={`h-4 w-4 rounded-full border border-line transition-transform hover:scale-110 ${editor.isActive("highlight", { color: sw.color }) ? "ring-2 ring-blue-500" : ""}`}
-							style={{ backgroundColor: sw.color }}
-						/>
-					))}
-				</div>
-
-				<div className="inline-flex items-center gap-0.5 pl-1" title={t("docs.textColor")}>
-					{TEXT_COLORS.map((color) => (
-						<button
-							key={color}
-							type="button"
-							onClick={() => editor.chain().focus().setMark("textColor", { color }).run()}
-							title={t("docs.textColor")}
-							aria-label={t("docs.textColor")}
-							className={`flex h-5 w-5 items-center justify-center rounded-full border border-line text-[10px] font-bold transition-transform hover:scale-110 ${editor.isActive("textColor", { color }) ? "ring-2 ring-blue-500" : ""}`}
-							style={{ color }}
-						>
-							A
-						</button>
-					))}
-					<button
-						type="button"
-						onClick={() => editor.chain().focus().unsetMark("textColor").run()}
-						title={t("docs.clearFormattingShort")}
-						className={btnClass()}
-					>
-						A̸
-					</button>
-				</div>
+				<EditorColorPicker
+					label={t("docs.textColor")}
+					variant="text"
+					value={textColor}
+					activeColor={(editor.getAttributes("textColor").color as string | undefined) ?? null}
+					onPick={(color) => {
+						setTextColor(color);
+						editor.chain().focus().setMark("textColor", { color }).run();
+					}}
+					onClear={() => editor.chain().focus().unsetMark("textColor").run()}
+					clearLabel={t("docs.color.clearText")}
+				/>
+				<EditorColorPicker
+					label={t("docs.highlight")}
+					variant="highlight"
+					value={highlightColor}
+					activeColor={(editor.getAttributes("highlight").color as string | undefined) ?? null}
+					onPick={(color) => {
+						setHighlightColor(color);
+						editor.chain().focus().setHighlight({ color }).run();
+					}}
+					onClear={() => editor.chain().focus().unsetHighlight().run()}
+					clearLabel={t("docs.color.clearHighlight")}
+				/>
 				<button
 					type="button"
 					onClick={() => editor.chain().focus().unsetAllMarks().clearNodes().run()}
@@ -993,145 +1120,142 @@ export function DocsEditor({ fileId }: { fileId: string }) {
 	) : undefined;
 
 	return (
-		<div className="flex min-h-dvh flex-col bg-canvas text-fg">
-			<div className="ep-no-print">
-				<WorkspaceEditorHeader
-					fileId={fileId}
-					backHref="/docs"
-					backTitle={t("docs.backToDocs")}
-					icon={WORKSPACE_APP_ICONS.docs}
-					title={title}
-					onTitleChange={(next) => {
-						setTitle(next);
-						if (editor && canWriteRef.current) session.markDirty(buildPayload(editor.getHTML(), next));
-					}}
-					onTitleBlur={() => editor && void persist(editor.getHTML(), title)}
-					canWrite={Boolean(meta?.canWrite)}
-					focusRingClass="focus:ring-blue-500"
-					menus={menus}
-					onVersionRestored={() => setReloadNonce((n) => n + 1)}
-					saveStatus={status}
-					presencePeers={presence.peers}
-					presenceSelfId={presence.selfId}
-					presenceCursors={presence.cursors}
-					onSaveRetry={() => void session.retryNow()}
-					onConflictReload={() => {
-						void session.resolveConflict("discard");
-						setRemoteSavedBy(null);
-						setReloadNonce((n) => n + 1);
-					}}
-					onConflictOverwrite={() => void session.resolveConflict("overwrite")}
-					remoteSavedBy={remoteSavedBy}
-					onRemoteSavedReload={() => {
-						void session.resolveConflict("discard");
-						setRemoteSavedBy(null);
-						setReloadNonce((n) => n + 1);
-					}}
-					onRemoteSavedDismiss={() => setRemoteSavedBy(null)}
-					canComment={meta?.role !== "view"}
-					pendingCommentAnchor={pendingAnchor}
-					onPendingAnchorConsumed={() => setPendingAnchor(null)}
-					onAnchorClick={(anchor) => {
-						if (!editor || anchor.kind !== "text") return;
-						const range = locateInEditor(editor, anchor.quote, anchor);
-						if (range) selectEditorRange(editor, range);
-					}}
-					accent="blue"
-					toolbar={docsToolbar}
-					actions={
-						<>
-							{reviewNotice && <span className="hidden text-xs font-medium text-emerald-600 sm:inline" role="status">{reviewNotice}</span>}
-							{templateSaved && <span className="hidden text-xs font-medium text-emerald-600 sm:inline">{t("workspace.templateSaved")}</span>}
-							{meta && meta.role !== "view" && (
-								<span className="inline-flex items-center rounded-full border border-line bg-surface-subtle p-0.5" role="group" aria-label={t("docs.suggestingMode")}>
-									<button
-										type="button"
-										disabled={!meta.canWrite}
-										onClick={() => setMode("editing")}
-										aria-pressed={mode === "editing"}
-										className={`whitespace-nowrap rounded-full px-2.5 py-1 text-xs font-medium transition-colors disabled:opacity-40 ${mode === "editing" ? "bg-surface text-fg shadow-2xs" : "text-fg-muted hover:text-fg"}`}
-									>
-										{t("docs.editingMode")}
-									</button>
-									<button
-										type="button"
-										onClick={() => setMode("suggesting")}
-										aria-pressed={mode === "suggesting"}
-										className={`whitespace-nowrap rounded-full px-2.5 py-1 text-xs font-medium transition-colors ${mode === "suggesting" ? "bg-amber-100 text-amber-900 shadow-2xs dark:bg-amber-900/60 dark:text-amber-100" : "text-fg-muted hover:text-fg"}`}
-									>
-										{t("docs.suggestingMode")}
-									</button>
-								</span>
-							)}
-							<button
-								type="button"
-								onClick={openFind}
-								title={`${t("docs.findReplace")} (Ctrl+H)`}
-								aria-label={t("docs.findReplace")}
-								className="inline-flex whitespace-nowrap rounded-full border border-line p-1.5 text-fg-body transition-colors hover:bg-surface-muted active:scale-[0.97] motion-reduce:transition-none"
-							>
-								<Search size={14} />
-							</button>
-							{meta && meta.role !== "view" && (
+		<div className="flex h-dvh flex-col bg-canvas text-fg">
+			<WorkspaceEditorHeader
+				fileId={fileId}
+				backHref="/docs"
+				backTitle={t("docs.backToDocs")}
+				icon={WORKSPACE_APP_ICONS.docs}
+				title={title}
+				onTitleChange={(next) => {
+					setTitle(next);
+					if (editor && canWriteRef.current) session.markDirty(buildPayload(editor.getHTML(), next));
+				}}
+				onTitleBlur={() => editor && void persist(editor.getHTML(), title)}
+				canWrite={Boolean(meta?.canWrite)}
+				focusRingClass="focus:ring-blue-500"
+				menus={menus}
+				onVersionRestored={() => setReloadNonce((n) => n + 1)}
+				saveStatus={status}
+				presencePeers={presence.peers}
+				presenceSelfId={presence.selfId}
+				presenceCursors={presence.cursors}
+				onSaveRetry={() => void session.retryNow()}
+				onConflictReload={() => {
+					void session.resolveConflict("discard");
+					setRemoteSavedBy(null);
+					setReloadNonce((n) => n + 1);
+				}}
+				onConflictOverwrite={() => void session.resolveConflict("overwrite")}
+				remoteSavedBy={remoteSavedBy}
+				onRemoteSavedReload={() => {
+					void session.resolveConflict("discard");
+					setRemoteSavedBy(null);
+					setReloadNonce((n) => n + 1);
+				}}
+				onRemoteSavedDismiss={() => setRemoteSavedBy(null)}
+				canComment={meta?.role !== "view"}
+				pendingCommentAnchor={pendingAnchor}
+				onPendingAnchorConsumed={() => setPendingAnchor(null)}
+				onAnchorClick={(anchor) => {
+					if (!editor || anchor.kind !== "text") return;
+					const range = locateInEditor(editor, anchor.quote, anchor);
+					if (range) selectEditorRange(editor, range);
+				}}
+				accent="blue"
+				toolbar={docsToolbar}
+				actions={
+					<>
+						{reviewNotice && <span className="hidden text-xs font-medium text-emerald-600 sm:inline" role="status">{reviewNotice}</span>}
+						{templateSaved && <span className="hidden text-xs font-medium text-emerald-600 sm:inline">{t("workspace.templateSaved")}</span>}
+						{meta && meta.role !== "view" && (
+							<span className="inline-flex items-center rounded-full border border-line bg-surface-subtle p-0.5" role="group" aria-label={t("docs.suggestingMode")}>
 								<button
 									type="button"
-									onClick={commentOnSelection}
-									disabled={!hasSelection}
-									title={`${t("docs.commentOnSelection")} (Ctrl+Alt+M)`}
-									aria-label={t("docs.commentOnSelection")}
-									className="inline-flex whitespace-nowrap rounded-full border border-line p-1.5 text-fg-body transition-colors hover:bg-surface-muted active:scale-[0.97] motion-reduce:transition-none disabled:opacity-40"
+									disabled={!meta.canWrite}
+									onClick={() => setMode("editing")}
+									aria-pressed={mode === "editing"}
+									className={`whitespace-nowrap rounded-full px-2.5 py-1 text-xs font-medium transition-colors disabled:opacity-40 ${mode === "editing" ? "bg-surface text-fg shadow-2xs" : "text-fg-muted hover:text-fg"}`}
 								>
-									<MessageCircle size={14} />
+									{t("docs.editingMode")}
 								</button>
-							)}
-							{mode === "suggesting" && (
 								<button
 									type="button"
-									disabled={!hasSelection}
-									onClick={() => {
-										const captured = captureAnchor();
-										if (captured) setComposer({ original: captured.selectedText, anchor: captured.anchor });
-									}}
-									className="whitespace-nowrap rounded-full bg-amber-400 px-3 py-1.5 text-xs font-semibold text-amber-950 transition-colors hover:bg-amber-300 active:scale-[0.97] motion-reduce:transition-none disabled:opacity-40"
+									onClick={() => setMode("suggesting")}
+									aria-pressed={mode === "suggesting"}
+									className={`whitespace-nowrap rounded-full px-2.5 py-1 text-xs font-medium transition-colors ${mode === "suggesting" ? "bg-amber-100 text-amber-900 shadow-2xs dark:bg-amber-900/60 dark:text-amber-100" : "text-fg-muted hover:text-fg"}`}
 								>
-									{t("docs.suggestChange")}
+									{t("docs.suggestingMode")}
 								</button>
-							)}
+							</span>
+						)}
+						<button
+							type="button"
+							onClick={openFind}
+							title={`${t("docs.findReplace")} (Ctrl+H)`}
+							aria-label={t("docs.findReplace")}
+							className="inline-flex whitespace-nowrap rounded-full border border-line p-1.5 text-fg-body transition-colors hover:bg-surface-muted active:scale-[0.97] motion-reduce:transition-none"
+						>
+							<Search size={14} />
+						</button>
+						{meta && meta.role !== "view" && (
 							<button
 								type="button"
-								onClick={() => setSuggestionsOpen((v) => !v)}
-								aria-pressed={suggestionsOpen}
-								className={`hidden whitespace-nowrap rounded-full border border-line px-3 py-1.5 text-xs font-medium transition-colors hover:bg-surface-muted active:scale-[0.97] motion-reduce:transition-none lg:inline-flex ${suggestionsOpen ? "bg-surface-muted text-fg" : "text-fg-body"}`}
+								onClick={commentOnSelection}
+								disabled={!hasSelection}
+								title={`${t("docs.commentOnSelection")} (Ctrl+Alt+M)`}
+								aria-label={t("docs.commentOnSelection")}
+								className="inline-flex whitespace-nowrap rounded-full border border-line p-1.5 text-fg-body transition-colors hover:bg-surface-muted active:scale-[0.97] motion-reduce:transition-none disabled:opacity-40"
 							>
-								{t("docs.suggestions")}
+								<MessageCircle size={14} />
 							</button>
-							<Link
-								href={`/craft/wordcraft/${fileId}`}
+						)}
+						{mode === "suggesting" && (
+							<button
+								type="button"
+								disabled={!hasSelection}
+								onClick={() => {
+									const captured = captureAnchor();
+									if (captured) setComposer({ original: captured.selectedText, anchor: captured.anchor });
+								}}
+								className="whitespace-nowrap rounded-full bg-amber-400 px-3 py-1.5 text-xs font-semibold text-amber-950 transition-colors hover:bg-amber-300 active:scale-[0.97] motion-reduce:transition-none disabled:opacity-40"
+							>
+								{t("docs.suggestChange")}
+							</button>
+						)}
+						<button
+							type="button"
+							onClick={() => setSuggestionsOpen((v) => !v)}
+							aria-pressed={suggestionsOpen}
+							className={`hidden whitespace-nowrap rounded-full border border-line px-3 py-1.5 text-xs font-medium transition-colors hover:bg-surface-muted active:scale-[0.97] motion-reduce:transition-none lg:inline-flex ${suggestionsOpen ? "bg-surface-muted text-fg" : "text-fg-body"}`}
+						>
+							{t("docs.suggestions")}
+						</button>
+						<Link
+							href={`/craft/wordcraft/${fileId}`}
+							className="hidden whitespace-nowrap rounded-full border border-line px-3 py-1.5 text-xs font-medium text-fg-body transition-colors hover:bg-surface-muted xl:inline-flex"
+						>
+							WordCraft (WASM)
+						</Link>
+						{meta?.collaboraUrl && (
+							<a
+								href={meta.collaboraUrl}
+								target="_blank"
+								rel="noopener noreferrer"
 								className="hidden whitespace-nowrap rounded-full border border-line px-3 py-1.5 text-xs font-medium text-fg-body transition-colors hover:bg-surface-muted xl:inline-flex"
 							>
-								WordCraft (WASM)
-							</Link>
-							{meta?.collaboraUrl && (
-								<a
-									href={meta.collaboraUrl}
-									target="_blank"
-									rel="noopener noreferrer"
-									className="hidden whitespace-nowrap rounded-full border border-line px-3 py-1.5 text-xs font-medium text-fg-body transition-colors hover:bg-surface-muted xl:inline-flex"
-								>
-									Collabora
-								</a>
-							)}
-							<Link
-								href="/drive"
-								className="hidden whitespace-nowrap rounded-full border border-line px-3 py-1.5 text-xs font-medium text-fg-body transition-colors hover:bg-surface-muted xl:inline-flex"
-							>
-								{t("drive.title")}
-							</Link>
-						</>
-					}
-				/>
-
-			</div>
+								Collabora
+							</a>
+						)}
+						<Link
+							href="/drive"
+							className="hidden whitespace-nowrap rounded-full border border-line px-3 py-1.5 text-xs font-medium text-fg-body transition-colors hover:bg-surface-muted xl:inline-flex"
+						>
+							{t("drive.title")}
+						</Link>
+					</>
+				}
+			/>
 
 			{mode === "suggesting" && (
 				<p role="status" className="ep-no-print border-b border-amber-200 bg-amber-50 px-4 py-1.5 text-center text-xs font-medium text-amber-900 dark:border-amber-900/60 dark:bg-amber-950/40 dark:text-amber-200">
@@ -1150,7 +1274,7 @@ export function DocsEditor({ fileId }: { fileId: string }) {
 					/>
 				)}
 				{outlineOpen && (
-					<aside className="ep-no-print hidden w-60 shrink-0 border-r border-line bg-canvas p-4 xl:block">
+					<aside className="ep-no-print hidden w-60 shrink-0 overflow-y-auto border-r border-line bg-canvas p-4 xl:block">
 						<div className="mb-3 flex items-center justify-between">
 							<span className="text-xs font-semibold uppercase tracking-wide text-fg-muted">{t("docs.outline")}</span>
 							<button
@@ -1187,7 +1311,7 @@ export function DocsEditor({ fileId }: { fileId: string }) {
 					</aside>
 				)}
 
-				<main className="flex-1 overflow-auto px-4 py-6">
+				<main className="min-w-0 flex-1 overflow-auto px-2 py-4 sm:px-4 sm:py-6">
 					{error ? (
 						<div className="mx-auto max-w-[816px] rounded-xl border border-red-200 bg-red-50 p-6 text-sm text-red-700 dark:border-red-900/50 dark:bg-red-950/30 dark:text-red-300">
 							{error}
@@ -1198,8 +1322,9 @@ export function DocsEditor({ fileId }: { fileId: string }) {
 							style={{
 								width: "100%",
 								maxWidth: "816px",
-								transform: zoom === 100 ? undefined : `scale(${zoom / 100})`,
-								transformOrigin: "top center",
+								// CSS zoom (not transform scale) so the scroll area and
+								// centring follow the zoomed size on narrow screens.
+								zoom: zoom === 100 ? undefined : zoom / 100,
 							}}
 						>
 							{/* Subtle Google Docs ruler */}
@@ -1219,7 +1344,7 @@ export function DocsEditor({ fileId }: { fileId: string }) {
 										editor.chain().focus("end").run();
 									}
 								}}
-								className="ep-doc-paper min-h-[1056px] cursor-text rounded-sm border border-line bg-surface px-8 py-10 shadow-sm sm:px-14 sm:py-12"
+								className="ep-doc-paper min-h-[70dvh] cursor-text rounded-sm border border-line bg-surface px-5 py-8 shadow-sm sm:min-h-[1056px] sm:px-14 sm:py-12"
 								style={{ fontFamily: activeFontCss, fontSize: `${fontSize}px` }}
 							>
 								<EditorContent editor={editor} />
@@ -1248,7 +1373,7 @@ export function DocsEditor({ fileId }: { fileId: string }) {
 			)}
 
 			{/* Bottom status bar */}
-			<footer className="ep-no-print flex shrink-0 items-center justify-between border-t border-line bg-surface px-4 py-1.5 text-[11px] text-fg-muted lg:pr-[calc(var(--ep-right-rail-width)+0.5rem)] transition-[padding-right] duration-200 motion-reduce:transition-none">
+			<footer className="ep-no-print flex shrink-0 items-center justify-between gap-3 border-t border-line bg-surface px-3 py-1.5 text-[11px] text-fg-muted sm:px-4 lg:pr-[calc(var(--ep-right-rail-width)+0.5rem)] transition-[padding-right] duration-200 motion-reduce:transition-none">
 				<div className="flex items-center gap-3">
 					<span>{t("docs.words", { count: wordCount })}</span>
 					<span>·</span>
@@ -1282,6 +1407,17 @@ export function DocsEditor({ fileId }: { fileId: string }) {
 			{chartDialogOpen && (
 				<InsertLinkedChartDialog onClose={() => setChartDialogOpen(false)} onInsert={insertLinkedChart} />
 			)}
+
+			<EditorPrintDialog
+				open={printOpen}
+				onClose={() => setPrintOpen(false)}
+				kind="docs"
+				title={title}
+				buildPages={buildPrintPages}
+				currentIndex={printCurrentIndex}
+				currentLabel={String(printCurrentIndex + 1)}
+				hasSelection={hasSelection}
+			/>
 
 			{templateModalOpen && (
 				<div

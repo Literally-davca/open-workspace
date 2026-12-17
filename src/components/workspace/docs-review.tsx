@@ -516,7 +516,7 @@ export function SuggestionsPanel({
 		status === "accepted" ? t("docs.suggestionAccepted") : status === "rejected" ? t("docs.suggestionRejected") : t("docs.suggestionPending");
 
 	return (
-		<aside className="ep-drawer-in ep-no-print flex w-[min(20rem,85vw)] shrink-0 flex-col border-l border-line bg-canvas" aria-label={t("docs.suggestions")}>
+		<aside className="ep-drawer-in ep-no-print absolute inset-y-0 right-0 z-30 flex w-[min(20rem,100vw)] shrink-0 flex-col border-l border-line bg-canvas shadow-xl sm:relative sm:w-[min(20rem,85vw)] sm:shadow-none" aria-label={t("docs.suggestions")}>
 			<div className="flex items-center justify-between border-b border-line px-4 py-3">
 				<h3 className="text-sm font-semibold text-fg">{t("docs.suggestions")}</h3>
 				<button type="button" onClick={onClose} aria-label={t("navigation.close")} className="rounded-full p-1 text-fg-muted transition-colors hover:bg-surface-muted hover:text-fg">

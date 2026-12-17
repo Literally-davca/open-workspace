@@ -73,6 +73,38 @@ export function getCraftBundleHeaders() {
 	});
 }
 
+/**
+ * The PDF tools page (`/drive/pdf-tools`) and its OCR assets (`/pdf-tools/ocr/…`).
+ * OCR runs tesseract.js locally: compiling its WebAssembly core needs
+ * 'wasm-unsafe-eval', and pdf.js/tesseract run in same-origin workers. Everything
+ * else stays as strict as on other pages; no document leaves the device.
+ */
+const pdfToolsPolicy = (uploadSources: string[]) => [
+	"default-src 'self'",
+	`script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval'${scriptEval} https://challenges.cloudflare.com`,
+	"style-src 'self' 'unsafe-inline'",
+	"img-src 'self' data: blob: https:",
+	"font-src 'self' data:",
+	["connect-src 'self' ws: wss: https://challenges.cloudflare.com", ...uploadSources].join(" "),
+	"worker-src 'self' blob:",
+	"frame-src 'self' https://challenges.cloudflare.com",
+	"object-src 'none'",
+	"base-uri 'self'",
+	"form-action 'self'",
+	"frame-ancestors 'self'",
+	"upgrade-insecure-requests",
+].join("; ");
+
+/** The PDF tools page and the OCR assets it loads; see pdfToolsPolicy. */
+export const PDF_TOOLS_PATH = "/drive/pdf-tools";
+export const PDF_TOOLS_ASSET_PREFIX = "/pdf-tools";
+
+export function getPdfToolsHeaders(uploadSources: string[] = []) {
+	return getSecurityHeaders(uploadSources).map((header) =>
+		header.key === "Content-Security-Policy" ? { ...header, value: pdfToolsPolicy(uploadSources) } : header,
+	);
+}
+
 /** Where guest pages live (`/calls/<id>`); `next.config.ts` gives them these headers and every other path, `/calls` itself included, the usual ones. */
 export const GUEST_CALL_PREFIX = "/calls";
 

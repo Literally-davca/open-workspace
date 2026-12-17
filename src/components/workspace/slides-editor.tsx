@@ -7,6 +7,10 @@ import { useLanguage } from "@/components/language-provider";
 import { useBranding } from "@/components/branding-provider";
 import { EditorToolbar, EditorToolbarSeparator, WorkspaceEditorHeader, type EditorMenuGroup } from "@/components/workspace/editor-header";
 import { trashEditorFile } from "@/components/workspace/editor-trash";
+import { EditorPrintDialog, usePrintShortcut } from "@/components/workspace/editor-print";
+import { EditorColorPicker } from "@/components/workspace/editor-color-picker";
+import { buildSlidePrintPages } from "@/lib/workspace/print-content";
+import type { PrintPage } from "@/lib/workspace/print";
 import { InsertLinkedChartDialog, LinkedChartView } from "@/components/workspace/linked-chart";
 import type { LinkedChartRef } from "@/lib/workspace/linked-chart";
 import { WORKSPACE_APP_ICONS } from "@/lib/apps/workspace-icons";
@@ -41,13 +45,14 @@ type SlideMeta = {
 
 type SaveStatus = EditorSaveStatus;
 
-const SLIDE_THEMES: Record<SlideBg, { labelKey: TranslationKey; canvas: string; title: string; body: string; swatch: string; titleColor: string; bodyColor: string }> = {
+const SLIDE_THEMES: Record<SlideBg, { labelKey: TranslationKey; canvas: string; title: string; body: string; swatch: string; titleColor: string; bodyColor: string; backgroundCss: string }> = {
 	dark: {
 		labelKey: "slides.theme.slateDark",
 		canvas: "bg-[#1a1c20] text-[#f1f3f4]",
 		title: "text-white placeholder:text-neutral-500",
 		body: "text-neutral-200 placeholder:text-neutral-500",
 		swatch: "#1a1c20",
+		backgroundCss: "#1a1c20",
 		titleColor: "#ffffff",
 		bodyColor: "#e5e5e5",
 	},
@@ -57,6 +62,7 @@ const SLIDE_THEMES: Record<SlideBg, { labelKey: TranslationKey; canvas: string; 
 		title: "text-neutral-900 placeholder:text-neutral-400",
 		body: "text-neutral-700 placeholder:text-neutral-400",
 		swatch: "#ffffff",
+		backgroundCss: "#ffffff",
 		titleColor: "#171717",
 		bodyColor: "#404040",
 	},
@@ -66,6 +72,7 @@ const SLIDE_THEMES: Record<SlideBg, { labelKey: TranslationKey; canvas: string; 
 		title: "text-white placeholder:text-blue-200/70",
 		body: "text-blue-50 placeholder:text-blue-200/70",
 		swatch: "#1d4ed8",
+		backgroundCss: "linear-gradient(135deg,#0f2547,#1d4ed8)",
 		titleColor: "#ffffff",
 		bodyColor: "#eff6ff",
 	},
@@ -75,6 +82,7 @@ const SLIDE_THEMES: Record<SlideBg, { labelKey: TranslationKey; canvas: string; 
 		title: "text-white placeholder:text-emerald-200/70",
 		body: "text-emerald-50 placeholder:text-emerald-200/70",
 		swatch: "#047857",
+		backgroundCss: "linear-gradient(135deg,#063829,#047857)",
 		titleColor: "#ffffff",
 		bodyColor: "#ecfdf5",
 	},
@@ -84,6 +92,7 @@ const SLIDE_THEMES: Record<SlideBg, { labelKey: TranslationKey; canvas: string; 
 		title: "text-white placeholder:text-amber-200/70",
 		body: "text-amber-50 placeholder:text-amber-200/70",
 		swatch: "#b45309",
+		backgroundCss: "linear-gradient(135deg,#451a03,#b45309)",
 		titleColor: "#ffffff",
 		bodyColor: "#fffbeb",
 	},
@@ -93,6 +102,7 @@ const SLIDE_THEMES: Record<SlideBg, { labelKey: TranslationKey; canvas: string; 
 		title: "text-white placeholder:text-violet-200/70",
 		body: "text-violet-50 placeholder:text-violet-200/70",
 		swatch: "#6d28d9",
+		backgroundCss: "linear-gradient(135deg,#2e1065,#6d28d9)",
 		titleColor: "#ffffff",
 		bodyColor: "#f5f3ff",
 	},
@@ -135,6 +145,7 @@ function ShapeView({
 				top: `${shape.y}%`,
 				width: `${shape.w}%`,
 				height: `${shape.h}%`,
+				...(shape.rotation ? { transform: `rotate(${shape.rotation}deg)` } : {}),
 				...(remoteColor && !selected
 					? { outline: `2px solid ${remoteColor}`, outlineOffset: "2px" }
 					: {}),
@@ -193,6 +204,7 @@ export function SlidesEditor({ fileId }: { fileId: string }) {
 	const [activeIndex, setActiveIndex] = useState(0);
 	const [mode, setMode] = useState<"native" | "collabora">("native");
 	const [presenting, setPresenting] = useState(false);
+	const [printOpen, setPrintOpen] = useState(false);
 	const [status, setStatus] = useState<SaveStatus>("loading");
 	const [remoteSavedBy, setRemoteSavedBy] = useState<string | null>(null);
 	const statusRef = useRef(status);
@@ -655,6 +667,54 @@ export function SlidesEditor({ fileId }: { fileId: string }) {
 		[activeIndex, updateActiveSlide],
 	);
 
+	const duplicateSelectedShape = useCallback(() => {
+		const id = selectedShapeIdRef.current;
+		const shapes = slidesRef.current[activeIndex]?.shapes ?? [];
+		const original = shapes.find((shape) => shape.id === id);
+		if (!original) return;
+		const copy: SlideShape = {
+			...original,
+			id: `shape-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+			x: Math.min(100 - original.w, original.x + 3),
+			y: Math.min(100 - original.h, original.y + 3),
+		};
+		updateShapes([...shapes, copy]);
+		setSelectedShapeId(copy.id);
+	}, [activeIndex, updateShapes]);
+
+	const moveSelectedShapeLayer = useCallback((dir: -1 | 1) => {
+		const id = selectedShapeIdRef.current;
+		const shapes = [...(slidesRef.current[activeIndex]?.shapes ?? [])];
+		const idx = shapes.findIndex((shape) => shape.id === id);
+		const target = idx + dir;
+		if (idx === -1 || target < 0 || target >= shapes.length) return;
+		[shapes[idx], shapes[target]] = [shapes[target]!, shapes[idx]!];
+		updateShapes(shapes);
+	}, [activeIndex, updateShapes]);
+
+	const rotateSelectedShape = useCallback(() => {
+		const id = selectedShapeIdRef.current;
+		if (!id) return;
+		updateShapes((slidesRef.current[activeIndex]?.shapes ?? []).map((shape) =>
+			shape.id === id ? { ...shape, rotation: ((shape.rotation ?? 0) + 15) % 360 || undefined } : shape,
+		));
+	}, [activeIndex, updateShapes]);
+
+	const exportHandout = useCallback(() => {
+		const lines: string[] = [`# ${title || t("slides.untitled")}`, ""];
+		slidesRef.current.forEach((slide, idx) => {
+			lines.push(`## ${t("slides.handoutSlide", { number: idx + 1 })}${slide.title ? `: ${slide.title}` : ""}`, "");
+			if (slide.body.trim()) lines.push(slide.body.trim(), "");
+			if (slide.notes.trim()) lines.push(`> **${t("slides.handoutNotes")}:** ${slide.notes.trim()}`, "");
+		});
+		const url = URL.createObjectURL(new Blob([lines.join("\n")], { type: "text/markdown;charset=utf-8" }));
+		const anchor = document.createElement("a");
+		anchor.href = url;
+		anchor.download = `${(title || "presentation").replace(/\.(pptx|epslides)$/i, "")}-handout.md`;
+		anchor.click();
+		URL.revokeObjectURL(url);
+	}, [t, title]);
+
 	const exportPptx = useCallback(async () => {
 		setError(null);
 		try {
@@ -685,6 +745,27 @@ export function SlidesEditor({ fileId }: { fileId: string }) {
 		});
 	}, [fileId, session, t]);
 
+	usePrintShortcut(() => setPrintOpen(true));
+
+	const buildPrintPages = useCallback((): PrintPage[] => {
+		return buildSlidePrintPages(
+			slidesRef.current.map((slide) => {
+				const slideTheme = SLIDE_THEMES[slide.bg] ?? SLIDE_THEMES.dark;
+				return {
+					title: slide.title,
+					body: slide.body,
+					imageUrl: slide.imageUrl,
+					align: slide.align,
+					layout: slide.layout,
+					shapes: slide.shapes,
+					backgroundCss: slideTheme.backgroundCss,
+					titleColor: slideTheme.titleColor,
+					bodyColor: slideTheme.bodyColor,
+				};
+			}),
+		);
+	}, []);
+
 	const menus = useMemo<EditorMenuGroup[]>(
 		() => {
 			const native = mode === "native";
@@ -705,7 +786,8 @@ export function SlidesEditor({ fileId }: { fileId: string }) {
 							onClick: () => void moveToTrash(),
 							disabled: !meta?.canWrite,
 						},
-						{ label: t("workspace.print"), shortcut: "Ctrl+P", onClick: () => window.print() },
+						{ label: t("slides.exportHandout"), onClick: exportHandout },
+						{ label: t("workspace.print"), shortcut: "Ctrl+P", onClick: () => setPrintOpen(true) },
 					],
 				},
 				{
@@ -713,6 +795,10 @@ export function SlidesEditor({ fileId }: { fileId: string }) {
 					items: [
 						{ label: t("slides.duplicateSlide"), onClick: duplicateSlide, disabled: !canEdit },
 						{ label: t("slides.deleteSlide"), onClick: deleteSlide, disabled: !canEdit || slides.length <= 1 },
+						{ label: t("slides.shapeDuplicate"), dividerBefore: true, onClick: duplicateSelectedShape, disabled: !canEdit || !selectedShapeId },
+						{ label: t("slides.shapeBringForward"), onClick: () => moveSelectedShapeLayer(1), disabled: !canEdit || !selectedShapeId },
+						{ label: t("slides.shapeSendBackward"), onClick: () => moveSelectedShapeLayer(-1), disabled: !canEdit || !selectedShapeId },
+						{ label: t("slides.shapeRotate"), onClick: rotateSelectedShape, disabled: !canEdit || !selectedShapeId },
 					],
 				},
 				{
@@ -764,7 +850,7 @@ export function SlidesEditor({ fileId }: { fileId: string }) {
 				},
 			];
 		},
-		[activeIndex, addShape, addSlide, applyTheme, applyThemeToAll, deleteSlide, duplicateSlide, exportPptx, fileId, meta?.canWrite, meta?.collaboraUrl, mode, moveSlide, moveToTrash, persistSlides, promptImage, slides.length, t, updateActiveSlide],
+		[activeIndex, addShape, addSlide, applyTheme, applyThemeToAll, deleteSlide, duplicateSelectedShape, duplicateSlide, exportHandout, exportPptx, fileId, meta?.canWrite, meta?.collaboraUrl, mode, moveSelectedShapeLayer, moveSlide, moveToTrash, persistSlides, promptImage, rotateSelectedShape, selectedShapeId, slides.length, t, updateActiveSlide],
 	);
 
 	const slidesToolbar = mode === "native" && meta?.canWrite ? (
@@ -848,19 +934,13 @@ export function SlidesEditor({ fileId }: { fileId: string }) {
 					<ShapeIcon kind={kind} />
 				</button>
 			))}
-			<span className="whitespace-nowrap text-[11px] text-fg-muted">{t("slides.shapeColor")}</span>
-			{SHAPE_COLORS.map((color) => (
-				<button
-					key={color}
-					type="button"
-					title={color}
-					aria-label={`${t("slides.shapeColor")} ${color}`}
-					aria-pressed={shapeColor === color}
-					onClick={() => recolorShape(color)}
-					className={`h-5 w-5 rounded-full border border-line transition-transform hover:scale-110 ${shapeColor === color ? "ring-2 ring-amber-500 ring-offset-1" : ""}`}
-					style={{ backgroundColor: color }}
-				/>
-			))}
+			<EditorColorPicker
+				label={t("slides.shapeColor")}
+				variant="shape"
+				value={shapeColor}
+				activeColor={shapeColor}
+				onPick={recolorShape}
+			/>
 			{selectedShapeId && (
 				<button
 					type="button"
@@ -869,6 +949,14 @@ export function SlidesEditor({ fileId }: { fileId: string }) {
 				>
 					<Trash2 size={13} /> {t("slides.shapeDelete")}
 				</button>
+			)}
+			{selectedShapeId && (
+				<>
+					<button type="button" onClick={duplicateSelectedShape} className="inline-flex items-center gap-1 whitespace-nowrap rounded-full px-2 py-1 text-xs text-fg-body hover:bg-surface-muted"><Copy size={13} /> {t("slides.shapeDuplicate")}</button>
+					<button type="button" onClick={() => moveSelectedShapeLayer(1)} title={t("slides.shapeBringForward")} aria-label={t("slides.shapeBringForward")} className="rounded-full p-1 text-fg-body hover:bg-surface-muted"><ArrowUp size={14} /></button>
+					<button type="button" onClick={() => moveSelectedShapeLayer(-1)} title={t("slides.shapeSendBackward")} aria-label={t("slides.shapeSendBackward")} className="rounded-full p-1 text-fg-body hover:bg-surface-muted"><ArrowDown size={14} /></button>
+					<button type="button" onClick={rotateSelectedShape} className="inline-flex items-center gap-1 whitespace-nowrap rounded-full px-2 py-1 text-xs text-fg-body hover:bg-surface-muted">{t("slides.shapeRotate")}</button>
+				</>
 			)}
 			<EditorToolbarSeparator />
 			<span className="whitespace-nowrap text-[11px] text-fg-muted">{t("slides.transition")}</span>
@@ -1036,8 +1124,8 @@ export function SlidesEditor({ fileId }: { fileId: string }) {
 			) : (
 				<div className="flex min-h-0 flex-1 overflow-hidden lg:pr-(--ep-right-rail-width) transition-[padding-right] duration-200 motion-reduce:transition-none">
 					{/* Left slide filmstrip */}
-					<aside className="flex w-28 shrink-0 flex-col border-r border-line bg-surface-subtle sm:w-52">
-						<div className="flex items-center justify-between border-b border-line px-3 py-2">
+					<aside className="flex w-[5.5rem] shrink-0 flex-col border-r border-line bg-surface-subtle sm:w-52">
+						<div className="flex items-center justify-between gap-1 border-b border-line px-2 py-2 sm:px-3">
 							<span className="text-xs font-semibold text-fg-muted">{t("slides.slidesCount", { count: slides.length })}</span>
 							{meta?.canWrite && (
 								<button
@@ -1051,7 +1139,7 @@ export function SlidesEditor({ fileId }: { fileId: string }) {
 								</button>
 							)}
 						</div>
-						<div className="flex-1 space-y-2.5 overflow-y-auto p-3">
+						<div className="flex-1 space-y-2.5 overflow-y-auto p-2 sm:p-3">
 							{slides.map((s, idx) => {
 								const slideTheme = SLIDE_THEMES[s.bg] ?? SLIDE_THEMES.dark;
 								const selected = idx === activeIndex;
@@ -1062,7 +1150,7 @@ export function SlidesEditor({ fileId }: { fileId: string }) {
 										onClick={() => setActiveIndex(idx)}
 										className={`group flex w-full items-start gap-2 rounded-xl p-1.5 text-left transition-colors ${selected ? "bg-amber-500/15 ring-2 ring-amber-500" : "hover:bg-surface-muted"}`}
 									>
-										<span className="w-4 shrink-0 pt-0.5 text-right text-[11px] font-medium text-fg-muted">{idx + 1}</span>
+										<span className="hidden w-4 shrink-0 pt-0.5 text-right text-[11px] font-medium text-fg-muted sm:block">{idx + 1}</span>
 										<div className={`relative aspect-video flex-1 overflow-hidden rounded-lg border border-line p-2 shadow-2xs ${slideTheme.canvas}`} style={{ color: slideTheme.bodyColor }}>
 											<p className="truncate text-[10px] font-semibold" style={{ color: slideTheme.titleColor }}>{s.title || t("slides.untitledSlide")}</p>
 											{s.layout !== "title-only" && <p className="mt-0.5 line-clamp-2 whitespace-pre-wrap text-[8px] opacity-80">{s.body}</p>}
@@ -1094,13 +1182,13 @@ export function SlidesEditor({ fileId }: { fileId: string }) {
 					{/* Center stage + toolbar + speaker notes */}
 					<div className="flex min-w-0 flex-1 flex-col overflow-hidden">
 						{/* 16:9 Slide Canvas */}
-						<div className="flex min-h-0 flex-1 items-center justify-center overflow-auto p-3 sm:p-10">
+						<div className="flex min-h-0 min-w-0 flex-1 items-center justify-center overflow-auto p-2 sm:p-10">
 							<div
 								ref={canvasRef}
 								onPointerDown={(e) => {
 									if (e.target === e.currentTarget) setSelectedShapeId(null);
 								}}
-								className={`relative flex aspect-video w-full max-w-4xl flex-col overflow-hidden rounded-xl border border-line p-4 shadow-xl sm:p-12 ${theme.canvas} ${activeSlide.layout === "centered" || activeSlide.layout === "title-only" ? "justify-center" : "justify-between"}`}
+								className={`relative flex aspect-video w-full max-w-4xl flex-col overflow-hidden rounded-xl border border-line p-3 shadow-xl sm:p-12 ${theme.canvas} ${activeSlide.layout === "centered" || activeSlide.layout === "title-only" ? "justify-center" : "justify-between"}`}
 								style={{ color: theme.bodyColor }}
 							>
 								<div className="pointer-events-none absolute inset-0 z-10">
@@ -1133,19 +1221,19 @@ export function SlidesEditor({ fileId }: { fileId: string }) {
 									onChange={(e) => updateActiveSlide({ title: e.target.value })}
 									disabled={!meta?.canWrite}
 									placeholder={t("slides.titlePlaceholder")}
-									className={`w-full bg-transparent text-2xl font-bold tracking-tight outline-none sm:text-4xl ${theme.title} ${activeSlide.align === "center" || activeSlide.layout === "centered" || activeSlide.layout === "title-only" ? "text-center" : ""}`}
+									className={`w-full bg-transparent text-lg font-bold tracking-tight outline-none sm:text-4xl ${theme.title} ${activeSlide.align === "center" || activeSlide.layout === "centered" || activeSlide.layout === "title-only" ? "text-center" : ""}`}
 									style={{ color: theme.titleColor }}
 								/>
-								<div className="mt-6 flex min-h-0 flex-1 gap-6">
+								<div className="mt-3 flex min-h-0 flex-1 gap-3 sm:mt-6 sm:gap-6">
 									<textarea
 										value={activeSlide.body}
 										onChange={(e) => updateActiveSlide({ body: e.target.value })}
 										disabled={!meta?.canWrite}
 										placeholder={t("slides.bodyPlaceholder")}
-										className={`h-full min-h-0 flex-1 resize-none bg-transparent text-base leading-relaxed outline-none sm:text-xl ${theme.body}`}
+										className={`h-full min-h-0 min-w-0 flex-1 resize-none bg-transparent text-sm leading-relaxed outline-none sm:text-xl ${theme.body}`}
 									/>
 									{activeSlide.imageUrl && (
-										<div className="flex w-2/5 shrink-0 items-center justify-center overflow-hidden rounded-lg bg-black/15 p-2">
+										<div className="flex w-1/3 shrink-0 items-center justify-center overflow-hidden rounded-lg bg-black/15 p-2 sm:w-2/5">
 											<img src={activeSlide.imageUrl} alt="" className="max-h-full max-w-full rounded object-contain" />
 										</div>
 									)}
@@ -1188,13 +1276,23 @@ export function SlidesEditor({ fileId }: { fileId: string }) {
 				<InsertLinkedChartDialog onClose={() => setChartDialogOpen(false)} onInsert={insertLinkedChart} />
 			)}
 
+			<EditorPrintDialog
+				open={printOpen}
+				onClose={() => setPrintOpen(false)}
+				kind="slides"
+				title={title}
+				buildPages={buildPrintPages}
+				currentIndex={activeIndex}
+				currentLabel={`${activeIndex + 1} / ${slides.length}`}
+			/>
+
 			{/* Fullscreen Presentation Mode */}
 			{presenting && (
 				<div className="fixed inset-0 z-[400] flex flex-col bg-black text-white">
 					<div className="flex flex-1 items-center justify-center overflow-hidden p-4 sm:p-8">
 						<div
 							key={activeSlide.id}
-							className={`relative flex aspect-video w-full max-w-6xl flex-col overflow-hidden rounded-xl p-10 shadow-2xl sm:p-16 ${theme.canvas} ${activeSlide.layout === "centered" || activeSlide.layout === "title-only" ? "justify-center" : "justify-between"} ${
+							className={`relative flex aspect-video w-full max-w-6xl flex-col overflow-hidden rounded-xl p-5 shadow-2xl sm:p-16 ${theme.canvas} ${activeSlide.layout === "centered" || activeSlide.layout === "title-only" ? "justify-center" : "justify-between"} ${
 								activeSlide.transition === "fade"
 									? "ep-slide-transition-fade"
 									: activeSlide.transition === "slide"
@@ -1208,13 +1306,13 @@ export function SlidesEditor({ fileId }: { fileId: string }) {
 							style={{ color: theme.bodyColor }}
 						>
 							<h1
-								className={`text-3xl font-bold tracking-tight sm:text-5xl ${activeSlide.align === "center" || activeSlide.layout === "centered" || activeSlide.layout === "title-only" ? "text-center" : ""} ${activeSlide.animation ? `ep-slide-anim-${activeSlide.animation}` : ""}`}
+								className={`text-xl font-bold tracking-tight sm:text-5xl ${activeSlide.align === "center" || activeSlide.layout === "centered" || activeSlide.layout === "title-only" ? "text-center" : ""} ${activeSlide.animation ? `ep-slide-anim-${activeSlide.animation}` : ""}`}
 								style={{ color: theme.titleColor }}
 							>
 								{activeSlide.title}
 							</h1>
 							{activeSlide.layout !== "title-only" && (
-							<div className="mt-8 flex min-h-0 flex-1 gap-8">
+							<div className="mt-4 flex min-h-0 flex-1 gap-4 sm:mt-8 sm:gap-8">
 								<div
 									className={`flex-1 whitespace-pre-wrap leading-relaxed ${activeSlide.align === "center" ? "text-center" : ""} ${activeSlide.bodySize === "s" ? "text-base sm:text-lg" : activeSlide.bodySize === "l" ? "text-2xl sm:text-4xl" : "text-lg sm:text-2xl"} ${activeSlide.animation ? `ep-slide-anim-${activeSlide.animation}` : ""}`}
 									style={{ animationDelay: "90ms" }}
@@ -1255,7 +1353,7 @@ export function SlidesEditor({ fileId }: { fileId: string }) {
 							</div>
 						</div>
 					</div>
-					<div className="flex items-center justify-between border-t border-white/10 bg-neutral-950 px-6 py-3 text-xs">
+					<div className="flex flex-wrap items-center justify-between gap-2 border-t border-white/10 bg-neutral-950 px-3 py-3 text-xs sm:px-6">
 						<span className="text-neutral-400">{t("slides.presentHint")}</span>
 						<div className="flex items-center gap-2">
 							<button

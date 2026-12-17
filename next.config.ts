@@ -1,6 +1,6 @@
 import type { NextConfig } from "next";
 
-import { CRAFT_BUNDLE_PREFIX, getCraftBundleHeaders, getGuestCallHeaders, getSecurityHeaders, GUEST_CALL_PREFIX } from "./src/lib/security/headers";
+import { CRAFT_BUNDLE_PREFIX, getCraftBundleHeaders, getGuestCallHeaders, getPdfToolsHeaders, getSecurityHeaders, GUEST_CALL_PREFIX, PDF_TOOLS_ASSET_PREFIX, PDF_TOOLS_PATH } from "./src/lib/security/headers";
 
 // This file ships in the Docker image next to headers.ts only, so it must not import anything else.
 
@@ -60,6 +60,9 @@ const nextConfig: NextConfig = {
 			{ source: `${GUEST_CALL_PREFIX}/:id`, headers: getGuestCallHeaders() },
 			// Craft editors compile WebAssembly; they need 'wasm-unsafe-eval' (see headers.ts).
 			{ source: `${CRAFT_BUNDLE_PREFIX}/:path*`, headers: getCraftBundleHeaders() },
+			// PDF tools OCR compiles WebAssembly locally; scoped relaxation (see headers.ts).
+			{ source: PDF_TOOLS_PATH, headers: getPdfToolsHeaders(isVercel ? uploadSources() : []) },
+			{ source: `${PDF_TOOLS_ASSET_PREFIX}/:path*`, headers: getPdfToolsHeaders(isVercel ? uploadSources() : []) },
 		];
 	},
 };
