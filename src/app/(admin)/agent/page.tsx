@@ -18,6 +18,7 @@ import type { AgentModelOption, AgentProviderPreset } from "@/lib/agent/provider
 import type { AgentAdminForm } from "./types";
 import { baseUrlForPreset, loadAgentAdminSettings, loadAgentModels, PROVIDER_PRESETS, saveAgentAdminSettings, saveAgentEnabled, updateAgentModelRate } from "./utils";
 import { Select } from "@/components/ui/select";
+import { RagAdminPolicy } from "@/components/agent/rag-admin-policy";
 
 const initialForm: AgentAdminForm = { provider: "cloudflare", preset: "openai", baseUrl: "", apiKey: "", model: DEFAULT_CLOUDFLARE_MODEL, rates: {} };
 
@@ -121,5 +122,6 @@ export default function AdminAgentPage() {
 				<Button type="submit" disabled={!loaded || saving || !selectedModelIds.length || (form.provider === "cloudflare" && !cloudflareAvailable) || (form.provider === "compatible" && (!form.baseUrl || (!form.apiKey.trim() && !canUseSavedKey))) }>{saving ? t("common.saving") : t("agentAdmin.save")}</Button>
 			</form></CardContent>
 		</Card>
+		<RagAdminPolicy />
 	</div>;
 }

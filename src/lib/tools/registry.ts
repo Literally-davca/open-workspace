@@ -9,8 +9,10 @@ import { ToolFailure } from "./errors";
 import type { ToolRunContext } from "./types";
 import { workspaceTools } from "./workspace-tools";
 import { driveFileTools } from "./drive-file-tool";
+import { ragTools } from "@/lib/rag/tool";
 import { writingTools } from "@/lib/agent/writing-tools";
 import { productivityTools } from "@/lib/agent/productivity-tools";
+import { personalizationTools } from "@/lib/agent/personalization-tools";
 
 /*
  * One registry for every tool: plugins offer theirs (`registers.tools`), the core workspace modules (Keep, Tasks,
@@ -27,8 +29,8 @@ const run = (tool: ToolEntry) => tool.run as (context: unknown, input: unknown) 
 /** The tools of every active plugin and enabled core module that this account may see, in plugin order. */
 export async function activeTools(env: CloudflareEnv, user: SessionUser): Promise<ToolEntry[]> {
 	const plugins = await activePlugins(env, (plugin) => !!plugin.registers?.tools);
-	const lists = await Promise.all([...plugins.map((plugin) => plugin.registers!.tools!()), workspaceTools(env), writingTools(env), productivityTools(env)]);
-	return [...lists.flat(), ...driveFileTools].filter((tool) => !tool.available || tool.available(user));
+	const lists = await Promise.all([...plugins.map((plugin) => plugin.registers!.tools!()), workspaceTools(env), writingTools(env), productivityTools(env), personalizationTools()]);
+	return [...lists.flat(), ...driveFileTools, ...ragTools].filter((tool) => !tool.available || tool.available(user));
 }
 
 /** One line per tool call, on either surface, so reads and writes done by an agent can be traced afterwards. */

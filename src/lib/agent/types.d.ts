@@ -23,6 +23,8 @@ export type AgentToolContext = {
 	mailboxId: string;
 	origin: "chat" | "auto" | "mcp";
 	mcpKeyId?: string;
+	/** The chat a tool call belongs to, when known; choices are answered in it. */
+	conversationId?: string;
 	timeZone?: string;
 };
 

@@ -22,6 +22,9 @@ services:
       # Empty/short = encryption cannot be enabled and encrypted writes are refused
       # (fail closed); it never falls back to a known/default key.
       DRIVE_ENCRYPTION_KEY: "${DRIVE_ENCRYPTION_KEY:-}"
+      # AI memory encryption key (>=32 chars, openssl rand -hex 32). Empty = falls
+      # back to DRIVE_ENCRYPTION_KEY; with neither set, AI memory stays disabled.
+      AI_MEMORY_ENCRYPTION_KEY: "${AI_MEMORY_ENCRYPTION_KEY:-}"
       CLAMAV_HOST: "${CLAMAV_HOST:-open-workspace-clamav}"
       CLAMAV_PORT: "${CLAMAV_PORT:-3310}"
       FEATURE_REGISTRATION_LOCKED: "${FEATURE_REGISTRATION_LOCKED:-1}"

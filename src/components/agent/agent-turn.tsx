@@ -8,8 +8,9 @@ import { formatAgentDuration, groupAgentActivity } from "./utils";
 import { AgentDraftActions, AgentPendingActions, AgentThinking, AgentToolActivity, AgentToolGroup } from "./tool-activity";
 import { AgentMarkdown } from "./markdown";
 import { EmailBatchCard } from "./email-batch-card";
+import { AgentChoiceCard } from "./choice-card";
 
-export function AgentTurnView({ turn, draftActions, onOpenDraft, onApproveDraft, onApproveAction, onUpdateItem, approvingId }: AgentTurnProps) {
+export function AgentTurnView({ turn, draftActions, onOpenDraft, onApproveDraft, onApproveAction, onAnswerChoice, onAdjustStyle, onUpdateItem, approvingId }: AgentTurnProps) {
 	const { t } = useLanguage();
 	const [workOpen, setWorkOpen] = useState(turn.running);
 	const [prevRunning, setPrevRunning] = useState(turn.running);
@@ -40,7 +41,8 @@ export function AgentTurnView({ turn, draftActions, onOpenDraft, onApproveDraft,
 			{turn.assistant?.error && <p role="alert" className="break-words text-sm leading-relaxed text-danger">{turn.assistant.error}</p>}
 			{turn.activity.filter((item) => item.role === "tool" && item.toolName === "propose_emails").map((item) => <EmailBatchCard key={`${item.id}:emails`} item={item} onUpdate={onUpdateItem} />)}
 			{turnDraftActions.map((action) => <AgentDraftActions key={action.draftId} action={action} onOpenDraft={onOpenDraft} onApproveDraft={onApproveDraft} approvingId={approvingId} />)}
-			{turn.activity.filter((item) => item.role === "tool").map((item) => <AgentPendingActions key={`${item.id}:actions`} item={item} onApproveAction={onApproveAction} approvingId={approvingId} />)}
+			{turn.activity.filter((item) => item.role === "tool" && item.toolName === "ask_user_choice").map((item) => <AgentChoiceCard key={`${item.id}:choice`} item={item} onAnswerChoice={onAnswerChoice} approvingId={approvingId} />)}
+			{turn.activity.filter((item) => item.role === "tool").map((item) => <AgentPendingActions key={`${item.id}:actions`} item={item} onApproveAction={onApproveAction} onAdjustStyle={onAdjustStyle} approvingId={approvingId} />)}
 		</div>}
 	</div>;
 }

@@ -52,6 +52,14 @@ The assistant is available in Mail, Drive, Docs, Sheets, Slides, Calendar, Tasks
 
 The panel knows which app you are in and which item is open (an email thread, a document, a form, a calendar event, a Meet room), and offers quick actions for that surface — summarise this thread, check this document's grammar, explain this spreadsheet, brief me on today. Only the app and the item's id and name are sent; the content itself is loaded on the server through the assistant's tools with your permissions, and only when the assistant uses them (for a document, spreadsheet, presentation or Drive file that is the read-only `read_drive_file` tool, also available over MCP with the Drive read permission). Anything that would change or send something stays a proposal you approve in the panel. There is no tool that edits a document, spreadsheet or presentation: the assistant suggests the change and you apply it in the editor.
 
+### Chat over your documents
+
+In **Settings → AI documents** you can opt individual Drive files or folders into a search index — nothing is indexed by default, and never the whole Drive unless you select it. You see a size and cost estimate first and confirm with consent. Indexing runs on this server: text is split into chunks and embedded locally (hybrid BM25 + local embeddings), so no document content goes to an AI provider for indexing and it costs nothing externally.
+
+Ask the assistant about your documents and it searches the index with the read-only `search_documents` tool (also over MCP with the Drive read permission). Only the 6–10 most relevant chunks, inside an administrator-set token budget, reach the model, each labelled with a citation like `[contract.docx, Termination]` that the answer must quote. If nothing relevant is indexed, the assistant says it did not find it ("nenašel jsem") instead of answering from general knowledge.
+
+Access is re-checked on every question: unsharing, trashing or deleting a file removes it from results, and deleting a file deletes its chunks. The settings page shows index status, lets you refresh or remove sources, and revoking consent deletes your whole index. Administrators set the policy (on/off, shared files, consent, embedding mode, file/size/chunk/token limits, purge) on the Agent admin page.
+
 ### Read the open email
 
 It reads the email you have open, and its conversation when needed, only when it uses the `get_current_email` tool. Nothing about the email reaches the AI provider before that.

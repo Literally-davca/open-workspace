@@ -1,6 +1,6 @@
 -- Planner for OpenTasks: plans with members, kanban buckets, labels, per-user My Day
 -- and flagged-mail task links. Planner fields live in side tables instead of new
--- ep_tasks columns, so this stays CREATE TABLE IF NOT EXISTS in every dialect and
+-- ep_tasks columns, so this stays idempotent in every dialect and
 -- the lazy creation in planner-server.ts can run before or after the migration.
 CREATE TABLE IF NOT EXISTS ep_task_plans (id VARCHAR(191) PRIMARY KEY, name VARCHAR(120) NOT NULL, color VARCHAR(32) NOT NULL DEFAULT 'blue', icon VARCHAR(32) NOT NULL DEFAULT 'board', owner_id VARCHAR(191) NOT NULL, created_at BIGINT NOT NULL, updated_at BIGINT NOT NULL);
 --> statement-breakpoint

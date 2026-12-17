@@ -116,7 +116,7 @@ export function AgentDraftActions({ action, onOpenDraft, onApproveDraft, approvi
 	</div>;
 }
 
-export function AgentPendingActions({ item, onApproveAction, approvingId }: Pick<AgentTurnProps, "onApproveAction" | "approvingId"> & { item: AgentMessage }) {
+export function AgentPendingActions({ item, onApproveAction, onAdjustStyle, approvingId }: Pick<AgentTurnProps, "onApproveAction" | "onAdjustStyle" | "approvingId"> & { item: AgentMessage }) {
 	const { t } = useLanguage();
 	const proposal = agentActionProposal(item.content);
 	if (proposal?.link && /^https?:\/\//i.test(proposal.link)) return <p className="text-xs"><a href={proposal.link} target="_blank" rel="noopener noreferrer" className="break-all font-medium underline">{t("agent.action.finishUnsubscribe")}</a></p>;
@@ -141,7 +141,10 @@ export function AgentPendingActions({ item, onApproveAction, approvingId }: Pick
 				<ul className="list-disc space-y-1 pl-4">{edits.map((edit, index) => <li key={index} className="break-words">{edit.before && <span className="line-through">{edit.before}</span>}{edit.before && edit.after ? " → " : ""}{edit.after}{edit.reason ? <span className="text-neutral-500"> ({edit.reason})</span> : null}</li>)}</ul>
 			</div>}
 			<p className="text-neutral-500">{proposal.action === "draft_reply_with_tone" ? t("agent.writing.notSent") : t("agent.writing.notApplied")}</p>
-			<div className="flex justify-end"><Button type="button" size="sm" disabled={!item.recordId || approvingId === item.id} onClick={() => onApproveAction(item)}>{approvingId === item.id ? t("agent.activity.approving") : proposal.action === "draft_reply_with_tone" ? t("agent.writing.approveDraft") : t("agent.writing.approveApply")}</Button></div>
+			<div className="flex flex-wrap items-center justify-end gap-2">
+				{(["more_formal", "more_casual", "shorter"] as const).map((adjustment) => <Button key={adjustment} type="button" variant="outline" size="sm" disabled={!item.recordId || approvingId === item.id} onClick={() => onAdjustStyle(item, adjustment)}>{t(`agent.writing.adjust.${adjustment}`)}</Button>)}
+				<Button type="button" size="sm" disabled={!item.recordId || approvingId === item.id} onClick={() => onApproveAction(item)}>{approvingId === item.id ? t("agent.activity.approving") : proposal.action === "draft_reply_with_tone" ? t("agent.writing.approveDraft") : t("agent.writing.approveApply")}</Button>
+			</div>
 		</div>;
 	}
 	if (proposal.action === "mcp_call_tool") return <div className="space-y-2 text-xs">
@@ -153,6 +156,14 @@ export function AgentPendingActions({ item, onApproveAction, approvingId }: Pick
 			<Button type="button" size="sm" disabled={!item.recordId || approvingId === item.id} onClick={() => onApproveAction(item)}>{approvingId === item.id ? t("agent.activity.approving") : t("agent.mcp.run")}</Button>
 		</div>
 	</div>;
+	if (proposal.action === "set_recipient_writing_rule") {
+		const changes = proposal.changes ?? {};
+		return <div className="space-y-2 text-xs">
+			<p className="font-medium">{t(changes.remove ? "agent.style.ruleRemove" : "agent.style.ruleSave", { recipient: String(changes.recipient ?? "") })}</p>
+			{!changes.remove && <p className="text-neutral-500">{[changes.addressForm && changes.addressForm !== "neutral" ? t(`agent.style.address.${String(changes.addressForm)}` as Parameters<typeof t>[0]) : "", changes.greeting, changes.signOff, Number(changes.formalityShift) ? `${t("agent.style.formality")} ${Number(changes.formalityShift) > 0 ? "+" : ""}${changes.formalityShift}` : "", changes.language, changes.notes].filter(Boolean).join(" · ")}</p>}
+			<div className="flex justify-end"><Button type="button" size="sm" disabled={!item.recordId || approvingId === item.id} onClick={() => onApproveAction(item)}>{approvingId === item.id ? t("agent.activity.approving") : t("agent.action.approve")}</Button></div>
+		</div>;
+	}
 	return <div className="space-y-2 text-xs">
 		{proposal.emails && <ul className="space-y-1">{proposal.emails.map((email) => <li key={email.id}><AgentEmailLink email={email} className="text-blue-700 hover:underline" /></li>)}</ul>}
 		{proposal.changes && <pre className="max-h-60 overflow-auto whitespace-pre-wrap break-words rounded bg-muted p-3">{JSON.stringify(proposal.changes, null, 2)}</pre>}

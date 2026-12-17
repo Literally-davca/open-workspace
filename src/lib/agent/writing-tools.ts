@@ -3,7 +3,10 @@ import { generateText } from "ai";
 import { z } from "zod";
 import type { ToolEntry } from "@mailflare/plugin-sdk";
 import { getDb } from "@/db";
-import { agentDraftMetadata, mailboxAgentSettings, messages } from "@/db/schema";
+import { agentChatMessages, agentConversations, agentDraftMetadata, mailboxAgentSettings, messages } from "@/db/schema";
+import type { SessionUser } from "@/lib/auth/types";
+import { getEmailAddressList } from "@/lib/email/address";
+import { clampFormalityShift, detectWritingLanguage, listRecipientRules, listWritingProfiles, resolveRecipientRule, writingStylePrompt, type WritingLanguage } from "./writing-style";
 import { isOthersDraft } from "@/lib/email/draft-access";
 import { htmlToReadableText } from "@/lib/email/reply-content-utils";
 import { recordAiUsage } from "@/lib/ai/usage";
@@ -33,6 +36,7 @@ const textInput = z.string().trim().min(1).max(20_000);
 const language = z.string().trim().min(2).max(40).optional().describe("Language name or code, such as \"cs\", \"Czech\" or \"en\". Omit to keep the language of the source text.");
 
 const sourceShape = {
+	recipient: z.string().trim().max(320).optional().describe("Who the text is for; their writing rule (tykání/vykání, greeting, formality) and the user's style profile then apply."),
 	text: textInput.optional().describe("The text itself. Give exactly one of text, draftId or noteId."),
 	draftId: id.optional().describe("An assistant draft in the selected mailbox (chat only). Its body is the source; a rewrite is proposed for approval before it replaces the body."),
 	noteId: id.optional().describe("A Keep note of the user. Its content is the source; a rewrite is proposed for approval before it replaces the content."),
@@ -55,6 +59,7 @@ export const writingToolSchemas = {
 		replyAll: z.boolean().default(false),
 		instructions: z.string().trim().max(2_000).optional().describe("What the reply should say or achieve, in the user's words."),
 		language,
+		formalityShift: z.number().int().min(-2).max(2).default(0).describe("Shift formality relative to the tone and the recipient rule: -2 much more casual, +2 much more formal."),
 		body: z.string().trim().min(1).max(40_000).optional().describe("Only on an approved proposal: the exact body the user approved. Leave out; the tool writes the body."),
 	}),
 	proofread_text: z.object({
@@ -176,7 +181,7 @@ const MAX_OUTPUT_TOKENS: Record<WritingToolName, number> = {
 };
 
 /** One provider call through the configured provider, with the mailbox's model and writing preferences. */
-async function generateWriting(context: ToolRunContext, name: WritingToolName, input: Record<string, unknown>, prompt: string): Promise<string> {
+async function generateWriting(context: ToolRunContext, name: WritingToolName, input: Record<string, unknown>, prompt: string, stylePrompt = ""): Promise<string> {
 	if (!await getAgentEnabled(context.env)) throw new Error("Assistant is disabled");
 	const db = getDb(context.env);
 	const [settings] = context.mailboxId ? await db.select().from(mailboxAgentSettings).where(eq(mailboxAgentSettings.mailboxId, context.mailboxId)).limit(1) : [];
@@ -187,7 +192,7 @@ async function generateWriting(context: ToolRunContext, name: WritingToolName, i
 		: "";
 	const generated = await generateText({
 		model: selection.model,
-		system: writingSystemPrompt(name, input) + preferences,
+		system: writingSystemPrompt(name, input) + preferences + stylePrompt,
 		prompt,
 		maxOutputTokens: MAX_OUTPUT_TOKENS[name],
 		onStepFinish: async ({ usage }) => { await recordAiUsage({ env: context.env, details: selection, usage, source: "writing_tool" }); },
@@ -245,12 +250,37 @@ async function applyTransform(context: ToolRunContext, input: ProposalInput) {
 	throw new Error("Nothing to apply");
 }
 
+
+/** The recipient rule + language profile that apply to a draft, as a prompt block. Never throws. */
+async function styleFor(context: ToolRunContext, recipient: string | null, languageHint: string | undefined, sampleText: string, formalityShift = 0) {
+	try {
+		const [profiles, rules] = await Promise.all([
+			listWritingProfiles(context.env.DB, context.user.id),
+			listRecipientRules(context.env.DB, context.user.id),
+		]);
+		const rule = recipient ? resolveRecipientRule(rules, recipient) : null;
+		const hinted = languageHint?.toLowerCase().startsWith("cs") || languageHint?.toLowerCase().startsWith("cz") || languageHint?.toLowerCase().includes("czech") ? "cs"
+			: languageHint?.toLowerCase().startsWith("en") || languageHint?.toLowerCase().includes("english") ? "en" : null;
+		const language: WritingLanguage = hinted ?? rule?.language ?? detectWritingLanguage(sampleText);
+		const profile = profiles.find((item) => item.language === language) ?? null;
+		return {
+			rule,
+			language,
+			prompt: writingStylePrompt({ profile, rule, formalityShift }),
+		};
+	} catch {
+		return { rule: null, language: detectWritingLanguage(sampleText), prompt: "" };
+	}
+}
+
 async function runTransform(context: ToolRunContext, name: TransformName, rawInput: unknown) {
 	const input = writingToolSchemas[name].parse(rawInput) as ProposalInput & Record<string, unknown>;
 	// Approved in chat: apply the stored text, never regenerate something the user did not see.
 	if (context.origin === "auto") return applyTransform(context, input);
 	const source = await resolveSource(context, input);
-	const raw = await generateWriting(context, name, input, source.text);
+	const recipient = typeof input.recipient === "string" ? input.recipient : null;
+	const style = name === "translate_text" ? { prompt: "" } : await styleFor(context, recipient, typeof input.language === "string" ? input.language : undefined, source.text);
+	const raw = await generateWriting(context, name, input, source.text, style.prompt);
 	const { revisedText, changes } = parseTransformResult(raw);
 	if (source.target.kind === "text") return { status: "proposal", revisedText, changes, note: "Nothing was changed; this is only the proposed text." };
 	const proposalInput = {
@@ -294,16 +324,19 @@ async function runDraftReplyWithTone(context: ToolRunContext, rawInput: unknown)
 	}
 	const thread = await threadText(context, input.emailId);
 	const prompt = `${input.instructions ? `What the user wants the reply to say: ${input.instructions}\n\n` : ""}Conversation:\n${thread.text}`;
-	const body = await generateWriting(context, "draft_reply_with_tone", input, prompt);
+	const recipient = getEmailAddressList(source.replyTo).at(0) ?? getEmailAddressList(source.fromAddr).at(0) ?? source.fromAddr;
+	const style = await styleFor(context, recipient, input.language, thread.text, input.formalityShift);
+	const body = await generateWriting(context, "draft_reply_with_tone", input, prompt, style.prompt);
+	const styleChanges = { recipient, addressForm: style.rule?.addressForm ?? "neutral", formalityShift: clampFormalityShift((style.rule?.formalityShift ?? 0) + input.formalityShift), styleLanguage: style.language };
 	if (context.origin !== "chat") {
 		const draft = await runEmailTool(context, "draft_reply", { emailId: input.emailId, body, replyAll: input.replyAll }) as Record<string, unknown>;
-		return { ...draft, tone: input.tone, body, note: "Draft saved for review. Nothing was sent." };
+		return { ...draft, tone: input.tone, body, ...styleChanges, note: "Draft saved for review. Nothing was sent." };
 	}
 	return {
 		action: "draft_reply_with_tone",
 		status: "pending_approval",
 		input: { ...input, body },
-		changes: { tone: input.tone, replyAll: input.replyAll, body },
+		changes: { tone: input.tone, replyAll: input.replyAll, body, ...styleChanges, styleAdjustments: [] as string[] },
 		emails: [publicMessage(source)],
 	};
 }
@@ -360,4 +393,59 @@ export async function writingTools(env: CloudflareEnv): Promise<ToolEntry[]> {
 		entry("translate_text", { confirmInChat: true, mcp: { scope: "mcp:read", readOnly: true } }),
 		entry("summarize_text", { mcp: { scope: "mcp:read", readOnly: true } }),
 	];
+}
+
+export const STYLE_ADJUSTMENTS = ["more_formal", "more_casual", "shorter"] as const;
+export type StyleAdjustment = typeof STYLE_ADJUSTMENTS[number];
+
+/**
+ * The proposal card's formálněji / hovorověji / kratší buttons: regenerate the
+ * still-unapproved proposal with the shift applied and store the new text in
+ * place of the old, so approving afterwards applies exactly what is shown.
+ * Nothing is sent or applied here; the proposal stays pending_approval.
+ */
+export async function adjustWritingProposal(env: CloudflareEnv, user: SessionUser, toolMessageId: string, adjustment: StyleAdjustment): Promise<Record<string, unknown>> {
+	if (!(STYLE_ADJUSTMENTS as readonly string[]).includes(adjustment)) throw new Error("Unknown style adjustment");
+	const db = getDb(env);
+	const [row] = await db.select({ message: agentChatMessages, conversation: agentConversations }).from(agentChatMessages)
+		.innerJoin(agentConversations, eq(agentChatMessages.conversationId, agentConversations.id))
+		.where(and(eq(agentChatMessages.id, toolMessageId), eq(agentChatMessages.role, "tool"), eq(agentConversations.userId, user.id))).limit(1);
+	if (!row) throw new Error("Proposal not found");
+	let proposal: Record<string, unknown>;
+	try { proposal = JSON.parse(row.message.content) as Record<string, unknown>; } catch { throw new Error("Proposal is unavailable"); }
+	const action = String(proposal.action ?? "");
+	if (proposal.status !== "pending_approval" || row.message.toolName !== action || !(WRITING_TOOL_NAMES as string[]).includes(action)) {
+		throw new Error("Proposal is unavailable or already approved");
+	}
+	const context: ToolRunContext = { env, user, mailboxId: row.conversation.mailboxId ?? "", origin: "chat", conversationId: row.conversation.id };
+	const input = { ...(proposal.input as Record<string, unknown> | undefined) };
+	const changes = { ...(proposal.changes as Record<string, unknown> | undefined) };
+	const adjustments = [...(Array.isArray(changes.styleAdjustments) ? changes.styleAdjustments.filter((item): item is string => typeof item === "string") : []), adjustment];
+	let updated: Record<string, unknown>;
+	if (action === "draft_reply_with_tone") {
+		const shift = clampFormalityShift(Number(input.formalityShift ?? 0) + (adjustment === "more_formal" ? 1 : adjustment === "more_casual" ? -1 : 0));
+		const regenerated = await runDraftReplyWithTone(context, {
+			...input,
+			body: undefined,
+			formalityShift: shift,
+			...(adjustment === "shorter" ? { tone: "concise", instructions: `${typeof input.instructions === "string" ? `${input.instructions} ` : ""}Make it noticeably shorter than a normal reply.` } : {}),
+		}) as Record<string, unknown>;
+		updated = { ...regenerated, changes: { ...(regenerated.changes as Record<string, unknown>), styleAdjustments: adjustments } };
+	} else {
+		const current = typeof changes.revisedText === "string" ? changes.revisedText : "";
+		if (!current.trim()) throw new Error("Proposal has no text to adjust");
+		const goal = adjustment === "more_formal" ? "more_formal" : adjustment === "more_casual" ? "friendlier" : "shorter";
+		const style = await styleFor(context, typeof input.recipient === "string" ? input.recipient : null, typeof input.language === "string" ? input.language : undefined, current, adjustment === "more_formal" ? 1 : adjustment === "more_casual" ? -1 : 0);
+		const raw = await generateWriting(context, "improve_text", { goal }, current.slice(0, 20_000), style.prompt);
+		const { revisedText, changes: edits } = parseTransformResult(raw);
+		updated = {
+			...proposal,
+			input: { ...input, revisedText },
+			changes: { ...changes, revisedText, changes: edits, styleAdjustments: adjustments },
+		};
+	}
+	const claimed = await db.update(agentChatMessages).set({ content: JSON.stringify(updated) })
+		.where(and(eq(agentChatMessages.id, toolMessageId), eq(agentChatMessages.content, row.message.content))).returning({ id: agentChatMessages.id });
+	if (!claimed.length) throw new Error("Proposal changed; reload the chat");
+	return updated;
 }

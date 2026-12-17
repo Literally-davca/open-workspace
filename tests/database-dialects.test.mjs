@@ -145,19 +145,24 @@ test("MySQL keeps every index under the InnoDB key size limit", () => {
 	}
 });
 
+// Strip SQL line comments first: a comment mentioning CREATE TABLE IF NOT
+// EXISTS in prose otherwise parses as a table named "in".
+const createdTables = (file) =>
+	[...readFileSync(file, "utf8").replace(/--[^\n]*/g, "").matchAll(/CREATE TABLE (?:IF NOT EXISTS )?[`"]?(\w+)[`"]?/gi)].map((match) => match[1]);
+
 // Tables an app creates in a numbered file of its own (<app>/migrations/<dialect>/0001 and up).
 const appTables = (folder) =>
 	[...pluginDirectories(root).values()]
 		.map((directory) => join(directory, "migrations", folder))
 		.filter((directory) => existsSync(directory))
 		.flatMap((directory) => readdirSync(directory).filter((file) => file.endsWith(".sql") && !file.startsWith("0000_")).map((file) => join(directory, file)))
-		.flatMap((file) => [...readFileSync(file, "utf8").matchAll(/CREATE TABLE (?:IF NOT EXISTS )?[`"]?(\w+)[`"]?/gi)].map((match) => match[1]));
+		.flatMap(createdTables);
 
 const migrationTables = (directory, folder) =>
 	new Set([
 		...readdirSync(join(root, directory))
 			.filter((name) => name.endsWith(".sql"))
-			.flatMap((name) => [...readFileSync(join(root, directory, name), "utf8").matchAll(/CREATE TABLE (?:IF NOT EXISTS )?[`"]?(\w+)[`"]?/gi)].map((match) => match[1])),
+			.flatMap((name) => createdTables(join(root, directory, name))),
 		...appTables(folder),
 	]);
 

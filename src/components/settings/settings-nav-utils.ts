@@ -40,6 +40,16 @@ export const settingsNavSections: SettingsNavSection[] = [
 				labelKey: "settings.nav.mcpCredentials",
 			},
 			{
+				href: "/settings/ai-memory",
+				searchPrefixes: ["aiMemory."],
+				labelKey: "settings.nav.aiMemory",
+			},
+			{
+				href: "/settings/documents",
+				searchPrefixes: ["rag."],
+				labelKey: "settings.nav.documents",
+			},
+			{
 				href: "/settings/desktop",
 				searchPrefixes: ["settingsPage.desktop."],
 				labelKey: "settings.nav.desktop",

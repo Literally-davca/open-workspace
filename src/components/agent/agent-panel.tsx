@@ -26,6 +26,7 @@ import type { ReviewSnapshot } from "./send-review-types";
 import { approveAgentAction, requestDraftReview, requestUnsubscribe } from "./client-actions";
 import { offerToSaveMcpServers } from "./mcp-offer";
 import { McpPendingServers } from "./mcp-pending-servers";
+import { WritingStyleSettings } from "./writing-style-settings";
 import { saveMcpServer } from "@/components/settings/mcp-credentials-utils";
 import { writeAlwaysSaveMcp } from "@/components/settings/mcp-preferences-utils";
 import { hasMcpRequest, hideSecrets, looksLikeSecret, parseMcpText } from "@/lib/agent/mcp/parse-utils";
@@ -514,6 +515,41 @@ export function AgentPanel({ open, fullSize, onClose, onToggleFullSize, variant 
 		finally { setApprovingId(null); }
 	}
 
+
+	async function answerChoice(item: AgentMessage, optionId: string) {
+		const content = (() => { try { return JSON.parse(item.content) as { choice?: { id?: string } }; } catch { return {}; } })();
+		if (!content.choice?.id) return;
+		setApprovingId(item.id);
+		setError(null);
+		const generation = queueGenerationRef.current;
+		try {
+			const response = await authFetch("/api/agent/choices", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ choiceId: content.choice.id, optionId }) });
+			const result = await response.json().catch(() => ({})) as { choice?: { answerOptionId?: string }; error?: string };
+			if (!response.ok) throw new Error(result.error || t("agent.choice.failed"));
+			if (generation !== queueGenerationRef.current) return;
+			setMessages((current) => current.map((message) => message.id === item.id
+				? { ...message, content: JSON.stringify({ ...JSON.parse(message.content), status: "answered", answerOptionId: result.choice?.answerOptionId ?? optionId }) }
+				: message));
+			// The assistant continues with the answer, like after an MCP approval.
+			if (runningRef.current) resumeRef.current = true;
+			else void send("", undefined, true);
+		} catch (cause) { setError(cause instanceof Error ? cause.message : t("agent.choice.failed")); }
+		finally { setApprovingId(null); }
+	}
+
+	async function adjustStyle(item: AgentMessage, adjustment: "more_formal" | "more_casual" | "shorter") {
+		if (!item.recordId) return;
+		setApprovingId(item.id);
+		setError(null);
+		try {
+			const response = await authFetch("/api/agent/writing-style", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "adjust", toolMessageId: item.recordId, adjustment }) });
+			const result = await response.json().catch(() => ({})) as Record<string, unknown>;
+			if (!response.ok) throw new Error(typeof result.error === "string" ? result.error : t("agent.writing.adjustFailed"));
+			setMessages((current) => current.map((message) => message.id === item.id ? { ...message, content: JSON.stringify(result) } : message));
+		} catch (cause) { setError(cause instanceof Error ? cause.message : t("agent.writing.adjustFailed")); }
+		finally { setApprovingId(null); }
+	}
+
 	async function saveTemporaryMcp(server: McpTemporaryServer, always: boolean) {
 		setSavingMcp(true);
 		setError(null);
@@ -554,6 +590,7 @@ export function AgentPanel({ open, fullSize, onClose, onToggleFullSize, variant 
 				<label className="block">{t("agent.panel.dailyLimit")}<input className="mt-2 w-full rounded-xl border border-neutral-200 p-2 outline-none focus:border-blue-400" type="number" min="1" max="100" value={settings.dailyLimit} disabled={!canManage} onChange={(event) => setSettings({ ...settings, dailyLimit: Number(event.target.value) })} /></label>
 				<Button type="button" size="sm" disabled={!canManage || busy} onClick={() => void saveSettings()}>{t("agent.panel.save")}</Button>
 			</>}
+			<WritingStyleSettings mailboxId={mailboxId} />
 			<p className="text-xs text-neutral-500">{t("agent.panel.privacy")}</p>
 			{jobs.filter((job) => job.status === "failed" || job.status === "skipped").slice(0, 5).map((job) => <p key={job.id} className="text-xs">{job.status}: {job.reason}{job.status === "failed" && <button type="button" className="ml-2 text-blue-700 underline" onClick={() => void retryJob(job.id)}>{t("agent.panel.retry")}</button>}</p>)}
 		
@@ -573,7 +610,7 @@ export function AgentPanel({ open, fullSize, onClose, onToggleFullSize, variant 
 					{settings && !providerConfigured && <p className="rounded-2xl border border-amber-100 bg-amber-50 p-3 text-amber-800">{t("agent.panel.configureProvider")} {canConfigureProvider ? <a className="font-medium underline" href="/agent">{t("agent.panel.configureProviderLink")}</a> : t("agent.panel.configureProviderAskAdmin")}</p>}
 					{loadingConversation && <ConversationSkeleton />}
 					{!loadingConversation && messages.length === 0 && settings && <div className={page ? undefined : "pt-3"}><label className="agent-welcome-heading mt-1 font-medium leading-tight text-neutral-800">{t("agent.panel.welcome")}</label><div className="mt-7 space-y-2">{welcomePrompts.map((item) => { const Icon = item.icon; return <button key={item.label} type="button" className="agent-welcome-prompt flex w-full items-center gap-3 rounded-2xl bg-[#f0f3f9] px-3 py-3 text-left transition-colors hover:bg-[#e6ecf6] disabled:cursor-not-allowed disabled:opacity-50" disabled={!providerConfigured || busy} onClick={() => void submitMessage(item.prompt)}><span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-white text-neutral-800"><Icon size={18} /></span><span className="min-w-0"><span className="block font-medium text-neutral-800">{item.label}</span><span className="block text-xs text-neutral-500">{item.detail}</span></span></button>; })}</div>{page && conversations.length > 0 && <div className="agent-history mt-7"><p className="pb-2 font-medium leading-tight text-neutral-800">{t("agent.panel.previousChats")}</p>{conversations.map((item) => <div key={item.id} className="group flex items-center gap-1"><Button type="button" variant="ghost" className="-ml-3 min-w-0 flex-1 justify-start gap-3 px-3" onClick={() => void selectConversation(item.id)}><MessageCircle size={15} className="shrink-0 text-fg-muted" aria-hidden="true" /><span className="truncate">{item.title}</span></Button><Tooltip label={t("agent.panel.deleteChat")}><IconButton aria-label={t("agent.panel.deleteChatLabel", { title: item.title })} className="opacity-0 focus-visible:opacity-100 group-hover:opacity-100 group-focus-within:opacity-100 [@media(hover:none)]:opacity-100" disabled={deletingConversationId !== null} onClick={() => void deleteConversation(item.id)}><Trash2 size={15} /></IconButton></Tooltip></div>)}</div>}</div>}
-					{groupAgentMessages(messages).map((turn) => <AgentTurnView key={turn.id} turn={turn} draftActions={draftActions} onOpenDraft={openDraftComposer} onApproveDraft={(draftId, revision) => void startDraftReview(draftId, revision)} onApproveAction={(item, choice) => void confirmAction(item, choice)} onUpdateItem={(id, content) => setMessages((current) => current.map((message) => message.id === id ? { ...message, content } : message))} approvingId={approvingId} />)}
+					{groupAgentMessages(messages).map((turn) => <AgentTurnView key={turn.id} turn={turn} draftActions={draftActions} onOpenDraft={openDraftComposer} onApproveDraft={(draftId, revision) => void startDraftReview(draftId, revision)} onApproveAction={(item, choice) => void confirmAction(item, choice)} onAnswerChoice={(item, optionId) => void answerChoice(item, optionId)} onAdjustStyle={(item, adjustment) => void adjustStyle(item, adjustment)} onUpdateItem={(id, content) => setMessages((current) => current.map((message) => message.id === id ? { ...message, content } : message))} approvingId={approvingId} />)}
 					{jobs.filter((job) => job.status === "completed" && job.draftId).slice(0, 5).map((job) => <div key={job.id} className="rounded-2xl border border-neutral-200 bg-white p-3"><p>{t("agent.panel.autoDraftReady")}</p><div className="mt-2 flex gap-3 text-blue-700"><button type="button" onClick={() => openDraftComposer(job.draftId!)}>{t("agent.panel.openDraft")}</button><button type="button" disabled={busy} onClick={() => void submitMessage(`Read the thread containing email ${job.sourceMessageId} and draft another reply. Preserve the existing draft.`)}>{t("agent.panel.regenerate")}</button><button type="button" className="text-red-600" onClick={() => void discardJobDraft(job.draftId!)}>{t("agent.panel.discard")}</button></div></div>)}
 				</div>
 			</div>}

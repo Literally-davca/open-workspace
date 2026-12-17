@@ -4,6 +4,7 @@ import { driveItems, driveShares, driveUploadParts, users } from "@/db/schema";
 import { DRIVE_MAX_DEPTH, driveObjectKey } from "./utils";
 import type { DriveItemDto, DriveRole, DriveRow } from "./types";
 import { deleteUnreferencedObjects } from "@/lib/drive/shared-objects";
+import { purgeRagItems } from "@/lib/rag/store";
 
 type Db = ReturnType<typeof getDb>;
 
@@ -112,6 +113,8 @@ export async function deleteDriveItems(env: CloudflareEnv, roots: DriveRow[]): P
 	const ids = all.map((row) => row.id);
 	// A file saved from an email shares that attachment's object, which must outlive the Drive item.
 	await deleteUnreferencedObjects(env, db, keys, { driveItemIds: ids });
+	// Indexed document chunks (RAG) die with the file, for every user who opted it in.
+	await purgeRagItems(env.DB, ids);
 	for (let index = 0; index < ids.length; index += 50) {
 		const slice = ids.slice(index, index + 50);
 		await db.delete(driveShares).where(inArray(driveShares.itemId, slice));

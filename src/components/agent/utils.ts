@@ -205,7 +205,7 @@ export function isAgentChangeAction(action: string): action is typeof AGENT_CHAN
 }
 
 /** Registry tools that only propose a destructive/sending action in chat (confirmInChat); the server re-checks the flag. */
-export const AGENT_CONFIRM_TOOL_NAMES = ["trash_drive_item", "delete_note", "delete_task", "delete_form", "send_chat_message", "delete_contact", "draft_reply_with_tone", "proofread_text", "improve_text", "translate_text", "extract_event_from_email"] as const;
+export const AGENT_CONFIRM_TOOL_NAMES = ["trash_drive_item", "delete_note", "delete_task", "delete_form", "send_chat_message", "delete_contact", "draft_reply_with_tone", "proofread_text", "improve_text", "translate_text", "extract_event_from_email", "set_recipient_writing_rule"] as const;
 
 /** Writing proposals get a readable card (proposed text and changes) instead of the raw JSON of other proposals. */
 export const AGENT_WRITING_TOOL_NAMES = ["draft_reply_with_tone", "proofread_text", "improve_text", "translate_text"] as const;
@@ -217,7 +217,7 @@ export function isAgentWritingAction(action: string): action is typeof AGENT_WRI
 export const AGENT_TOOL_NAMES = [
 	"list_emails", "get_current_email", "list_templates", "get_template", "read_file", "propose_emails", "read_attachment", "search_contacts", "list_folders", "list_follow_ups", "search_docs", ...AGENT_CHANGE_TOOL_NAMES, "mcp_list_servers", "mcp_list_tools", "mcp_call_tool", "get_email", "get_thread", "search_emails", "draft_email", "draft_reply", "mark_email_read", "move_email", "move_emails",
 	"discard_draft", "get_schedule", "search_events", "get_event", "create_event", "update_events", "delete_events", "find_free_time", "get_calendars",
-	"draft_reply_with_tone", "proofread_text", "improve_text", "translate_text", "summarize_thread", "summarize_text", "read_drive_file",
+	"draft_reply_with_tone", "proofread_text", "improve_text", "translate_text", "summarize_thread", "summarize_text", "read_drive_file", "ask_user_choice", "get_writing_style", "set_recipient_writing_rule",
 ] as const;
 
 type AgentToolName = typeof AGENT_TOOL_NAMES[number];
@@ -287,4 +287,28 @@ function baseToolLabel(name: string | null | undefined, state: AgentMessage["too
 	if ((name === "move_emails" || name === "move_email") && emails !== null) return { label: t(result?.status === "approved" ? "agent.tool.movedCount" : "agent.tool.preparedCount", { count: emails }), description };
 	if (result?.status === "confirmation_required") return { label: t("agent.calendarReview.title"), description };
 	return { label: agentToolText(name, "completed", t)!, description };
+}
+
+export type AgentChoiceView = {
+	id: string; kind: string; purpose: string; title: string; detail: string;
+	options: { id: string; label: string; detail?: string }[];
+	status: string; answerOptionId?: string | null;
+};
+
+/** An ask_user_choice result, pending or answered, for the choice card. */
+export function parseAgentChoice(content: string): AgentChoiceView | null {
+	const value = parseAgentToolContent(content);
+	const choice = value?.choice as Record<string, unknown> | undefined;
+	if (!value || value.action !== "ask_user_choice" || !choice || typeof choice.id !== "string" || !Array.isArray(choice.options)) return null;
+	return {
+		id: choice.id,
+		kind: String(choice.kind ?? "options"),
+		purpose: String(choice.purpose ?? "general"),
+		title: String(choice.title ?? ""),
+		detail: String(choice.detail ?? ""),
+		options: choice.options.filter((option): option is { id: string; label: string; detail?: string } =>
+			!!option && typeof option === "object" && typeof (option as { id?: unknown }).id === "string" && typeof (option as { label?: unknown }).label === "string"),
+		status: String(value.status === "answered" ? "answered" : choice.status ?? "pending"),
+		answerOptionId: typeof value.answerOptionId === "string" ? value.answerOptionId : null,
+	};
 }

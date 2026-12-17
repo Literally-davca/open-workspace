@@ -61,6 +61,8 @@ interface CloudflareEnv {
 	CLAMAV_PORT?: string;
 	/** Dedicated Drive encryption key (>=32 chars); unset/weak disables new encryption (fail closed). */
 	DRIVE_ENCRYPTION_KEY?: string;
+	/** Dedicated AI memory encryption key (>=32 chars); falls back to DRIVE_ENCRYPTION_KEY. Unset/weak disables AI memory (fail closed, never plaintext). */
+	AI_MEMORY_ENCRYPTION_KEY?: string;
 	/** WOPI token signing secret (>=32 chars); unset/weak disables Collabora (fail closed). */
 	WOPI_SECRET?: string;
 	/** Public Collabora origin override; normally derived same-origin. */

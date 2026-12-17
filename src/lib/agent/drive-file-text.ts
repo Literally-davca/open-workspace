@@ -16,10 +16,10 @@ export type DriveFileText = {
 	truncated: boolean;
 };
 
-function cap(text: string): { text: string; truncated: boolean } {
+function cap(text: string, maxChars = DRIVE_FILE_TEXT_CHARS): { text: string; truncated: boolean } {
 	const trimmed = text.replace(/\n{3,}/g, "\n\n").trim();
-	return trimmed.length > DRIVE_FILE_TEXT_CHARS
-		? { text: trimmed.slice(0, DRIVE_FILE_TEXT_CHARS), truncated: true }
+	return trimmed.length > maxChars
+		? { text: trimmed.slice(0, maxChars), truncated: true }
 		: { text: trimmed, truncated: false };
 }
 
@@ -73,7 +73,8 @@ export function workbookToText(content: string): string {
 const TEXTUAL = /^(text\/|application\/(json|xml|x-yaml|yaml|csv|markdown))/i;
 
 /** Extracts readable text, or null when this file kind has none the assistant may use. */
-export function driveFileText(name: string, contentType: string, bytes: Uint8Array): DriveFileText | null {
+/** `maxChars` lets the document index read past the assistant's per-file cap; chunking bounds the prompt instead. */
+export function driveFileText(name: string, contentType: string, bytes: Uint8Array, maxChars = DRIVE_FILE_TEXT_CHARS): DriveFileText | null {
 	const kind = classifyDriveFile(name, contentType);
 	if (kind === "slide") {
 		const slides = extractSlidesFromPptx(bytes, name);
@@ -83,20 +84,20 @@ export function driveFileText(name: string, contentType: string, bytes: Uint8Arr
 		const text = slides
 			.map((slide, index) => [`Slide ${index + 1}: ${slide.title}`, slide.body, slide.notes ? `Notes: ${slide.notes}` : ""].filter(Boolean).join("\n"))
 			.join("\n\n");
-		return text.trim() ? { kind, ...cap(text) } : null;
+		return text.trim() ? { kind, ...cap(text, maxChars) } : null;
 	}
 	const content = new TextDecoder().decode(bytes);
 	if (kind === "sheet") {
 		// CSV imports stay CSV; the native sheet format is the Univer JSON.
 		const text = content.trimStart().startsWith("{") ? workbookToText(content) : content;
-		return text.trim() ? { kind, ...cap(text) } : null;
+		return text.trim() ? { kind, ...cap(text, maxChars) } : null;
 	}
 	if (kind === "doc") {
 		const text = /<\/?[a-z][^>]*>/i.test(content) ? htmlToReadableText(content) : content;
-		return text.trim() ? { kind, ...cap(text) } : null;
+		return text.trim() ? { kind, ...cap(text, maxChars) } : null;
 	}
 	if (TEXTUAL.test(contentType) || /\.(txt|md|csv|json|xml|ya?ml|log)$/i.test(name)) {
-		return content.trim() ? { kind: "text", ...cap(content) } : null;
+		return content.trim() ? { kind: "text", ...cap(content, maxChars) } : null;
 	}
 	return null;
 }
