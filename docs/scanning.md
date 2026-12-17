@@ -82,6 +82,104 @@ the ClamAV mirror — the persisted volume avoids re-downloading.
 On Cloudflare Workers there is no raw TCP, so ClamAV is unavailable there and scanning
 runs at heuristic level regardless of the setting.
 
+**Admin diagnostics.** Admin → Scanning shows the live connection state: the
+`CLAMAV_HOST:CLAMAV_PORT` the app dials, engine and signature version/date from
+clamd's `VERSION` reply, PING latency, when the check ran, the last successful
+contact and the last error with its time (kept in app-process memory, so they
+reset when the app container restarts), plus a checklist matched to the failure
+class (hostname does not resolve / connection refused / timeout). A
+**Re-check connection** button re-runs the check. What the app cannot see is
+the container itself — its state, exit code and logs live in Coolify/Docker,
+which is what the next section is for.
+
+## ClamAV on Coolify
+
+Coolify has no UI for selecting Compose profiles, and its profile handling is
+unreliable: a profile service may never be started, or may be started and then
+left showing **exited**. Work through this in order:
+
+1. **Enable the profile via environment.** In the Coolify resource →
+   **Environment Variables**, add `COMPOSE_PROFILES=scanning` (use
+   `scanning,collabora` if you also want Collabora). Then **Redeploy** —
+   a plain restart does not re-read profiles, so the service set does not
+   change. Do not try to start the container by hand from the Coolify UI;
+   the next redeploy would recreate the stack without it again.
+2. **Check host RAM first.** clamd needs its 3 GiB container limit
+   (`CLAMAV_MEM_LIMIT`, 4g preferred) *plus* everything else on the host
+   (app, database, Gotenberg, Coolify itself). On a 4 GB VPS that does not
+   fit and the kernel OOM-kills clamd — in Coolify that is just "exited".
+   Either give the host more RAM/swap or leave the profile off and stay on
+   the mild level. Note Coolify's **Resource Limits** panel does not apply
+   to Compose resources; the limit must come from the Compose file, which
+   is why `docker-compose.yml` sets both `mem_limit` and
+   `deploy.resources.limits.memory` from `CLAMAV_MEM_LIMIT`.
+3. **Wait out the first start.** Signature download (if the volume is
+   empty) plus loading the set into RAM takes minutes; the container is
+   `starting` (healthcheck `start_period` 600 s) meanwhile. Only judge it
+   after ~10 minutes, then check Admin → Scanning: it should show
+   **Connected** with engine/signature versions.
+4. **If it still shows exited, get the exit code and logs** (next
+   subsection) before changing anything else — the fix depends entirely on
+   which failure it is.
+
+Hardening already in `docker-compose.yml` for this failure mode:
+`restart: always` (a container Coolify stopped during a redeploy otherwise
+stays exited forever under `unless-stopped`), `stop_grace_period: 60s` (the
+default 10 s SIGKILL can leave a stale freshclam lock / half-written
+signature file that makes every next start exit immediately),
+`memswap_limit` so the reload peak can spill into swap instead of an OOM
+kill, `FRESHCLAM_CONF_TestDatabases=no` and `ConcurrentDatabaseReload=no`
+(the two known RAM peaks next to the running clamd), capped scan threads,
+a small tmpfs on `/tmp`, and capped container logs so a crash loop cannot
+fill the host disk.
+
+### Getting the log and exit code
+
+In Coolify: open the resource → the `open-workspace-clamav` container →
+**Logs**. Copy the last ~100 lines, especially the first error line after
+each start. The UI does not show the exit code, so for that (and if logs
+are empty) use SSH on the server:
+
+```bash
+docker ps -a --filter name=clamav
+docker logs --tail 200 <container-id-or-name>
+docker inspect -f 'exit={{.State.ExitCode}} oom={{.State.OOMKilled}} restarts={{.RestartCount}} finished={{.State.FinishedAt}} error={{.State.Error}}' <container-id-or-name>
+free -h
+df -h
+```
+
+Reading the result:
+
+| Exit code / log | Meaning | Fix |
+| --- | --- | --- |
+| `137`, `oom=true`, or log ends mid-load with no error | OOM-killed (container limit or whole host) | More host RAM/swap, `CLAMAV_MEM_LIMIT=4g`, or drop the profile. Check `free -h` and what else runs on the host |
+| `1` with `Can't lock` / `Failed to lock` / `Another freshclam daemon` | Stale freshclam lock in the volume after a hard kill | Stop the service, clear the lock (below), start again |
+| `1` with `Permission denied` writing `/var/lib/clamav/...` | Volume ownership broken (bind/file mount instead of the named volume, or a previous root-owned write) | `chown` the volume back to `clamav:clamav` (below); keep the named volume |
+| `1` with `Can't open/parse main.cvd` (or `daily.cvd`) | Corrupt/partial signature file, usually from a kill during download | Delete the `*.cvd`/`*.cld` files in the volume (below); freshclam re-downloads them |
+| freshclam `429` / `403` / `Can't query database.clamav.net` | Mirror rate limit (repeated full downloads from one IP) or DNS/egress problem | Stop crash-looping it, wait, check DNS/outbound HTTPS from the server; the persisted volume avoids full re-downloads |
+| `143` | SIGTERM — something stopped it (Coolify redeploy/healthcheck, host shutdown) | Should now restart by itself (`restart: always`); if it does not, `COMPOSE_PROFILES` is probably not set |
+| `0` and it stays exited | Clean exit: profile not enabled for this deploy, or the service was removed from the stack | Set `COMPOSE_PROFILES=scanning` and redeploy |
+| No container at all in `docker ps -a` | Profile never enabled | Same as above; also confirm the app and ClamAV are in the same Coolify resource |
+
+Clearing a stale lock / corrupt signatures / wrong ownership (service
+stopped first; find the real volume name with
+`docker volume ls | grep clamav` — Coolify prefixes it):
+
+```bash
+docker run --rm --entrypoint sh -v <volume-name>:/var/lib/clamav clamav/clamav:1.5-debian \
+  -c 'ls -la /var/lib/clamav; rm -f /var/lib/clamav/freshclam.lock; chown -R clamav:clamav /var/lib/clamav'
+# only for a corrupt-database error, additionally delete the signature files:
+#   rm -f /var/lib/clamav/*.cvd /var/lib/clamav/*.cld
+```
+
+Then redeploy (or start the service) and watch Admin → Scanning turn
+**Connected**. If you report the problem, send: the last ~100 log lines,
+the `docker inspect` line above (exit code + `oom=` + restarts), `free -h`
+output, and whether `COMPOSE_PROFILES=scanning` is set on the resource.
+Without the log and exit code the cause cannot be distinguished — OOM, a
+stale lock, corrupt signatures and a missing profile all look identical
+("exited") from the outside.
+
 ## MalwareBazaar
 
 Thorough level only, toggleable in admin. Only the SHA-256 hash is sent to

@@ -1,5 +1,5 @@
 import { isArchiveName, THOROUGH_ARCHIVE_LIMITS, unpackArchive } from "./archive";
-import { clamAvConfig, clamAvPing, clamAvScan } from "./clamav";
+import { clamAvConfig, clamAvDiagnostics, clamAvHints, clamAvPing, clamAvScan, type ClamAvVersion } from "./clamav";
 import { heuristicScan } from "./heuristics";
 import { getScanSettings, recordScanResult } from "./store";
 import type { ScanAction, ScanFinding, ScanLevel, ScanRecord, ScanSettings, ScanSource, ScanVerdict } from "./types";
@@ -152,11 +152,43 @@ export async function scanAndRecord(
 	return recordScanResult(env, { source: input.source, sourceId: input.sourceId, ownerId: input.ownerId, filename: input.filename, finding, actionTaken });
 }
 
-export async function clamAvStatus(env: CloudflareEnv): Promise<{ configured: boolean; ok: boolean; version?: string; error?: string }> {
+export type ClamAvStatus = {
+	configured: boolean;
+	ok: boolean;
+	/** Where the app tries to reach clamd (null when CLAMAV_HOST is unset). */
+	host: string | null;
+	port: number | null;
+	version?: string;
+	versionInfo?: ClamAvVersion;
+	latencyMs?: number;
+	/** When this status check ran (epoch ms). */
+	checkedAt: number;
+	error?: string;
+	/** Last successful clamd contact in this app process (resets on app restart). */
+	lastOkAt: number | null;
+	/** Last clamd error seen by a status check or a scan in this app process. */
+	lastError: { message: string; at: number } | null;
+	/** Last VERSION reply seen, even if clamd is unreachable right now. */
+	lastVersion: ClamAvVersion | null;
+	/** Operator checklist for the current failure class; empty when connected. */
+	hints: string[];
+};
+
+/** Live clamd diagnostics for Admin -> Scanning: PING + VERSION plus last-known state. */
+export async function clamAvStatus(env: CloudflareEnv): Promise<ClamAvStatus> {
 	const config = clamAvConfig(env);
-	if (!config) return { configured: false, ok: false, error: "CLAMAV_HOST is not set" };
+	if (!config) {
+		const error = "CLAMAV_HOST is not set";
+		return {
+			configured: false, ok: false, host: null, port: null, checkedAt: Date.now(), error,
+			...clamAvDiagnostics(), hints: clamAvHints(error, false),
+		};
+	}
 	const ping = await clamAvPing(config);
-	return { configured: true, ...ping };
+	return {
+		configured: true, host: config.host, port: config.port, ...ping,
+		...clamAvDiagnostics(), hints: ping.ok ? [] : clamAvHints(ping.error),
+	};
 }
 
 export type { ScanLevel };

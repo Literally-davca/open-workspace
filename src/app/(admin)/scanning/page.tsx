@@ -12,9 +12,25 @@ import { Textarea } from "@/components/ui/textarea";
 import { authFetch } from "@/lib/auth/client";
 import type { ScanLevel, ScanAction, ScanRecord, ScanSettings } from "@/lib/scanning/types";
 
+type ClamAvVersionInfo = { raw: string; engineVersion?: string; signatureVersion?: string; signatureDate?: string };
+
 type Payload = {
 	settings: ScanSettings;
-	clamav: { configured: boolean; ok: boolean; version?: string; error?: string };
+	clamav: {
+		configured: boolean;
+		ok: boolean;
+		host: string | null;
+		port: number | null;
+		version?: string;
+		versionInfo?: ClamAvVersionInfo;
+		latencyMs?: number;
+		checkedAt: number;
+		error?: string;
+		lastOkAt: number | null;
+		lastError: { message: string; at: number } | null;
+		lastVersion: ClamAvVersionInfo | null;
+		hints: string[];
+	};
 	stats: Record<string, number>;
 	results: ScanRecord[];
 	rescan?: { scanned: number; malicious: number; suspicious: number; nextOffset: number | null };
@@ -80,6 +96,19 @@ export default function ScanningSettingsPage() {
 		}
 	}
 
+	async function recheckClamAv() {
+		setBusy(true);
+		try {
+			const response = await authFetch("/api/admin/scanning");
+			if (!response.ok) throw new Error(t("scanner.loadFailed"));
+			apply(await response.json() as Payload);
+		} catch (error) {
+			setStatus(error instanceof Error ? error.message : t("scanner.loadFailed"));
+		} finally {
+			setBusy(false);
+		}
+	}
+
 	async function resultAction(actionName: "release" | "delete-result", id: string) {
 		setBusy(true);
 		try {
@@ -138,10 +167,68 @@ export default function ScanningSettingsPage() {
 					</CardDescription>
 				</CardHeader>
 				{data && (
-					<CardContent className="text-sm text-neutral-600 dark:text-neutral-300">
-						{t("scanner.stats")}: {data.stats.total ?? 0} · {t("scanner.verdict.clean")} {data.stats.clean ?? 0} ·{" "}
-						{t("scanner.verdict.suspicious")} {data.stats.suspicious ?? 0} · {t("scanner.verdict.malicious")} {data.stats.malicious ?? 0} ·{" "}
-						{t("scanner.quarantined")} {data.stats.quarantined ?? 0}
+					<CardContent className="space-y-4 text-sm text-neutral-600 dark:text-neutral-300">
+						<dl className="grid grid-cols-[max-content_1fr] gap-x-4 gap-y-1">
+							<dt className="text-neutral-500 dark:text-neutral-400">{t("scanner.clamav.endpoint")}</dt>
+							<dd className="font-mono text-xs leading-5">
+								{data.clamav.host ? `${data.clamav.host}:${data.clamav.port ?? 3310}` : t("scanner.clamav.notConfigured")}
+							</dd>
+							{(data.clamav.versionInfo ?? data.clamav.lastVersion)?.engineVersion && (
+								<>
+									<dt className="text-neutral-500 dark:text-neutral-400">{t("scanner.clamav.engine")}</dt>
+									<dd>{(data.clamav.versionInfo ?? data.clamav.lastVersion)?.engineVersion}</dd>
+								</>
+							)}
+							{(data.clamav.versionInfo ?? data.clamav.lastVersion)?.signatureVersion && (
+								<>
+									<dt className="text-neutral-500 dark:text-neutral-400">{t("scanner.clamav.signatures")}</dt>
+									<dd>
+										{(data.clamav.versionInfo ?? data.clamav.lastVersion)?.signatureVersion}
+										{(data.clamav.versionInfo ?? data.clamav.lastVersion)?.signatureDate
+											? ` · ${t("scanner.clamav.signatureDate")} ${(data.clamav.versionInfo ?? data.clamav.lastVersion)?.signatureDate}`
+											: ""}
+									</dd>
+								</>
+							)}
+							{data.clamav.ok && data.clamav.latencyMs !== undefined && (
+								<>
+									<dt className="text-neutral-500 dark:text-neutral-400">{t("scanner.clamav.latency")}</dt>
+									<dd>{data.clamav.latencyMs} ms</dd>
+								</>
+							)}
+							<dt className="text-neutral-500 dark:text-neutral-400">{t("scanner.clamav.checkedAt")}</dt>
+							<dd>{new Date(data.clamav.checkedAt).toLocaleString()}</dd>
+							<dt className="text-neutral-500 dark:text-neutral-400">{t("scanner.clamav.lastOk")}</dt>
+							<dd>{data.clamav.lastOkAt ? new Date(data.clamav.lastOkAt).toLocaleString() : t("scanner.clamav.never")}</dd>
+							{data.clamav.lastError && (
+								<>
+									<dt className="text-neutral-500 dark:text-neutral-400">{t("scanner.clamav.lastError")}</dt>
+									<dd className="break-words">
+										<span className="font-mono text-xs leading-5">{data.clamav.lastError.message}</span>
+										{" · "}{new Date(data.clamav.lastError.at).toLocaleString()}
+									</dd>
+								</>
+							)}
+						</dl>
+						{!data.clamav.ok && data.clamav.hints.length > 0 && (
+							<div className="rounded-md border border-amber-300 bg-amber-50 p-3 dark:border-amber-900 dark:bg-amber-950/40">
+								<p className="font-medium text-amber-900 dark:text-amber-200">{t("scanner.clamav.whatToCheck")}</p>
+								<ul className="mt-1 list-disc space-y-1 pl-5 text-amber-900 dark:text-amber-100">
+									{data.clamav.hints.map((hint) => <li key={hint}>{hint}</li>)}
+								</ul>
+							</div>
+						)}
+						<div className="flex flex-wrap items-center gap-3">
+							<Button type="button" size="sm" variant="outline" disabled={busy} onClick={() => void recheckClamAv()}>
+								{t("scanner.clamav.recheck")}
+							</Button>
+							<span className="text-xs text-neutral-500 dark:text-neutral-400">{t("scanner.clamav.diagnosticsNote")}</span>
+						</div>
+						<p>
+							{t("scanner.stats")}: {data.stats.total ?? 0} · {t("scanner.verdict.clean")} {data.stats.clean ?? 0} ·{" "}
+							{t("scanner.verdict.suspicious")} {data.stats.suspicious ?? 0} · {t("scanner.verdict.malicious")} {data.stats.malicious ?? 0} ·{" "}
+							{t("scanner.quarantined")} {data.stats.quarantined ?? 0}
+						</p>
 					</CardContent>
 				)}
 			</Card>

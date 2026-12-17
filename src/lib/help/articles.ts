@@ -848,9 +848,9 @@ export const HELP_ARTICLES: HelpArticle[] = [
 				h("ClamAV se nespouští / je nedostupný"),
 				p("ClamAV je volitelný Compose profil, aby RAM spotřebovával jen tehdy, když ho chcete. Bez spuštěného profilu administrace ukáže ClamAV jako nedostupný a střední/důkladné skeny degradují na heuristiky — a řeknou to: každý dotčený výsledek je označený jako degradovaný, nic neselže tiše."),
 				steps(
-					"Spusťte sidecar: docker compose --profile scanning up -d",
+					"Spusťte sidecar: docker compose --profile scanning up -d. Na Coolify profily nejdou vybrat v UI — nastavte proměnnou prostředí COMPOSE_PROFILES=scanning na resource a proveďte redeploy (samotný restart profily znovu nenačte).",
 					"Aplikace se k němu připojuje přes CLAMAV_HOST / CLAMAV_PORT (výchozí hodnoty v Compose míří na službu open-workspace-clamav). Signatury se ukládají do volume workspace_clamav a aktualizuje je freshclam uvnitř kontejneru.",
-					"V Administrace → Skenování ověřte, že ClamAV hlásí dostupnost a verzi.",
+					"V Administrace → Skenování ověřte, že ClamAV hlásí dostupnost a verzi. Stránka ukazuje i adresu clamd, verzi signatur, poslední chybu s časem a checklist podle typu chyby; stav kontejneru, exit code a logy jsou vidět jen v Coolify/Dockeru (návod: docs/scanning.md, ClamAV on Coolify). Kontejner ve stavu exited je nejčastěji OOM (exit 137) — clamd potřebuje 3 GiB limit a dost volné RAM na hostu.",
 				),
 				code("docker compose --profile scanning up -d"),
 				note("Na Cloudflare Workers není k dispozici surové TCP, takže ClamAV tam nefunguje a skenování běží na heuristické úrovni bez ohledu na nastavení. U důkladné úrovně se do MalwareBazaar posílá jen SHA-256 hash, nikdy obsah souboru."),
@@ -875,9 +875,9 @@ export const HELP_ARTICLES: HelpArticle[] = [
 				h("ClamAV does not start / shows unavailable"),
 				p("ClamAV is an optional Compose profile so it only consumes RAM when you want it. Without the profile running, the admin page shows ClamAV as unavailable and medium/thorough scans degrade to heuristics — and say so: each affected result is marked degraded, nothing fails silently."),
 				steps(
-					"Start the sidecar: docker compose --profile scanning up -d",
+					"Start the sidecar: docker compose --profile scanning up -d. On Coolify profiles cannot be picked in the UI — set the COMPOSE_PROFILES=scanning environment variable on the resource and redeploy (a plain restart does not re-read profiles).",
 					"The app reaches it via CLAMAV_HOST / CLAMAV_PORT (Compose defaults point at the open-workspace-clamav service). Signatures persist in the workspace_clamav volume and update via freshclam inside the container.",
-					"In Admin → Scanning, verify ClamAV reports as available with a version.",
+					"In Admin → Scanning, verify ClamAV reports as available with a version. The page also shows the clamd address, signature version, the last error with its time, and a checklist matched to the failure class; the container state, exit code and logs are only visible in Coolify/Docker (guide: docs/scanning.md, ClamAV on Coolify). An exited container is most often OOM (exit 137) — clamd needs a 3 GiB limit and enough free host RAM.",
 				),
 				code("docker compose --profile scanning up -d"),
 				note("On Cloudflare Workers there is no raw TCP, so ClamAV is unavailable there and scanning runs at heuristic level regardless of the setting. At thorough level only the SHA-256 hash is sent to MalwareBazaar, never file contents."),

@@ -12,7 +12,7 @@ await build({
 	stdin: {
 		contents: `
 			export { heuristicScan, sniffType, zipEntryNames, EICAR_STRING, EICAR_SHA256 } from "./src/lib/scanning/heuristics.ts";
-			export { parseClamAvReply, instreamChunks } from "./src/lib/scanning/clamav.ts";
+			export { parseClamAvReply, instreamChunks, parseClamAvVersion, clamAvHints, clamAvPing, clamAvDiagnostics } from "./src/lib/scanning/clamav.ts";
 			export { unpackArchive } from "./src/lib/scanning/archive.ts";
 			export { parseHashBlocklist } from "./src/lib/scanning/store.ts";
 			export { actionForFinding } from "./src/lib/scanning/service.ts";
@@ -106,4 +106,50 @@ test("hash blocklist parsing and action mapping", () => {
 	assert.equal(scanning.actionForFinding(settings, { verdict: "malicious" }), "quarantine");
 	assert.equal(scanning.actionForFinding(settings, { verdict: "suspicious" }), "flag");
 	assert.equal(scanning.actionForFinding(settings, { verdict: "clean" }), "none");
+});
+
+test("clamd VERSION reply parsing", () => {
+	assert.deepEqual(
+		scanning.parseClamAvVersion("ClamAV 1.5.1/27750/Tue Dec 16 09:24:03 2026"),
+		{ raw: "ClamAV 1.5.1/27750/Tue Dec 16 09:24:03 2026", engineVersion: "1.5.1", signatureVersion: "27750", signatureDate: "Tue Dec 16 09:24:03 2026" },
+	);
+	assert.deepEqual(scanning.parseClamAvVersion("garbage"), { raw: "garbage" });
+});
+
+test("clamd failure hints match the failure class", () => {
+	assert.match(scanning.clamAvHints("getaddrinfo ENOTFOUND open-workspace-clamav")[0], /COMPOSE_PROFILES=scanning/);
+	assert.match(scanning.clamAvHints("connect ECONNREFUSED 172.18.0.5:3310")[0], /refuses connections/);
+	assert.match(scanning.clamAvHints("connect ECONNREFUSED 172.18.0.5:3310")[1], /137/);
+	assert.match(scanning.clamAvHints("clamd timed out after 5000 ms")[0], /did not answer in time/);
+	assert.match(scanning.clamAvHints("CLAMAV_HOST is not set", false)[0], /CLAMAV_HOST is not set/);
+});
+
+test("clamAvPing reports version/latency and records diagnostics; refusal records the error", async () => {
+	const { createServer } = await import("node:net");
+	const server = createServer((socket) => {
+		socket.on("data", (chunk) => {
+			const command = chunk.toString("utf8");
+			if (command.includes("PING")) socket.end("PONG\0");
+			else if (command.includes("VERSION")) socket.end("ClamAV 1.5.1/27750/Tue Dec 16 09:24:03 2026\0");
+			else socket.end("stream: OK\0");
+		});
+	});
+	await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+	try {
+		const { port } = server.address();
+		const ping = await scanning.clamAvPing({ host: "127.0.0.1", port, timeoutMs: 5_000 });
+		assert.equal(ping.ok, true);
+		assert.equal(ping.versionInfo.engineVersion, "1.5.1");
+		assert.equal(ping.versionInfo.signatureVersion, "27750");
+		assert.equal(typeof ping.latencyMs, "number");
+		assert.equal(scanning.clamAvDiagnostics().lastVersion.signatureVersion, "27750");
+		assert.ok(scanning.clamAvDiagnostics().lastOkAt >= ping.checkedAt);
+	} finally {
+		await new Promise((resolve) => server.close(resolve));
+	}
+	// Nothing listens on the just-closed port now: refused, and recorded with a timestamp.
+	const refused = await scanning.clamAvPing({ host: "127.0.0.1", port: 1, timeoutMs: 2_000 });
+	assert.equal(refused.ok, false);
+	assert.match(scanning.clamAvDiagnostics().lastError.message, /ECONNREFUSED/);
+	assert.ok(scanning.clamAvDiagnostics().lastError.at >= refused.checkedAt);
 });

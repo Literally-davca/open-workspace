@@ -118,6 +118,15 @@ services:
   # Enable with: docker compose --profile scanning up -d
   # Without it, scanning degrades to in-process heuristics and says so in admin.
   #
+  # Coolify: there is no UI for selecting Compose profiles, and profile
+  # handling there is unreliable (a profile service may not be started at
+  # all, or may be started and then left "exited"). The dependable switch is
+  # the environment variable COMPOSE_PROFILES=scanning on the Coolify
+  # resource, followed by a redeploy (not just a restart) so Compose
+  # re-reads it. If you also want Collabora, use
+  # COMPOSE_PROFILES=scanning,collabora. Full walkthrough and what to send
+  # when it still exits: docs/scanning.md, "ClamAV on Coolify".
+  #
   # RAM: clamd holds the whole signature set in memory (~1.2-1.5 GiB resident)
   # and upstream recommends 3 GiB minimum / 4 GiB preferred for the container
   # (docs.clamav.net/manual/Installing/Docker.html). A lower mem_limit gets
@@ -144,25 +153,66 @@ services:
   open-workspace-clamav:
     profiles: ["scanning"]
     image: clamav/clamav:1.5-debian
-    restart: unless-stopped
+    # "always", not "unless-stopped": Coolify stops containers during a
+    # redeploy / failed healthcheck, and an "unless-stopped" container that
+    # was stopped that way stays "exited" across host and Docker restarts
+    # instead of coming back. With "always" Docker revives it; turning
+    # ClamAV off is done by removing the scanning profile, not by stopping
+    # the container.
+    restart: always
+    # Give clamd/freshclam time to shut down cleanly. The default 10 s ends
+    # in SIGKILL, which can leave a stale freshclam lock and a half-written
+    # signature file in the volume — the next start then exits immediately
+    # ("Can't lock ...", corrupt database) and looks like a random crash.
+    stop_grace_period: 60s
     # Internal only: clamd's TCP protocol has no authentication, so never
     # publish 3310 on the host; the app reaches it over the Compose network.
     expose:
       - "3310"
     environment:
-      # The official image runs clamd + the freshclam daemon by default
-      # (freshclam checks for signature updates once a day); the milter
-      # daemon is not needed here.
+      # The official image runs clamd + the freshclam daemon by default;
+      # the milter daemon is not needed here. All three are spelled out so
+      # an image-default change cannot silently flip one.
+      CLAMAV_NO_CLAMD: "false"
       CLAMAV_NO_FRESHCLAMD: "false"
       CLAMAV_NO_MILTERD: "true"
+      # Seconds the entrypoint waits for clamd to accept connections before
+      # giving up (image default 1800). Explicit because first start on a
+      # slow disk + full signature download can take many minutes; a lower
+      # value here is a classic "exits after a few minutes" cause.
+      CLAMD_STARTUP_TIMEOUT: "1800"
+      # freshclam update checks per day (image default 1). Every update
+      # triggers a clamd database reload, the peak-RAM moment, so do not
+      # raise this on a memory-tight host.
+      FRESHCLAM_CHECKS: "1"
+      # Skip freshclam's test-load of a freshly downloaded database: it
+      # holds a second copy of the signature set in RAM and is a known
+      # OOM trigger next to the running clamd (upstream Docker docs
+      # recommend this on tight memory). Downloaded CVDs are still
+      # signature-verified by freshclam before they are installed.
+      FRESHCLAM_CONF_TestDatabases: "no"
       CLAMD_CONF_TCPSocket: "3310"
       CLAMD_CONF_TCPAddr: "0.0.0.0"
       CLAMD_CONF_StreamMaxLength: "100M"
       CLAMD_CONF_MaxScanSize: "100M"
       CLAMD_CONF_MaxFileSize: "100M"
       CLAMD_CONF_ConcurrentDatabaseReload: "no"
+      # Cap scan threads (clamd default 12): each in-flight INSTREAM scan
+      # buffers file content, so unbounded parallelism is another RAM peak
+      # on top of the signature set. Four is plenty for mail/Drive uploads.
+      CLAMD_CONF_MaxThreads: "4"
     volumes:
+      # Signatures + freshclam state. Must stay a named volume: the image
+      # entrypoint chowns it to the clamav user, which a root-owned bind
+      # mount or a Coolify file mount can defeat ("Permission denied"
+      # writing daily.cvd / the lock file, then exit).
       - workspace_clamav:/var/lib/clamav
+    tmpfs:
+      # clamd unpacks archives under /tmp. A small tmpfs keeps stale temp
+      # files from a killed scan out of the container layer and off a
+      # possibly-full disk. It counts against the memory limit, hence the
+      # modest size; raise CLAMAV_MEM_LIMIT if you raise this.
+      - /tmp:size=128m,mode=1777
     healthcheck:
       # clamdcheck.sh ships in the official image and is what its own
       # Dockerfile HEALTHCHECK runs (ping clamd, expect pong).
@@ -170,10 +220,37 @@ services:
       interval: 30s
       timeout: 10s
       retries: 10
+      # First start (signature download + load) takes minutes; failures
+      # inside start_period do not count, so Coolify does not stop the
+      # container mid-load. start_interval just polls more often during
+      # that window so it turns healthy promptly once clamd answers.
       start_period: 600s
+      start_interval: 10s
+    logging:
+      # freshclam/clamd log every check and reload; cap the json log so a
+      # crash-looping container cannot fill the host disk (which then
+      # breaks every other service, including signature downloads).
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
     # Do not lower below ~2 GiB; see the RAM note above. Override with
     # CLAMAV_MEM_LIMIT=4g on hosts with RAM to spare.
+    # Both spellings are set on purpose: mem_limit is the legacy Compose
+    # key plain `docker compose` honours everywhere, while Coolify's own
+    # compose handling reads deploy.resources.limits (its Resource Limits
+    # panel does not apply to Compose resources). Same variable, so they
+    # cannot drift apart.
     mem_limit: "${CLAMAV_MEM_LIMIT:-3g}"
+    # Allow the reload peak to spill into swap instead of being OOM-killed
+    # (slow scans for a minute beat an exited container). No-op with a
+    # warning on hosts without swap. Set CLAMAV_MEMSWAP_LIMIT to the same
+    # value as CLAMAV_MEM_LIMIT to forbid swap use entirely.
+    memswap_limit: "${CLAMAV_MEMSWAP_LIMIT:-6g}"
+    deploy:
+      resources:
+        limits:
+          memory: "${CLAMAV_MEM_LIMIT:-3g}"
 
 volumes:
   workspace_data:
