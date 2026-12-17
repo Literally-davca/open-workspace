@@ -19,8 +19,8 @@ export default defineConfig({
 	workers: 1,
 	forbidOnly: Boolean(process.env.CI),
 	retries: process.env.CI ? 1 : 0,
-	timeout: 60_000,
-	expect: { timeout: 10_000 },
+	timeout: 120_000,
+	expect: { timeout: 15_000 },
 	outputDir: "test-results/e2e-artifacts",
 	reporter: process.env.CI
 		? [["list"], ["html", { open: "never" }], ["junit", { outputFile: "test-results/junit.xml" }]]
@@ -33,7 +33,7 @@ export default defineConfig({
 		reducedMotion: "reduce",
 		// No service-worker caching between runs: always test the served build.
 		serviceWorkers: "block",
-		actionTimeout: 15_000,
+		actionTimeout: 30_000,
 		navigationTimeout: 30_000,
 		trace: "retain-on-failure",
 		screenshot: "only-on-failure",

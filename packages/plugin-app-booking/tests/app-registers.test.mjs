@@ -16,7 +16,7 @@ await build({
 			export { applyMigrations } from "./server/runtime/migrate.ts";
 			export { plugins } from "./src/plugins/generated.ts";
 			export { emitAccountEvent, runAppJobs, getService, listCleanupFailures } from "./src/lib/apps/registers.ts";
-			export { transferAccountData } from "./src/lib/accounts/deletion.ts";
+			export { executeAccountMerge } from "./src/lib/accounts/merge.ts";
 			export { activeTools, registerPluginMcpTools } from "./src/lib/tools/registry.ts";
 			export { loadDavArea } from "./src/lib/dav/area.ts";
 			export { availableBookingSlots } from "./packages/plugin-app-booking/src/system/lib/booking/availability.ts";
@@ -96,11 +96,12 @@ test("timers run only for apps that are on, by cadence, and one failing job stop
 	assert.deepEqual(ran, ["promotions"], "the switched-off Contacts seeds nothing");
 });
 
-test("a transfer hands Drive files and calendar events to the other account through the apps", async (t) => {
+test("an account merge hands Drive files and calendar events to the other account", async (t) => {
 	const { env, database } = await fixture(t);
 	database.db.exec("INSERT INTO calendar_events (id, user_id, title, starts_at, ends_at, created_at, updated_at) VALUES ('evt1', 'u1', 'Standup', 1, 2, 1, 1)");
-	await m.transferAccountData(env, "u1", "U One", "u2");
+	const report = await m.executeAccountMerge(env, { id: "u1", name: "U One", email: "u1@one.test" }, { id: "u2", email: "u2@one.test" });
 	assert.equal(database.db.prepare("SELECT user_id FROM calendar_events WHERE id = 'evt1'").get().user_id, "u2");
+	assert.equal(report.moved.calendarEvents, 1);
 });
 
 test("a service is offered only while its app is on", async (t) => {

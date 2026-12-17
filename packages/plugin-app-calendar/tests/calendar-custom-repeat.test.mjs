@@ -175,13 +175,19 @@ test("busyCheck expands a custom rule once for the window and agrees with repeat
 	const events = [row({ rrule: "FREQ=DAILY;COUNT=5000", startsAt: new Date("2016-01-04T09:00:00Z"), endsAt: new Date("2016-01-04T10:00:00Z") }), row({ id: "evt_2", repeat: "weekly", rrule: null, startsAt: new Date("2026-03-02T15:00:00Z"), endsAt: new Date("2026-03-02T16:00:00Z") })];
 	const from = new Date("2026-03-09T00:00:00Z");
 	const to = new Date("2026-03-23T00:00:00Z");
+	// The oracle (repeatsDuring per slot) is computed before the clock starts: the bound is on
+	// busyCheck's per-slot cost, and timing the oracle too made the test flake under parallel load.
+	const slots = [];
+	for (let at = from.getTime(); at < to.getTime(); at += 900_000) {
+		const slot = [new Date(at), new Date(at + 1_800_000)];
+		slots.push({ slot, expected: events.some((event) => repeatsDuring(event, ...slot)) });
+	}
 	const begin = performance.now();
 	const busy = busyCheck(events, from, to);
 	let hits = 0;
-	for (let at = from.getTime(); at < to.getTime(); at += 900_000) {
-		const slot = [new Date(at), new Date(at + 1_800_000)];
+	for (const { slot, expected } of slots) {
 		const got = busy(...slot);
-		assert.equal(got, events.some((event) => repeatsDuring(event, ...slot)), new Date(at).toISOString());
+		assert.equal(got, expected, slot[0].toISOString());
 		if (got) hits++;
 	}
 	assert.equal(hits, 80, `${hits} busy slots`);

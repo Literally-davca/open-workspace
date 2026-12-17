@@ -461,10 +461,15 @@ export function DocsEditor({ fileId }: { fileId: string }) {
 		onUpdate: ({ editor: instance }) => {
 			syncDocStats(instance);
 			if (!canWriteRef.current) return;
+			// Before the loaded content is applied the editor only holds the
+			// empty placeholder; TipTap still emits an update for it on
+			// mount. Treating that as an edit would autosave the empty
+			// placeholder over the stored document.
+			if (appliedHtmlRef.current === null) return;
 			const html = instance.getHTML();
 			// Ignore normalization updates right after loading/reloading:
 			// identical HTML to what was applied is not a user edit.
-			if (appliedHtmlRef.current !== null && html === appliedHtmlRef.current && !session.isDirty) return;
+			if (html === appliedHtmlRef.current && !session.isDirty) return;
 			collabStateRef.current = html;
 			collabRef.current.localEdit(html);
 			session.markDirty(buildPayload(html));

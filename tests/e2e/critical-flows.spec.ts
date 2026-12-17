@@ -20,6 +20,13 @@ const RUN = Date.now().toString(36);
 /** Cookie-authenticated mutations require a same-origin Origin header. */
 const ORIGIN = { origin: BASE_URL };
 
+/**
+ * API calls get a generous timeout: Playwright's actionTimeout also applies
+ * to apiRequestContext, and the first hit on a route of a cold production
+ * server (CI) can take far longer than a UI action may.
+ */
+const API_TIMEOUT = 60_000;
+
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- API JSON bodies are asserted at runtime below
 async function expectOk(response: Awaited<ReturnType<APIRequestContext["post"]>>, what: string): Promise<any> {
 	const body = await response.json().catch(() => null);
@@ -29,17 +36,17 @@ async function expectOk(response: Awaited<ReturnType<APIRequestContext["post"]>>
 
 async function apiLogin(request: APIRequestContext, email: string, password: string) {
 	await expectOk(
-		await request.post("/api/auth/login", { data: { email, password }, headers: ORIGIN }),
+		await request.post("/api/auth/login", { data: { email, password }, headers: ORIGIN, timeout: API_TIMEOUT }),
 		`POST /api/auth/login (${email})`,
 	);
 }
 
 async function seed(request: APIRequestContext) {
-	const status = await expectOk(await request.get("/api/setup/status"), "GET /api/setup/status");
+	const status = await expectOk(await request.get("/api/setup/status", { timeout: API_TIMEOUT }), "GET /api/setup/status");
 	if (!status?.hasAdminAccount) {
 		const tokenHeaders = { ...ORIGIN, "x-ep-setup-token": SETUP_TOKEN };
 		await expectOk(
-			await request.post("/api/setup/prepare", { data: {}, headers: tokenHeaders }),
+			await request.post("/api/setup/prepare", { data: {}, headers: tokenHeaders, timeout: API_TIMEOUT }),
 			"POST /api/setup/prepare",
 		);
 		await expectOk(
@@ -53,6 +60,7 @@ async function seed(request: APIRequestContext) {
 					skipDns: true,
 				},
 				headers: tokenHeaders,
+				timeout: API_TIMEOUT,
 			}),
 			"POST /api/auth/register (first admin)",
 		);
@@ -62,24 +70,25 @@ async function seed(request: APIRequestContext) {
 	// Only Drive is enabled by default; the document flows need Docs.
 	for (const moduleId of ["drive", "docs"]) {
 		await expectOk(
-			await request.put("/api/admin/modules", { data: { moduleId, enabled: true }, headers: ORIGIN }),
+			await request.put("/api/admin/modules", { data: { moduleId, enabled: true }, headers: ORIGIN, timeout: API_TIMEOUT }),
 			`PUT /api/admin/modules (${moduleId})`,
 		);
 	}
 
 	// Second account, so sharing has a real recipient.
-	const accounts = await expectOk(await request.get("/api/accounts"), "GET /api/accounts");
+	const accounts = await expectOk(await request.get("/api/accounts", { timeout: API_TIMEOUT }), "GET /api/accounts");
 	const peerExists = (accounts?.accounts ?? []).some(
 		(account: { email?: string }) => account.email === PEER.email,
 	);
 	if (!peerExists) {
-		const domains = await expectOk(await request.get("/api/domains"), "GET /api/domains");
+		const domains = await expectOk(await request.get("/api/domains", { timeout: API_TIMEOUT }), "GET /api/domains");
 		const domainId = domains?.domains?.[0]?.id;
 		expect(domainId, "admin must own at least one domain to create the peer account").toBeTruthy();
 		await expectOk(
 			await request.post("/api/accounts", {
 				data: { username: PEER.username, domainId, password: PEER.password, role: "user" },
 				headers: ORIGIN,
+				timeout: API_TIMEOUT,
 			}),
 			"POST /api/accounts (peer)",
 		);
@@ -89,7 +98,7 @@ async function seed(request: APIRequestContext) {
 /** Create a doc through the API for tests whose subject is not creation itself. */
 async function createDoc(request: APIRequestContext, name: string): Promise<{ id: string; url: string }> {
 	const body = await expectOk(
-		await request.post("/api/workspace/files", { data: { kind: "doc", name }, headers: ORIGIN }),
+		await request.post("/api/workspace/files", { data: { kind: "doc", name }, headers: ORIGIN, timeout: API_TIMEOUT }),
 		"POST /api/workspace/files",
 	);
 	expect(body?.file?.id, "created doc must have an id").toBeTruthy();
@@ -100,10 +109,10 @@ async function gotoLogin(page: Page) {
 	// The form is a native POST until React hydrates; submitting before that
 	// reloads /login instead of signing in. The OIDC-config fetch runs in an
 	// effect, so its response proves hydration happened.
-	const hydrated = page.waitForResponse((res) => res.url().includes("/api/auth/oidc/config"));
+	const hydrated = page.waitForResponse((res) => res.url().includes("/api/auth/oidc/config"), { timeout: 60_000 });
 	await page.goto("/login");
 	await hydrated;
-	await page.waitForLoadState("networkidle");
+	await page.waitForLoadState("networkidle", { timeout: 60_000 });
 }
 
 async function loginViaUi(page: Page, email: string, password: string) {
@@ -144,7 +153,7 @@ test.describe.serial("critical flows", () => {
 	test("creating a blank document from the Docs hub opens the editor", async ({ page }) => {
 		await apiLogin(page.request, ADMIN.email, ADMIN.password);
 		await page.goto("/docs");
-		await page.waitForLoadState("networkidle");
+		await page.waitForLoadState("networkidle", { timeout: 60_000 });
 		await page.getByRole("button", { name: /Blank document/ }).click();
 		await page.waitForURL(/\/docs\/[^/]+$/, { timeout: 30_000 });
 		await expect(page.locator(".ProseMirror")).toBeVisible();
@@ -201,7 +210,7 @@ test.describe.serial("critical flows", () => {
 		const name = `e2e-upload-${RUN}.txt`;
 
 		await page.goto("/drive");
-		await page.waitForLoadState("networkidle");
+		await page.waitForLoadState("networkidle", { timeout: 60_000 });
 		await page.getByRole("button", { name: "New", exact: true }).filter({ visible: true }).first().click();
 		const chooserPromise = page.waitForEvent("filechooser");
 		await page.getByRole("menuitem", { name: "File upload" }).click();

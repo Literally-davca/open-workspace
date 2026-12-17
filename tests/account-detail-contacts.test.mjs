@@ -23,6 +23,8 @@ const mocks = {
 	"@/lib/auth/password": "export const hasPasswordHash=()=>true;",
 	"@/lib/auth/webauthn/grants": "export async function consumeStepUpGrant(){} export async function bumpSecurityVersion(){}",
 	"@/lib/mailboxes/audit": "export async function createAuditLog(){}",
+	"@/lib/audit/audit-log": "export async function recordAudit(){}",
+	"@/lib/accounts/deletion": "export async function countRemainingActiveAdmins(){return 1}",
 	"@/lib/http/auth-error": "export const authError=()=>new Response(null,{status:400});",
 };
 await build({

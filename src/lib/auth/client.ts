@@ -59,7 +59,9 @@ export async function authFetch(input: RequestInfo | URL, init: AuthFetchOptions
 
 	if (response.status === 401 && redirectOnUnauthorized && typeof window !== "undefined") {
 		clearClientSessionToken();
-		window.location.assign("/login");
+		// Already on the sign-in page there is nowhere to bounce to:
+		// assigning /login again reload-loops the page.
+		if (!window.location.pathname.startsWith("/login")) window.location.assign("/login");
 	}
 
 	return response;

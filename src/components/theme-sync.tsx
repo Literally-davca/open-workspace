@@ -46,6 +46,9 @@ export function ThemeSync() {
 			// Debounce: picking through themes in settings is one write, not six.
 			pushTimer = setTimeout(() => {
 				void authFetch("/api/profile/theme", {
+					// Signed-out pages keep the local theme; a 401 must not
+					// bounce them to /login (it reload-loops there).
+					redirectOnUnauthorized: false,
 					method: "PUT",
 					headers: { "Content-Type": "application/json" },
 					body: JSON.stringify(preferences),
@@ -63,7 +66,7 @@ export function ThemeSync() {
 		let cancelled = false;
 		void (async () => {
 			try {
-				const response = await authFetch("/api/profile/theme");
+				const response = await authFetch("/api/profile/theme", { redirectOnUnauthorized: false });
 				if (!response.ok || cancelled) return;
 				const data = (await response.json()) as { preferences?: unknown };
 				const account = parseThemePreferences(data.preferences);
