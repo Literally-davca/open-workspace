@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import test, { after } from "node:test";
@@ -16,8 +16,9 @@ await build({
 		headers: join(root, "src/lib/security/headers.ts"),
 	},
 	outdir: dir, outExtension: { ".js": ".mjs" }, bundle: true, platform: "node", format: "esm", logLevel: "silent",
-	// The FFmpeg engine is loaded lazily in the browser only; never bundle it.
-	external: ["@ffmpeg/ffmpeg"],
+	// The FFmpeg engine is a host-served static asset loaded lazily in the
+	// browser only; never bundle it (Turbopack cannot resolve its worker).
+	external: ["/convert/ffmpeg/index.js"],
 	alias: { "@": join(root, "src"), "@mailflare/plugin-sdk/host/lib/auth/client": join(root, "src/lib/auth/client.ts") },
 });
 const convert = await import(pathToFileURL(join(dir, "convert.mjs")).href);
@@ -156,6 +157,20 @@ test("drive convert CSP allows the FFmpeg worker and WASM, main policy does not"
 	const main = csp(headers.getSecurityHeaders());
 	assert.doesNotMatch(main, /wasm-unsafe-eval/);
 	assert.doesNotMatch(main, /worker-src/);
+});
+
+test("ffmpeg class loads as a static asset, never through the bundler", () => {
+	// @ffmpeg/ffmpeg constructs its worker from a runtime URL; Turbopack
+	// cannot resolve that and the production build fails (patch21 CI).
+	// The class therefore ships in public/convert/ffmpeg/ and is imported
+	// with turbopackIgnore. Guard both halves of that arrangement.
+	const source = readFileSync(join(root, "packages/plugin-app-drive/src/pages/(drive)/drive-convert.ts"), "utf8");
+	assert.doesNotMatch(source, /(?<!typeof )import\(\s*"@ffmpeg\/ffmpeg"\s*\)/);
+	assert.match(source, /import\(\/\* turbopackIgnore: true \*\/ "\/convert\/ffmpeg\/index\.js"\)/);
+	const copyScript = readFileSync(join(root, "scripts/copy-ffmpeg-assets.mjs"), "utf8");
+	for (const asset of ["index.js", "classes.js", "utils.js", "types.js", "worker.js", "const.js", "errors.js", "ffmpeg-core.js", "ffmpeg-core.wasm"]) {
+		assert.ok(copyScript.includes(`"${asset}"`), `copy-ffmpeg-assets copies ${asset}`);
+	}
 });
 
 /* ------------------------------------------------- patch21 format codecs -- */

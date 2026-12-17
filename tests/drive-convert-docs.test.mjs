@@ -17,6 +17,8 @@ await build({
 		converter: join(root, "src/lib/drive/converter.ts"),
 	},
 	outdir: dir, outExtension: { ".js": ".mjs" }, bundle: true, platform: "node", format: "esm", logLevel: "silent",
+	// Host-served FFmpeg asset, loaded lazily in the browser only.
+	external: ["/convert/ffmpeg/index.js"],
 	alias: { "@": join(root, "src"), "@mailflare/plugin-sdk/host/lib/auth/client": join(root, "src/lib/auth/client.ts") },
 });
 const convert = await import(pathToFileURL(join(dir, "convert.mjs")).href);

@@ -88,11 +88,12 @@ async function guardImports(plugin) {
 				builder.onResolve({ filter: /.*/ }, (args) => {
 					if (args.kind === "entry-point") return null;
 					if (args.path === "react/jsx-runtime") return { external: true };
-					const local = args.path.startsWith(".") || args.path.startsWith("/");
+					const local = args.path.startsWith(".");
 					const inside = local && !relative(plugin.directory, resolve(args.resolveDir, args.path)).split(sep).includes("..");
 					const reason = importViolation(args.path, { dependencies: plugin.dependencies, inside, app: plugin.kind === "app", coreDependencies, isolated: !!plugin.isolated, own: plugin.package });
 					if (reason) violations.push(`${relative(root, args.importer)}: "${args.path}" ${reason}`);
 					// An app may use the system layer (@/…); those files are not scanned here, they are core.
+					// An absolute path is a host-served asset resolved by the browser, never a file to bundle.
 					return local && !reason ? null : { external: true };
 				});
 				builder.onLoad({ filter: /\.[cm]?[jt]sx?$/ }, (args) => {

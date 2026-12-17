@@ -771,15 +771,21 @@ type FfmpegEngine = InstanceType<(typeof import("@ffmpeg/ffmpeg"))["FFmpeg"]>;
 let ffmpegEngine: Promise<FfmpegEngine> | null = null;
 
 /**
- * Loads the FFmpeg engine once per page. The class is imported dynamically
- * (its own lazy chunk) and the core/worker are same-origin static assets
- * copied at build time, so the dialog itself stays light and nothing is
- * fetched from a CDN. Single-thread core: no SharedArrayBuffer, hence no
- * COOP/COEP requirement.
+ * Loads the FFmpeg engine once per page. The @ffmpeg/ffmpeg class, its
+ * worker and the core are same-origin static assets copied at build time
+ * (scripts/copy-ffmpeg-assets.mjs), so the dialog itself stays light and
+ * nothing is fetched from a CDN. The class must NOT go through the
+ * bundler: it constructs its worker from a runtime URL
+ * (`new Worker(new URL(classWorkerURL, import.meta.url))`), which
+ * Turbopack cannot resolve and fails the production build with
+ * "Module not found: Can't resolve (<dynamic> | 'undefined')" — hence the
+ * turbopackIgnore import of the copied module. Single-thread core: no
+ * SharedArrayBuffer, hence no COOP/COEP requirement.
  */
 function loadFfmpeg(): Promise<FfmpegEngine> {
 	ffmpegEngine ??= (async () => {
-		const { FFmpeg } = await import("@ffmpeg/ffmpeg");
+		// @ts-expect-error -- host-served static asset, typed by the cast.
+		const { FFmpeg } = await import(/* turbopackIgnore: true */ "/convert/ffmpeg/index.js") as typeof import("@ffmpeg/ffmpeg");
 		const engine = new FFmpeg();
 		await engine.load({
 			classWorkerURL: "/convert/ffmpeg/worker.js",

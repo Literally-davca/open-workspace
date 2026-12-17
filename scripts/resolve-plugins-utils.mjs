@@ -313,7 +313,12 @@ const PATCHED_GLOBALS = /\b(?:globalThis|self|window|global)\s*(?:\.\s*(?:fetch|
 
 /** Why a plugin may not make this import, or null when it may. `inside` says the target stays in the package. */
 export function importViolation(specifier, { dependencies, inside, app = false, coreDependencies = [], isolated = false, own = null }) {
-	if (specifier.startsWith(".") || specifier.startsWith("/")) return inside ? null : "reaches outside the plugin package";
+	// An absolute path is a same-origin asset the host serves (e.g. the
+	// FFmpeg engine in public/convert/ffmpeg/), not a file in a package;
+	// the browser resolves it at runtime, so it couples to no code here.
+	// Protocol-relative "//host/…" would leave the instance: still banned.
+	if (specifier.startsWith("/") && !specifier.startsWith("//")) return null;
+	if (specifier.startsWith(".")) return inside ? null : "reaches outside the plugin package";
 	if (specifier === "@mailflare/plugin-sdk" || specifier === "@mailflare/plugin-sdk/ui" || specifier === "@mailflare/plugin-sdk/mail" || specifier === "@mailflare/plugin-sdk/platform" || specifier === "@mailflare/plugin-sdk/video" || specifier === "@mailflare/plugin-sdk/aws") return null;
 	// Apps never import each other: a link between apps is a service or a register entry. The package's own name is fine.
 	if (app && /^@mailflare\/plugin-app-/.test(specifier) && specifier.split("/").slice(0, 2).join("/") !== own) return "imports another app; use a service or a register entry";

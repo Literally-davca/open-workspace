@@ -17,6 +17,9 @@ test("an isolated app may use the SDK only: no core code, no other app", () => {
 	assert.match(importViolation("@/lib/ids", { ...app, isolated: true }), /isolated app uses the plugin SDK only/);
 	assert.equal(importViolation("@mailflare/plugin-sdk", { ...app, isolated: true }), null);
 	assert.equal(importViolation("./local", { ...app, isolated: true, inside: true }), null);
+	// A same-origin host asset (the FFmpeg engine) is a runtime URL, not code coupling.
+	assert.equal(importViolation("/convert/ffmpeg/index.js", { ...app, isolated: true }), null);
+	assert.match(importViolation("//evil.example/x.js", { ...app, isolated: true }), /not one of its dependencies/);
 });
 
 test("no app imports another app, isolated or not; its own package name is fine", () => {
