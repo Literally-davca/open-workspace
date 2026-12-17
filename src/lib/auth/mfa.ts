@@ -6,6 +6,7 @@ import { getBranding } from "@/lib/branding/service";
 import { consumeRecoveryCode, countUnusedRecoveryCodes, issueRecoveryCodes } from "@/lib/auth/recovery-codes";
 import { deleteUserSessions } from "@/lib/auth/session";
 import { buildOtpauthUrl, generateTotpSecret, matchTotpStep } from "@/lib/auth/totp";
+import { decryptTotpSecret, encryptTotpSecret, upgradedTotpSecret } from "@/lib/auth/totp-secret";
 import type { MfaEnrollment, MfaStatus } from "@/lib/auth/mfa-types";
 
 export async function getMfaStatus(env: CloudflareEnv, user: { id: string; totpEnabled: boolean; totpConfirmedAt: Date | null }): Promise<MfaStatus> {
@@ -24,7 +25,10 @@ export async function getMfaStatus(env: CloudflareEnv, user: { id: string; totpE
 export async function beginMfaEnrollment(env: CloudflareEnv, user: { id: string; email: string }): Promise<MfaEnrollment> {
 	const db = getDb(env);
 	const secret = generateTotpSecret();
-	await db.update(users).set({ totpSecret: secret, totpEnabled: false, totpConfirmedAt: null, totpLastStep: null }).where(eq(users.id, user.id));
+	// Fail closed: without a strong encryption key enrolment is refused here
+	// (TotpEncryptionKeyError) rather than storing the secret in plaintext.
+	const storedSecret = encryptTotpSecret(secret, user.id, env);
+	await db.update(users).set({ totpSecret: storedSecret, totpEnabled: false, totpConfirmedAt: null, totpLastStep: null }).where(eq(users.id, user.id));
 	const { appName } = await getBranding(env);
 	const otpauthUrl = buildOtpauthUrl({ issuer: appName, account: user.email, secret });
 	const qrSvg = await QRCode.toString(otpauthUrl, { type: "svg", margin: 1, errorCorrectionLevel: "M" });
@@ -39,12 +43,29 @@ export async function confirmMfaEnrollment(
 ): Promise<{ ok: true; recoveryCodes: string[] } | { ok: false; error: string }> {
 	if (!user.totpSecret) return { ok: false, error: "Start enrolment first" };
 	if (user.totpEnabled) return { ok: false, error: "Two-factor authentication is already on" };
-	const step = await matchTotpStep(user.totpSecret, code);
+	let secret: string;
+	try {
+		secret = decryptTotpSecret(user.totpSecret, user.id, env);
+	} catch {
+		return { ok: false, error: "The stored secret cannot be read. Check the server encryption key and enrol again." };
+	}
+	const step = await matchTotpStep(secret, code);
 	if (step === null) return { ok: false, error: "That code did not match. Check the time on your device and try again." };
 
 	const db = getDb(env);
-	// The confirming code is spent: it cannot also sign in.
-	await db.update(users).set({ totpEnabled: true, totpConfirmedAt: new Date(), requireSecondFactor: true, totpLastStep: step }).where(eq(users.id, user.id));
+	// The confirming code is spent: it cannot also sign in. A legacy plaintext
+	// secret is upgraded to ciphertext in the same write when a key exists.
+	const upgraded = upgradedTotpSecret(user.totpSecret, user.id, env);
+	await db
+		.update(users)
+		.set({
+			totpEnabled: true,
+			totpConfirmedAt: new Date(),
+			requireSecondFactor: true,
+			totpLastStep: step,
+			...(upgraded ? { totpSecret: upgraded } : {}),
+		})
+		.where(eq(users.id, user.id));
 	const recoveryCodes = await issueRecoveryCodes(env, user.id);
 	// Other sessions predate the second factor; make them sign in again with it.
 	await deleteUserSessions(env, user.id, currentSessionToken);
@@ -95,8 +116,26 @@ export async function verifySecondFactor(
 	code: string,
 ): Promise<"totp" | "recovery" | null> {
 	if (user.totpEnabled && user.totpSecret) {
-		const step = await matchTotpStep(user.totpSecret, code);
-		if (step !== null && (await claimTotpStep(env, user.id, step))) return "totp";
+		let secret: string | null = null;
+		try {
+			secret = decryptTotpSecret(user.totpSecret, user.id, env);
+		} catch {
+			// Unreadable secret (missing/rotated key): fail closed for TOTP, but a
+			// recovery code below can still get the account back in.
+			secret = null;
+		}
+		if (secret) {
+			const step = await matchTotpStep(secret, code);
+			if (step !== null && (await claimTotpStep(env, user.id, step))) {
+				// Opportunistically upgrade a legacy plaintext secret now that it
+				// has proven itself; best-effort, never blocks the sign-in.
+				const upgraded = upgradedTotpSecret(user.totpSecret, user.id, env);
+				if (upgraded) {
+					await getDb(env).update(users).set({ totpSecret: upgraded }).where(eq(users.id, user.id)).catch(() => undefined);
+				}
+				return "totp";
+			}
+		}
 	}
 	// Recovery codes belong to the authenticator flow. They must not become a
 	// second factor for an account that never enrolled TOTP.

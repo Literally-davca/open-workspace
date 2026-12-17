@@ -6,7 +6,7 @@ import { useCallback, useEffect, useState } from "react";
 import { Plus, Trash2 } from "@/components/icons";
 import { useLanguage } from "@/components/language-provider";
 import { AppHeader, HeaderPaletteSearch } from "@/components/app-header";
-import { WORKSPACE_APP_ICONS } from "@/lib/apps/workspace-icons";
+import { WORKSPACE_APP_ICONS, WORKSPACE_KIND_FORMAT_ICON } from "@/lib/apps/workspace-icons";
 import { authFetch } from "@/lib/auth/client";
 import { consumeEditorFlash, type EditorFlash } from "@/components/workspace/editor-trash";
 import type { TranslationKey } from "@/lib/i18n/types";
@@ -26,15 +26,22 @@ type HubTemplate = {
 	kind: WorkspaceFileKind;
 	name: string;
 	description: string;
+	category?: string;
 	builtin: boolean;
+	isShared?: boolean;
+	isMine?: boolean;
 	canDelete: boolean;
+	preview?: string[];
 };
+
+type TemplateFilter = "all" | "builtin" | "mine" | "shared";
 
 const CONFIG: Record<
 	WorkspaceFileKind,
 	{
 		title: string;
 		icon: string;
+		formatIcon: string;
 		blankLabelKey: "workspace.hub.blankDoc" | "workspace.hub.blankSheet" | "workspace.hub.blankSlide";
 		recentHeadingKey: "workspace.hub.recentDocs" | "workspace.hub.recentSheets" | "workspace.hub.recentSlides";
 		emptyRecentKey: "workspace.hub.emptyDocs" | "workspace.hub.emptySheets" | "workspace.hub.emptySlides";
@@ -45,6 +52,7 @@ const CONFIG: Record<
 	doc: {
 		title: "OpenDocs",
 		icon: WORKSPACE_APP_ICONS.docs,
+		formatIcon: WORKSPACE_KIND_FORMAT_ICON.doc,
 		blankLabelKey: "workspace.hub.blankDoc",
 		recentHeadingKey: "workspace.hub.recentDocs",
 		emptyRecentKey: "workspace.hub.emptyDocs",
@@ -54,6 +62,7 @@ const CONFIG: Record<
 	sheet: {
 		title: "OpenSheets",
 		icon: WORKSPACE_APP_ICONS.sheets,
+		formatIcon: WORKSPACE_KIND_FORMAT_ICON.sheet,
 		blankLabelKey: "workspace.hub.blankSheet",
 		recentHeadingKey: "workspace.hub.recentSheets",
 		emptyRecentKey: "workspace.hub.emptySheets",
@@ -63,6 +72,7 @@ const CONFIG: Record<
 	slide: {
 		title: "OpenSlides",
 		icon: WORKSPACE_APP_ICONS.slides,
+		formatIcon: WORKSPACE_KIND_FORMAT_ICON.slide,
 		blankLabelKey: "workspace.hub.blankSlide",
 		recentHeadingKey: "workspace.hub.recentSlides",
 		emptyRecentKey: "workspace.hub.emptySlides",
@@ -79,6 +89,19 @@ const BUILTIN_TEMPLATE_KEYS: Record<string, { name: TranslationKey; description:
 	"tpl-sheet-tracker": { name: "workspace.template.projectTracker.name", description: "workspace.template.projectTracker.description" },
 	"tpl-slide-pitch": { name: "workspace.template.pitchDeck.name", description: "workspace.template.pitchDeck.description" },
 	"tpl-slide-update": { name: "workspace.template.teamStatus.name", description: "workspace.template.teamStatus.description" },
+	"tpl-doc-letter": { name: "workspace.template.formalLetter.name", description: "workspace.template.formalLetter.description" },
+	"tpl-doc-cv": { name: "workspace.template.cv.name", description: "workspace.template.cv.description" },
+	"tpl-sheet-invoice": { name: "workspace.template.invoice.name", description: "workspace.template.invoice.description" },
+	"tpl-sheet-attendance": { name: "workspace.template.attendance.name", description: "workspace.template.attendance.description" },
+	"tpl-slide-school": { name: "workspace.template.schoolPresentation.name", description: "workspace.template.schoolPresentation.description" },
+};
+
+const CATEGORY_KEYS: Record<string, TranslationKey> = {
+	work: "workspace.templateCategory.work",
+	personal: "workspace.templateCategory.personal",
+	finance: "workspace.templateCategory.finance",
+	education: "workspace.templateCategory.education",
+	custom: "workspace.templateCategory.custom",
 };
 
 export function WorkspaceHub({ kind }: { kind: WorkspaceFileKind }) {
@@ -94,6 +117,14 @@ export function WorkspaceHub({ kind }: { kind: WorkspaceFileKind }) {
 	const [tplDesc, setTplDesc] = useState("");
 	const [tplContent, setTplContent] = useState("");
 	const [savingTpl, setSavingTpl] = useState(false);
+	const [tplShared, setTplShared] = useState(false);
+	const [tplQuery, setTplQuery] = useState("");
+	const [tplFilter, setTplFilter] = useState<TemplateFilter>("all");
+	const [managing, setManaging] = useState<HubTemplate | null>(null);
+	const [manageName, setManageName] = useState("");
+	const [manageDesc, setManageDesc] = useState("");
+	const [manageShared, setManageShared] = useState(false);
+	const [manageBusy, setManageBusy] = useState(false);
 	const [flash, setFlash] = useState<EditorFlash | null>(null);
 
 	const reload = useCallback(async () => {
@@ -164,7 +195,7 @@ export function WorkspaceHub({ kind }: { kind: WorkspaceFileKind }) {
 					name: tplName.trim(),
 					description: tplDesc.trim(),
 					content,
-					isShared: true,
+					isShared: tplShared,
 				}),
 			});
 			if (res.ok) {
@@ -172,6 +203,7 @@ export function WorkspaceHub({ kind }: { kind: WorkspaceFileKind }) {
 				setTplName("");
 				setTplDesc("");
 				setTplContent("");
+				setTplShared(false);
 				await reload();
 			}
 		} finally {
@@ -181,8 +213,46 @@ export function WorkspaceHub({ kind }: { kind: WorkspaceFileKind }) {
 
 	async function deleteTemplate(id: string) {
 		await authFetch(`/api/workspace/templates/${encodeURIComponent(id)}`, { method: "DELETE" });
+		setManaging(null);
 		await reload();
 	}
+
+	function openManage(tpl: HubTemplate) {
+		setManaging(tpl);
+		setManageName(tpl.name);
+		setManageDesc(tpl.description);
+		setManageShared(Boolean(tpl.isShared));
+	}
+
+	async function saveManage(e: React.FormEvent) {
+		e.preventDefault();
+		if (!managing || manageBusy || !manageName.trim()) return;
+		setManageBusy(true);
+		try {
+			const res = await authFetch(`/api/workspace/templates/${encodeURIComponent(managing.id)}`, {
+				method: "PATCH",
+				headers: { "Content-Type": "application/json" },
+				body: JSON.stringify({ name: manageName.trim(), description: manageDesc.trim(), isShared: manageShared }),
+			});
+			if (res.ok) {
+				setManaging(null);
+				await reload();
+			}
+		} finally {
+			setManageBusy(false);
+		}
+	}
+
+	const visibleTemplates = templates.filter((tpl) => {
+		if (tplFilter === "builtin" && !tpl.builtin) return false;
+		if (tplFilter === "mine" && !tpl.isMine) return false;
+		if (tplFilter === "shared" && !tpl.isShared) return false;
+		const q = tplQuery.trim().toLowerCase();
+		if (!q) return true;
+		const keys = tpl.builtin ? BUILTIN_TEMPLATE_KEYS[tpl.id] : undefined;
+		const haystack = `${keys ? t(keys.name) : tpl.name} ${keys ? t(keys.description) : tpl.description}`.toLowerCase();
+		return haystack.includes(q);
+	});
 
 	return (
 		<div className="min-h-dvh bg-canvas text-fg">
@@ -217,6 +287,34 @@ export function WorkspaceHub({ kind }: { kind: WorkspaceFileKind }) {
 						</button>
 					</div>
 
+					<div className="mb-4 flex flex-wrap items-center gap-2">
+						<input
+							value={tplQuery}
+							onChange={(e) => setTplQuery(e.target.value)}
+							placeholder={t("workspace.hub.templateSearchPlaceholder")}
+							aria-label={t("workspace.hub.templateSearchPlaceholder")}
+							className="w-56 rounded-full border border-neutral-300 bg-white px-3.5 py-1.5 text-xs text-neutral-800 outline-none transition-[border-color] duration-150 focus:border-blue-500"
+						/>
+						{(
+							[
+								["all", "workspace.hub.templateFilterAll"],
+								["builtin", "workspace.hub.templateFilterBuiltin"],
+								["mine", "workspace.hub.templateFilterMine"],
+								["shared", "workspace.hub.templateFilterShared"],
+							] as [TemplateFilter, TranslationKey][]
+						).map(([value, labelKey]) => (
+							<button
+								key={value}
+								type="button"
+								onClick={() => setTplFilter(value)}
+								aria-pressed={tplFilter === value}
+								className={`whitespace-nowrap rounded-full border px-3 py-1.5 text-xs font-medium transition-[transform,background-color,border-color] duration-150 ease-[var(--ep-ease-out)] active:scale-[0.97] ${tplFilter === value ? "border-blue-600 bg-blue-600 text-white" : "border-neutral-300 bg-white text-neutral-700 hover:bg-neutral-50"}`}
+							>
+								{t(labelKey)}
+							</button>
+						))}
+					</div>
+
 					<div className="grid grid-cols-2 gap-4 sm:grid-cols-3 md:grid-cols-5">
 						<button
 							type="button"
@@ -230,7 +328,7 @@ export function WorkspaceHub({ kind }: { kind: WorkspaceFileKind }) {
 							<span className="mt-2 text-sm font-medium text-neutral-800">{creating === "blank" ? t("workspace.creating") : t(cfg.blankLabelKey)}</span>
 						</button>
 
-						{templates.map((tpl) => (
+						{visibleTemplates.map((tpl) => (
 							<div key={tpl.id} className="group relative flex flex-col">
 								<button
 									type="button"
@@ -243,7 +341,15 @@ export function WorkspaceHub({ kind }: { kind: WorkspaceFileKind }) {
 											<img src={cfg.icon} alt="" className="h-6 w-6 opacity-90" />
 											<span className="h-1.5 w-10 rounded-full bg-neutral-200" />
 										</div>
-										{kind === "sheet" ? (
+										{tpl.preview && tpl.preview.length > 0 ? (
+										<div className="my-1 min-h-0 flex-1 space-y-0.5 overflow-hidden" aria-hidden="true">
+											{tpl.preview.slice(0, 5).map((line, i) => (
+												<p key={i} className={`truncate text-[10px] leading-tight ${i === 0 ? "font-semibold text-neutral-700" : "text-neutral-500"}`}>
+													{line}
+												</p>
+											))}
+										</div>
+									) : kind === "sheet" ? (
 											<div className="my-1 grid grid-cols-3 gap-1 opacity-70" aria-hidden="true">
 												<span className="h-2.5 rounded-xs bg-emerald-100" />
 												<span className="h-2.5 rounded-xs bg-emerald-100" />
@@ -269,7 +375,11 @@ export function WorkspaceHub({ kind }: { kind: WorkspaceFileKind }) {
 									<span className="mt-2 truncate text-sm font-medium text-neutral-800">
 										{creating === tpl.id ? t("workspace.creating") : tpl.builtin && BUILTIN_TEMPLATE_KEYS[tpl.id] ? t(BUILTIN_TEMPLATE_KEYS[tpl.id]!.name) : tpl.name}
 									</span>
-									<span className="text-[11px] text-neutral-500">{tpl.builtin ? t("workspace.hub.builtinTemplate") : t("workspace.hub.customTemplate")}</span>
+									<span className="text-[11px] text-neutral-500">
+									{tpl.builtin ? t("workspace.hub.builtinTemplate") : t("workspace.hub.customTemplate")}
+									{tpl.category && CATEGORY_KEYS[tpl.category] ? ` · ${t(CATEGORY_KEYS[tpl.category]!)}` : ""}
+									{tpl.isShared ? ` · ${t("workspace.hub.templateSharedBadge")}` : tpl.isMine ? ` · ${t("workspace.hub.templateMineBadge")}` : ""}
+								</span>
 								</button>
 								{tpl.canDelete && (
 									<button
@@ -285,6 +395,9 @@ export function WorkspaceHub({ kind }: { kind: WorkspaceFileKind }) {
 							</div>
 						))}
 					</div>
+					{visibleTemplates.length === 0 && (tplQuery.trim() || tplFilter !== "all") && (
+						<p className="mt-4 text-sm text-neutral-500">{t("workspace.hub.noTemplatesFound")}</p>
+					)}
 				</div>
 			</section>
 
@@ -305,8 +418,8 @@ export function WorkspaceHub({ kind }: { kind: WorkspaceFileKind }) {
 								className={`flex items-center justify-between gap-4 px-4 py-3 text-sm transition-colors hover:bg-blue-50/60 ${idx > 0 ? "border-t border-neutral-100" : ""}`}
 							>
 								<div className="flex min-w-0 items-center gap-3">
-									<img src={cfg.icon} alt="" className="h-6 w-6 shrink-0" />
-									<span className="truncate font-medium text-neutral-800">{file.name.replace(/\.(epdoc|epsheet)$/i, "")}</span>
+									<img src={cfg.formatIcon} alt="" className="h-6 w-6 shrink-0" />
+									<span className="truncate font-medium text-neutral-800">{file.name.replace(/\.(opendocs|opensheets|openslides|epdoc|epsheet)$/i, "")}</span>
 								</div>
 								<span className="shrink-0 text-xs text-neutral-500">
 									{new Date(file.updatedAt).toLocaleString(locale)}
@@ -375,6 +488,13 @@ export function WorkspaceHub({ kind }: { kind: WorkspaceFileKind }) {
 								className="w-full rounded-lg border border-neutral-300 px-3 py-2 font-mono text-xs outline-none focus:border-blue-500"
 							/>
 						)}
+						<label className="flex cursor-pointer items-start gap-2 text-sm text-neutral-700">
+							<input type="checkbox" checked={tplShared} onChange={(e) => setTplShared(e.target.checked)} className="mt-0.5" />
+							<span>
+								{t("workspace.hub.shareWithWorkspace")}
+								<span className="block text-xs text-neutral-500">{t("workspace.hub.shareWithWorkspaceHint")}</span>
+							</span>
+						</label>
 						<div className="flex justify-end gap-2 pt-2">
 							<button type="button" onClick={() => setShowTemplateModal(false)} className="whitespace-nowrap rounded-lg px-4 py-2 text-sm text-neutral-600 transition-[transform,background-color] duration-150 ease-[var(--ep-ease-out)] hover:bg-neutral-100 active:scale-[0.97]">
 								{t("common.cancel")}
@@ -382,6 +502,60 @@ export function WorkspaceHub({ kind }: { kind: WorkspaceFileKind }) {
 							<button type="submit" disabled={savingTpl || !tplName.trim()} className="whitespace-nowrap rounded-lg bg-blue-600 px-4 py-2 text-sm font-medium text-white transition-[transform,background-color] duration-150 ease-[var(--ep-ease-out)] hover:bg-blue-700 active:scale-[0.97] disabled:opacity-50">
 								{savingTpl ? t("workspace.status.saving") : t("workspace.hub.saveTemplate")}
 							</button>
+						</div>
+					</form>
+				</div>
+			)}
+
+			{managing && (
+				<div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4 backdrop-blur-[1px]">
+					<form onSubmit={(e) => void saveManage(e)} className="ep-palette-in w-full max-w-md space-y-4 rounded-2xl border border-[var(--ep-border-strong)] bg-white p-6 shadow-2xl">
+						<h3 className="text-base font-semibold text-neutral-900">{t("workspace.hub.editTemplate")}</h3>
+						<input
+							required
+							value={manageName}
+							onChange={(e) => setManageName(e.target.value)}
+							placeholder={t("workspace.hub.templateNamePlaceholder")}
+							className="w-full rounded-lg border border-neutral-300 px-3 py-2 text-sm outline-none focus:border-blue-500"
+						/>
+						<input
+							value={manageDesc}
+							onChange={(e) => setManageDesc(e.target.value)}
+							placeholder={t("workspace.hub.templateDescPlaceholder")}
+							className="w-full rounded-lg border border-neutral-300 px-3 py-2 text-sm outline-none focus:border-blue-500"
+						/>
+						{managing.preview && managing.preview.length > 0 && (
+							<div className="rounded-lg bg-neutral-50 p-3">
+								{managing.preview.map((line, i) => (
+									<p key={i} className={`truncate text-xs ${i === 0 ? "font-semibold text-neutral-700" : "text-neutral-500"}`}>
+										{line}
+									</p>
+								))}
+							</div>
+						)}
+						<label className="flex cursor-pointer items-start gap-2 text-sm text-neutral-700">
+							<input type="checkbox" checked={manageShared} onChange={(e) => setManageShared(e.target.checked)} className="mt-0.5" />
+							<span>
+								{t("workspace.hub.shareWithWorkspace")}
+								<span className="block text-xs text-neutral-500">{t("workspace.hub.shareWithWorkspaceHint")}</span>
+							</span>
+						</label>
+						<div className="flex items-center justify-between gap-2 pt-2">
+							<button
+								type="button"
+								onClick={() => void deleteTemplate(managing.id)}
+								className="whitespace-nowrap rounded-lg px-3 py-2 text-sm font-medium text-red-600 transition-[transform,background-color] duration-150 ease-[var(--ep-ease-out)] hover:bg-red-50 active:scale-[0.97]"
+							>
+								{t("workspace.hub.deleteTemplate")}
+							</button>
+							<div className="flex gap-2">
+								<button type="button" onClick={() => setManaging(null)} className="whitespace-nowrap rounded-lg px-4 py-2 text-sm text-neutral-600 transition-[transform,background-color] duration-150 ease-[var(--ep-ease-out)] hover:bg-neutral-100 active:scale-[0.97]">
+									{t("common.cancel")}
+								</button>
+								<button type="submit" disabled={manageBusy || !manageName.trim()} className="whitespace-nowrap rounded-lg bg-blue-600 px-4 py-2 text-sm font-medium text-white transition-[transform,background-color] duration-150 ease-[var(--ep-ease-out)] hover:bg-blue-700 active:scale-[0.97] disabled:opacity-50">
+									{t("common.save")}
+								</button>
+							</div>
 						</div>
 					</form>
 				</div>

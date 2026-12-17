@@ -144,7 +144,7 @@ export function decodeHtmlEntities(text: string): string {
 	});
 }
 
-/** HTML (the .epdoc format) -> readable plain text, blocks separated by blank lines. */
+/** HTML (the .opendocs format) -> readable plain text, blocks separated by blank lines. */
 export function htmlToPlainText(html: string): string {
 	const withoutNoise = html
 		.replace(/<(script|style)[\s\S]*?<\/\1>/gi, "")
@@ -163,7 +163,7 @@ export function htmlToPlainText(html: string): string {
 type UniverCell = { v?: unknown };
 type UniverSheet = { name?: unknown; cellData?: Record<string, Record<string, UniverCell>> };
 
-/** Univer workbook JSON (the .epsheet format) -> one readable block per sheet. */
+/** Univer workbook JSON (the .opensheets format) -> one readable block per sheet. */
 export function sheetJsonToPlainText(jsonText: string): string | null {
 	let parsed: unknown;
 	try {

@@ -18,7 +18,9 @@ await build({
 		"pg", "postgres", "mysql2", "@libsql/client", "@neondatabase/serverless", "@planetscale/database", "@electric-sql/pglite",
 	],
 	alias: { "cloudflare:workers": "./server/runtime/cloudflare-workers.ts" },
-	banner: { js: "import { createRequire } from 'node:module'; const require = createRequire(import.meta.url);" },
+	// Aliased: a bundled dependency (fflate, via @cantoo/pdf-lib) also imports
+	// createRequire at top level, and esbuild does not rename it against the banner.
+	banner: { js: "import { createRequire as __createRequire } from 'node:module'; const require = __createRequire(import.meta.url);" },
 	define: { "process.env.MAILFLARE_RUNTIME": '"node"' },
 	logLevel: "info",
 });

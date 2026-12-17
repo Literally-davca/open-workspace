@@ -33,7 +33,9 @@ async function getHandler(request: Request, { params }: DriveItemParams) {
 			return Response.json({ error: "This file is flagged. Review the warning before downloading it.", risk }, { status: 409, headers: { "Cache-Control": "private, no-store" } });
 		}
 	}
-	return streamDriveFile(env, request, file, download);
+	// An attachment id is not a Drive file id, so no native metadata is
+	// embedded into attachment downloads (it would deep-link nowhere).
+	return streamDriveFile(env, request, file, download, { embedNativeMetadata: false });
 }
 
 export const GET = appGate("app-drive", getHandler);

@@ -192,3 +192,53 @@ export function canManageSharedDrive(drive: SharedDrive, userId: string, isPrima
 	if (isPrimaryAdmin) return true;
 	return drive.members.some((m) => m.userId === userId && m.role === "manager");
 }
+
+/** The caller's role on one shared drive, or null when they are not a member. */
+export function sharedDriveRoleFor(drive: SharedDrive, userId: string): SharedDriveRole | null {
+	return drive.members.find((m) => m.userId === userId)?.role ?? null;
+}
+
+export type SharedDriveVersionPermissions = {
+	/** List, preview, diff and download versions. */
+	canRead: boolean;
+	/** Restore, snapshot, name and keep-forever a version. */
+	canEdit: boolean;
+	/** Delete a version from the history. */
+	canDelete: boolean;
+};
+
+/**
+ * Version-history permissions by shared-drive role, mirroring personal Drive:
+ * a viewer only reads history, an editor also restores/labels versions, and
+ * deleting history is reserved to the drive manager (the personal-Drive
+ * equivalent of the file owner, since shared files are owned by the creator).
+ */
+export function sharedDriveVersionPermissions(role: SharedDriveRole | null): SharedDriveVersionPermissions {
+	return {
+		canRead: role !== null,
+		canEdit: role === "editor" || role === "manager",
+		canDelete: role === "manager",
+	};
+}
+
+/** Who may download a whole-drive backup: anyone who may read the whole drive. */
+export function canExportSharedDrive(drive: SharedDrive, userId: string, isPrimaryAdmin: boolean): boolean {
+	return isPrimaryAdmin || sharedDriveRoleFor(drive, userId) !== null;
+}
+
+/** Who may restore a backup into an existing drive: its manager (or primary admin). */
+export function canImportIntoSharedDrive(drive: SharedDrive, userId: string, isPrimaryAdmin: boolean): boolean {
+	return canManageSharedDrive(drive, userId, isPrimaryAdmin);
+}
+
+/**
+ * The shared drive an item belongs to, given its ancestor chain (root first,
+ * as `getDriveChain` returns). A shared drive's root folder carries the drive
+ * id, so only the chain root can match; a personal folder that merely shares
+ * the name never does. Returns null for personal-Drive items.
+ */
+export async function getSharedDriveForChain(db: DriveDb, chainIds: string[]): Promise<SharedDrive | null> {
+	const rootId = chainIds[0];
+	if (!rootId || !rootId.startsWith("shd_")) return null;
+	return getSharedDrive(db, rootId).catch(() => null);
+}

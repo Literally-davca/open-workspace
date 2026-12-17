@@ -14,6 +14,7 @@
 
 mod auth;
 mod config;
+mod filetypes;
 mod notifications;
 mod platform;
 mod sync;
@@ -23,7 +24,8 @@ mod updater;
 
 use config::{
     default_drive_letter, default_sync_dir, delete_token, load_config, read_token, save_config,
-    store_token, AccountConfig, DesktopConfig, NotificationPrefs, SyncMode, UpdateCheckInterval,
+    store_token, AccountConfig, DesktopConfig, NotificationPrefs, SyncMode, ThemeMode,
+    UpdateChannel, UpdateCheckInterval,
 };
 use notifications::{AccountRegistry, DesktopNotificationItem};
 use platform::WakeHandle;
@@ -34,7 +36,6 @@ use sync::{SyncHealth, SyncStatus};
 use tao::event::{Event, WindowEvent};
 use tao::event_loop::{ControlFlow, EventLoopBuilder};
 use tao::window::WindowBuilder;
-use theme::Color;
 use tray::{build_app_rgba_icon, TrayAction, TrayController};
 use updater::{UpdateCheckResult, UpdateProgress};
 
@@ -50,7 +51,10 @@ enum BannerAction {
 
 #[derive(Clone)]
 struct Banner {
-    color: Color,
+    /// "success" | "warning" | "danger" | "primary" | "muted" —
+    /// stored as a kind, not a colour, so a banner stays correctly
+    /// styled when the colour mode switches under it.
+    kind: &'static str,
     title: String,
     body: Option<String>,
     action: Option<BannerAction>,
@@ -77,6 +81,7 @@ struct App {
     registry: AccountRegistry,
     dnd_shared: Arc<Mutex<bool>>,
     update_interval_shared: Arc<Mutex<UpdateCheckInterval>>,
+    update_channel_shared: Arc<Mutex<UpdateChannel>>,
     notifications: Arc<Mutex<Vec<DesktopNotificationItem>>>,
     notifications_seen: usize,
     pending_account: Arc<Mutex<Option<AccountConfig>>>,
@@ -100,23 +105,41 @@ struct App {
     theme_status: String,
     /// Last snapshot JSON pushed to the page (dedupe).
     last_snapshot: String,
+    /// Native files handed over by secondary launches (double-click
+    /// on .opendocs etc.), resolved off the UI thread.
+    open_queue: filetypes::OpenQueue,
+    /// Resolved open actions waiting to be applied on the UI thread.
+    open_actions: Arc<Mutex<Vec<filetypes::OpenAction>>>,
+    /// Resolved colour mode (true = dark palette in effect).
+    resolved_dark: bool,
+    /// Last known OS light/dark preference (auto mode).
+    system_dark: Option<bool>,
+    /// Throttle for OS theme polling in auto mode.
+    last_theme_check: std::time::Instant,
 }
 
 impl App {
-    fn new(wake: WakeHandle) -> Self {
-        // User theme (theme.css) before the first frame; creates the
-        // sample file on first run. Invalid content falls back to the
-        // built-in palette, see theme::load_user_theme.
-        let theme_report = theme::load_user_theme(true);
+    fn new(wake: WakeHandle, initial_open: Option<std::path::PathBuf>) -> Self {
+        // Colour mode first: config decides auto/light/dark, auto
+        // resolves against the OS preference. Then the user theme
+        // (theme.css) over that mode's palette, before the first
+        // frame; creates the sample file on first run. Invalid
+        // content falls back to the built-in palette, see
+        // theme::load_user_theme.
+        let cfg = load_config();
+        let system_dark = platform::system_prefers_dark();
+        let resolved_dark = cfg.theme_mode.resolve_dark(system_dark);
+        let theme_report = theme::load_user_theme(true, resolved_dark);
 
         let rt = tokio::runtime::Runtime::new().expect("tokio runtime");
         let http = Client::builder()
             .user_agent("open-workspace-desktop/0.1")
             .build()
             .expect("reqwest client");
-        let cfg = load_config();
         let dnd_shared = Arc::new(Mutex::new(cfg.dnd));
         let update_interval_shared = Arc::new(Mutex::new(cfg.update_interval));
+        let update_channel_shared = Arc::new(Mutex::new(cfg.update_channel));
+        let installed_channel = cfg.installed_channel;
         let notifications = Arc::new(Mutex::new(Vec::new()));
         let sync_statuses = Arc::new(Mutex::new(HashMap::new()));
         let update_info = Arc::new(Mutex::new(None));
@@ -128,11 +151,21 @@ impl App {
         {
             let http_c = http.clone();
             let interval_c = Arc::clone(&update_interval_shared);
+            let channel_c = Arc::clone(&update_channel_shared);
             let dnd_c = Arc::clone(&dnd_shared);
             let info_c = Arc::clone(&update_info);
             let wake_c = wake.clone();
             rt.spawn(async move {
-                updater::run_update_scheduler(http_c, interval_c, dnd_c, info_c, wake_c).await;
+                updater::run_update_scheduler(
+                    http_c,
+                    interval_c,
+                    channel_c,
+                    installed_channel,
+                    dnd_c,
+                    info_c,
+                    wake_c,
+                )
+                .await;
             });
         }
 
@@ -168,6 +201,19 @@ impl App {
             tray.sync_state(cfg.sync_paused, cfg.dnd);
         }
 
+        // Double-click hand-off: secondary launches send file paths
+        // over the named pipe (Windows) / request files (elsewhere).
+        let open_queue = filetypes::new_open_queue();
+        if let Some(path) = initial_open {
+            if let Ok(mut q) = open_queue.lock() {
+                q.push(path);
+            }
+        }
+        filetypes::spawn_open_request_server(Arc::clone(&open_queue), wake.clone());
+        // Refresh .open* file associations + icons for this user
+        // (portable/self-updated installs have no installer run).
+        std::thread::spawn(filetypes::ensure_file_associations);
+
         let app = Self {
             rt,
             http,
@@ -181,6 +227,7 @@ impl App {
             registry,
             dnd_shared,
             update_interval_shared,
+            update_channel_shared,
             notifications,
             notifications_seen: 0,
             pending_account: Arc::new(Mutex::new(None)),
@@ -197,6 +244,11 @@ impl App {
             token_present: HashMap::new(),
             theme_status: theme_report.summary(),
             last_snapshot: String::new(),
+            open_queue,
+            open_actions: Arc::new(Mutex::new(Vec::new())),
+            resolved_dark,
+            system_dark,
+            last_theme_check: std::time::Instant::now(),
         };
         app.spawn_mounted_probe();
         // Re-assert the autostart registration: the exe may have moved
@@ -205,10 +257,10 @@ impl App {
         app
     }
 
-    fn set_banner(&self, color: Color, title: impl Into<String>, body: Option<String>) {
+    fn set_banner(&self, kind: &'static str, title: impl Into<String>, body: Option<String>) {
         if let Ok(mut b) = self.banner.lock() {
             *b = Some(Banner {
-                color,
+                kind,
                 title: title.into(),
                 body,
                 action: None,
@@ -219,7 +271,7 @@ impl App {
     fn save_cfg(&self) {
         if let Err(e) = save_config(&self.cfg) {
             self.set_banner(
-                theme::palette().danger,
+                "danger",
                 "Nastavení se nepodařilo uložit",
                 Some(format!(
                     "Změny platí jen do ukončení aplikace. Podrobnosti: {e}"
@@ -236,7 +288,7 @@ impl App {
         if let Err(error) = open::that(target) {
             set_banner_shared(
                 banner,
-                theme::palette().danger,
+                "danger",
                 format!("Nepodařilo se {action}"),
                 Some(error.to_string()),
             );
@@ -247,7 +299,7 @@ impl App {
         if let Err(error) = std::fs::create_dir_all(path) {
             set_banner_shared(
                 banner,
-                theme::palette().danger,
+                "danger",
                 "Složku se nepodařilo otevřít",
                 Some(error.to_string()),
             );
@@ -343,7 +395,7 @@ impl App {
     fn open_primary_drive_folder(&self) {
         let Some(acc) = self.primary_account() else {
             self.set_banner(
-                theme::palette().warning,
+                "warning",
                 "Nejdřív připojte účet",
                 Some("Bez účtu není co otevřít. Připojení najdete v Nastavení.".to_string()),
             );
@@ -366,7 +418,7 @@ impl App {
                     // Mount in the background: `net use` can block for tens
                     // of seconds and must never freeze the window.
                     self.set_banner(
-                        theme::palette().primary,
+                        "primary",
                         format!("Připojuji disk {letter}:…"),
                         Some("Může to chvíli trvat.".to_string()),
                     );
@@ -386,7 +438,7 @@ impl App {
                 let _ = std::fs::create_dir_all(&acc.local_dir);
                 if open::that(&acc.local_dir).is_err() {
                     self.set_banner(
-                        theme::palette().danger,
+                        "danger",
                         "Složku se nepodařilo otevřít",
                         Some(acc.local_dir.clone()),
                     );
@@ -397,11 +449,7 @@ impl App {
 
     fn mount_account(&self, acc: AccountConfig, open_explorer: bool) {
         let letter = acc.drive_letter_char();
-        self.set_banner(
-            theme::palette().primary,
-            format!("Připojuji disk {letter}:…"),
-            None,
-        );
+        self.set_banner("primary", format!("Připojuji disk {letter}:…"), None);
         spawn_mount(
             self.rt.handle(),
             self.http.clone(),
@@ -424,7 +472,7 @@ impl App {
             let res = tokio::task::spawn_blocking(move || sync::unmount_webdav_drive(&acc_c)).await;
             match res {
                 Ok(Ok(msg)) => {
-                    set_banner_shared(&banner, theme::palette().warning, msg, None);
+                    set_banner_shared(&banner, "warning", msg, None);
                     if let Ok(mut map) = statuses.lock() {
                         map.insert(
                             acc.id.clone(),
@@ -436,15 +484,12 @@ impl App {
                         );
                     }
                 }
-                Ok(Err(err)) => set_banner_shared(
-                    &banner,
-                    theme::palette().danger,
-                    "Odpojení se nezdařilo",
-                    Some(err),
-                ),
+                Ok(Err(err)) => {
+                    set_banner_shared(&banner, "danger", "Odpojení se nezdařilo", Some(err))
+                }
                 Err(_) => set_banner_shared(
                     &banner,
-                    theme::palette().danger,
+                    "danger",
                     "Odpojení se nezdařilo",
                     Some("Neočekávaná chyba.".to_string()),
                 ),
@@ -456,7 +501,7 @@ impl App {
     fn trigger_sync_all(&self) {
         if self.cfg.sync_paused {
             self.set_banner(
-                theme::palette().warning,
+                "warning",
                 "Synchronizace je pozastavená",
                 Some("Obnovíte ji tlačítkem „Obnovit\" nahoře nebo v nabídce u hodin.".to_string()),
             );
@@ -485,7 +530,7 @@ impl App {
                 *f = false;
             }
             self.set_banner(
-                theme::palette().warning,
+                "warning",
                 "Není připojený žádný účet",
                 Some("Připojte účet v Nastavení.".to_string()),
             );
@@ -540,7 +585,7 @@ impl App {
             *busy = true;
         }
         self.set_banner(
-            theme::palette().primary,
+            "primary",
             "Čekám na přihlášení v prohlížeči…",
             Some(
                 "Dokončete přihlášení (SSO, passkey nebo heslo) v otevřené kartě prohlížeče. \
@@ -565,7 +610,7 @@ impl App {
                     if let Err(e) = store_token(&id, &res.token) {
                         set_banner_shared(
                             &banner,
-                            theme::palette().danger,
+                            "danger",
                             "Přihlašovací údaje se nepodařilo uložit",
                             Some(format!("Zabezpečené úložiště Windows hlásí: {e}")),
                         );
@@ -600,19 +645,14 @@ impl App {
                         }
                         set_banner_shared(
                             &banner,
-                            theme::palette().success,
+                            "success",
                             format!("Účet {} je připojený", res.email),
                             None,
                         );
                     }
                 }
                 Err(err) => {
-                    set_banner_shared(
-                        &banner,
-                        theme::palette().danger,
-                        "Přihlášení se nezdařilo",
-                        Some(err),
-                    );
+                    set_banner_shared(&banner, "danger", "Přihlášení se nezdařilo", Some(err));
                 }
             }
             if let Ok(mut b) = busy.lock() {
@@ -664,12 +704,7 @@ impl App {
                     if let Ok(mut p) = progress.lock() {
                         *p = Some(UpdateProgress::Failed(err.clone()));
                     }
-                    set_banner_shared(
-                        &banner,
-                        theme::palette().danger,
-                        "Aktualizace se nezdařila",
-                        Some(err),
-                    );
+                    set_banner_shared(&banner, "danger", "Aktualizace se nezdařila", Some(err));
                     if let Ok(mut b) = busy.lock() {
                         *b = false;
                     }
@@ -684,24 +719,44 @@ impl App {
         let info_c = Arc::clone(&self.update_info);
         let banner_c = Arc::clone(&self.banner);
         let wake = self.wake.clone();
+        let channel = self.cfg.update_channel;
+        let installed_channel = self.cfg.installed_channel;
         self.rt.spawn(async move {
-            match updater::check_for_updates(&http_c).await {
+            match updater::check_for_updates(&http_c, channel, installed_channel).await {
                 Ok(res) => {
                     if res.has_update {
                         set_banner_shared(
                             &banner_c,
-                            theme::palette().success,
-                            format!("Je dostupná nová verze {}", res.latest),
+                            "success",
+                            format!(
+                                "Je dostupná nová verze {} (kanál {})",
+                                res.latest,
+                                res.channel.as_str()
+                            ),
                             Some(
                                 "Nainstalujete ji tlačítkem „Aktualizovat a restartovat\"."
                                     .to_string(),
                             ),
                         );
+                    } else if let Some(notice) = &res.notice {
+                        // E.g. back on stable while stable is still older
+                        // than the installed beta: explain, don't claim
+                        // the version is current and don't downgrade.
+                        set_banner_shared(
+                            &banner_c,
+                            "warning",
+                            "Aktualizace se zatím nenabízí",
+                            Some(notice.clone()),
+                        );
                     } else {
                         set_banner_shared(
                             &banner_c,
-                            theme::palette().success,
-                            format!("Máte aktuální verzi ({})", res.current),
+                            "success",
+                            format!(
+                                "Máte aktuální verzi ({}, kanál {})",
+                                res.current,
+                                res.channel.as_str()
+                            ),
                             None,
                         );
                     }
@@ -712,7 +767,7 @@ impl App {
                 Err(err) => {
                     set_banner_shared(
                         &banner_c,
-                        theme::palette().danger,
+                        "danger",
                         "Kontrola aktualizací selhala",
                         Some(err),
                     );
@@ -757,44 +812,40 @@ impl App {
         }
         self.save_cfg();
         self.refresh_token_presence();
-        self.set_banner(theme::palette().warning, "Účet byl odebrán", None);
+        self.set_banner("warning", "Účet byl odebrán", None);
     }
 
     /// Overall state for the header/sidebar/tray tooltip.
-    fn overall_state(&self) -> (Color, &'static str) {
+    fn overall_state(&self) -> (&'static str, &'static str) {
         if self.cfg.accounts.is_empty() {
-            return (theme::palette().warning, "Nepřipojeno");
+            return ("warning", "Nepřipojeno");
         }
         if self.cfg.sync_paused {
-            return (theme::palette().warning, "Pozastaveno");
+            return ("warning", "Pozastaveno");
         }
         if *self
             .sync_in_flight
             .lock()
             .unwrap_or_else(|e| e.into_inner())
         {
-            return (theme::palette().primary, "Synchronizuji…");
+            return ("primary", "Synchronizuji…");
         }
         let statuses = self.sync_statuses.lock().ok();
         let mut any_ok = false;
         if let Some(map) = statuses.as_ref() {
             for acc in self.cfg.accounts.iter().filter(|a| a.enabled) {
                 match map.get(&acc.id).map(|s| s.health) {
-                    Some(SyncHealth::Error) => {
-                        return (theme::palette().danger, "Vyžaduje pozornost")
-                    }
-                    Some(SyncHealth::Working) => {
-                        return (theme::palette().primary, "Synchronizuji…")
-                    }
+                    Some(SyncHealth::Error) => return ("danger", "Vyžaduje pozornost"),
+                    Some(SyncHealth::Working) => return ("primary", "Synchronizuji…"),
                     Some(SyncHealth::Ok) => any_ok = true,
                     _ => {}
                 }
             }
         }
         if any_ok {
-            (theme::palette().success, "Vše je aktuální")
+            ("success", "Vše je aktuální")
         } else {
-            (theme::palette().text_muted, "Připojeno")
+            ("muted", "Připojeno")
         }
     }
 
@@ -907,7 +958,7 @@ impl App {
         let banner = self.banner.lock().ok().and_then(|b| {
             b.as_ref().map(|b| {
                 serde_json::json!({
-                    "kind": b.color.kind(),
+                    "kind": b.kind,
                     "title": b.title,
                     "body": b.body,
                     "action": match b.action {
@@ -923,6 +974,10 @@ impl App {
                     "current": i.current,
                     "latest": i.latest,
                     "hasUpdate": i.has_update,
+                    "channel": i.channel.as_str(),
+                    "commit": i.commit,
+                    "changelog": i.changelog,
+                    "notice": i.notice,
                     "downloadUrl": i.download_url,
                 })
             })
@@ -935,7 +990,7 @@ impl App {
         });
         serde_json::json!({
             "version": env!("CARGO_PKG_VERSION"),
-            "stateKind": state_color.kind(),
+            "stateKind": state_color,
             "stateLabel": state_label,
             "accounts": accounts,
             "primaryId": self.primary_account().map(|a| a.id),
@@ -964,6 +1019,14 @@ impl App {
             },
             "wizardLetter": self.wizard_letter,
             "themeStatus": self.theme_status,
+            "themeMode": self.cfg.theme_mode.as_str(),
+            "themeModeLabel": self.cfg.theme_mode.label(),
+            "resolvedTheme": if self.resolved_dark { "dark" } else { "light" },
+            "systemTheme": match self.system_dark {
+                Some(true) => "dark",
+                Some(false) => "light",
+                None => "unknown",
+            },
             "updateInterval": match self.cfg.update_interval {
                 UpdateCheckInterval::Off => "off",
                 UpdateCheckInterval::OnStartup => "onStartup",
@@ -974,6 +1037,9 @@ impl App {
             },
             "updateIntervalLabel": self.cfg.update_interval.label(),
             "customUpdateHours": self.cfg.custom_update_hours,
+            "updateChannel": self.cfg.update_channel.as_str(),
+            "updateChannelLabel": self.cfg.update_channel.label(),
+            "installedChannel": self.cfg.installed_channel.map(|c| c.as_str()),
         })
         .to_string()
     }
@@ -1034,7 +1100,7 @@ impl App {
             }
             "openServices" => open_services_msc(),
             "copiedWebclient" => self.set_banner(
-                theme::palette().success,
+                "success",
                 "Příkazy zkopírovány",
                 Some("Spusťte je v PowerShellu jako správce.".to_string()),
             ),
@@ -1249,10 +1315,33 @@ impl App {
                 }
                 self.save_cfg();
             }
+            "updateChannel" => {
+                let channel = UpdateChannel::from_str(msg["value"].as_str().unwrap_or_default());
+                if channel != self.cfg.update_channel {
+                    self.cfg.update_channel = channel;
+                    if let Ok(mut ch) = self.update_channel_shared.lock() {
+                        *ch = channel;
+                    }
+                    // The previous result belongs to the other channel.
+                    if let Ok(mut i) = self.update_info.lock() {
+                        *i = None;
+                    }
+                    self.save_cfg();
+                    self.check_updates();
+                }
+            }
             "checkUpdates" => self.check_updates(),
             "selfUpdate" => self.start_self_update(),
+            "themeMode" => {
+                let mode = ThemeMode::from_str(msg["value"].as_str().unwrap_or_default());
+                if mode != self.cfg.theme_mode {
+                    self.cfg.theme_mode = mode;
+                    self.save_cfg();
+                    self.apply_resolved_theme(window, webview, true);
+                }
+            }
             "reloadTheme" => {
-                let report = theme::load_user_theme(false);
+                let report = theme::load_user_theme(false, self.resolved_dark);
                 self.theme_status = report.summary();
                 self.push_theme(webview);
             }
@@ -1276,6 +1365,109 @@ impl App {
         }
         let _ = window;
         self.push_state(webview);
+    }
+
+    /// Re-resolves the colour mode (config + OS preference), reloads
+    /// the palette for it and pushes it to the page and the window
+    /// frame. `force` re-applies even when the resolved mode did not
+    /// change (explicit mode switch in Settings).
+    fn apply_resolved_theme(
+        &mut self,
+        window: &tao::window::Window,
+        webview: &wry::WebView,
+        force: bool,
+    ) {
+        let dark = self.cfg.theme_mode.resolve_dark(self.system_dark);
+        if !force && dark == self.resolved_dark {
+            return;
+        }
+        self.resolved_dark = dark;
+        let report = theme::load_user_theme(false, dark);
+        self.theme_status = report.summary();
+        window.set_theme(Some(if dark {
+            tao::window::Theme::Dark
+        } else {
+            tao::window::Theme::Light
+        }));
+        self.push_theme(webview);
+        self.last_snapshot.clear();
+    }
+
+    /// Auto mode: poll the OS light/dark preference (registry read
+    /// on Windows; throttled because other platforms shell out) and
+    /// switch live when the user flips the system mode.
+    fn check_system_theme(&mut self, window: &tao::window::Window, webview: &wry::WebView) {
+        if self.cfg.theme_mode != ThemeMode::Auto {
+            return;
+        }
+        if self.last_theme_check.elapsed() < std::time::Duration::from_secs(2) {
+            return;
+        }
+        self.last_theme_check = std::time::Instant::now();
+        let system_dark = platform::system_prefers_dark();
+        if system_dark != self.system_dark {
+            self.system_dark = system_dark;
+            self.apply_resolved_theme(window, webview, false);
+        }
+    }
+
+    /// Takes queued native-file paths (double-clicks handed over by
+    /// secondary launches, plus the initial launch argument) and
+    /// resolves them off the UI thread — reading a file on the
+    /// WebDAV mount can block. Results land in `open_actions`.
+    fn process_open_requests(&mut self) {
+        filetypes::drain_open_request_files(&self.open_queue, &self.wake);
+        let paths: Vec<std::path::PathBuf> = self
+            .open_queue
+            .lock()
+            .map(|mut q| q.drain(..).collect())
+            .unwrap_or_default();
+        if paths.is_empty() {
+            return;
+        }
+        let accounts = self.cfg.accounts.clone();
+        let actions = Arc::clone(&self.open_actions);
+        let wake = self.wake.clone();
+        self.rt.spawn(async move {
+            for path in paths {
+                let accounts = accounts.clone();
+                let resolved = tokio::task::spawn_blocking(move || {
+                    let meta = filetypes::read_metadata(&path);
+                    filetypes::resolve_open(&path, &meta, &accounts)
+                })
+                .await;
+                if let Ok(action) = resolved {
+                    if let Ok(mut list) = actions.lock() {
+                        list.push(action);
+                    }
+                    wake();
+                }
+            }
+        });
+    }
+
+    /// Applies resolved double-click actions: open the editor/search
+    /// URL in the browser, show the fallback banner and window when
+    /// the file carried no usable metadata.
+    fn apply_open_actions(&mut self, window: &tao::window::Window) {
+        let actions: Vec<filetypes::OpenAction> = self
+            .open_actions
+            .lock()
+            .map(|mut list| list.drain(..).collect())
+            .unwrap_or_default();
+        for action in actions {
+            if let Some((kind, title, body)) = action.banner {
+                self.set_banner(kind, title, body);
+            }
+            if let Some(url) = &action.url {
+                Self::open_external(&self.banner, url, "otevřít soubor v prohlížeči");
+            }
+            if action.show_window {
+                window.set_visible(true);
+                window.set_minimized(false);
+                window.set_focus();
+            }
+        }
     }
 
     /// Tray actions; returns true when the app should exit.
@@ -1312,13 +1504,13 @@ impl App {
 
 fn set_banner_shared(
     banner: &Arc<Mutex<Option<Banner>>>,
-    color: Color,
+    kind: &'static str,
     title: impl Into<String>,
     body: Option<String>,
 ) {
     if let Ok(mut b) = banner.lock() {
         *b = Some(Banner {
-            color,
+            kind,
             title: title.into(),
             body,
             action: None,
@@ -1381,7 +1573,7 @@ fn spawn_mount(
         match res {
             Ok(Ok(msg)) => {
                 if announce {
-                    set_banner_shared(&banner, theme::palette().success, msg.clone(), None);
+                    set_banner_shared(&banner, "success", msg.clone(), None);
                 }
                 if let Ok(mut map) = statuses.lock() {
                     map.insert(
@@ -1424,7 +1616,7 @@ fn spawn_mount(
                 if announce {
                     if let Ok(mut b) = banner.lock() {
                         *b = Some(Banner {
-                            color: theme::palette().danger,
+                            kind: "danger",
                             title: "Disk se nepodařilo připojit".to_string(),
                             body: Some(detail.clone()),
                             action: webclient_suspect.then_some(BannerAction::WebClientHelp),
@@ -1499,8 +1691,21 @@ fn main() {
         .build(&window)
         .expect("webview (WebView2/WKWebView/webkit2gtk)");
 
-    let mut app = App::new(wake);
+    // Double-click on a native file (.opendocs …) as the first
+    // launch: resolve it like a handed-over request. The window
+    // starts hidden (tray permitting) so a clean deep-link open
+    // goes straight to the browser; the fallback path shows it.
+    let initial_open = filetypes::file_argument(std::env::args());
+    let mut app = App::new(wake, initial_open.clone());
     app.refresh_token_presence();
+    window.set_theme(Some(if app.resolved_dark {
+        tao::window::Theme::Dark
+    } else {
+        tao::window::Theme::Light
+    }));
+    if initial_open.is_some() && app.tray.is_some() {
+        window.set_visible(false);
+    }
 
     event_loop.run(move |event, _, control_flow| {
         // 1 s tick: catches pending accounts, tray actions and update
@@ -1512,6 +1717,9 @@ fn main() {
                 app.handle_ipc(&raw, &webview, &window);
             }
             Event::UserEvent(UserEvent::Refresh) | Event::NewEvents(_) => {
+                app.check_system_theme(&window, &webview);
+                app.process_open_requests();
+                app.apply_open_actions(&window);
                 if app.handle_tray(&window) {
                     *control_flow = ControlFlow::Exit;
                     return;

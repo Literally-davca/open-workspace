@@ -3,19 +3,23 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
-import { Check, Copy, Plus, Trash2 } from "@/components/icons";
+import { Check, Copy, Trash2 } from "@/components/icons";
 import { useLanguage } from "@/components/language-provider";
 import { AppHeader, HeaderPaletteSearch } from "@/components/app-header";
 import type { TranslationKey } from "@/lib/i18n/types";
 import { WORKSPACE_APP_ICONS } from "@/lib/apps/workspace-icons";
 import { authFetch } from "@/lib/auth/client";
-import { FORM_TEMPLATES, type WorkspaceForm } from "@/lib/workspace/forms";
+import type { WorkspaceForm } from "@/lib/workspace/forms";
+import { TemplateGallery } from "@/components/workspace/template-gallery";
 
 /** Display names for the built-in form templates (ids from FORM_TEMPLATES). */
 const TEMPLATE_KEYS: Record<string, { name: TranslationKey; description: TranslationKey }> = {
-	blank: { name: "forms.template.blank.name", description: "forms.template.blank.description" },
 	feedback: { name: "forms.template.feedback.name", description: "forms.template.feedback.description" },
 	rsvp: { name: "forms.template.rsvp.name", description: "forms.template.rsvp.description" },
+	order: { name: "forms.template.order.name", description: "forms.template.order.description" },
+	satisfaction: { name: "forms.template.satisfaction.name", description: "forms.template.satisfaction.description" },
+	vacation: { name: "forms.template.vacation.name", description: "forms.template.vacation.description" },
+	"job-application": { name: "forms.template.jobApplication.name", description: "forms.template.jobApplication.description" },
 };
 
 export default function FormsHubPage() {
@@ -103,23 +107,17 @@ export default function FormsHubPage() {
 			<section className="border-b border-line bg-surface-subtle px-4 py-8 sm:px-6">
 				<div className="mx-auto max-w-5xl">
 					<h2 className="mb-4 text-sm font-medium text-fg-muted">{t("forms.startNew")}</h2>
-					<div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
-						{FORM_TEMPLATES.map((tpl) => (
-							<button
-								key={tpl.id}
-								type="button"
-								disabled={creating !== null}
-								onClick={() => void createFromTemplate(tpl.id)}
-								className="group flex flex-col items-start rounded-2xl border border-line bg-surface p-5 text-left transition-[transform,border-color,box-shadow] duration-150 hover:border-violet-500 hover:shadow-md active:scale-[0.99] disabled:opacity-60"
-							>
-								<div className="mb-3 flex h-10 w-10 items-center justify-center rounded-xl bg-violet-600/10 text-violet-600 dark:bg-violet-400/15 dark:text-violet-300">
-									<Plus size={20} />
-								</div>
-								<p className="text-sm font-semibold text-fg">{creating === tpl.id ? t("workspace.creating") : TEMPLATE_KEYS[tpl.id] ? t(TEMPLATE_KEYS[tpl.id]!.name) : tpl.name}</p>
-								<p className="mt-1 text-xs text-fg-muted">{TEMPLATE_KEYS[tpl.id] ? t(TEMPLATE_KEYS[tpl.id]!.description) : tpl.description}</p>
-							</button>
-						))}
-					</div>
+					<TemplateGallery
+						kind="form"
+						creatingId={creating}
+						onUse={(tpl) => void createFromTemplate(tpl.id)}
+						nameKeys={TEMPLATE_KEYS}
+						blank={{
+							label: t("forms.template.blank.name"),
+							description: t("forms.template.blank.description"),
+							onClick: () => void createFromTemplate("blank"),
+						}}
+					/>
 				</div>
 			</section>
 

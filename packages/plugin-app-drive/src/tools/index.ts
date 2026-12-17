@@ -4,7 +4,7 @@ import { z } from "zod";
 import { getDb } from "@mailflare/plugin-sdk/host/db";
 import { driveItems, driveShares } from "@mailflare/plugin-sdk/host/db/schema";
 import { containsLike } from "@mailflare/plugin-sdk/host/db/sql";
-import { getDriveChain, getDriveItem, getDriveRole, toDriveItemDtos, withoutTrashedAncestors } from "@mailflare/plugin-sdk/host/lib/drive/access";
+import { driveListColumns, getDriveChain, getDriveItem, getDriveRole, getDriveRoles, toDriveItemDtos, withoutTrashedAncestors } from "@mailflare/plugin-sdk/host/lib/drive/access";
 import { canEditDrive, normalizeDriveName, toDriveCrumbs } from "@mailflare/plugin-sdk/host/lib/drive/utils";
 import { newId } from "@mailflare/plugin-sdk/host/lib/ids";
 import type { ToolRunContext } from "@mailflare/plugin-sdk/host/lib/tools/types";
@@ -55,11 +55,11 @@ export const driveTools: ToolEntry[] = [
 				const folder = await getDriveItem(db, input.parentId);
 				const role = folder?.kind === "folder" ? await getDriveRole(db, context.user.id, folder) : null;
 				if (!folder || !role) throw new Error("Folder not found");
-				const rows = await db.select().from(driveItems).where(and(eq(driveItems.parentId, folder.id), isNull(driveItems.trashedAt), isNull(driveItems.uploadId))).limit(limit);
+				const rows = await db.select(driveListColumns).from(driveItems).where(and(eq(driveItems.parentId, folder.id), isNull(driveItems.trashedAt), isNull(driveItems.uploadId))).orderBy(desc(driveItems.updatedAt)).limit(limit);
 				return { items: await toDriveItemDtos(db, rows, context.user.id, () => role), path: toDriveCrumbs(await getDriveChain(db, folder)) };
 			}
 			if (input.view === "shared") {
-				const rows = await db.select({ item: driveItems, role: driveShares.role }).from(driveShares)
+				const rows = await db.select({ item: driveListColumns, role: driveShares.role }).from(driveShares)
 					.innerJoin(driveItems, eq(driveShares.itemId, driveItems.id))
 					.where(and(eq(driveShares.userId, context.user.id), isNull(driveItems.trashedAt), isNull(driveItems.uploadId)))
 					.orderBy(desc(driveShares.createdAt)).limit(limit);
@@ -67,7 +67,7 @@ export const driveTools: ToolEntry[] = [
 				const visible = await withoutTrashedAncestors(db, rows.map((row) => row.item));
 				return { items: await toDriveItemDtos(db, visible, context.user.id, (row) => roles.get(row.id) ?? "view") };
 			}
-			const rows = await db.select().from(driveItems)
+			const rows = await db.select(driveListColumns).from(driveItems)
 				.where(and(eq(driveItems.ownerId, context.user.id), isNull(driveItems.trashedAt), isNull(driveItems.uploadId),
 					input.view === "recent" ? eq(driveItems.kind, "file") : isNull(driveItems.parentId)))
 				.orderBy(desc(driveItems.updatedAt)).limit(limit);
@@ -82,15 +82,16 @@ export const driveTools: ToolEntry[] = [
 		mcp: { scope: READ, readOnly: true, untrusted: true },
 		run: async (context: ToolRunContext, input: { query: string; limit?: number }) => {
 			const db = requireDrive(context);
-			const sharedIds = (await db.select({ itemId: driveShares.itemId }).from(driveShares).where(eq(driveShares.userId, context.user.id))).map((row) => row.itemId);
-			const rows = await db.select().from(driveItems)
+			// Only the newest 100 direct shares join the search (as before); fetching every share id first was unbounded.
+			const sharedIds = (await db.select({ itemId: driveShares.itemId }).from(driveShares).where(eq(driveShares.userId, context.user.id)).orderBy(desc(driveShares.createdAt)).limit(100)).map((row) => row.itemId);
+			const rows = await db.select(driveListColumns).from(driveItems)
 				.where(and(isNull(driveItems.trashedAt), isNull(driveItems.uploadId), containsLike(driveItems.name, input.query),
 					or(eq(driveItems.ownerId, context.user.id), ...(sharedIds.length ? [or(...sharedIds.slice(0, 100).map((itemId) => eq(driveItems.id, itemId)))!] : []))))
 				.orderBy(desc(driveItems.updatedAt)).limit(input.limit ?? 50);
 			const visible = await withoutTrashedAncestors(db, rows);
 			// A name match inside a shared folder is not itself shared; keep only what the user may actually open.
-			const allowed: typeof visible = [];
-			for (const row of visible) if (await getDriveRole(db, context.user.id, row)) allowed.push(row);
+			const roles = await getDriveRoles(db, context.user.id, visible);
+			const allowed = visible.filter((row) => roles.has(row.id));
 			return { items: await toDriveItemDtos(db, allowed, context.user.id) };
 		},
 	},

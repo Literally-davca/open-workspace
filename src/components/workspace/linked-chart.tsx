@@ -290,7 +290,7 @@ export function LinkedChartView({
 					className="min-w-0 truncate hover:text-fg hover:underline"
 					title={t("workspace.linkedChart.openSource")}
 				>
-					{t("workspace.linkedChart.source", { name: payload.file.name.replace(/\.epsheet$/i, "") })}
+					{t("workspace.linkedChart.source", { name: payload.file.name.replace(/\.(opensheets|epsheet)$/i, "") })}
 				</Link>
 				<span className="inline-flex shrink-0 items-center gap-1">
 					<span className="inline-block h-1.5 w-1.5 rounded-full bg-emerald-500" aria-hidden="true" />
@@ -389,7 +389,7 @@ export function InsertLinkedChartDialog({
 												onClick={() => pickFile(file)}
 												className="flex w-full items-center justify-between gap-2 px-3 py-2.5 text-left text-sm text-fg transition-colors hover:bg-surface-muted"
 											>
-												<span className="min-w-0 truncate">{file.name.replace(/\.epsheet$/i, "")}</span>
+												<span className="min-w-0 truncate">{file.name.replace(/\.(opensheets|epsheet)$/i, "")}</span>
 												<span className="shrink-0 text-[11px] text-fg-muted">
 													{new Date(file.updatedAt).toLocaleDateString()}
 												</span>
@@ -409,7 +409,7 @@ export function InsertLinkedChartDialog({
 								}}
 								className="whitespace-nowrap text-xs font-medium text-fg-muted hover:text-fg"
 							>
-								← {selected.name.replace(/\.epsheet$/i, "")}
+								← {selected.name.replace(/\.(opensheets|epsheet)$/i, "")}
 							</button>
 							{charts === null && !error ? (
 								<p className="py-4 text-center text-xs text-fg-muted">{t("workspace.linkedChart.loading")}</p>
@@ -422,7 +422,7 @@ export function InsertLinkedChartDialog({
 											key={chart.id}
 											type="button"
 											onClick={() =>
-												onInsert(newLinkedChartRef(selected.id, chart, selected.name.replace(/\.epsheet$/i, "")))
+												onInsert(newLinkedChartRef(selected.id, chart, selected.name.replace(/\.(opensheets|epsheet)$/i, "")))
 											}
 											className="block w-full rounded-xl border border-line bg-surface-subtle p-2 text-left transition-colors hover:border-emerald-500/60 hover:bg-surface-muted"
 										>

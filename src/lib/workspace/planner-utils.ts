@@ -4,6 +4,8 @@
  * the tests. No I/O here: the server half lives in planner-server.ts.
  */
 
+import type { TemplateCategory } from "./files";
+
 export type TaskPriority = "low" | "normal" | "high" | "urgent";
 export const TASK_PRIORITIES: TaskPriority[] = ["low", "normal", "high", "urgent"];
 export const PRIORITY_RANK: Record<TaskPriority, number> = { urgent: 0, high: 1, normal: 2, low: 3 };
@@ -301,3 +303,653 @@ export function planStats(tasks: readonly PlanStatsTask[], today: string): PlanS
 
 /** Default buckets a new plan starts with (names are localized by the caller). */
 export const DEFAULT_BUCKET_COUNT = 3;
+
+/* ------------------------------------------------------------------ */
+/* Plan templates                                                      */
+/* ------------------------------------------------------------------ */
+
+/** One task inside a plan template; labels are referenced by name, not id. */
+export type PlanTemplateTask = {
+	title: string;
+	notes?: string;
+	priority?: TaskPriority;
+	labels?: string[];
+	subtasks?: string[];
+};
+
+export type PlanTemplateBucket = { name: string; tasks: PlanTemplateTask[] };
+
+/** What a task template stores in the shared templates table (kind "task"). */
+export type PlanTemplateContent = {
+	/** Suggested plan name when the creator does not type one. */
+	name: string;
+	color: PlanColor;
+	icon: PlanIcon;
+	labels: { name: string; color: PlanColor }[];
+	buckets: PlanTemplateBucket[];
+};
+
+export type TaskTemplate = {
+	id: string;
+	name: string;
+	description: string;
+	category: TemplateCategory;
+	content: PlanTemplateContent;
+	/** Czech variant used when the creator's UI locale is cs. */
+	cs?: { name: string; description: string; content: PlanTemplateContent };
+};
+
+/** Task template localized for the creator's locale (cs variant when present). */
+export function localizeTaskTemplate(template: TaskTemplate, locale: string): TaskTemplate {
+	if (locale !== "cs" || !template.cs) return template;
+	return { ...template, name: template.cs.name, description: template.cs.description, content: template.cs.content };
+}
+
+export function planTemplateContent(template: TaskTemplate): string {
+	return JSON.stringify(template.content);
+}
+
+const tplTask = (
+	title: string,
+	priority?: TaskPriority,
+	labels?: string[],
+	subtasks?: string[],
+): PlanTemplateTask => ({
+	title,
+	...(priority ? { priority } : {}),
+	...(labels?.length ? { labels } : {}),
+	...(subtasks?.length ? { subtasks } : {}),
+});
+
+export const TASK_TEMPLATES: TaskTemplate[] = [
+	{
+		id: "tpl-task-onboarding",
+		category: "work",
+		name: "Employee onboarding",
+		description: "First-week plan: access, equipment, buddy, and training",
+		content: {
+			name: "Onboarding",
+			color: "teal",
+			icon: "heart",
+			labels: [
+				{ name: "HR", color: "pink" },
+				{ name: "IT", color: "blue" },
+				{ name: "Team", color: "green" },
+			],
+			buckets: [
+				{
+					name: "Before day one",
+					tasks: [
+						tplTask("Send the contract and paperwork", "high", ["HR"]),
+						tplTask("Create accounts and access", "high", ["IT"], ["Email", "Chat", "Drive", "VPN"]),
+						tplTask("Prepare laptop and equipment", "normal", ["IT"]),
+						tplTask("Assign an onboarding buddy", "normal", ["Team"]),
+					],
+				},
+				{
+					name: "First week",
+					tasks: [
+						tplTask("Welcome meeting and office tour", "high", ["Team"]),
+						tplTask("Introduce the team and key contacts", "normal", ["Team"]),
+						tplTask("Product and process training", "normal", ["Team"]),
+						tplTask("Set up payroll and benefits", "normal", ["HR"]),
+					],
+				},
+				{
+					name: "First month",
+					tasks: [
+						tplTask("Agree goals for the first 90 days", "high", ["Team"]),
+						tplTask("First own project or ticket", "normal", ["Team"]),
+						tplTask("Feedback check-in with manager", "normal", ["HR"]),
+					],
+				},
+				{ name: "Done", tasks: [] },
+			],
+		},
+		cs: {
+			name: "Onboarding zaměstnance",
+			description: "Plán prvního týdne: přístupy, vybavení, buddy a školení",
+			content: {
+				name: "Onboarding",
+				color: "teal",
+				icon: "heart",
+				labels: [
+					{ name: "HR", color: "pink" },
+					{ name: "IT", color: "blue" },
+					{ name: "Tým", color: "green" },
+				],
+				buckets: [
+					{
+						name: "Před nástupem",
+						tasks: [
+							tplTask("Poslat smlouvu a dokumenty", "high", ["HR"]),
+							tplTask("Vytvořit účty a přístupy", "high", ["IT"], ["E-mail", "Chat", "Disk", "VPN"]),
+							tplTask("Připravit notebook a vybavení", "normal", ["IT"]),
+							tplTask("Přiřadit onboarding buddyho", "normal", ["Tým"]),
+						],
+					},
+					{
+						name: "První týden",
+						tasks: [
+							tplTask("Uvítací schůzka a prohlídka kanceláře", "high", ["Tým"]),
+							tplTask("Představit tým a klíčové kontakty", "normal", ["Tým"]),
+							tplTask("Školení produktu a procesů", "normal", ["Tým"]),
+							tplTask("Nastavit mzdu a benefity", "normal", ["HR"]),
+						],
+					},
+					{
+						name: "První měsíc",
+						tasks: [
+							tplTask("Dohodnout cíle na prvních 90 dní", "high", ["Tým"]),
+							tplTask("První vlastní projekt nebo úkol", "normal", ["Tým"]),
+							tplTask("Zpětná vazba s manažerem", "normal", ["HR"]),
+						],
+					},
+					{ name: "Hotovo", tasks: [] },
+				],
+			},
+		},
+	},
+	{
+		id: "tpl-task-sprint",
+		category: "work",
+		name: "Sprint board",
+		description: "Backlog, in progress, review, and done for a two-week sprint",
+		content: {
+			name: "Sprint",
+			color: "blue",
+			icon: "rocket",
+			labels: [
+				{ name: "Feature", color: "blue" },
+				{ name: "Bug", color: "red" },
+				{ name: "Tech debt", color: "amber" },
+			],
+			buckets: [
+				{
+					name: "Backlog",
+					tasks: [
+						tplTask("Refine the top backlog items", "normal", ["Feature"]),
+						tplTask("Estimate and prioritise bugs", "normal", ["Bug"]),
+					],
+				},
+				{
+					name: "To do",
+					tasks: [
+						tplTask("Sprint planning and goal", "high"),
+						tplTask("Break the sprint goal into tickets", "high", ["Feature"]),
+					],
+				},
+				{
+					name: "In progress",
+					tasks: [tplTask("Daily standup notes", "normal")],
+				},
+				{
+					name: "Review",
+					tasks: [tplTask("Code review and QA pass", "high")],
+				},
+				{
+					name: "Done",
+					tasks: [tplTask("Sprint demo and retrospective", "normal")],
+				},
+			],
+		},
+		cs: {
+			name: "Sprint board",
+			description: "Backlog, probíhá, review a hotovo pro dvoutýdenní sprint",
+			content: {
+				name: "Sprint",
+				color: "blue",
+				icon: "rocket",
+				labels: [
+					{ name: "Funkce", color: "blue" },
+					{ name: "Chyba", color: "red" },
+					{ name: "Technický dluh", color: "amber" },
+				],
+				buckets: [
+					{
+						name: "Backlog",
+						tasks: [
+							tplTask("Upřesnit nejdůležitější položky backlogu", "normal", ["Funkce"]),
+							tplTask("Odhadnout a prioritizovat chyby", "normal", ["Chyba"]),
+						],
+					},
+					{
+						name: "K udělání",
+						tasks: [
+							tplTask("Plánování sprintu a cíl", "high"),
+							tplTask("Rozdělit cíl sprintu na úkoly", "high", ["Funkce"]),
+						],
+					},
+					{
+						name: "Probíhá",
+						tasks: [tplTask("Poznámky z denního standupu", "normal")],
+					},
+					{
+						name: "Review",
+						tasks: [tplTask("Code review a QA kontrola", "high")],
+					},
+					{
+						name: "Hotovo",
+						tasks: [tplTask("Demo sprintu a retrospektiva", "normal")],
+					},
+				],
+			},
+		},
+	},
+	{
+		id: "tpl-task-office-move",
+		category: "work",
+		name: "Office move",
+		description: "Lease, movers, IT setup, and the first day in the new place",
+		content: {
+			name: "Office move",
+			color: "amber",
+			icon: "briefcase",
+			labels: [
+				{ name: "Facilities", color: "amber" },
+				{ name: "IT", color: "blue" },
+				{ name: "Comms", color: "purple" },
+			],
+			buckets: [
+				{
+					name: "Planning",
+					tasks: [
+						tplTask("Confirm the new lease and move date", "urgent", ["Facilities"]),
+						tplTask("Book the moving company", "high", ["Facilities"]),
+						tplTask("Announce the move to the team", "normal", ["Comms"]),
+						tplTask("Inventory furniture and equipment", "normal", ["Facilities"]),
+					],
+				},
+				{
+					name: "Packing",
+					tasks: [
+						tplTask("Order boxes and labels", "normal", ["Facilities"]),
+						tplTask("Pack desks and shared areas", "normal"),
+						tplTask("Back up and label IT equipment", "high", ["IT"]),
+					],
+				},
+				{
+					name: "Move week",
+					tasks: [
+						tplTask("Set up network and Wi-Fi", "urgent", ["IT"]),
+						tplTask("Arrange desks and meeting rooms", "high", ["Facilities"]),
+						tplTask("Update address everywhere", "normal", ["Comms"], ["Website", "Invoices", "Maps listing"]),
+					],
+				},
+				{
+					name: "Done",
+					tasks: [tplTask("Hand back the old keys", "normal", ["Facilities"])],
+				},
+			],
+		},
+		cs: {
+			name: "Stěhování kanceláře",
+			description: "Nájem, stěhovací firma, IT a první den na novém místě",
+			content: {
+				name: "Stěhování kanceláře",
+				color: "amber",
+				icon: "briefcase",
+				labels: [
+					{ name: "Provoz", color: "amber" },
+					{ name: "IT", color: "blue" },
+					{ name: "Komunikace", color: "purple" },
+				],
+				buckets: [
+					{
+						name: "Plánování",
+						tasks: [
+							tplTask("Potvrdit nový nájem a termín stěhování", "urgent", ["Provoz"]),
+							tplTask("Objednat stěhovací firmu", "high", ["Provoz"]),
+							tplTask("Oznámit stěhování týmu", "normal", ["Komunikace"]),
+							tplTask("Inventura nábytku a vybavení", "normal", ["Provoz"]),
+						],
+					},
+					{
+						name: "Balení",
+						tasks: [
+							tplTask("Objednat krabice a štítky", "normal", ["Provoz"]),
+							tplTask("Zabalit stoly a společné prostory", "normal"),
+							tplTask("Zálohovat a označit IT vybavení", "high", ["IT"]),
+						],
+					},
+					{
+						name: "Týden stěhování",
+						tasks: [
+							tplTask("Nastavit síť a Wi-Fi", "urgent", ["IT"]),
+							tplTask("Uspořádat stoly a zasedačky", "high", ["Provoz"]),
+							tplTask("Aktualizovat adresu všude", "normal", ["Komunikace"], ["Web", "Faktury", "Záznam v mapách"]),
+						],
+					},
+					{
+						name: "Hotovo",
+						tasks: [tplTask("Vrátit staré klíče", "normal", ["Provoz"])],
+					},
+				],
+			},
+		},
+	},
+	{
+		id: "tpl-task-marketing",
+		category: "work",
+		name: "Marketing campaign",
+		description: "Brief, creative, channels, launch, and results",
+		content: {
+			name: "Marketing campaign",
+			color: "purple",
+			icon: "target",
+			labels: [
+				{ name: "Content", color: "purple" },
+				{ name: "Design", color: "pink" },
+				{ name: "Ads", color: "red" },
+			],
+			buckets: [
+				{
+					name: "Brief",
+					tasks: [
+						tplTask("Define the audience and goal", "high"),
+						tplTask("Set the budget and timeline", "high"),
+						tplTask("Research competitors", "normal"),
+					],
+				},
+				{
+					name: "Creative",
+					tasks: [
+						tplTask("Write the landing page copy", "high", ["Content"]),
+						tplTask("Design banners and social posts", "normal", ["Design"]),
+						tplTask("Prepare the email sequence", "normal", ["Content"]),
+					],
+				},
+				{
+					name: "Launch",
+					tasks: [
+						tplTask("Publish the landing page", "urgent"),
+						tplTask("Start the ad campaigns", "high", ["Ads"]),
+						tplTask("Announce on social channels", "normal", ["Content"]),
+					],
+				},
+				{
+					name: "Results",
+					tasks: [
+						tplTask("Weekly performance check", "normal", ["Ads"]),
+						tplTask("Final report and lessons learned", "normal"),
+					],
+				},
+			],
+		},
+		cs: {
+			name: "Marketingová kampaň",
+			description: "Zadání, kreativita, kanály, spuštění a výsledky",
+			content: {
+				name: "Marketingová kampaň",
+				color: "purple",
+				icon: "target",
+				labels: [
+					{ name: "Obsah", color: "purple" },
+					{ name: "Design", color: "pink" },
+					{ name: "Reklama", color: "red" },
+				],
+				buckets: [
+					{
+						name: "Zadání",
+						tasks: [
+							tplTask("Definovat publikum a cíl", "high"),
+							tplTask("Nastavit rozpočet a harmonogram", "high"),
+							tplTask("Průzkum konkurence", "normal"),
+						],
+					},
+					{
+						name: "Kreativita",
+						tasks: [
+							tplTask("Napsat text vstupní stránky", "high", ["Obsah"]),
+							tplTask("Navrhnout bannery a příspěvky", "normal", ["Design"]),
+							tplTask("Připravit e-mailovou sekvenci", "normal", ["Obsah"]),
+						],
+					},
+					{
+						name: "Spuštění",
+						tasks: [
+							tplTask("Zveřejnit vstupní stránku", "urgent"),
+							tplTask("Spustit reklamní kampaně", "high", ["Reklama"]),
+							tplTask("Oznámit na sociálních sítích", "normal", ["Obsah"]),
+						],
+					},
+					{
+						name: "Výsledky",
+						tasks: [
+							tplTask("Týdenní kontrola výkonu", "normal", ["Reklama"]),
+							tplTask("Závěrečná zpráva a poučení", "normal"),
+						],
+					},
+				],
+			},
+		},
+	},
+	{
+		id: "tpl-task-weekly",
+		category: "personal",
+		name: "Weekly plan",
+		description: "Priorities, meetings, errands, and a Friday review",
+		content: {
+			name: "Weekly plan",
+			color: "green",
+			icon: "list",
+			labels: [
+				{ name: "Focus", color: "green" },
+				{ name: "Errands", color: "amber" },
+			],
+			buckets: [
+				{
+					name: "Top priorities",
+					tasks: [
+						tplTask("Pick the three most important outcomes", "high", ["Focus"]),
+						tplTask("Block focus time in the calendar", "normal", ["Focus"]),
+					],
+				},
+				{
+					name: "Meetings",
+					tasks: [tplTask("Prepare agendas and notes", "normal")],
+				},
+				{
+					name: "Errands",
+					tasks: [
+						tplTask("Groceries and household", "low", ["Errands"]),
+						tplTask("Bills and admin", "normal", ["Errands"]),
+					],
+				},
+				{
+					name: "Friday review",
+					tasks: [
+						tplTask("Review what got done", "normal"),
+						tplTask("Plan next week", "normal", ["Focus"]),
+					],
+				},
+			],
+		},
+		cs: {
+			name: "Týdenní plán",
+			description: "Priority, schůzky, pochůzky a páteční revize",
+			content: {
+				name: "Týdenní plán",
+				color: "green",
+				icon: "list",
+				labels: [
+					{ name: "Soustředění", color: "green" },
+					{ name: "Pochůzky", color: "amber" },
+				],
+				buckets: [
+					{
+						name: "Hlavní priority",
+						tasks: [
+							tplTask("Vybrat tři nejdůležitější výsledky", "high", ["Soustředění"]),
+							tplTask("Vyhradit čas na soustředěnou práci", "normal", ["Soustředění"]),
+						],
+					},
+					{
+						name: "Schůzky",
+						tasks: [tplTask("Připravit agendy a poznámky", "normal")],
+					},
+					{
+						name: "Pochůzky",
+						tasks: [
+							tplTask("Nákupy a domácnost", "low", ["Pochůzky"]),
+							tplTask("Platby a administrativa", "normal", ["Pochůzky"]),
+						],
+					},
+					{
+						name: "Páteční revize",
+						tasks: [
+							tplTask("Zhodnotit, co se povedlo", "normal"),
+							tplTask("Naplánovat příští týden", "normal", ["Soustředění"]),
+						],
+					},
+				],
+			},
+		},
+	},
+];
+
+/** Ceilings mirroring the tasks API, so a template can always be instantiated. */
+export const MAX_PLAN_TEMPLATE_BUCKETS = 30;
+export const MAX_PLAN_TEMPLATE_LABELS = 50;
+export const MAX_PLAN_TEMPLATE_TASKS = 200;
+
+const cleanText = (value: unknown, max: number): string | null =>
+	typeof value === "string" && value.trim() && value.trim().length <= max ? value.trim() : null;
+
+/**
+ * Parses stored plan-template content, or null when it is not a usable plan
+ * snapshot. Unknown label names on tasks are dropped rather than failing the
+ * whole template; structural problems (no buckets, oversized lists) fail.
+ */
+export function parsePlanTemplateContent(content: string): PlanTemplateContent | null {
+	if (!content.trim()) return null;
+	let parsed: unknown;
+	try {
+		parsed = JSON.parse(content);
+	} catch {
+		return null;
+	}
+	if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return null;
+	const raw = parsed as Record<string, unknown>;
+	const name = cleanText(raw.name, 120) ?? "";
+	const color = isPlanColor(raw.color) ? raw.color : "blue";
+	const icon = isPlanIcon(raw.icon) ? raw.icon : "board";
+	if (!Array.isArray(raw.labels) || raw.labels.length > MAX_PLAN_TEMPLATE_LABELS) return null;
+	const labels: PlanTemplateContent["labels"] = [];
+	for (const entry of raw.labels) {
+		if (!entry || typeof entry !== "object" || Array.isArray(entry)) return null;
+		const label = entry as Record<string, unknown>;
+		const labelName = cleanText(label.name, 60);
+		if (!labelName || labels.some((l) => l.name === labelName)) return null;
+		labels.push({ name: labelName, color: isPlanColor(label.color) ? label.color : "blue" });
+	}
+	if (!Array.isArray(raw.buckets) || raw.buckets.length === 0 || raw.buckets.length > MAX_PLAN_TEMPLATE_BUCKETS) {
+		return null;
+	}
+	const buckets: PlanTemplateBucket[] = [];
+	let taskCount = 0;
+	for (const entry of raw.buckets) {
+		if (!entry || typeof entry !== "object" || Array.isArray(entry)) return null;
+		const bucket = entry as Record<string, unknown>;
+		const bucketName = cleanText(bucket.name, 80);
+		if (!bucketName || !Array.isArray(bucket.tasks)) return null;
+		const tasks: PlanTemplateTask[] = [];
+		for (const taskEntry of bucket.tasks) {
+			if (!taskEntry || typeof taskEntry !== "object" || Array.isArray(taskEntry)) return null;
+			const task = taskEntry as Record<string, unknown>;
+			const title = cleanText(task.title, 300);
+			if (!title) return null;
+			taskCount += 1;
+			if (taskCount > MAX_PLAN_TEMPLATE_TASKS) return null;
+			const notes = typeof task.notes === "string" && task.notes.length <= 4000 ? task.notes : undefined;
+			const taskLabels = Array.isArray(task.labels)
+				? [...new Set(task.labels.filter((l): l is string => typeof l === "string" && labels.some((x) => x.name === l)))]
+				: [];
+			let subtasks: string[] | undefined;
+			if (task.subtasks !== undefined) {
+				if (!Array.isArray(task.subtasks) || task.subtasks.length > 100) return null;
+				subtasks = [];
+				for (const sub of task.subtasks) {
+					const subTitle = cleanText(sub, 300);
+					if (!subTitle) return null;
+					subtasks.push(subTitle);
+				}
+			}
+			tasks.push({
+				title,
+				...(notes ? { notes } : {}),
+				...(isTaskPriority(task.priority) ? { priority: task.priority } : {}),
+				...(taskLabels.length ? { labels: taskLabels } : {}),
+				...(subtasks?.length ? { subtasks } : {}),
+			});
+		}
+		buckets.push({ name: bucketName, tasks });
+	}
+	return { name, color, icon, labels, buckets };
+}
+
+/** Bucket and task titles as plain-text preview lines for the gallery card. */
+export function planTemplatePreviewLines(content: string, maxLines = 6): string[] {
+	const parsed = parsePlanTemplateContent(content);
+	if (!parsed) return [];
+	const lines: string[] = [];
+	for (const bucket of parsed.buckets) {
+		lines.push(bucket.name);
+		for (const task of bucket.tasks) lines.push(`· ${task.title}`);
+	}
+	return lines.map((line) => line.replace(/\s+/g, " ").trim().slice(0, 120)).slice(0, maxLines);
+}
+
+export type PlanSnapshotTask = {
+	title: string;
+	notes?: string;
+	completed?: boolean;
+	bucketId: string | null;
+	priority?: TaskPriority;
+	labelIds?: string[];
+	subtasks?: { title: string }[];
+	position?: number;
+};
+
+/**
+ * Snapshot of an existing plan as template content ("save as template").
+ * Only open tasks are kept — a template is a starting structure, not a copy
+ * of finished work — and assignees/dates never carry over.
+ */
+export function planTemplateContentFromPlan(
+	plan: Pick<TaskPlan, "name" | "color" | "icon" | "buckets" | "labels">,
+	tasks: readonly PlanSnapshotTask[],
+): PlanTemplateContent {
+	const labelNameById = new Map(plan.labels.map((label) => [label.id, label.name]));
+	const buckets = [...plan.buckets]
+		.sort((a, b) => a.position - b.position)
+		.map((bucket) => ({
+			name: bucket.name,
+			tasks: tasks
+				.filter((task) => task.bucketId === bucket.id && !task.completed)
+				.sort((a, b) => (a.position ?? 0) - (b.position ?? 0))
+				.slice(0, MAX_PLAN_TEMPLATE_TASKS)
+				.map((task) => ({
+					title: task.title,
+					...(task.notes ? { notes: task.notes } : {}),
+					...(task.priority && task.priority !== "normal" ? { priority: task.priority } : {}),
+					labels: (task.labelIds ?? []).flatMap((id) => {
+						const name = labelNameById.get(id);
+						return name ? [name] : [];
+					}),
+					subtasks: (task.subtasks ?? []).map((sub) => sub.title).filter(Boolean),
+				}))
+				.map((task) => ({
+					...task,
+					...(task.labels.length ? { labels: task.labels } : { labels: undefined }),
+					...(task.subtasks.length ? { subtasks: task.subtasks } : { subtasks: undefined }),
+				})),
+		}));
+	return {
+		name: plan.name,
+		color: plan.color,
+		icon: plan.icon,
+		labels: plan.labels.map((label) => ({ name: label.name, color: label.color })),
+		buckets: buckets.length ? buckets : [{ name: plan.name, tasks: [] }],
+	};
+}

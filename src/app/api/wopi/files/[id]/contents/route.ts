@@ -13,7 +13,10 @@ import {
 } from "@/lib/drive/encryption";
 import { getDriveStorageLimit, getDriveStorageUsed } from "@/lib/drive/storage";
 import { canEditDrive, driveObjectKey } from "@/lib/drive/utils";
+import { recordDriveVersion } from "@/lib/drive/versions";
 import { isFeatureEnabled } from "@/lib/features/ep-features";
+import { getPublicOrigin } from "@/lib/auth/oidc";
+import { embedNativeFileMetadata } from "@/lib/workspace/files";
 import { scanAndRecord } from "@/lib/scanning/service";
 import { isQuarantined } from "@/lib/scanning/store";
 
@@ -70,16 +73,23 @@ export async function POST(request: Request, { params }: Params) {
 	const { id } = await params;
 	const auth = await authorizeWopi(env, request, id, true);
 	if (auth.error) return auth.error;
-	const { db, item } = auth;
+	const { db, item, claims } = auth;
 
 	const declared = Number(request.headers.get("content-length"));
 	if (Number.isFinite(declared) && declared > WOPI_MAX_FILE_BYTES) {
 		return NextResponse.json({ error: "File exceeds the WOPI size limit" }, { status: 413 });
 	}
-	const bytes = new Uint8Array(await request.arrayBuffer());
-	if (bytes.byteLength > WOPI_MAX_FILE_BYTES) {
+	const uploadedBytes = new Uint8Array(await request.arrayBuffer());
+	if (uploadedBytes.byteLength > WOPI_MAX_FILE_BYTES) {
 		return NextResponse.json({ error: "File exceeds the WOPI size limit" }, { status: 413 });
 	}
+	// Collabora rewrites the whole archive and drops/keeps parts as it
+	// pleases; a native file's embedded metadata is (re)written here so it
+	// always names this instance and item.
+	const bytes = embedNativeFileMetadata(item.name, item.contentType ?? "", uploadedBytes, {
+		instance: getPublicOrigin(env, request),
+		fileId: item.id,
+	});
 	// The owner's quota absorbs the delta, same as an upload into their folder.
 	const limit = await getDriveStorageLimit(env);
 	if (limit !== null && (await getDriveStorageUsed(db, item.ownerId)) - item.size + bytes.byteLength > limit) {
@@ -113,6 +123,11 @@ export async function POST(request: Request, { params }: Params) {
 		.update(driveItems)
 		.set({ size: bytes.byteLength, updatedAt: now, revision: sql`${driveItems.revision} + 1` })
 		.where(eq(driveItems.id, item.id));
+	await recordDriveVersion(env.DB, env.BUCKET, {
+		itemId: item.id, bytes: stored, contentType: item.contentType || "application/octet-stream",
+		createdBy: claims.userId, ownerId: item.ownerId, message: "Saved in Collabora",
+		coalesceWindowMs: 10 * 60_000,
+	}).catch(() => null);
 
 	return NextResponse.json({
 		LastModifiedTime: now.toISOString(),

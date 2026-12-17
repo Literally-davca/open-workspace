@@ -18,6 +18,21 @@ On failure each job uploads the Compose logs as a workflow artifact.
 All checks live in one dependency-free script,
 `scripts/verify-fresh-install.mjs`, so CI and local runs behave identically.
 
+## E2E critical flows
+
+The `E2E critical flows` workflow (`.github/workflows/e2e.yml`) runs the
+Playwright spec `tests/e2e/critical-flows.spec.ts` — sign-in (wrong and right
+password), creating a blank document from the Docs hub, typing + autosave in
+the editor (verified across a reload), sharing a document with a second user
+(who then opens it), and uploading a file to Drive. Unlike the Compose jobs
+it needs no Docker: Playwright starts the production build
+(`scripts/e2e-server.mjs`) on a throwaway SQLite data dir, and the spec seeds
+the first admin through the real setup flow plus a second account through the
+admin API. Chromium is cached keyed by `package-lock.json`; on failure the
+trace, screenshot, video and HTML report are uploaded as an artifact. Run it
+locally with `npm run build && npm run test:e2e:critical` (see
+`tests/e2e/README.md`).
+
 ## Run it locally
 
 Against any running instance (fresh or already set up):

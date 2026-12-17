@@ -1,12 +1,15 @@
 import { File as FileIcon, FileArchive, FileAudio, FileCode, FileImage, FileSpreadsheet, FileText, FileVideo, Folder, Presentation } from "@mailflare/plugin-sdk/host/components/icons";
 import type { DriveItemDto } from "@mailflare/plugin-sdk/host/lib/drive/types";
 import { authFetch } from "@mailflare/plugin-sdk/host/lib/auth/client";
+import { createElement } from "react";
 import {
 	classifyDriveFile,
 	createDocxFromHtml,
 	createXlsxFromWorkbookJson,
 	NATIVE_EXPORT_EXTENSION,
+	NATIVE_EXPORT_MIME,
 	nativeWorkspaceKind,
+	openFormatFor,
 	workspaceDisplayName,
 	workspaceFileUrl,
 } from "@mailflare/plugin-sdk/host/lib/workspace/files";
@@ -20,24 +23,39 @@ const CODE_EXTENSIONS = new Set(["js", "ts", "tsx", "jsx", "json", "html", "css"
 
 // One colour per kind of file. Palette classes, not hex, so the dark theme remaps them.
 export function driveIconFor(item: Pick<DriveItemDto, "kind" | "contentType" | "name">) {
-	if (item.kind === "folder") return { Icon: Folder, className: "text-amber-500" };
-	// Native Open Workspace files (.epdoc/.epsheet) get their editor's icon and
-	// colour instead of the generic file icon their MIME type would fall to.
+	if (item.kind === "folder") return { Icon: Folder, className: "text-amber-500", src: null as string | null };
+	// Native Open Workspace files (.open*, legacy .epdoc/.epsheet included)
+	// get their format's own icon instead of a generic file icon.
+	const format = openFormatFor(item.name, item.contentType);
+	if (format) return { Icon: FileText, className: "text-blue-600", src: format.icon };
 	const native = nativeWorkspaceKind(item.name, item.contentType);
-	if (native === "doc") return { Icon: FileText, className: "text-blue-600" };
-	if (native === "sheet") return { Icon: FileSpreadsheet, className: "text-green-600" };
+	if (native === "doc") return { Icon: FileText, className: "text-blue-600", src: "/icons/formats/opendocs.svg" };
+	if (native === "sheet") return { Icon: FileSpreadsheet, className: "text-green-600", src: "/icons/formats/opensheets.svg" };
+	if (native === "slide") return { Icon: Presentation, className: "text-orange-600", src: "/icons/formats/openslides.svg" };
 	const type = item.contentType;
 	const extension = extensionOf(item.name);
-	if (type.startsWith("image/")) return { Icon: FileImage, className: "text-rose-500" };
-	if (type.startsWith("video/")) return { Icon: FileVideo, className: "text-purple-500" };
-	if (type.startsWith("audio/")) return { Icon: FileAudio, className: "text-orange-500" };
-	if (type === "application/pdf" || extension === "pdf") return { Icon: FileText, className: "text-red-600" };
-	if (SPREADSHEET.test(type) || ["xls", "xlsx", "ods", "csv", "numbers"].includes(extension)) return { Icon: FileSpreadsheet, className: "text-green-600" };
-	if (PRESENTATION.test(type) || ["ppt", "pptx", "odp", "key"].includes(extension)) return { Icon: Presentation, className: "text-orange-600" };
-	if (ARCHIVE.test(type) || ["zip", "rar", "7z", "tar", "gz"].includes(extension)) return { Icon: FileArchive, className: "text-yellow-700" };
-	if (CODE_EXTENSIONS.has(extension) || type === "application/json" || type.includes("javascript") || type.includes("xml")) return { Icon: FileCode, className: "text-teal-500" };
-	if (type.startsWith("text/") || type.includes("word") || type.includes("opendocument.text") || ["doc", "docx", "odt", "rtf", "txt", "md", "pages"].includes(extension)) return { Icon: FileText, className: "text-blue-500" };
-	return { Icon: FileIcon, className: "text-neutral-500" };
+	if (type.startsWith("image/")) return { Icon: FileImage, className: "text-rose-500", src: null as string | null };
+	if (type.startsWith("video/")) return { Icon: FileVideo, className: "text-purple-500", src: null as string | null };
+	if (type.startsWith("audio/")) return { Icon: FileAudio, className: "text-orange-500", src: null as string | null };
+	if (type === "application/pdf" || extension === "pdf") return { Icon: FileText, className: "text-red-600", src: null as string | null };
+	if (SPREADSHEET.test(type) || ["xls", "xlsx", "ods", "csv", "numbers"].includes(extension)) return { Icon: FileSpreadsheet, className: "text-green-600", src: null as string | null };
+	if (PRESENTATION.test(type) || ["ppt", "pptx", "odp", "key", "openslides"].includes(extension)) return { Icon: Presentation, className: "text-orange-600", src: null as string | null };
+	if (ARCHIVE.test(type) || ["zip", "rar", "7z", "tar", "gz"].includes(extension)) return { Icon: FileArchive, className: "text-yellow-700", src: null as string | null };
+	if (CODE_EXTENSIONS.has(extension) || type === "application/json" || type.includes("javascript") || type.includes("xml")) return { Icon: FileCode, className: "text-teal-500", src: null as string | null };
+	if (type.startsWith("text/") || type.includes("word") || type.includes("opendocument.text") || ["doc", "docx", "odt", "rtf", "txt", "md", "pages"].includes(extension)) return { Icon: FileText, className: "text-blue-500", src: null as string | null };
+	return { Icon: FileIcon, className: "text-neutral-500", src: null as string | null };
+}
+
+/**
+ * The one way a Drive item's type icon is rendered: `.open*` formats use
+ * their SVG file icon, everything else the generic glyph from driveIconFor.
+ */
+export function DriveFileIcon({ item, size = 16, className }: { item: Pick<DriveItemDto, "kind" | "contentType" | "name">; size?: number; className?: string }) {
+	const { Icon, className: iconClass, src } = driveIconFor(item);
+	if (src) {
+		return createElement("img", { src, alt: "", "aria-hidden": true, width: size, height: size, className: `shrink-0 ${className ?? ""}`.trim() });
+	}
+	return createElement(Icon, { size, className: `shrink-0 ${iconClass} ${className ?? ""}`.trim(), fill: "currentColor", stroke: "transparent" });
 }
 
 export type DriveSortKey = "name" | "owner" | "updatedAt" | "size";
@@ -122,35 +140,36 @@ export function driveNativeKind(item: Pick<DriveItemDto, "kind" | "name" | "cont
 	return nativeWorkspaceKind(item.name, item.contentType);
 }
 
-/** Name shown in listings: native `.epdoc`/`.epsheet` extensions are hidden (the stored name keeps them). */
+/** Name shown in listings: native `.open*` (and legacy) extensions are hidden (the stored name keeps them). */
 export function driveDisplayName(item: Pick<DriveItemDto, "kind" | "name" | "contentType" | "source">): string {
 	return driveNativeKind(item) ? workspaceDisplayName(item.name, item.contentType) : item.name;
 }
 
 /**
  * i18n key of the human-readable type label shown next to the name, or null
- * when the extension already says it. Presentations are real .pptx files, so
- * they are labelled plainly "Presentation" — a native deck cannot be told
- * apart from an uploaded one in a listing.
+ * when the extension already says it. A legacy .pptx deck is labelled plainly
+ * "Presentation" until opening it migrates it to .openslides.
  */
-export function driveTypeLabelKey(item: Pick<DriveItemDto, "kind" | "name" | "contentType" | "source">): "drive.typeDocument" | "drive.typeSpreadsheet" | "drive.typePresentation" | null {
+export function driveTypeLabelKey(item: Pick<DriveItemDto, "kind" | "name" | "contentType" | "source">): "drive.typeDocument" | "drive.typeSpreadsheet" | "drive.typePresentation" | "drive.typeOpenPresentation" | null {
 	const native = driveNativeKind(item);
 	if (native === "doc") return "drive.typeDocument";
 	if (native === "sheet") return "drive.typeSpreadsheet";
+	if (native === "slide") return "drive.typeOpenPresentation";
 	if (item.kind === "file" && !item.source && classifyDriveFile(item.name, item.contentType) === "slide") return "drive.typePresentation";
 	return null;
 }
 
-/** Office extension a native file exports to ("docx"/"xlsx"), or null when no export applies. */
+/** Office extension a native file exports to ("docx"/"xlsx"/"pptx"), or null when no export applies. */
 export function driveExportExtension(item: Pick<DriveItemDto, "kind" | "name" | "contentType" | "source">): string | null {
 	const native = driveNativeKind(item);
 	return native ? NATIVE_EXPORT_EXTENSION[native] : null;
 }
 
 /**
- * Downloads a native file converted to its Office format (.docx/.xlsx) so it
- * opens outside Open Workspace. Conversion runs in the browser from the
- * file's own content; the original stays untouched. Throws on failure so the
+ * Downloads a native file converted to its Office format (.docx/.xlsx/.pptx)
+ * so it opens outside Open Workspace. Conversion runs in the browser from
+ * the file's own content (a deck already is a PPTX zip, so it passes through
+ * byte for byte); the original stays untouched. Throws on failure so the
  * caller can toast.
  */
 export async function downloadDriveExport(item: Pick<DriveItemDto, "id" | "kind" | "name" | "contentType" | "source">): Promise<void> {
@@ -158,14 +177,18 @@ export async function downloadDriveExport(item: Pick<DriveItemDto, "id" | "kind"
 	if (!native) throw new Error("Not a native Open Workspace file");
 	const response = await authFetch(contentUrl(item.id));
 	if (!response.ok) throw new Error(`Export download failed (${response.status})`);
-	const text = await response.text();
-	const bytes = native === "doc" ? createDocxFromHtml(text) : createXlsxFromWorkbookJson(text);
 	const extension = NATIVE_EXPORT_EXTENSION[native];
-	const mime =
-		native === "doc"
-			? "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
-			: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
-	const url = URL.createObjectURL(new Blob([bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer], { type: mime }));
+	const mime = NATIVE_EXPORT_MIME[native];
+	const blob =
+		native === "slide"
+			? new Blob([await response.arrayBuffer()], { type: mime })
+			: (() => {
+					return response.text().then((text) => {
+						const bytes = native === "doc" ? createDocxFromHtml(text) : createXlsxFromWorkbookJson(text);
+						return new Blob([bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer], { type: mime });
+					});
+				})();
+	const url = URL.createObjectURL(await blob);
 	try {
 		const anchor = document.createElement("a");
 		anchor.href = url;

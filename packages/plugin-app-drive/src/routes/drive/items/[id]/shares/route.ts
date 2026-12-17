@@ -6,6 +6,7 @@ import { authorizeDrive } from "../../../../../system/lib/drive/auth";
 import { getDriveChain, getDriveItem, getDriveRole } from "@mailflare/plugin-sdk/host/lib/drive/access";
 import type { DriveItemParams } from "../types";
 import { appGate } from "@mailflare/plugin-sdk/host/lib/apps/gate";
+import { recordAudit } from "@mailflare/plugin-sdk/host/lib/audit/audit-log";
 
 async function loadOwnedItem(request: Request, params: DriveItemParams["params"], mutation: boolean) {
 	const { id } = await params;
@@ -75,6 +76,7 @@ async function postHandler(request: Request, { params }: DriveItemParams) {
 	if (!target) return NextResponse.json({ error: "No account uses that email address" }, { status: 404 });
 	if (target.id === user.id) return NextResponse.json({ error: "You already own this item" }, { status: 400 });
 	await db.insert(driveShares).values({ id: newId("dshr"), itemId: item.id, userId: target.id, role }).onConflictDoUpdate({ target: [driveShares.itemId, driveShares.userId], set: { role } });
+	await recordAudit(ctx.env, { actorUserId: user.id, targetUserId: target.id, action: "share.person_added", metadata: { itemId: item.id, role }, request });
 	return NextResponse.json({ shares: (await listShares(db, item.id)).map(({ avatarKey, ...share }) => ({ ...share, hasAvatar: !!avatarKey })) });
 }
 
@@ -84,6 +86,7 @@ async function deleteHandler(request: Request, { params }: DriveItemParams) {
 	const shareId = new URL(request.url).searchParams.get("shareId");
 	if (!shareId) return NextResponse.json({ error: "Missing share" }, { status: 400 });
 	await ctx.db.delete(driveShares).where(and(eq(driveShares.id, shareId), eq(driveShares.itemId, ctx.item.id)));
+	await recordAudit(ctx.env, { actorUserId: ctx.user.id, action: "share.person_removed", metadata: { itemId: ctx.item.id, shareId }, request });
 	return NextResponse.json({ shares: (await listShares(ctx.db, ctx.item.id)).map(({ avatarKey, ...share }) => ({ ...share, hasAvatar: !!avatarKey })) });
 }
 

@@ -393,6 +393,48 @@
       "when": 1796004410183,
       "tag": "0055_ep_agent_writing_choices",
       "breakpoints": true
+    },
+    {
+      "idx": 56,
+      "version": "7",
+      "when": 1796004411183,
+      "tag": "0056_ep_drive_versions_labels",
+      "breakpoints": true
+    },
+    {
+      "idx": 57,
+      "version": "7",
+      "when": 1796004412183,
+      "tag": "0057_ep_share_links_audit",
+      "breakpoints": true
+    },
+    {
+      "idx": 58,
+      "version": "7",
+      "when": 1796004413183,
+      "tag": "0058_ep_ai_memory_extraction",
+      "breakpoints": true
+    },
+    {
+      "idx": 59,
+      "version": "7",
+      "when": 1796004414183,
+      "tag": "0059_ep_templates_mfa_policy",
+      "breakpoints": true
+    },
+    {
+      "idx": 60,
+      "version": "7",
+      "when": 1796004415183,
+      "tag": "0060_ep_drive_listing_indexes",
+      "breakpoints": true
+    },
+    {
+      "idx": 61,
+      "version": "7",
+      "when": 1796004416183,
+      "tag": "0061_ep_account_merges",
+      "breakpoints": true
     }
   ]
 }

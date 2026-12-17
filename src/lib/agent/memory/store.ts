@@ -101,6 +101,26 @@ export async function ensureMemoryTables(db: Db): Promise<void> {
 			updated_by VARCHAR(191),
 			updated_at BIGINT NOT NULL
 		)`,
+		`CREATE TABLE IF NOT EXISTS ep_ai_memory_extraction_state (
+			user_id VARCHAR(191) NOT NULL,
+			source VARCHAR(16) NOT NULL,
+			cursor_at BIGINT NOT NULL DEFAULT 0,
+			last_run_at BIGINT,
+			last_status VARCHAR(32),
+			processed_total BIGINT NOT NULL DEFAULT 0,
+			stored_total BIGINT NOT NULL DEFAULT 0,
+			proposed_total BIGINT NOT NULL DEFAULT 0,
+			updated_at BIGINT NOT NULL,
+			PRIMARY KEY (user_id, source)
+		)`,
+		`CREATE TABLE IF NOT EXISTS ep_ai_memory_extraction_seen (
+			user_id VARCHAR(191) NOT NULL,
+			source VARCHAR(16) NOT NULL,
+			source_ref VARCHAR(191) NOT NULL,
+			version_key VARCHAR(191) NOT NULL DEFAULT '',
+			processed_at BIGINT NOT NULL,
+			PRIMARY KEY (user_id, source, source_ref)
+		)`,
 		`CREATE TABLE IF NOT EXISTS ep_ai_memory_audit (
 			id VARCHAR(191) PRIMARY KEY,
 			user_id VARCHAR(191) NOT NULL,
@@ -116,6 +136,7 @@ export async function ensureMemoryTables(db: Db): Promise<void> {
 	for (const statement of [
 		`CREATE INDEX ep_ai_memories_user_idx ON ep_ai_memories (user_id, status, scope, app)`,
 		`CREATE INDEX ep_ai_memory_audit_user_idx ON ep_ai_memory_audit (user_id, created_at)`,
+		`CREATE INDEX ep_ai_memory_extraction_seen_idx ON ep_ai_memory_extraction_seen (processed_at)`,
 	]) {
 		try {
 			await db.prepare(schemaDialect() === "mysql" ? statement : statement.replace("CREATE INDEX", "CREATE INDEX IF NOT EXISTS")).run();
@@ -391,4 +412,180 @@ export async function saveMemoryPolicy(db: Db, adminUserId: string, value: unkno
 			.run();
 	}
 	return policy;
+}
+
+/* Mail/document extraction producers ---------------------------------- */
+
+export type ExtractionState = {
+	userId: string;
+	source: string;
+	/** Only items newer than this (ms) are candidates; 0 = full history (explicit backfill). */
+	cursorAt: number;
+	lastRunAt: number | null;
+	lastStatus: string | null;
+	processedTotal: number;
+	storedTotal: number;
+	proposedTotal: number;
+	updatedAt: number;
+};
+
+type ExtractionStateRow = {
+	user_id: string;
+	source: string;
+	cursor_at: number;
+	last_run_at: number | null;
+	last_status: string | null;
+	processed_total: number;
+	stored_total: number;
+	proposed_total: number;
+	updated_at: number;
+};
+
+const rowToExtractionState = (row: ExtractionStateRow): ExtractionState => ({
+	userId: row.user_id,
+	source: row.source,
+	cursorAt: Number(row.cursor_at),
+	lastRunAt: row.last_run_at === null ? null : Number(row.last_run_at),
+	lastStatus: row.last_status,
+	processedTotal: Number(row.processed_total),
+	storedTotal: Number(row.stored_total),
+	proposedTotal: Number(row.proposed_total),
+	updatedAt: Number(row.updated_at),
+});
+
+export async function getExtractionState(db: Db, userId: string, source: string): Promise<ExtractionState | null> {
+	await ensureMemoryTables(db);
+	const row = await db
+		.prepare(`SELECT * FROM ep_ai_memory_extraction_state WHERE user_id = ? AND source = ? LIMIT 1`)
+		.bind(userId, source)
+		.first<ExtractionStateRow>();
+	return row ? rowToExtractionState(row) : null;
+}
+
+export async function listExtractionStates(db: Db, userId: string): Promise<ExtractionState[]> {
+	await ensureMemoryTables(db);
+	const { results } = await db
+		.prepare(`SELECT * FROM ep_ai_memory_extraction_state WHERE user_id = ?`)
+		.bind(userId)
+		.all<ExtractionStateRow>();
+	return (results ?? []).map(rowToExtractionState);
+}
+
+/** Creates or updates one producer state row; unspecified fields keep their values. */
+export async function saveExtractionState(
+	db: Db,
+	userId: string,
+	source: string,
+	patch: Partial<Omit<ExtractionState, "userId" | "source" | "updatedAt">>,
+): Promise<ExtractionState> {
+	await ensureMemoryTables(db);
+	const existing = await getExtractionState(db, userId, source);
+	const next: ExtractionState = {
+		userId,
+		source,
+		cursorAt: patch.cursorAt ?? existing?.cursorAt ?? 0,
+		lastRunAt: patch.lastRunAt !== undefined ? patch.lastRunAt : existing?.lastRunAt ?? null,
+		lastStatus: patch.lastStatus !== undefined ? patch.lastStatus : existing?.lastStatus ?? null,
+		processedTotal: patch.processedTotal ?? existing?.processedTotal ?? 0,
+		storedTotal: patch.storedTotal ?? existing?.storedTotal ?? 0,
+		proposedTotal: patch.proposedTotal ?? existing?.proposedTotal ?? 0,
+		updatedAt: Date.now(),
+	};
+	const values = [
+		next.cursorAt, next.lastRunAt, next.lastStatus,
+		next.processedTotal, next.storedTotal, next.proposedTotal, next.updatedAt,
+	];
+	if (existing) {
+		await db
+			.prepare(`UPDATE ep_ai_memory_extraction_state SET cursor_at = ?, last_run_at = ?, last_status = ?, processed_total = ?, stored_total = ?, proposed_total = ?, updated_at = ? WHERE user_id = ? AND source = ?`)
+			.bind(...values, userId, source)
+			.run();
+	} else {
+		await db
+			.prepare(`INSERT INTO ep_ai_memory_extraction_state (cursor_at, last_run_at, last_status, processed_total, stored_total, proposed_total, updated_at, user_id, source) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+			.bind(...values, userId, source)
+			.run();
+	}
+	return next;
+}
+
+/** Version keys already processed for the given refs (documents reprocess on change only). */
+export async function extractionSeenVersions(
+	db: Db,
+	userId: string,
+	source: string,
+	refs: string[],
+): Promise<Map<string, string>> {
+	const seen = new Map<string, string>();
+	if (!refs.length) return seen;
+	await ensureMemoryTables(db);
+	const placeholders = refs.map(() => "?").join(", ");
+	const { results } = await db
+		.prepare(`SELECT source_ref, version_key FROM ep_ai_memory_extraction_seen WHERE user_id = ? AND source = ? AND source_ref IN (${placeholders})`)
+		.bind(userId, source, ...refs)
+		.all<{ source_ref: string; version_key: string }>();
+	for (const row of results ?? []) seen.set(row.source_ref, row.version_key);
+	return seen;
+}
+
+/** Marks items processed (insert or refresh the version key). Idempotent. */
+export async function markExtractionSeen(
+	db: Db,
+	userId: string,
+	source: string,
+	items: { ref: string; versionKey: string }[],
+): Promise<void> {
+	if (!items.length) return;
+	await ensureMemoryTables(db);
+	const now = Date.now();
+	for (const item of items) {
+		const existing = await db
+			.prepare(`SELECT source_ref FROM ep_ai_memory_extraction_seen WHERE user_id = ? AND source = ? AND source_ref = ? LIMIT 1`)
+			.bind(userId, source, item.ref)
+			.first();
+		if (existing) {
+			await db
+				.prepare(`UPDATE ep_ai_memory_extraction_seen SET version_key = ?, processed_at = ? WHERE user_id = ? AND source = ? AND source_ref = ?`)
+				.bind(item.versionKey, now, userId, source, item.ref)
+				.run();
+		} else {
+			await db
+				.prepare(`INSERT INTO ep_ai_memory_extraction_seen (user_id, source, source_ref, version_key, processed_at) VALUES (?, ?, ?, ?, ?)`)
+				.bind(userId, source, item.ref, item.versionKey, now)
+				.run();
+		}
+	}
+}
+
+/**
+ * Drops seen rows older than a year. The cursor has long passed them, so only
+ * an explicit backfill could meet them again — and memory dedupe still applies.
+ */
+export async function pruneExtractionSeen(db: Db, now = Date.now()): Promise<void> {
+	await ensureMemoryTables(db);
+	await db
+		.prepare(`DELETE FROM ep_ai_memory_extraction_seen WHERE processed_at < ?`)
+		.bind(now - 365 * 86_400_000)
+		.run();
+}
+
+/** Users who opted into automatic extraction from a source, least recently run first. */
+export async function extractionCandidateUsers(
+	db: Db,
+	source: string,
+	limit: number,
+): Promise<string[]> {
+	await ensureMemoryTables(db);
+	const { results } = await db
+		.prepare(
+			`SELECT c.user_id AS user_id FROM ep_ai_memory_consents c
+			 JOIN ep_ai_memory_consents m ON m.user_id = c.user_id AND m.feature = 'memory' AND m.source = c.source AND m.enabled = 1
+			 LEFT JOIN ep_ai_memory_extraction_state s ON s.user_id = c.user_id AND s.source = c.source
+			 WHERE c.feature = 'autoExtract' AND c.source = ? AND c.enabled = 1
+			 ORDER BY COALESCE(s.last_run_at, 0) ASC
+			 LIMIT ?`,
+		)
+		.bind(source, limit)
+		.all<{ user_id: string }>();
+	return (results ?? []).map((row) => row.user_id);
 }

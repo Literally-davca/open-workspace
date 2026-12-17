@@ -118,14 +118,14 @@ test("the context note labels the name as untrusted and points at tools", () => 
 	assert.equal(assistantContextNote(null), null);
 });
 
-test("drive file text extraction: doc, sheet, slides, text, unreadable", () => {
+test("drive file text extraction: doc, sheet, slides, text, unreadable", async () => {
 	const enc = new TextEncoder();
-	assert.match(driveFileText("a.epdoc", WORKSPACE_MIME.doc, enc.encode("<h1>Title</h1><p>Hello <b>world</b></p>")).text, /Title[\s\S]*Hello\s+world/);
+	assert.match((await driveFileText("a.opendocs", WORKSPACE_MIME.doc, enc.encode("<h1>Title</h1><p>Hello <b>world</b></p>"))).text, /Title[\s\S]*Hello\s+world/);
 	const workbook = JSON.stringify(createUniverWorkbook("Budget", {
 		0: { 0: { v: "Item" }, 1: { v: "Cost" } },
 		1: { 0: { v: "Rent" }, 1: { v: 1200, f: "=SUM(B2:B3)" } },
 	}));
-	const sheet = driveFileText("b.epsheet", WORKSPACE_MIME.sheet, enc.encode(workbook));
+	const sheet = await driveFileText("b.opensheets", WORKSPACE_MIME.sheet, enc.encode(workbook));
 	assert.equal(sheet.kind, "sheet");
 	assert.match(sheet.text, /Item\tCost/);
 	assert.match(sheet.text, /Rent\t1200 \(=SUM\(B2:B3\)\)/);
@@ -134,13 +134,13 @@ test("drive file text extraction: doc, sheet, slides, text, unreadable", () => {
 		{ id: "s1", title: "Intro", body: "Welcome", notes: "Say hi", bg: "dark" },
 		{ id: "s2", title: "Roadmap", body: "Q1, Q2", notes: "", bg: "light" },
 	], "Deck");
-	const slides = driveFileText("deck.pptx", WORKSPACE_MIME.slide, pptx);
+	const slides = await driveFileText("deck.openslides", WORKSPACE_MIME.slide, pptx);
 	assert.match(slides.text, /Slide 1: Intro/);
 	assert.match(slides.text, /Notes: Say hi/);
 	assert.match(slides.text, /Slide 2: Roadmap/);
-	assert.equal(driveFileText("notes.txt", "text/plain", enc.encode("plain")).kind, "text");
-	assert.equal(driveFileText("scan.pdf", "application/pdf", enc.encode("%PDF-1.4 binary")), null);
-	assert.equal(driveFileText("empty.epdoc", WORKSPACE_MIME.doc, enc.encode("<p></p>")), null);
+	assert.equal((await driveFileText("notes.txt", "text/plain", enc.encode("plain"))).kind, "text");
+	assert.equal(await driveFileText("scan.pdf", "application/pdf", enc.encode("%PDF-1.4 binary")), null);
+	assert.equal(await driveFileText("empty.epdoc", "application/vnd.ep-workspace.doc+html", enc.encode("<p></p>")), null);
 });
 
 test("read_drive_file runs with the user's Drive permissions", async (t) => {

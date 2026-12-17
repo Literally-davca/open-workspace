@@ -11,6 +11,44 @@ Open Workspace has three editing layers for office files:
    plus OpenPDF, FigCraft, PhotoCraft, VectorCraft and DesignCraft, which
    have no native equivalent and stay Craft-only.
 
+## Native `.open*` formats
+
+One native format per mini-service, named after the app. Docs/Sheets/Slides
+are Drive files; Forms/Keep/Tasks/Chat/Automate keep their data in their own
+tables, so their extension/MIME/icon are reserved for a future export/import
+file. Each format has its own Drive icon (`public/icons/formats/*.svg`,
+document shape in the module colour), distinct from the launcher app icon.
+
+| Format | MIME | Content | Legacy | Export |
+| --- | --- | --- | --- | --- |
+| `.opendocs` | `application/vnd.open-workspace.docs+html` | editor HTML | `.epdoc` (`application/vnd.ep-workspace.doc+html`) | `.docx` |
+| `.opensheets` | `application/vnd.open-workspace.sheets+json` | Univer workbook JSON | `.epsheet` (`application/vnd.ep-workspace.sheet+json`) | `.xlsx` |
+| `.openslides` | `application/vnd.open-workspace.slides+zip` | PPTX zip with embedded slide JSON | `.pptx` | `.pptx` |
+| `.openforms` | `application/vnd.open-workspace.forms+json` | reserved (DB-backed) | — | — |
+| `.openkeep` | `application/vnd.open-workspace.keep+json` | reserved (DB-backed) | — | — |
+| `.opentasks` | `application/vnd.open-workspace.tasks+json` | reserved (DB-backed) | — | — |
+| `.openchat` | `application/vnd.open-workspace.chat+json` | reserved (DB-backed) | — | — |
+| `.openautomate` | `application/vnd.open-workspace.automate+json` | reserved (DB-backed) | — | — |
+
+Legacy files stay readable everywhere. Opening one in its editor with write
+access migrates it immediately (rename + retype only; bytes, versions,
+sharing and location are untouched, compare-and-swap so concurrent opens
+migrate once, audit action `drive.format_migrated`). View-only shares,
+public-link downloads and WebDAV reads never rename a file. Foreign office
+files (`.docx`/`.xlsx`/`.odt`/…) are never migrated; a `.pptx` opened in the
+Slides editor is adopted as a native deck, matching the editor rewriting
+the archive on save. The registry lives in `OPEN_FORMATS`
+(`src/lib/workspace/files.ts`), migration in
+`src/lib/workspace/format-migration.ts`.
+
+Native files also carry embedded instance/file-id metadata (HTML
+`<meta name="openworkspace:…">` tags, an `openWorkspace` object in the
+workbook JSON, a stored `docProps/openworkspace.json` ZIP entry) so the
+desktop app can open a double-clicked download or mirror copy in the right
+editor. The server rewrites it on save/download and replaces it on
+upload/import — a file from another instance cannot claim to belong there.
+See `docs/desktop-release.md` ("Native `.open*` file associations").
+
 ## Audit: what the external editors offered that native lacked
 
 Reasonable gaps were closed in the native editors; the rest stays external

@@ -113,6 +113,11 @@ const TYPES: Record<string, string> = {
 	pptx: "application/vnd.openxmlformats-officedocument.presentationml.presentation",
 	odt: "application/vnd.oasis.opendocument.text", ods: "application/vnd.oasis.opendocument.spreadsheet", odp: "application/vnd.oasis.opendocument.presentation",
 	zip: "application/zip", mp3: "audio/mpeg", mp4: "video/mp4",
+	opendocs: "application/vnd.open-workspace.docs+html", opensheets: "application/vnd.open-workspace.sheets+json",
+	openslides: "application/vnd.open-workspace.slides+zip", openforms: "application/vnd.open-workspace.forms+json",
+	openkeep: "application/vnd.open-workspace.keep+json", opentasks: "application/vnd.open-workspace.tasks+json",
+	openchat: "application/vnd.open-workspace.chat+json", openautomate: "application/vnd.open-workspace.automate+json",
+	epdoc: "application/vnd.ep-workspace.doc+html", epsheet: "application/vnd.ep-workspace.sheet+json",
 };
 const OPAQUE = "application/octet-stream";
 const startsWith = (head: Uint8Array, bytes: number[]) => bytes.every((byte, index) => head[index] === byte);
@@ -140,6 +145,6 @@ export function contentTypeForName(name: string, head?: Uint8Array): string {
 	if (!type) return OPAQUE;
 	if (!head) return type;
 	if (type.startsWith("text/") || type === "application/json") return looksLikeMarkup(head) || head.includes(0) ? OPAQUE : type;
-	const check = MAGIC[type] ?? (/officedocument|opendocument|\/zip$/.test(type) ? isZip : undefined);
+	const check = MAGIC[type] ?? (/officedocument|opendocument|(\/|\+)zip$/.test(type) ? isZip : undefined);
 	return check && !check(head) ? OPAQUE : type;
 }

@@ -13,6 +13,7 @@ import { isNodeRuntime } from "@/lib/runtime";
 import { getDriveStorageLimit } from "@/lib/drive/storage";
 import { clearDavEnabledCache, getDavSwitches } from "@/lib/dav/settings";
 import { isMissingColumnError } from "@/lib/database-errors";
+import { recordAudit } from "@/lib/audit/audit-log";
 
 const GIB = 1024 ** 3;
 
@@ -85,5 +86,12 @@ export async function PUT(request: Request) {
 		if (!isMissingColumnError(error)) throw error;
 		return Response.json({ error: "Apply pending database migrations first." }, { status: 500 });
 	}
+	// Only which settings changed, never their values (one of them is free text).
+	await recordAudit(env, {
+		actorUserId: auth.user.id,
+		action: "settings.general_changed",
+		metadata: { changedKeys: Object.keys(data).filter((key) => data[key as keyof typeof data] !== undefined) },
+		request,
+	});
 	return Response.json(await readSettings(env), { headers: { "Cache-Control": "no-store" } });
 }

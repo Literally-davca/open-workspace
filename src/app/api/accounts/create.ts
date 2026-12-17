@@ -2,8 +2,12 @@ import { eq, inArray } from "drizzle-orm";
 import { isUniqueConstraintError } from "@/lib/database-errors";
 import { NextResponse } from "next/server";
 import { getDb } from "@/db";
-import { domains, mailboxAliases, mailboxes, users } from "@/db/schema";
-import { hashPassword } from "@/lib/auth/password";
+import { domains, mailboxAliases, mailboxes, passwordResetTokens, users } from "@/db/schema";
+import { hashPassword, PASSWORDLESS_PASSWORD_HASH } from "@/lib/auth/password";
+import { hashSessionToken } from "@/lib/auth/session";
+import { recordAudit } from "@/lib/audit/audit-log";
+import { getBranding } from "@/lib/branding/service";
+import { sendSystemEmail } from "@/lib/email/system-mail";
 import { ensureBookingUsername } from "@/lib/booking/username";
 import { rollbackEmailRoutingRuleChanges } from "@/lib/cloudflare-api";
 import type { CfEmailRoutingRuleChange } from "@/lib/cloudflare-api.types";
@@ -21,8 +25,16 @@ type AccountAdminActor = {
 	createdByUserId: string | null;
 };
 
+/** How long an invite link stays valid; the invited user sets their own password through it. */
+export const ACCOUNT_INVITE_DAYS = 7;
+
 /** Shared by dashboard and admin API/MCP account creation. */
-export async function createAccountResponse(env: CloudflareEnv, actor: AccountAdminActor, input: CreateUserAccountInput) {
+export async function createAccountResponse(
+	env: CloudflareEnv,
+	actor: AccountAdminActor,
+	input: CreateUserAccountInput,
+	options: { origin?: string; request?: Request } = {},
+) {
 	const seatError = await getAccountSeatError(env);
 	if (seatError) return NextResponse.json({ error: seatError }, { status: 403 });
 	const db = getDb(env);
@@ -71,7 +83,12 @@ export async function createAccountResponse(env: CloudflareEnv, actor: AccountAd
 	let inserted = false;
 	try {
 		const accountInsert = db.insert(users).values({
-			id: userId, email, passwordHash: hashPassword(input.password), name: username,
+			id: userId, email,
+			// An invited account has no password until the invite link sets one; the sentinel keeps
+			// password sign-in impossible in the meantime (see password.ts).
+			passwordHash: input.invite ? PASSWORDLESS_PASSWORD_HASH : hashPassword(input.password!),
+			name: input.name?.trim() || username,
+			resetEmail: input.inviteEmail?.trim().toLowerCase() || null,
 			role: input.role, createdByUserId: adminUserId, remoteContentMode: "ask",
 		}).returning();
 		const mailboxInsert = db.insert(mailboxes).values(mailbox);
@@ -87,7 +104,42 @@ export async function createAccountResponse(env: CloudflareEnv, actor: AccountAd
 		inserted = true;
 		await ensureBookingUsername(env, userId, email);
 		await ensureMailboxDomainRouting(env, db, mailbox, changes);
-		return NextResponse.json({ account: accountListItemFromUser(accounts[0]) }, { status: 201 });
+		if (input.quotaBytes !== undefined && input.quotaBytes !== null) {
+			await env.DB
+				.prepare("CREATE TABLE IF NOT EXISTS ep_user_quotas (user_id TEXT PRIMARY KEY, quota_bytes BIGINT, updated_at BIGINT NOT NULL)")
+				.run();
+			await env.DB
+				.prepare("INSERT INTO ep_user_quotas (user_id, quota_bytes, updated_at) VALUES (?, ?, ?)")
+				.bind(userId, input.quotaBytes, Date.now())
+				.run();
+		}
+		let inviteLink: string | null = null;
+		let inviteEmailed = false;
+		if (input.invite) {
+			const token = newId("prt");
+			const expiresAt = new Date(Date.now() + ACCOUNT_INVITE_DAYS * 24 * 60 * 60_000);
+			await db.insert(passwordResetTokens).values({ id: newId(), userId, tokenHash: await hashSessionToken(token), expiresAt });
+			inviteLink = `${options.origin ?? ""}/reset-password?token=${token}`;
+			if (input.inviteEmail) {
+				const { appName } = await getBranding(env);
+				inviteEmailed = await sendSystemEmail(env, {
+					to: input.inviteEmail,
+					subject: `Your ${appName} account ${email}`,
+					text: `An account was created for you: ${email}\n\nSet your password here (valid for ${ACCOUNT_INVITE_DAYS} days):\n${inviteLink}\n`,
+				}).catch(() => false);
+			}
+		}
+		await recordAudit(env, {
+			actorUserId: actor.id,
+			targetUserId: userId,
+			action: "admin.account_created",
+			metadata: { email, role: input.role, invite: !!input.invite, inviteEmailed, quotaBytes: input.quotaBytes ?? null },
+			request: options.request,
+		});
+		return NextResponse.json(
+			{ account: accountListItemFromUser(accounts[0]), ...(inviteLink ? { inviteLink, inviteEmailed, inviteExpiresInDays: ACCOUNT_INVITE_DAYS } : {}) },
+			{ status: 201, headers: { "Cache-Control": "no-store" } },
+		);
 	} catch (error) {
 		const cleanup = await Promise.allSettled([
 			rollbackEmailRoutingRuleChanges(env, changes),

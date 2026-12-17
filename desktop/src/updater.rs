@@ -1,4 +1,4 @@
-use crate::config::UpdateCheckInterval;
+use crate::config::{UpdateChannel, UpdateCheckInterval};
 use futures_util::StreamExt;
 use reqwest::Client;
 use serde::Deserialize;
@@ -8,14 +8,49 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-const RELEASE_DOWNLOAD_BASE: &str =
-    "https://github.com/Literally-davca/open-workspace/releases/download/desktop-latest";
-const MANIFEST_URL: &str =
-    "https://github.com/Literally-davca/open-workspace/releases/download/desktop-latest/desktop-latest.json";
-const RELEASE_TAG_API: &str =
-    "https://api.github.com/repos/Literally-davca/open-workspace/releases/tags/desktop-latest";
-const RELEASE_PAGE_URL: &str =
-    "https://github.com/Literally-davca/open-workspace/releases/tag/desktop-latest";
+const RELEASES_BASE: &str = "https://github.com/Literally-davca/open-workspace/releases";
+const RELEASE_API_BASE: &str =
+    "https://api.github.com/repos/Literally-davca/open-workspace/releases/tags";
+
+/// Rolling GitHub Release tag that carries a channel's current build.
+/// Channels change only by manual assignment (workflow dispatch channel
+/// choice or a version tag); a push to `main` publishes the separate
+/// rolling `desktop-latest` build, which self-update deliberately does
+/// not read — see docs/desktop-release.md.
+pub fn channel_release_tag(channel: UpdateChannel) -> &'static str {
+    match channel {
+        UpdateChannel::Stable => "desktop-stable",
+        UpdateChannel::Beta => "desktop-beta",
+    }
+}
+
+/// Update manifest asset name inside the channel release.
+pub fn channel_manifest_name(channel: UpdateChannel) -> &'static str {
+    match channel {
+        UpdateChannel::Stable => "desktop-stable.json",
+        UpdateChannel::Beta => "desktop-beta.json",
+    }
+}
+
+fn channel_download_base(channel: UpdateChannel) -> String {
+    format!("{RELEASES_BASE}/download/{}", channel_release_tag(channel))
+}
+
+fn channel_manifest_url(channel: UpdateChannel) -> String {
+    format!(
+        "{}/{}",
+        channel_download_base(channel),
+        channel_manifest_name(channel)
+    )
+}
+
+fn channel_release_page_url(channel: UpdateChannel) -> String {
+    format!("{RELEASES_BASE}/tag/{}", channel_release_tag(channel))
+}
+
+fn channel_release_api_url(channel: UpdateChannel) -> String {
+    format!("{RELEASE_API_BASE}/{}", channel_release_tag(channel))
+}
 /// Raw Windows binary published by the desktop workflow for self-update.
 pub const WINDOWS_EXE_ASSET: &str = "OpenWorkspaceDesktop-x86_64.exe";
 
@@ -30,8 +65,17 @@ pub const APPLY_UPDATE_SHA256_ARG: &str = "--sha256";
 #[derive(Debug, Deserialize)]
 struct DesktopManifest {
     version: String,
+    /// Channel this build was manually assigned to ("stable"/"beta").
+    /// Absent in pre-channel manifests; when present it must match the
+    /// channel being checked, so a mis-published manifest can never
+    /// feed beta builds to stable users or vice versa.
+    #[serde(default)]
+    channel: String,
     #[serde(default)]
     commit: String,
+    /// Human-readable release notes for this build, shown in the UI.
+    #[serde(default)]
+    changelog: String,
     #[serde(default)]
     release_url: String,
     /// Direct download of the raw Windows .exe (self-update, no installer).
@@ -66,6 +110,16 @@ pub struct UpdateCheckResult {
     pub current: String,
     pub latest: String,
     pub has_update: bool,
+    /// Channel this result came from (the user's chosen channel).
+    pub channel: UpdateChannel,
+    /// Build commit of the channel's current build, when known.
+    pub commit: String,
+    /// Release notes from the manifest, shown in the UI.
+    pub changelog: String,
+    /// Why no update is offered even though the channel build differs
+    /// (e.g. returning from beta to an older stable: no silent
+    /// downgrade). Shown in Settings instead of "you are up to date".
+    pub notice: Option<String>,
     /// Release page (fallback / "what's new").
     pub download_url: String,
     /// Raw exe for in-place self-update, when the release provides one.
@@ -101,31 +155,134 @@ fn version_newer(latest: &str, current: &str) -> bool {
     false
 }
 
-pub async fn check_for_updates(client: &Client) -> Result<UpdateCheckResult, String> {
+/// Outcome of comparing the running build with a channel manifest.
+#[derive(Debug, PartialEq, Eq)]
+struct UpdateEvaluation {
+    has_update: bool,
+    notice: Option<String>,
+}
+
+/// Decides whether the channel build may be offered as an update.
+///
+/// - A strictly newer version is always offered.
+/// - The same version from a different commit is offered too: channel
+///   builds are assigned by hand, and the version in Cargo.toml does not
+///   change for every build, so the commit is what distinguishes them.
+/// - An older version is never offered (no downgrade), and neither is a
+///   same-version different-commit build when returning from beta to
+///   stable — that would silently replace a beta build with the older
+///   stable one. Both cases produce a Czech notice for the UI instead.
+///   Returning to stable therefore waits until stable carries a higher
+///   version than the installed beta build.
+fn evaluate_update(
+    current_version: &str,
+    local_sha: &str,
+    installed_channel: Option<UpdateChannel>,
+    chosen_channel: UpdateChannel,
+    manifest_version: &str,
+    manifest_commit: &str,
+) -> UpdateEvaluation {
+    let latest = manifest_version.trim_start_matches('v');
+    if version_newer(latest, current_version) {
+        return UpdateEvaluation {
+            has_update: true,
+            notice: None,
+        };
+    }
+    let sha_changed = !local_sha.is_empty()
+        && !manifest_commit.is_empty()
+        && !manifest_commit.starts_with(local_sha)
+        && !local_sha.starts_with(manifest_commit);
+    if latest == current_version && sha_changed {
+        if chosen_channel == UpdateChannel::Stable && installed_channel == Some(UpdateChannel::Beta)
+        {
+            return UpdateEvaluation {
+                has_update: false,
+                notice: Some(format!(
+                    "Kanál stable zatím obsahuje jiný build verze {latest}, než je vaše nainstalovaná beta verze. \
+                     Návrat na stable se nabídne, až stable ponese vyšší verzi – aplikace se sama tiše nevrátí na starší build. \
+                     Do té doby zůstáváte na beta buildu, i když máte zvolený kanál stable."
+                )),
+            };
+        }
+        return UpdateEvaluation {
+            has_update: true,
+            notice: None,
+        };
+    }
+    if version_newer(current_version, latest) {
+        let notice = if chosen_channel == UpdateChannel::Stable
+            && installed_channel == Some(UpdateChannel::Beta)
+        {
+            format!(
+                "Kanál stable zatím obsahuje verzi {latest}, která je starší než vaše nainstalovaná beta verze {current_version}. \
+                 Downgrade se nenabízí; návrat na stable se nabídne, až stable ponese vyšší verzi. \
+                 Do té doby zůstáváte na beta verzi, i když máte zvolený kanál stable."
+            )
+        } else {
+            format!(
+                "Kanál {} zatím obsahuje verzi {latest}, která je starší než vaše verze {current_version}. Downgrade se nenabízí.",
+                chosen_channel.as_str()
+            )
+        };
+        return UpdateEvaluation {
+            has_update: false,
+            notice: Some(notice),
+        };
+    }
+    UpdateEvaluation {
+        has_update: false,
+        notice: None,
+    }
+}
+
+/// Checks the user's chosen channel (`desktop-stable` / `desktop-beta`
+/// rolling release) for a newer build. `installed_channel` is the
+/// provenance recorded at the last self-update, for the downgrade guard.
+pub async fn check_for_updates(
+    client: &Client,
+    channel: UpdateChannel,
+    installed_channel: Option<UpdateChannel>,
+) -> Result<UpdateCheckResult, String> {
     let current = env!("CARGO_PKG_VERSION").to_string();
     let local_sha = current_build_sha();
 
-    // 1. Prefer the lightweight desktop-latest.json manifest.
+    // 1. Prefer the lightweight per-channel manifest.
     if let Ok(resp) = client
-        .get(MANIFEST_URL)
+        .get(channel_manifest_url(channel))
         .header("User-Agent", "open-workspace-desktop")
         .send()
         .await
     {
         if resp.status().is_success() {
             if let Ok(manifest) = resp.json::<DesktopManifest>().await {
+                if !manifest.channel.is_empty()
+                    && manifest.channel.trim().to_ascii_lowercase() != channel.as_str()
+                {
+                    return Err(format!(
+                        "Manifest kanálu {} patří jinému kanálu ({}). Aktualizace se nenabízí; zkuste to prosím později.",
+                        channel.as_str(),
+                        manifest.channel
+                    ));
+                }
                 let latest = manifest.version.trim_start_matches('v').to_string();
+                let eval = evaluate_update(
+                    &current,
+                    local_sha,
+                    installed_channel,
+                    channel,
+                    &latest,
+                    &manifest.commit,
+                );
+                let download_url = if manifest.release_url.is_empty() {
+                    channel_release_page_url(channel)
+                } else {
+                    manifest.release_url
+                };
                 let sha_changed = !local_sha.is_empty()
                     && !manifest.commit.is_empty()
                     && !manifest.commit.starts_with(local_sha)
                     && !local_sha.starts_with(&manifest.commit);
-                let has_update =
-                    version_newer(&latest, &current) || (latest == current && sha_changed);
-                let download_url = if manifest.release_url.is_empty() {
-                    RELEASE_PAGE_URL.to_string()
-                } else {
-                    manifest.release_url
-                };
                 let latest_display = if sha_changed && latest == current {
                     format!(
                         "{latest} ({})",
@@ -135,17 +292,25 @@ pub async fn check_for_updates(client: &Client) -> Result<UpdateCheckResult, Str
                     latest
                 };
                 // Older manifests have no exe fields: fall back to the
-                // well-known asset name; the checksum is then fetched from
-                // SHA256SUMS.txt during the update itself.
+                // well-known asset name in the same channel release; the
+                // checksum is then fetched from SHA256SUMS.txt during
+                // the update itself.
                 let exe_url = if manifest.windows_exe_url.is_empty() {
-                    Some(format!("{RELEASE_DOWNLOAD_BASE}/{WINDOWS_EXE_ASSET}"))
+                    Some(format!(
+                        "{}/{WINDOWS_EXE_ASSET}",
+                        channel_download_base(channel)
+                    ))
                 } else {
                     Some(manifest.windows_exe_url)
                 };
                 return Ok(UpdateCheckResult {
                     current,
                     latest: latest_display,
-                    has_update,
+                    has_update: eval.has_update,
+                    channel,
+                    commit: manifest.commit,
+                    changelog: manifest.changelog,
+                    notice: eval.notice,
                     download_url,
                     exe_url,
                     exe_sha256: (!manifest.windows_exe_sha256.is_empty())
@@ -156,14 +321,20 @@ pub async fn check_for_updates(client: &Client) -> Result<UpdateCheckResult, Str
         }
     }
 
-    // 2. Fallback to the GitHub Releases API.
+    // 2. Fallback to the GitHub Releases API for the channel release.
     let resp = client
-        .get(RELEASE_TAG_API)
+        .get(channel_release_api_url(channel))
         .header("User-Agent", "open-workspace-desktop")
         .send()
         .await
         .map_err(|e| format!("Nepodařilo se spojit s GitHubem: {e}"))?;
 
+    if resp.status().as_u16() == 404 {
+        return Err(format!(
+            "Kanál {} zatím nemá publikovanou verzi. Správce ji musí nejdřív ručně přidělit (workflow_dispatch s volbou kanálu, nebo verzovaný tag).",
+            channel.as_str()
+        ));
+    }
     if !resp.status().is_success() {
         return Err(format!(
             "Kontrola aktualizací selhala (GitHub vrátil HTTP {}).",
@@ -174,17 +345,28 @@ pub async fn check_for_updates(client: &Client) -> Result<UpdateCheckResult, Str
         .json()
         .await
         .map_err(|e| format!("Nečitelná odpověď GitHubu: {e}"))?;
-    let latest = rel.tag_name.trim_start_matches('v').to_string();
-    // The rolling "desktop-latest" tag is not a version; without a manifest
-    // we cannot tell whether it is newer, so only offer it when the tag
+    // The rolling channel tag is not a version; without a manifest we
+    // cannot tell whether it is newer, so only offer it when the tag
     // really looks like a newer version.
-    let has_update = latest != "desktop-latest" && version_newer(&latest, &current);
+    let latest = rel.tag_name.trim_start_matches('v').to_string();
+    let eval = if latest == channel_release_tag(channel) {
+        UpdateEvaluation {
+            has_update: false,
+            notice: None,
+        }
+    } else {
+        evaluate_update(&current, local_sha, installed_channel, channel, &latest, "")
+    };
     let exe_asset = rel.assets.iter().find(|a| a.name == WINDOWS_EXE_ASSET);
 
     Ok(UpdateCheckResult {
         current,
         latest,
-        has_update,
+        has_update: eval.has_update,
+        channel,
+        commit: String::new(),
+        changelog: String::new(),
+        notice: eval.notice,
         download_url: rel.html_url,
         exe_url: exe_asset.map(|a| a.browser_download_url.clone()),
         exe_sha256: exe_asset.and_then(|a| {
@@ -240,10 +422,18 @@ fn sibling_with_suffix(exe: &std::path::Path, suffix: &str) -> PathBuf {
     exe.with_extension(format!("{ext}.{suffix}"))
 }
 
+/// SHA256SUMS.txt URL published next to a release asset URL (same
+/// release, whichever channel/versioned tag the exe came from).
+fn sha256sums_url_for(exe_url: &str) -> Option<String> {
+    exe_url
+        .rsplit_once('/')
+        .map(|(base, _)| format!("{base}/SHA256SUMS.txt"))
+}
+
 /// Fetches the expected SHA-256 for the exe asset from SHA256SUMS.txt
 /// published next to it. Returns None when unavailable.
-async fn fetch_expected_sha256(client: &Client) -> Option<String> {
-    let url = format!("{RELEASE_DOWNLOAD_BASE}/SHA256SUMS.txt");
+async fn fetch_expected_sha256(client: &Client, exe_url: &str) -> Option<String> {
+    let url = sha256sums_url_for(exe_url)?;
     let text = client
         .get(&url)
         .header("User-Agent", "open-workspace-desktop")
@@ -621,6 +811,14 @@ pub async fn download_and_install_update(
         wake();
     };
 
+    if !info.has_update {
+        // Never install a build the check did not offer (e.g. an older
+        // stable build after returning from beta).
+        return Err(info
+            .notice
+            .clone()
+            .unwrap_or_else(|| "Tato verze se nenabízí jako aktualizace.".to_string()));
+    }
     let exe_url = info.exe_url.clone().ok_or_else(|| {
         "Tato verze zatím neobsahuje soubor pro automatickou aktualizaci. Stáhněte prosím instalátor ze stránky vydání.".to_string()
     })?;
@@ -659,7 +857,7 @@ pub async fn download_and_install_update(
     set_progress(UpdateProgress::Verifying);
     let expected_sha = match &info.exe_sha256 {
         Some(s) => Some(s.to_lowercase()),
-        None => fetch_expected_sha256(client).await,
+        None => fetch_expected_sha256(client, &exe_url).await,
     };
     if let Err(msg) = verify_download(&downloaded, info.exe_size, expected_sha.as_deref()) {
         let _ = std::fs::remove_file(&new_path);
@@ -696,6 +894,11 @@ pub async fn download_and_install_update(
                     // the single-instance slot immediately, then the
                     // caller exits.
                     crate::platform::release_single_instance();
+                    crate::config::record_installed_update(
+                        info.channel,
+                        &info.latest,
+                        &info.commit,
+                    );
                     set_progress(UpdateProgress::Restarting);
                     Ok(())
                 }
@@ -735,17 +938,25 @@ pub async fn download_and_install_update(
         .arg("--after-update")
         .spawn()
     {
-        Ok(_) => Ok(()),
+        Ok(_) => {
+            crate::config::record_installed_update(info.channel, &info.latest, &info.commit);
+            Ok(())
+        }
         Err(e) => Err(format!(
             "Nová verze je nainstalovaná, ale nepodařilo se ji spustit: {e}. Spusťte prosím aplikaci ručně."
         )),
     }
 }
 
-/// Periodically checks for updates according to the configured interval.
+/// Periodically checks the chosen channel for updates according to the
+/// configured interval. Switching channel triggers a fresh check on the
+/// next tick (unless checks are off entirely), so beta/stable results
+/// never linger from the other channel.
 pub async fn run_update_scheduler(
     client: Client,
     interval_shared: Arc<Mutex<UpdateCheckInterval>>,
+    channel_shared: Arc<Mutex<UpdateChannel>>,
+    installed_channel: Option<UpdateChannel>,
     dnd_shared: Arc<Mutex<bool>>,
     update_info: Arc<Mutex<Option<UpdateCheckResult>>>,
     wake: crate::platform::WakeHandle,
@@ -753,9 +964,12 @@ pub async fn run_update_scheduler(
     let mut ran_startup = false;
     let mut elapsed_secs = 0u64;
     let mut last_notified_version = String::new();
+    let mut last_channel: Option<UpdateChannel> = None;
 
     loop {
         let interval = *interval_shared.lock().unwrap_or_else(|e| e.into_inner());
+        let channel = *channel_shared.lock().unwrap_or_else(|e| e.into_inner());
+        let channel_changed = last_channel.is_some_and(|prev| prev != channel);
         let should_run = match interval {
             UpdateCheckInterval::Off => false,
             UpdateCheckInterval::OnStartup => {
@@ -763,12 +977,14 @@ pub async fn run_update_scheduler(
                     ran_startup = true;
                     true
                 } else {
-                    false
+                    channel_changed
                 }
             }
             _ => {
                 if !ran_startup {
                     ran_startup = true;
+                    true
+                } else if channel_changed {
                     true
                 } else if let Some(period) = interval.seconds() {
                     elapsed_secs >= period
@@ -780,7 +996,8 @@ pub async fn run_update_scheduler(
 
         if should_run {
             elapsed_secs = 0;
-            if let Ok(res) = check_for_updates(&client).await {
+            last_channel = Some(channel);
+            if let Ok(res) = check_for_updates(&client, channel, installed_channel).await {
                 if res.has_update && res.latest != last_notified_version {
                     last_notified_version = res.latest.clone();
                     let is_dnd = *dnd_shared.lock().unwrap_or_else(|e| e.into_inner());
@@ -788,8 +1005,9 @@ pub async fn run_update_scheduler(
                         let _ = notify_rust::Notification::new()
                             .summary("Open Workspace – je dostupná aktualizace")
                             .body(&format!(
-                                "Verze {} je připravená. Nainstalujete ji jedním kliknutím v aplikaci.",
-                                res.latest
+                                "Verze {} (kanál {}) je připravená. Nainstalujete ji jedním kliknutím v aplikaci.",
+                                res.latest,
+                                res.channel.as_str()
                             ))
                             .show();
                     }
@@ -818,6 +1036,77 @@ mod tests {
         assert!(!version_newer("0.9.0", "0.10.0"));
         assert!(!version_newer("0.1.0", "0.1.0"));
         assert!(!version_newer("desktop-latest", "0.1.0"));
+    }
+
+    #[test]
+    fn channel_urls_point_at_the_channel_release() {
+        assert_eq!(channel_release_tag(UpdateChannel::Stable), "desktop-stable");
+        assert_eq!(channel_release_tag(UpdateChannel::Beta), "desktop-beta");
+        assert_eq!(
+            channel_manifest_url(UpdateChannel::Stable),
+            "https://github.com/Literally-davca/open-workspace/releases/download/desktop-stable/desktop-stable.json"
+        );
+        assert_eq!(
+            channel_manifest_url(UpdateChannel::Beta),
+            "https://github.com/Literally-davca/open-workspace/releases/download/desktop-beta/desktop-beta.json"
+        );
+        // Self-update must never read the rolling main build.
+        assert!(!channel_manifest_url(UpdateChannel::Stable).contains("desktop-latest"));
+        assert!(!channel_manifest_url(UpdateChannel::Beta).contains("desktop-latest"));
+        assert_eq!(
+            sha256sums_url_for(
+                "https://github.com/Literally-davca/open-workspace/releases/download/desktop-beta/OpenWorkspaceDesktop-x86_64.exe"
+            )
+            .as_deref(),
+            Some("https://github.com/Literally-davca/open-workspace/releases/download/desktop-beta/SHA256SUMS.txt")
+        );
+    }
+
+    #[test]
+    fn manifest_parses_channel_and_changelog() {
+        let raw = r#"{"version":"0.2.0","channel":"beta","commit":"abc1234","changelog":"- Novinka","windows_exe_url":"https://example.eu/x.exe","windows_exe_sha256":"aa","windows_exe_size":42}"#;
+        let m: DesktopManifest = serde_json::from_str(raw).unwrap();
+        assert_eq!(m.channel, "beta");
+        assert_eq!(m.changelog, "- Novinka");
+        // Pre-channel manifest without the new fields still parses.
+        let m: DesktopManifest = serde_json::from_str(r#"{"version":"0.1.0"}"#).unwrap();
+        assert_eq!(m.channel, "");
+        assert_eq!(m.changelog, "");
+    }
+
+    #[test]
+    fn evaluate_update_offers_newer_and_same_version_channel_builds() {
+        use UpdateChannel::{Beta, Stable};
+        // Strictly newer version: offered on either channel.
+        assert!(evaluate_update("0.1.0", "aaa", None, Stable, "0.2.0", "bbb").has_update);
+        assert!(evaluate_update("0.1.0", "aaa", Some(Stable), Beta, "0.2.0", "bbb").has_update);
+        // Same version, different commit (manually assigned channel build).
+        assert!(evaluate_update("0.1.0", "aaa", None, Stable, "0.1.0", "bbb").has_update);
+        assert!(evaluate_update("0.1.0", "aaa", Some(Stable), Beta, "0.1.0", "bbb").has_update);
+        // Same build: nothing to offer, no notice.
+        let same = evaluate_update("0.1.0", "abc1234", Some(Beta), Beta, "0.1.0", "abc1234ffff");
+        assert!(!same.has_update);
+        assert_eq!(same.notice, None);
+    }
+
+    #[test]
+    fn evaluate_update_never_downgrades_beta_to_stable_silently() {
+        use UpdateChannel::{Beta, Stable};
+        // Beta 0.2.0 installed, stable still on 0.1.0: blocked + notice.
+        let older = evaluate_update("0.2.0", "bbb", Some(Beta), Stable, "0.1.0", "aaa");
+        assert!(!older.has_update);
+        assert!(older.notice.unwrap().contains("Downgrade se nenabízí"));
+        // Beta build of 0.2.0 installed, stable has another 0.2.0 build:
+        // also blocked, returning waits for a higher stable version.
+        let same = evaluate_update("0.2.0", "bbb", Some(Beta), Stable, "0.2.0", "aaa");
+        assert!(!same.has_update);
+        assert!(same.notice.unwrap().contains("vyšší verzi"));
+        // Once stable carries a higher version, the return is offered.
+        assert!(evaluate_update("0.2.0", "bbb", Some(Beta), Stable, "0.3.0", "ccc").has_update);
+        // Older channel build for a stable user: blocked with a notice too.
+        let older_stable = evaluate_update("0.2.0", "bbb", Some(Stable), Stable, "0.1.0", "aaa");
+        assert!(!older_stable.has_update);
+        assert!(older_stable.notice.is_some());
     }
 
     #[test]

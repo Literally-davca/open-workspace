@@ -465,6 +465,86 @@ export const HELP_ARTICLES: HelpArticle[] = [
 		related: ["backups-and-restore", "antivirus-scanning-clamav"],
 	},
 	{
+		slug: "two-factor-authentication",
+		category: "admin",
+		title: { cs: "Dvoufázové ověření (TOTP a passkeys)", en: "Two-factor authentication (TOTP and passkeys)" },
+		summary: {
+			cs: "Jak nastavit ověřovací aplikaci a passkeys, proč je potřeba TOTP_ENCRYPTION_KEY a jak administrátor vynutí 2FA s lhůtou na nastavení.",
+			en: "How to set up an authenticator app and passkeys, why TOTP_ENCRYPTION_KEY is required, and how an administrator enforces 2FA with a grace period.",
+		},
+		keywords: {
+			cs: ["dvoufázové ověření", "2FA", "TOTP", "passkey", "ověřovací aplikace", "záložní kódy", "TOTP_ENCRYPTION_KEY", "vynucení"],
+			en: ["two-factor", "2FA", "TOTP", "passkey", "authenticator app", "recovery codes", "TOTP_ENCRYPTION_KEY", "enforcement"],
+		},
+		body: {
+			cs: [
+				p("Druhý faktor si každý nastaví v Nastavení → Zabezpečení: buď passkey (i více, každý jde pojmenovat a odebrat), nebo ověřovací aplikaci (TOTP) naskenováním QR kódu. Po zapnutí TOTP dostanete jednorázové záložní kódy — uložte si je mimo zařízení, každý funguje jen jednou a v databázi jsou jen jejich hashe."),
+				h("Proč ověřovací aplikaci nejde přidat"),
+				p("Tajemství TOTP se ukládá šifrovaně (AES-256-GCM) pod klíčem TOTP_ENCRYPTION_KEY, případně DRIVE_ENCRYPTION_KEY, o délce aspoň 32 znaků v prostředí serveru. Bez silného klíče se přidání ověřovací aplikace odmítne — tajemství se nikdy neuloží jako prostý text (fail closed). Starší nešifrovaná tajemství dál fungují a po prvním úspěšném ověření se přešifrují."),
+				code("openssl rand -hex 32\n# do .env:\nTOTP_ENCRYPTION_KEY=<vygenerovaná hodnota>"),
+				h("Vynucení administrátorem"),
+				p("V Administrace → Kvóty a zabezpečení lze 2FA vynutit pro administrátory, nebo pro všechny. Účty bez faktoru dostanou lhůtu na nastavení (ve dnech, od zapnutí vynucení nebo od vytvoření účtu); během ní se přihlásí normálně a v Nastavení → Zabezpečení uvidí termín. Po lhůtě se přihlášení heslem pozastaví a nabídne nastavení ověřovací aplikace — bez něj session nevznikne. Pod vynucením nejde odebrat poslední faktor ani požadavek vypnout."),
+				warn("Když klíč ztratíte, uložená tajemství TOTP už nikdo nerozšifruje. Uživatelé se pak dostanou dovnitř záložním kódem nebo passkey a ověřovací aplikaci si nastaví znovu. Klíč si uložte mimo server, stejně jako DRIVE_ENCRYPTION_KEY."),
+				links(["/workspace-security", "Kvóty a zabezpečení (administrátor)"]),
+			],
+			en: [
+				p("Everyone sets up their second factor in Settings → Security: either a passkey (several are fine; each can be named and removed) or an authenticator app (TOTP) by scanning a QR code. Turning TOTP on shows one-time recovery codes — keep them off the device; each works once and only their hashes are stored."),
+				h("Why an authenticator app cannot be added"),
+				p("TOTP secrets are stored encrypted (AES-256-GCM) under TOTP_ENCRYPTION_KEY, or DRIVE_ENCRYPTION_KEY, of at least 32 characters in the server environment. Without a strong key, adding an authenticator app is refused — the secret is never stored in plaintext (fail closed). Older unencrypted secrets keep working and are re-encrypted after their first successful verification."),
+				code("openssl rand -hex 32\n# in .env:\nTOTP_ENCRYPTION_KEY=<generated value>"),
+				h("Administrator enforcement"),
+				p("In Admin → Quotas & Security Center, 2FA can be enforced for administrators or for everyone. Accounts without a factor get a grace period in days, counted from when enforcement starts or the account is created; during it they sign in normally and see the deadline in Settings → Security. After it, password sign-in pauses and offers authenticator setup — no session is issued before that. While enforced, the last factor cannot be removed and the requirement cannot be switched off."),
+				warn("If you lose the key, stored TOTP secrets cannot be decrypted again. Users then get in with a recovery code or a passkey and set the authenticator up again. Keep a copy of the key outside the server, like DRIVE_ENCRYPTION_KEY."),
+				links(["/workspace-security", "Quotas & security (administrator)"]),
+			],
+		},
+		related: ["drive-encryption-key", "backups-and-restore"],
+	},
+	{
+		slug: "open-formats",
+		category: "editors",
+		title: { cs: "Nativní formáty .open* a migrace starých souborů", en: "Native .open* formats and legacy file migration" },
+		summary: {
+			cs: "Dokumenty, tabulky a prezentace se ukládají jako .opendocs, .opensheets a .openslides; staré .epdoc/.epsheet a prezentace .pptx se při otevření v editoru samy přetypují.",
+			en: "Documents, spreadsheets and presentations are stored as .opendocs, .opensheets and .openslides; legacy .epdoc/.epsheet files and .pptx decks are retyped automatically when opened in their editor.",
+		},
+		keywords: {
+			cs: ["opendocs", "opensheets", "openslides", "openforms", "openkeep", "opentasks", "openchat", "openautomate", "epdoc", "epsheet", "formát", "migrace", "přípona"],
+			en: ["opendocs", "opensheets", "openslides", "openforms", "openkeep", "opentasks", "openchat", "openautomate", "epdoc", "epsheet", "format", "migration", "extension"],
+		},
+		body: {
+			cs: [
+				p("Každá minislužba má vlastní nativní formát pojmenovaný po aplikaci: .opendocs (OpenDocs), .opensheets (OpenSheets), .openslides (OpenSlides), .openforms (OpenForms), .openkeep (OpenKeep), .opentasks (OpenTasks), .openchat (OpenChat) a .openautomate (OpenAutomate). Jako soubory v Drive dnes žijí dokumenty, tabulky a prezentace; ostatní služby mají data ve svých tabulkách a jejich přípona, MIME typ a ikona jsou rezervované pro budoucí export/import. V Drive má každý formát vlastní ikonu v barvě modulu."),
+				h("Staré soubory"),
+				p("Starší přípony .epdoc a .epsheet i prezentace uložené jako .pptx zůstávají čitelné. Jakmile takový soubor otevřete v jeho editoru (a máte právo zápisu), okamžitě se přejmenuje a přetypuje na nový formát — obsah, verze, sdílení ani umístění se nemění, jde jen o název a typ. Stažení přes veřejný odkaz nebo WebDAV soubor nepřejmenuje."),
+				h("Otevření dvojklikem na počítači"),
+				p("Desktopová aplikace si ve Windows registruje přípony .open* (včetně starších .epdoc/.epsheet/.epslides) s vlastní ikonou pro každý formát. Nativní soubor si v sobě nese údaj o instanci a odkazu do editoru, takže dvojklik na stažený soubor, soubor na síťovém disku i v zrcadlené složce otevře správný editor v prohlížeči. Tyto údaje zapisuje vždy server při uložení a stažení; soubor nahraný z jiné instance je při nahrání přepíše na tuto instanci."),
+				h("Export mimo Open Workspace"),
+				list(
+					".opendocs lze v Drive exportovat jako .docx, .opensheets jako .xlsx a .openslides jako .pptx.",
+					"Cizí soubory (.docx, .xlsx, .odt a podobné) se nikdy samy nepřejmenovávají.",
+					"Prezentace .openslides je uvnitř archiv PPTX, takže export do .pptx je bezztrátový.",
+				),
+				links(["/drive", "Drive"], ["/docs", "Dokumenty"], ["/sheets", "Tabulky"], ["/slides", "Prezentace"]),
+			],
+			en: [
+				p("Every mini-service has its own native format named after the app: .opendocs (OpenDocs), .opensheets (OpenSheets), .openslides (OpenSlides), .openforms (OpenForms), .openkeep (OpenKeep), .opentasks (OpenTasks), .openchat (OpenChat) and .openautomate (OpenAutomate). Documents, spreadsheets and presentations live as Drive files today; the other services keep their data in their own tables, with the extension, MIME type and icon reserved for a future export/import. Each format has its own Drive icon in the module colour."),
+				h("Legacy files"),
+				p("The older .epdoc and .epsheet extensions, and presentations stored as .pptx, stay readable. As soon as you open such a file in its editor (with write access) it is renamed and retyped to the new format — content, versions, sharing and location do not change, only the name and type. Downloading through a public link or WebDAV does not rename the file."),
+				h("Opening by double-click on your computer"),
+				p("On Windows the desktop app registers the .open* extensions (including the legacy .epdoc/.epsheet/.epslides) with a per-format icon. A native file carries its instance and editor link inside it, so double-clicking a downloaded file, one on the network drive or one in the mirror folder opens the right editor in your browser. The server always writes this data on save and download; a file uploaded from another instance has it rewritten to this instance on upload."),
+				h("Exporting outside Open Workspace"),
+				list(
+					".opendocs exports to .docx in Drive, .opensheets to .xlsx and .openslides to .pptx.",
+					"Foreign files (.docx, .xlsx, .odt and similar) are never renamed automatically.",
+					"An .openslides presentation is a PPTX archive inside, so the .pptx export is lossless.",
+				),
+				links(["/drive", "Drive"], ["/docs", "Docs"], ["/sheets", "Sheets"], ["/slides", "Slides"]),
+			],
+		},
+		related: ["collabora-wopi-secret"],
+	},
+	{
 		slug: "collabora-wopi-secret",
 		category: "editors",
 		title: { cs: "Collabora Online a WOPI_SECRET", en: "Collabora Online and WOPI_SECRET" },
@@ -664,6 +744,7 @@ export const HELP_ARTICLES: HelpArticle[] = [
 				h("Aktualizace"),
 				list(
 					"Windows: aplikace sama kontroluje nové verze. Tlačítkem „Aktualizovat a restartovat“ stáhne novou verzi, ověří její velikost a SHA-256 otisk a teprve pak ji vymění; když ověření selže, stará verze zůstane nedotčená. Účty a nastavení v AppData se aktualizace nedotýká.",
+					"Kanál aktualizací si volíte v desktopové aplikaci v Nastavení → Aktualizace: stable (výchozí, doporučený) nebo beta (testovací verze dřív, mohou být nestabilní; aplikace před přepnutím varuje). Návrat z beta na stable se nabídne, až bude ve stable vyšší verze – aplikace se sama nevrátí na starší verzi.",
 					"macOS a Linux: samoaktualizace není k dispozici, stáhněte si nový instalační balíček z Nastavení → Desktopová aplikace a nainstalujte přes stávající.",
 					"Zavření okna aplikaci neskryje z počítače — schová se do systémové lišty (tray). Opětovné spuštění aktivuje běžící okno, nevytvoří druhou kopii.",
 				),
@@ -682,6 +763,7 @@ export const HELP_ARTICLES: HelpArticle[] = [
 				h("Updates"),
 				list(
 					"Windows: the app checks for new versions itself. “Update and restart” downloads the new version, verifies its size and SHA-256 checksum, and only then swaps it in; if verification fails, the installed version stays untouched. Accounts and settings in AppData are not touched by updates.",
+					"Pick the update channel in the desktop app under Settings → Updates: stable (default, recommended) or beta (test builds earlier, may be unstable; the app warns before switching). Returning from beta to stable is offered once stable carries a higher version — the app never downgrades itself silently.",
 					"macOS and Linux: there is no self-update; download the new installer from Settings → Desktop app and install it over the existing one.",
 					"Closing the window does not quit the app — it hides to the system tray. Launching it again activates the running window instead of starting a second copy.",
 				),

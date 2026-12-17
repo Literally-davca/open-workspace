@@ -7,6 +7,7 @@ import { mfaEnrollSchema } from "@/lib/validators";
 import { getSessionTokenFromRequestHeaders } from "@/lib/auth/session";
 import { authorizeSecurityChange } from "@/lib/auth/webauthn/authorize";
 import { authError } from "@/lib/http/auth-error";
+import { TotpEncryptionKeyError } from "@/lib/auth/totp-secret";
 
 /** Re-checks the password or a passkey step-up, then returns a new secret with its QR code. */
 export async function POST(request: Request) {
@@ -19,5 +20,10 @@ export async function POST(request: Request) {
 	if (!(await authorizeSecurityChange(env, auth.user, getSessionTokenFromRequestHeaders(request), parsed.data, "mfa.enroll"))) {
 		return authError("verification_failed", 401);
 	}
-	return NextResponse.json(await beginMfaEnrollment(env, auth.user), { headers: { "Cache-Control": "no-store" } });
+	try {
+		return NextResponse.json(await beginMfaEnrollment(env, auth.user), { headers: { "Cache-Control": "no-store" } });
+	} catch (error) {
+		if (error instanceof TotpEncryptionKeyError) return authError("mfa_unavailable", 503);
+		throw error;
+	}
 }

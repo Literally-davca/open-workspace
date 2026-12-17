@@ -13,6 +13,8 @@ import { deleteUserSessions, getSessionTokenFromRequestHeaders } from "@/lib/aut
 import { hasPasswordHash } from "@/lib/auth/password";
 import { bumpSecurityVersion, consumeStepUpGrant } from "@/lib/auth/webauthn/grants";
 import { createAuditLog } from "@/lib/mailboxes/audit";
+import { recordAudit } from "@/lib/audit/audit-log";
+import { countRemainingActiveAdmins } from "@/lib/accounts/deletion";
 import { authError } from "@/lib/http/auth-error";
 import { hasValidSessionMutationOrigin } from "@/lib/auth/origin";
 
@@ -75,6 +77,12 @@ export async function PATCH(request: Request, { params }: AccountRouteParams) {
 	if (!parsed.success) return NextResponse.json({ error: parsed.error.flatten() }, { status: 400 });
 	if (!actorIsPrimary && parsed.data.role !== account.role) {
 		return NextResponse.json({ error: "Only the primary admin can change roles" }, { status: 403 });
+	}
+	// Nobody may demote or disable the last active admin, themselves included: the installation
+	// would be left without an administrator. (The primary admin is locked separately below.)
+	const losingAdmin = account.role === "admin" && !account.disabled && (parsed.data.role !== "admin" || parsed.data.disabled);
+	if (losingAdmin && (await countRemainingActiveAdmins(access.env, [id])) < 1) {
+		return NextResponse.json({ error: "The last active admin cannot be demoted or disabled" }, { status: 403 });
 	}
 	const canForwardEmail = (await getLicenseEntitlements(access.env)).canForwardEmail;
 	if (!canForwardEmail && parsed.data.forwardingEmail && parsed.data.forwardingEmail !== account.forwardingEmail) {
@@ -155,5 +163,12 @@ export async function PATCH(request: Request, { params }: AccountRouteParams) {
 	}).where(eq(users.id, id));
 	// Proofs issued before the address moved no longer apply to this account.
 	if (forwardingChanged) await bumpSecurityVersion(db, id);
+	await recordAudit(access.env, {
+		actorUserId: actor.id,
+		targetUserId: id,
+		action: "admin.account_updated",
+		metadata: { role, disabled, changedKeys: Object.keys(parsed.data).filter((key) => key !== "password" && key !== "stepUpToken") },
+		request,
+	});
 	return NextResponse.json({ ok: true });
 }

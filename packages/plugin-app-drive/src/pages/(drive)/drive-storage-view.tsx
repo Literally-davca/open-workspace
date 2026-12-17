@@ -6,7 +6,7 @@ import { useLanguage } from "@mailflare/plugin-sdk/host/components/language-prov
 import { authFetch } from "@mailflare/plugin-sdk/host/lib/auth/client";
 import { formatDriveSize } from "@mailflare/plugin-sdk/host/lib/drive/utils";
 import type { DriveItemDto } from "@mailflare/plugin-sdk/host/lib/drive/types";
-import { driveIconFor, formatDriveDate } from "./drive-utils";
+import { DriveFileIcon, formatDriveDate } from "./drive-utils";
 
 type StorageData = {
 	used: number;
@@ -87,11 +87,10 @@ export function DriveStorageView({ onOpen }: { onOpen: (item: DriveItemDto) => v
 				{data.largest.length === 0 ? <p className="text-sm text-neutral-500">{t("drive.storageNoFiles")}</p> : (
 					<ul className="divide-y divide-neutral-100">
 						{data.largest.map((item) => {
-							const { Icon, className } = driveIconFor(item);
 							return (
 								<li key={item.id}>
 									<button type="button" onClick={() => onOpen(item)} className="flex w-full items-center gap-3 rounded-lg px-2 py-2.5 text-left text-sm hover:bg-neutral-50">
-										<Icon size={18} className={clsx("shrink-0", className)} fill="currentColor" stroke="transparent" />
+										<DriveFileIcon item={item} size={18} />
 										<span className="min-w-0 flex-1 truncate text-neutral-900">{item.name}</span>
 										<span className="hidden shrink-0 text-neutral-500 sm:block">{formatDriveDate(locale, item.updatedAt)}</span>
 										<span className="shrink-0 font-medium text-neutral-700">{formatDriveSize(item.size)}</span>

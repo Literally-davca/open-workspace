@@ -5,15 +5,21 @@
 //! `Palette::to_css_variables` re-emits it as CSS custom properties
 //! for the HTML UI in the WebView.
 //!
+//! Colour mode: auto (follow the OS light/dark setting, reacting to
+//! changes), light or dark — chosen in Settings → Vzhled and stored
+//! in config.json (`theme_mode`). Both palettes are the web UI's
+//! design tokens: light is `:root` in `src/app/globals.css`, dark is
+//! `.dark` there (plus `src/design-system/tokens/theme.css`).
+//!
 //! User theme: `theme.css` in the app config directory (next to
-//! `config.json`). The variable names and default values are the web
-//! UI's design tokens (`.dark` in `src/app/globals.css` plus
-//! `src/design-system/tokens/theme.css`), so a theme can be carried
-//! between web and desktop: custom properties inside `:root { … }`
-//! or `.dark { … }` are read, `oklch()`/`rgb()`/hex colours and
-//! `var(--…)` references (including `--ep-hue`) are resolved, and
-//! everything else (other selectors, unused web tokens, invalid
-//! values) is ignored with the built-in default staying in effect.
+//! `config.json`), with the same variable names and values, so a
+//! theme can be carried between web and desktop: custom properties
+//! inside `:root { … }` (both modes) and `.dark { … }` /
+//! `.light { … }` (that mode only, applied over `:root`) are read,
+//! `oklch()`/`rgb()`/hex colours and `var(--…)` references
+//! (including `--ep-hue`) are resolved, and everything else (other
+//! selectors, unused web tokens, invalid values) is ignored with
+//! the built-in palette for the resolved mode staying in effect.
 //! See `docs/desktop-release.md` ("User theme (theme.css)").
 
 use std::path::PathBuf;
@@ -57,22 +63,6 @@ impl Color {
             )
         }
     }
-    /// "success" | "warning" | "danger" | "primary" | "muted" bucket,
-    /// for banner/pill styling in the HTML UI.
-    pub fn kind(self) -> &'static str {
-        let p = palette();
-        if self == p.success || self == p.success_solid {
-            "success"
-        } else if self == p.warning {
-            "warning"
-        } else if self == p.danger || self == p.danger_solid {
-            "danger"
-        } else if self == p.primary || self == p.primary_solid {
-            "primary"
-        } else {
-            "muted"
-        }
-    }
 }
 
 /// Every colour/metric the UI uses. `Default` is the web UI's dark
@@ -112,6 +102,9 @@ pub struct Palette {
     /// sizes scale with it.
     pub font_size: f32,
     pub font_family: ThemeFont, // --ow-font-family (desktop-only)
+    /// Which built-in palette this is (drives `color-scheme` in the
+    /// WebView so scrollbars/form controls match). Not a CSS token.
+    pub dark: bool,
 }
 
 impl Default for Palette {
@@ -156,6 +149,70 @@ impl Default for Palette {
             radius_ctl: 6.0,
             font_size: 13.5,
             font_family: ThemeFont::Proportional,
+            dark: true,
+        }
+    }
+}
+
+impl Palette {
+    /// Built-in dark palette (web `.dark` tokens).
+    pub fn dark() -> Self {
+        Self::default()
+    }
+
+    /// Built-in light palette: the web `:root` tokens
+    /// (`src/app/globals.css`) and the light semantic tokens
+    /// (`src/design-system/tokens/theme.css`, Tailwind palette).
+    /// Oklch tokens converted to sRGB the same way as the dark
+    /// defaults: --background oklch(0.968 0.008 252) = #f1f5fa,
+    /// --card oklch(0.996 0.002 252) = #fdfeff, --ep-surface-1
+    /// oklch(0.975 0.006 252) = #f4f7fb, --ep-surface-2 / --muted
+    /// oklch(0.945 0.011 252) = #e8edf4, --foreground
+    /// oklch(0.20 0.016 252) = #11171d, --ep-ink-muted /
+    /// --color-fg-muted oklch(0.47 0.015 252) = #555c63,
+    /// --ep-accent-soft oklch(0.93 0.04 252) = #d5eaff, --primary
+    /// oklch(0.54 0.19 252) = #006dd8, --primary-foreground
+    /// oklch(0.99 0.004 252) = #fafcfe. --border is the solid
+    /// equivalent of the web alpha value (--color-line-strong,
+    /// neutral-300), mirroring the dark palette's choice.
+    pub fn light() -> Self {
+        Self {
+            bg_shell: Color::from_rgb(0xf1, 0xf5, 0xfa),
+            bg_canvas: Color::from_rgb(0xfd, 0xfe, 0xff),
+            bg_surface: Color::from_rgb(0xf4, 0xf7, 0xfb),
+            bg_card: Color::from_rgb(0xe8, 0xed, 0xf4),
+            bg_elevated: Color::from_rgb(0xe5, 0xe5, 0xe5),
+            border: Color::from_rgb(0xd4, 0xd4, 0xd4),
+            text_primary: Color::from_rgb(0x11, 0x17, 0x1d),
+            text_muted: Color::from_rgb(0x55, 0x5c, 0x63),
+            text_faint: Color::from_rgb(0xa3, 0xa3, 0xa3),
+            nav_active_bg: Color::from_rgb(0xd5, 0xea, 0xff),
+            nav_active_fg: Color::from_rgb(0x1c, 0x39, 0x8e),
+            primary: Color::from_rgb(0x00, 0x6d, 0xd8),
+            primary_solid: Color::from_rgb(0x15, 0x5d, 0xfc),
+            primary_foreground: Color::from_rgb(0xfa, 0xfc, 0xfe),
+            success: Color::from_rgb(0x00, 0x82, 0x36),
+            success_solid: Color::from_rgb(0x00, 0xa6, 0x3e),
+            warning: Color::from_rgb(0xbb, 0x4d, 0x00),
+            danger: Color::from_rgb(0xe7, 0x00, 0x0b),
+            danger_solid: Color::from_rgb(0xc1, 0x00, 0x07),
+            violet: Color::from_rgb(0x7f, 0x22, 0xfe),
+            cyan: Color::from_rgb(0x00, 0x84, 0xd1),
+            radius_canvas: 16.0,
+            radius_card: 10.0,
+            radius_ctl: 6.0,
+            font_size: 13.5,
+            font_family: ThemeFont::Proportional,
+            dark: false,
+        }
+    }
+
+    /// Built-in palette for a resolved mode.
+    pub fn for_mode(dark: bool) -> Self {
+        if dark {
+            Self::dark()
+        } else {
+            Self::light()
         }
     }
 }
@@ -188,7 +245,84 @@ pub fn theme_css_path() -> PathBuf {
 /// Sample `theme.css` written on first run. Values equal the built-in
 /// defaults, so editing any line is immediately visible after reload;
 /// deleting a line (or the whole file) restores the default for it.
+/// Sample `theme.css` written on first run. Values equal the built-in
+/// palettes (light in `:root`, dark in `.dark`, like the web UI), so
+/// editing any line is immediately visible after reload; deleting a
+/// line (or the whole file) restores the default for it. The colour
+/// mode itself (auto/light/dark) is chosen in Settings → Vzhled.
 pub const SAMPLE_THEME_CSS: &str = r#"/* Uživatelské téma Open Workspace Desktop.
+ *
+ * Proměnné i výchozí hodnoty jsou stejné jako tokeny webového UI
+ * (světlý motiv :root a tmavý .dark v src/app/globals.css), takže
+ * téma jde přenášet mezi webem a desktopem: můžete sem vložit
+ * i celé bloky :root { ... } a .dark { ... } z webu, včetně
+ * oklch() barev a var(). Blok :root platí pro oba režimy, .dark
+ * jen pro tmavý a .light jen pro světlý (přepíše :root).
+ * Režim (automaticky dle systému / světlý / tmavý) se volí
+ * v Nastavení -> Vzhled. Upravte hodnoty níže a zvolte
+ * "Znovu načíst téma" (restart není potřeba). Neplatné hodnoty se
+ * ignorují a použije se výchozí vzhled. Smazáním řádku vrátíte
+ * výchozí hodnotu, smazáním celého souboru se při dalším spuštění
+ * vytvoří nový vzor. Barvy: #RGB, #RRGGBB, #RRGGBBAA, oklch(), rgb().
+ */
+:root {
+  --background: #f1f5fa;          /* pozadí okna (--ep-bg-shell) */
+  --card: #fdfeff;                /* zapuštěné plochy (--ep-bg-canvas) */
+  --muted: #f4f7fb;               /* vstupní pole (--ep-surface-1) */
+  --ep-surface-2: #e8edf4;        /* karty */
+  --color-surface-strong: #e5e5e5; /* najetí myší, zvýrazněné prvky */
+  --border: #d4d4d4;              /* rámečky (web: oklch(0.20 0.016 252 / 0.12)) */
+  --foreground: #11171d;          /* hlavní text (--ep-ink) */
+  --color-fg-muted: #555c63;      /* vedlejší text */
+  --ep-ink-muted: #a3a3a3;        /* nejslabší text a ikony */
+  --primary: #006dd8;             /* odkazy a zvýraznění (--ep-accent) */
+  --color-primary: #155dfc;       /* plné primární plochy (--ds-primary) */
+  --primary-foreground: #fafcfe;  /* text na --primary */
+  --ep-accent-soft: #d5eaff;      /* aktivní položka navigace (pozadí) */
+  --color-blue-900: #1c398e;      /* aktivní položka navigace (text) */
+  --color-success: #008236;       /* úspěch / připojeno */
+  --color-success-accent: #00a63e; /* tlačítko aktualizace */
+  --color-warning: #bb4d00;       /* varování */
+  --color-danger: #e7000b;        /* chyby */
+  --color-danger-strong: #c10007; /* destruktivní tlačítka */
+  --color-violet-600: #7f22fe;    /* doplňková barva (ikony služeb) */
+  --color-sky-600: #0084d1;       /* doplňková barva (ikony služeb) */
+  --ep-radius-canvas: 16px;       /* zaoblení velkých ploch */
+  --ep-radius-card: 10px;         /* zaoblení karet */
+  --ep-radius-ctl: 6px;           /* zaoblení tlačítek a ovládacích prvků */
+  --ow-font-size: 13.5px;         /* základní velikost písma, jen desktop (10-20) */
+  --ow-font-family: sans;         /* sans, nebo monospace, jen desktop */
+}
+.dark {
+  --background: #1b1b1b;
+  --card: #131314;
+  --muted: #202124;
+  --ep-surface-2: #282a2c;
+  --color-surface-strong: #333537;
+  --border: #444746;
+  --foreground: #e3e3e3;
+  --color-fg-muted: #a8aeb4;
+  --ep-ink-muted: #9aa0a6;
+  --primary: #a8c7fa;
+  --color-primary: #155dfc;
+  --primary-foreground: #062e6f;
+  --ep-accent-soft: #004a77;
+  --color-blue-900: #c2e7ff;
+  --color-success: #7bf1a8;
+  --color-success-accent: #05df72;
+  --color-warning: #ffd230;
+  --color-danger: #ff6467;
+  --color-danger-strong: #ffa2a2;
+  --color-violet-600: #a684ff;
+  --color-sky-600: #00bcff;
+}
+"#;
+
+/// The pre-colour-mode sample (dark values in `:root` only). A
+/// `theme.css` still identical to it was never edited by the user,
+/// so it is transparently replaced with the new two-mode sample —
+/// otherwise its dark `:root` values would pin the light mode dark.
+const OLD_SAMPLE_THEME_CSS: &str = r#"/* Uživatelské téma Open Workspace Desktop.
  *
  * Proměnné i výchozí hodnoty jsou stejné jako tokeny webového UI
  * (tmavý motiv v src/app/globals.css a src/design-system/tokens/),
@@ -300,8 +434,9 @@ impl ThemeLoadReport {
 /// `create_sample` (startup, "Otevřít složku tématu") a missing file is
 /// created from the sample; on an explicit reload a missing file means
 /// "back to defaults" instead of silently recreating it. Always starts
-/// from the built-in defaults, so removing a line restores its default.
-pub fn load_user_theme(create_sample: bool) -> ThemeLoadReport {
+/// from the built-in palette for the resolved mode (`dark`), so
+/// removing a line restores its default.
+pub fn load_user_theme(create_sample: bool, dark: bool) -> ThemeLoadReport {
     let path = theme_css_path();
     let mut report = ThemeLoadReport::default();
     if create_sample {
@@ -313,12 +448,20 @@ pub fn load_user_theme(create_sample: bool) -> ThemeLoadReport {
         }
     }
     let Ok(css) = std::fs::read_to_string(&path) else {
-        set_palette(Palette::default());
+        set_palette(Palette::for_mode(dark));
         report.used_defaults = true;
         report.created_sample = false;
         return report;
     };
-    let outcome = parse_theme_css(&css);
+    // Unedited pre-colour-mode sample: upgrade it in place so the
+    // light mode is not pinned to its dark :root values.
+    let css = if css == OLD_SAMPLE_THEME_CSS {
+        let _ = std::fs::write(&path, SAMPLE_THEME_CSS);
+        SAMPLE_THEME_CSS.to_string()
+    } else {
+        css
+    };
+    let outcome = parse_theme_css(&css, dark);
     set_palette(outcome.palette);
     report.applied = outcome.applied;
     report.warnings.extend(outcome.warnings);
@@ -337,22 +480,24 @@ pub struct ThemeParseOutcome {
     pub warnings: Vec<String>,
 }
 
-/// Parses custom-property declarations inside `:root { … }` /
-/// `.dark { … }` over the defaults — the same blocks the web theme
-/// uses, so a `.dark` block copied from `globals.css` works as-is.
+/// Parses custom-property declarations inside `:root { … }` (both
+/// modes) and `.dark { … }` / `.light { … }` (only the resolved
+/// mode, applied over `:root`) over the built-in palette for that
+/// mode — the same blocks the web theme uses, so `:root`/`.dark`
+/// blocks copied from `globals.css` work as-is.
 /// `var(--…)` references resolve against the file's own declarations
 /// (seeded with the web default `--ep-hue: 252`). Web tokens the
 /// desktop does not use are ignored silently (a copied web block has
 /// hundreds); unknown `--ow-*` names and invalid values warn.
-pub fn parse_theme_css(css: &str) -> ThemeParseOutcome {
-    let mut palette = Palette::default();
+pub fn parse_theme_css(css: &str, dark: bool) -> ThemeParseOutcome {
+    let mut palette = Palette::for_mode(dark);
     let mut applied = 0usize;
     let mut warnings = Vec::new();
     let stripped = strip_css_comments(css);
     let blocks = theme_blocks(&stripped);
     if blocks.is_empty() {
         if stripped.contains("--") {
-            warnings.push("proměnné mimo :root { } / .dark { } se nečtou".to_string());
+            warnings.push("proměnné mimo :root { } / .dark { } / .light { } se nečtou".to_string());
         }
         return ThemeParseOutcome {
             palette,
@@ -363,7 +508,16 @@ pub fn parse_theme_css(css: &str) -> ThemeParseOutcome {
     // First pass: collect raw declarations so var() can reference
     // variables declared later in the file, like in CSS.
     let mut decls: Vec<(String, String)> = Vec::new();
-    for block in blocks {
+    // :root (both modes) first, then the resolved mode's block over
+    // it — the web cascade, regardless of file order.
+    let mode_selector = if dark { ".dark" } else { ".light" };
+    let ordered: Vec<&str> = blocks
+        .iter()
+        .filter(|(sel, _)| *sel == ":root")
+        .chain(blocks.iter().filter(|(sel, _)| *sel == mode_selector))
+        .map(|(_, body)| *body)
+        .collect();
+    for block in ordered {
         for decl in block.split(';') {
             let decl = decl.trim();
             if decl.is_empty() {
@@ -490,15 +644,16 @@ fn strip_css_comments(css: &str) -> String {
     String::from_utf8_lossy(&out).into_owned()
 }
 
-/// Bodies of every `:root { … }` and `.dark { … }` block (the two
-/// selectors the web theme declares tokens under), brace-matched so a
+/// `(selector, body)` of every `:root { … }`, `.dark { … }` and
+/// `.light { … }` block (the selectors the web theme declares tokens
+/// under, plus the light counterpart of `.dark`), brace-matched so a
 /// stray nested block cannot swallow following declarations.
-fn theme_blocks(css: &str) -> Vec<&str> {
+fn theme_blocks(css: &str) -> Vec<(&'static str, &str)> {
     let mut blocks = Vec::new();
     let mut rest = css;
     loop {
         // Earliest occurrence of either selector.
-        let next = [":root", ".dark"]
+        let next = [":root", ".dark", ".light"]
             .iter()
             .filter_map(|sel| rest.find(sel).map(|pos| (pos, *sel)))
             .min_by_key(|(pos, _)| *pos);
@@ -532,7 +687,7 @@ fn theme_blocks(css: &str) -> Vec<&str> {
                 _ => {}
             }
         }
-        blocks.push(&body[..end]);
+        blocks.push((selector, &body[..end]));
         rest = &body[end..];
     }
     blocks
@@ -782,7 +937,7 @@ impl Palette {
     /// into the WebView on load and on every theme reload.
     pub fn to_css_variables(&self) -> String {
         format!(
-            ":root{{--background:{};--card:{};--muted:{};--ep-surface-2:{};\
+            ":root{{color-scheme:{};--background:{};--card:{};--muted:{};--ep-surface-2:{};\
              --color-surface-strong:{};--border:{};--foreground:{};\
              --color-fg-muted:{};--ep-ink-muted:{};--primary:{};\
              --color-primary:{};--primary-foreground:{};--ep-accent-soft:{};\
@@ -791,6 +946,7 @@ impl Palette {
              --color-violet-600:{};--color-sky-600:{};\
              --ep-radius-canvas:{}px;--ep-radius-card:{}px;--ep-radius-ctl:{}px;\
              --ow-font-size:{}px;--ow-font-family:{}}}",
+            if self.dark { "dark" } else { "light" },
             self.bg_shell.to_css(),
             self.bg_canvas.to_css(),
             self.bg_surface.to_css(),
@@ -830,10 +986,38 @@ mod tests {
 
     #[test]
     fn sample_theme_parses_to_defaults() {
-        let out = parse_theme_css(SAMPLE_THEME_CSS);
+        let out = parse_theme_css(SAMPLE_THEME_CSS, true);
+        assert!(out.warnings.is_empty(), "warnings: {:?}", out.warnings);
+        assert_eq!(out.applied, 47);
+        assert_eq!(out.palette, Palette::dark());
+        let out = parse_theme_css(SAMPLE_THEME_CSS, false);
         assert!(out.warnings.is_empty(), "warnings: {:?}", out.warnings);
         assert_eq!(out.applied, 26);
-        assert_eq!(out.palette, Palette::default());
+        assert_eq!(out.palette, Palette::light());
+    }
+
+    #[test]
+    fn mode_blocks_only_apply_to_their_mode() {
+        let css = ":root { --background: #111111; }                    .dark { --background: #222222; }                    .light { --background: #eeeeee; }";
+        let dark = parse_theme_css(css, true);
+        assert_eq!(dark.palette.bg_shell, Color::from_rgb(0x22, 0x22, 0x22));
+        assert!(dark.palette.dark);
+        let light = parse_theme_css(css, false);
+        assert_eq!(light.palette.bg_shell, Color::from_rgb(0xee, 0xee, 0xee));
+        assert!(!light.palette.dark);
+        // Untouched fields come from the mode's built-in palette.
+        assert_eq!(light.palette.text_primary, Palette::light().text_primary);
+        assert_eq!(dark.palette.text_primary, Palette::dark().text_primary);
+        // A web :root (light) + .dark pair copied over works in both.
+        let web = ":root { --background: oklch(0.968 0.008 252); }                    .dark { --background: #1b1b1b; }";
+        assert_eq!(
+            parse_theme_css(web, false).palette.bg_shell,
+            Palette::light().bg_shell
+        );
+        assert_eq!(
+            parse_theme_css(web, true).palette.bg_shell,
+            Palette::dark().bg_shell
+        );
     }
 
     #[test]
@@ -841,6 +1025,7 @@ mod tests {
         let out = parse_theme_css(
             ":root { --background: #fff; --primary: #FF8800; --ep-surface-2: #11223344; \
              --ep-radius-card: 8px; --ow-font-size: 16; --ow-font-family: monospace; }",
+            true,
         );
         assert!(out.warnings.is_empty(), "warnings: {:?}", out.warnings);
         assert_eq!(out.applied, 6);
@@ -857,7 +1042,7 @@ mod tests {
         assert_eq!(out.palette.text_primary, Palette::default().text_primary);
 
         // --ow-* aliases still work.
-        let out = parse_theme_css(":root { --ow-bg: #010203; --ow-radius: 4px; }");
+        let out = parse_theme_css(":root { --ow-bg: #010203; --ow-radius: 4px; }", true);
         assert_eq!(out.applied, 2);
         assert_eq!(out.palette.bg_shell, Color::from_rgb(1, 2, 3));
         assert_eq!(out.palette.radius_card, 4.0);
@@ -873,6 +1058,7 @@ mod tests {
              --primary: #a8c7fa; --primary-foreground: #062e6f; \
              --color-neutral-100: #282a2c; --color-blue-600: oklch(70.7% 0.165 254.624); \
              --ep-accent-soft: #004a77; --ep-ink-muted: #9aa0a6; }",
+            true,
         );
         assert!(out.warnings.is_empty(), "warnings: {:?}", out.warnings);
         let d = Palette::default();
@@ -900,6 +1086,7 @@ mod tests {
         let out = parse_theme_css(
             ":root { --color-primary: oklch(54.6% 0.245 262.881); \
              --color-success: rgb(129 201 149); --color-danger: rgba(255, 100, 103, 0.5); }",
+            true,
         );
         assert!(out.warnings.is_empty(), "warnings: {:?}", out.warnings);
         // Same conversion the defaults were derived with (±1 per
@@ -930,6 +1117,7 @@ mod tests {
         let out = parse_theme_css(
             ":root { --ep-hue: 252; --primary: oklch(0.54 0.19 var(--ep-hue)); \
              --background: var(--missing, #101010); --foreground: var(--primary); }",
+            true,
         );
         assert!(out.warnings.is_empty(), "warnings: {:?}", out.warnings);
         assert!((i32::from(out.palette.primary.g) - 0x6d).abs() <= 1);
@@ -940,6 +1128,7 @@ mod tests {
         // Cycles and unknown references fall back with a warning.
         let out = parse_theme_css(
             ":root { --background: var(--foreground); --foreground: var(--background); }",
+            true,
         );
         assert_eq!(out.applied, 0);
         assert_eq!(out.warnings.len(), 2);
@@ -952,6 +1141,7 @@ mod tests {
             ":root { --background: red; --foreground: #12345; --ep-radius-card: 200px; \
              --ow-font-size: 2em; --ow-font-family: 'Segoe UI'; --ow-nope: #fff; \
              color: blue; }",
+            true,
         );
         assert_eq!(out.applied, 0);
         assert_eq!(out.warnings.len(), 7, "warnings: {:?}", out.warnings);
@@ -963,11 +1153,12 @@ mod tests {
         let out = parse_theme_css(
             "body { --background: #ffffff; } :root { --background: #000000; } \
              .dark .card { --background: #222222; } .dark { --background: #111111; }",
+            true,
         );
         assert_eq!(out.applied, 2);
         assert_eq!(out.palette.bg_shell, Color::from_rgb(0x11, 0x11, 0x11));
 
-        let out = parse_theme_css("--background: #ffffff;");
+        let out = parse_theme_css("--background: #ffffff;", true);
         assert_eq!(out.applied, 0);
         assert_eq!(out.palette, Palette::default());
         assert_eq!(out.warnings.len(), 1);
@@ -978,6 +1169,7 @@ mod tests {
         let out = parse_theme_css(
             ":root { --background: #111111; --background: #222222; } \
              .dark { --background: #333333 !important; }",
+            true,
         );
         assert_eq!(out.applied, 3);
         assert_eq!(out.palette.bg_shell, Color::from_rgb(0x33, 0x33, 0x33));
@@ -988,6 +1180,7 @@ mod tests {
         let out = parse_theme_css(
             "/* :root { --background: #ffffff; } */ :root { /* --background: #eeeeee; */ \
              --foreground: #dddddd; } /* unterminated",
+            true,
         );
         assert_eq!(out.applied, 1);
         assert_eq!(out.palette.bg_shell, Palette::default().bg_shell);
@@ -997,7 +1190,7 @@ mod tests {
     #[test]
     fn empty_and_garbage_css_is_defaults() {
         for css in ["", "   ", "not css at all {{{", ":root {", ":root {}"] {
-            let out = parse_theme_css(css);
+            let out = parse_theme_css(css, true);
             assert_eq!(out.palette, Palette::default(), "css: {css:?}");
             assert_eq!(out.applied, 0, "css: {css:?}");
         }
@@ -1005,13 +1198,16 @@ mod tests {
 
     #[test]
     fn font_family_stacks_and_quotes() {
-        let out = parse_theme_css(":root { --ow-font-family: \"Segoe UI\", sans-serif; }");
+        let out = parse_theme_css(
+            ":root { --ow-font-family: \"Segoe UI\", sans-serif; }",
+            true,
+        );
         // System font names cannot be honoured; whole value is ignored.
         assert_eq!(out.applied, 0);
-        let out = parse_theme_css(":root { --ow-font-family: \"mono\"; }");
+        let out = parse_theme_css(":root { --ow-font-family: \"mono\"; }", true);
         assert_eq!(out.applied, 1);
         assert_eq!(out.palette.font_family, ThemeFont::Monospace);
-        let out = parse_theme_css(":root { --ow-font-family: sans-serif; }");
+        let out = parse_theme_css(":root { --ow-font-family: sans-serif; }", true);
         assert_eq!(out.applied, 1);
         assert_eq!(out.palette.font_family, ThemeFont::Proportional);
     }

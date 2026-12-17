@@ -20,7 +20,8 @@ const mocks = {
 	"@/lib/cloudflare": "export function getEnv(){return {}}",
 	"@/lib/licenses/service": "export async function getLicenseEntitlements(){return {canManageAccounts:true,accountSeatLimit:null}}",
 	"@/lib/licenses/seats": "export async function countUsedAccountSeats(){return 1}",
-	"@/lib/accounts/deletion": "export async function deleteAccounts(){}",
+	"@/lib/accounts/deletion": "export async function deleteAccounts(){} export async function listPendingAccountMerges(){return new Map()}",
+	"@/lib/auth/webauthn/config": "export function getPublicOrigin(){return 'http://localhost'}",
 	"./create": "export async function createAccountResponse(){}",
 };
 await build({

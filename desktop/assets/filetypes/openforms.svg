@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <!-- .openforms file type icon. Mirrors the web format icon
+       public/icons/formats/openforms.svg (document shape, module
+       colours). Source of truth for openforms.ico; regenerate all
+       file-type icons with:
+       python3 desktop/assets/generate_filetype_icons.py -->
+  <defs>
+    <linearGradient id="g" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#7c3aed"/>
+      <stop offset="100%" stop-color="#5b21b6"/>
+    </linearGradient>
+  </defs>
+  <path d="M140 40h168l84 84v324a24 24 0 0 1-24 24H140a24 24 0 0 1-24-24V64a24 24 0 0 1 24-24z" fill="url(#g)"/>
+  <path d="M308 40v84h84z" fill="#fff" fill-opacity="0.45"/>
+  <circle cx="196" cy="240" r="15" fill="#fff"/><path d="M236 240h88" stroke="#fff" stroke-width="26" stroke-linecap="round"/><circle cx="196" cy="312" r="15" fill="#fff"/><path d="M236 312h88" stroke="#fff" stroke-width="26" stroke-linecap="round"/><circle cx="196" cy="384" r="15" fill="#fff"/><path d="M236 384h56" stroke="#fff" stroke-width="26" stroke-linecap="round"/>
+</svg>

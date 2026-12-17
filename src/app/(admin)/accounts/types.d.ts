@@ -37,6 +37,7 @@ export type Account = {
 	createdAt: string;
 	lastSignInAt?: string | null;
 	deletedAt?: string | null;
+	mergeTargetEmail?: string | null;
 	mailboxId?: string | null;
 	localPart?: string | null;
 	hostname?: string | null;
@@ -46,5 +47,14 @@ export type AccountResponse = {
 	accounts?: Account[];
 	seats?: { limit: number | null; used: number };
 	account?: Account;
+	inviteLink?: string;
+	inviteEmailed?: boolean;
 	error?: string;
+};
+
+export type MergeReport = {
+	moved: Record<string, number>;
+	skipped: Record<string, number>;
+	renamed: string[];
+	notes: string[];
 };

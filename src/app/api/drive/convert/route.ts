@@ -68,7 +68,7 @@ export async function POST(request: Request) {
 			return NextResponse.json({ error: "File exceeds 25 MB limit" }, { status: 413 });
 		}
 		const requested = typeof body.filename === "string" && body.filename.trim() ? body.filename.trim() : "document";
-		const base = requested.replace(/\.(pdf|html|htm|epdoc)$/i, "") || "document";
+		const base = requested.replace(/\.(pdf|html|htm|opendocs|epdoc)$/i, "") || "document";
 		filename = `${base}.html`;
 		content = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength);
 		mimeType = "text/html; charset=utf-8";

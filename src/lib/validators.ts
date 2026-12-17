@@ -332,15 +332,25 @@ export const updateMailboxAliasSchema = z.object({
 	enabled: z.boolean().optional(),
 });
 
-export const createUserAccountSchema = z.object({
-	username: z.string().trim().min(1).max(64).regex(/^[a-zA-Z0-9._%-]+$/, "Names cannot contain +, which is reserved for tags (name+tag@)"),
-	domainId: z.string().min(1),
-	password: z.string().min(8).max(128),
-	role: z.enum(["admin", "user"]).default("user"),
-	// Existing API/MCP clients retain the previous behavior when this is omitted.
-	useAllDomains: z.boolean().default(true),
-	aliases: z.array(createMailboxAliasSchema).default([]),
-});
+export const createUserAccountSchema = z
+	.object({
+		username: z.string().trim().min(1).max(64).regex(/^[a-zA-Z0-9._%-]+$/, "Names cannot contain +, which is reserved for tags (name+tag@)"),
+		domainId: z.string().min(1),
+		/** Display name; defaults to the username. */
+		name: z.string().trim().min(1).max(100).optional(),
+		/** Required unless `invite` is set: an invited account sets its own password from the invite link. */
+		password: z.string().min(8).max(128).optional(),
+		invite: z.boolean().default(false),
+		/** Where the invite link is mailed; also becomes the account's recovery address. */
+		inviteEmail: z.string().trim().email().max(320).optional(),
+		/** Drive storage quota in bytes; null or omitted means unlimited. */
+		quotaBytes: z.number().int().min(0).max(100 * 1024 * 1024 * 1024 * 1024).nullable().optional(),
+		role: z.enum(["admin", "user"]).default("user"),
+		// Existing API/MCP clients retain the previous behavior when this is omitted.
+		useAllDomains: z.boolean().default(true),
+		aliases: z.array(createMailboxAliasSchema).default([]),
+	})
+	.refine((value) => value.invite || !!value.password, { message: "Set a password or send an invite", path: ["password"] });
 
 export const updateAccountSchema = z.object({
 	email: z.string().email().optional(),

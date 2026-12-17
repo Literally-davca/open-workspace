@@ -12,6 +12,13 @@ import {
 	getDriveEncryptionPolicy, hasEncryptedDriveMagic, isDriveEncryptionError, shouldEncryptDriveForUser,
 } from "@mailflare/plugin-sdk/host/lib/drive/encryption";
 import { isQuarantined } from "@mailflare/plugin-sdk/host/lib/scanning/store";
+import { recordDriveVersionFromObject } from "@mailflare/plugin-sdk/host/lib/drive/versions";
+import {
+	NATIVE_METADATA_MAX_BYTES,
+	embedNativeMetadata,
+	nativeMetadataInstance,
+	nativeMetadataKind,
+} from "@mailflare/plugin-sdk/host/lib/workspace/files";
 
 /**
  * Makes a copy of a file in the caller's own Drive (same folder for their own files, My Drive root
@@ -24,7 +31,14 @@ import { isQuarantined } from "@mailflare/plugin-sdk/host/lib/scanning/store";
  * caller's Drive. That transform buffers the file, so above
  * DRIVE_ENCRYPTION_TRANSFORM_MAX_BYTES an already-encrypted source is copied byte for byte
  * and a plaintext source is refused (413) rather than stored against policy.
- * Quarantined files cannot be copied at all. Shares, comments and versions are not copied.
+ * Quarantined files cannot be copied at all. Shares and comments are not copied;
+ * the copy starts a fresh version history with the copied content.
+ *
+ * A native `.open*` copy is the other exception to byte-for-byte: its
+ * embedded metadata names the original item, so within the metadata size
+ * cap the copy is buffered and re-embedded with the copy's own id (an
+ * encrypted source stays encrypted). Above the cap the copy keeps the
+ * original's metadata until its next save/download rewrites it.
  */
 async function postHandler(request: Request, { params }: DriveItemParams) {
 	const { id } = await params;
@@ -58,10 +72,34 @@ async function postHandler(request: Request, { params }: DriveItemParams) {
 	const object = await env.BUCKET.get(sourceKey);
 	if (!object) return NextResponse.json({ error: "File not found" }, { status: 404 });
 
+	const copyId = newId("drv");
+	const nativeKind = nativeMetadataKind(item.name, item.contentType ?? "");
 	let copyBody: ReadableStream | Uint8Array = object.body;
+	let copySize = item.size;
 	try {
 		const encPolicy = await getDriveEncryptionPolicy(env.DB, { forWrite: true });
-		if (shouldEncryptDriveForUser(encPolicy, user.id)) {
+		const mustEncrypt = shouldEncryptDriveForUser(encPolicy, user.id);
+		if (nativeKind && object.size <= NATIVE_METADATA_MAX_BYTES + 1024) {
+			const raw = new Uint8Array(await object.arrayBuffer());
+			const sourceEncrypted = hasEncryptedDriveMagic(raw);
+			const plain = sourceEncrypted ? decryptDriveBytes(raw, env) : raw;
+			if (plain.byteLength <= NATIVE_METADATA_MAX_BYTES) {
+				const embedded = embedNativeMetadata(nativeKind, plain, {
+					instance: nativeMetadataInstance(env.APP_URL, request),
+					fileId: copyId,
+				});
+				copySize = embedded.byteLength;
+				// Never downgrade: an encrypted source (or a policy that
+				// requires encryption) keeps the copy encrypted.
+				copyBody = mustEncrypt || sourceEncrypted ? encryptDriveBytes(embedded, env) : embedded;
+			} else if (mustEncrypt) {
+				copyBody = encryptDriveBytes(plain, env);
+			} else {
+				// Just over the metadata cap: copy the buffered original
+				// (the object stream is already consumed).
+				copyBody = raw;
+			}
+		} else if (mustEncrypt) {
 			if (object.size <= DRIVE_ENCRYPTION_TRANSFORM_MAX_BYTES + 1024) {
 				const raw = new Uint8Array(await object.arrayBuffer());
 				const plain = hasEncryptedDriveMagic(raw) ? decryptDriveBytes(raw, env) : raw;
@@ -82,12 +120,11 @@ async function postHandler(request: Request, { params }: DriveItemParams) {
 		throw error;
 	}
 
-	const copyId = newId("drv");
 	const key = driveObjectKey(user.id, copyId);
 	await env.BUCKET.put(key, copyBody, { httpMetadata: { contentType: item.contentType } });
 	const now = new Date();
 	const row: typeof driveItems.$inferSelect = {
-		id: copyId, ownerId: user.id, parentId, kind: "file", name, r2Key: key, size: item.size,
+		id: copyId, ownerId: user.id, parentId, kind: "file", name, r2Key: key, size: copySize,
 		contentType: item.contentType, uploadId: null, uploadPartSize: null, uploadFingerprint: null,
 		linkToken: null, revision: 0, trashedAt: null, createdAt: now, updatedAt: now,
 	};
@@ -97,6 +134,11 @@ async function postHandler(request: Request, { params }: DriveItemParams) {
 		await env.BUCKET.delete(key);
 		throw error;
 	}
+	// The copy starts its own history with the copied content.
+	await recordDriveVersionFromObject(env.DB, env.BUCKET, {
+		itemId: copyId, objectKey: key, contentType: item.contentType,
+		createdBy: user.id, ownerId: user.id, message: "Copied",
+	}).catch(() => null);
 	const [copy] = await toDriveItemDtos(db, [row], user.id, () => "owner");
 	return NextResponse.json({ item: copy }, { status: 201 });
 }

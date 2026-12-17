@@ -1,4 +1,4 @@
-export const ACCOUNT_RESTORE_DAYS = 20;
+export const ACCOUNT_RESTORE_DAYS = 30;
 
 const DAY_MS = 24 * 60 * 60_000;
 

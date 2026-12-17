@@ -88,14 +88,14 @@ export async function dropDrive(target: DriveDropTarget, t: Translator): Promise
 		removedIds = live.map((item) => item.id);
 		const attachments = live.filter((item) => item.attachment).map((item) => item.id);
 		const driveIds = live.filter((item) => !item.attachment).map((item) => item.id);
-		for (const done of [attachments.length ? await attachmentAction("trash", attachments, fallback) : 0, driveIds.length ? await bulk({ action: "trash", ids: driveIds }, fallback) : 0]) {
+		for (const done of [attachments.length ? await attachmentAction("trash", attachments, fallback) : 0, driveIds.length ? (await bulk({ action: "trash", ids: driveIds }, fallback))?.count ?? null : 0]) {
 			count = count === null || done === null ? null : count + done;
 		}
 		if (count) {
 			showUndoToast(t("drive.bulkTrashed", { count }), t("drive.undo"), () => {
 				void (async () => {
 					let restored: number | null = 0;
-					for (const done of [attachments.length ? await attachmentAction("restore", attachments, fallback) : 0, driveIds.length ? await bulk({ action: "restore", ids: driveIds }, fallback) : 0]) {
+					for (const done of [attachments.length ? await attachmentAction("restore", attachments, fallback) : 0, driveIds.length ? (await bulk({ action: "restore", ids: driveIds }, fallback))?.count ?? null : 0]) {
 						restored = restored === null || done === null ? null : restored + done;
 					}
 					if (restored) toast.success(t("drive.bulkRestored", { count: restored }));
@@ -104,7 +104,7 @@ export async function dropDrive(target: DriveDropTarget, t: Translator): Promise
 			});
 		}
 	} else {
-		count = await bulk({ action: "move", ids: items.map((item) => item.id), parentId: target.id }, fallback);
+		count = (await bulk({ action: "move", ids: items.map((item) => item.id), parentId: target.id }, fallback))?.count ?? null;
 		if (count) toast.success(t(items.every((item) => item.trashed) ? "drive.bulkRestored" : "drive.bulkMoved", { count }));
 	}
 	window.dispatchEvent(new CustomEvent(DRIVE_REFRESH_EVENT, { detail: { removedIds: count ? removedIds : undefined } }));

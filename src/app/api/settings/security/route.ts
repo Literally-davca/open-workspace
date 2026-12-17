@@ -4,20 +4,34 @@ import { requireSessionUser } from "@/lib/api/auth";
 import { hasPasswordHash } from "@/lib/auth/password";
 import { countUnusedRecoveryCodes } from "@/lib/auth/recovery-codes";
 import { listPasskeys } from "@/lib/auth/webauthn/credentials";
+import { evaluateMfaPolicy, getMfaPolicy } from "@/lib/auth/mfa-policy";
+import { hasTotpEncryptionKey } from "@/lib/auth/totp-secret";
 
 export async function GET(request: Request) {
 	const env = getEnv();
 	const auth = await requireSessionUser(env, request);
 	if (auth.error) return auth.error;
-	const [passkeys, recoveryCodesLeft] = await Promise.all([
+	const [passkeys, recoveryCodesLeft, policy] = await Promise.all([
 		listPasskeys(env, auth.user.id),
 		countUnusedRecoveryCodes(env, auth.user.id),
+		getMfaPolicy(env),
 	]);
+	const policyState = evaluateMfaPolicy(
+		policy,
+		auth.user,
+		auth.user.totpEnabled || passkeys.length > 0,
+	);
 	return NextResponse.json({
 		passwordSet: hasPasswordHash(auth.user.passwordHash),
 		requireSecondFactor: auth.user.requireSecondFactor,
 		totpEnabled: auth.user.totpEnabled,
 		recoveryCodesLeft,
+		totpEncryptionReady: hasTotpEncryptionKey(env),
+		mfaPolicy: {
+			enforcement: policy.enforcement,
+			state: policyState.state,
+			deadline: policyState.state === "grace" || policyState.state === "setup-required" ? policyState.deadline.toISOString() : null,
+		},
 		passkeys: passkeys
 			.sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime())
 			.map((passkey) => ({

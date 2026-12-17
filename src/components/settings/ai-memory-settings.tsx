@@ -16,6 +16,16 @@ import {
 	type MemoryPolicy,
 } from "@/lib/agent/memory/memory-utils";
 
+type ExtractionState = {
+	source: string;
+	cursorAt: number;
+	lastRunAt: number | null;
+	lastStatus: string | null;
+	processedTotal: number;
+	storedTotal: number;
+	proposedTotal: number;
+};
+
 type MemoryState = {
 	available: boolean;
 	reason: string | null;
@@ -24,6 +34,7 @@ type MemoryState = {
 	preferences: AssistantPreferences;
 	consents: MemoryConsents;
 	memories: AiMemory[];
+	extraction?: ExtractionState[];
 };
 
 type MemoryForm = { text: string; kind: string; scope: string; app: string; expires: string };
@@ -54,7 +65,10 @@ export function AiMemorySettings() {
 			...init,
 			headers: { "content-type": "application/json", ...init?.headers },
 		});
-		const data = (await response.json().catch(() => null)) as { error?: string } | null;
+		const data = (await response.json().catch(() => null)) as {
+			error?: string;
+			extraction?: { processed: number; stored: number; proposed: number };
+		} | null;
 		if (!response.ok) throw new Error(data?.error ?? t("aiMemory.requestFailed"));
 		return data;
 	}
@@ -87,6 +101,19 @@ export function AiMemorySettings() {
 	const saveConsents = (next: MemoryConsents) =>
 		run(async () => {
 			await request("/api/agent/memory", { method: "PUT", body: JSON.stringify({ type: "consents", value: next }) });
+		});
+	const runExtraction = (action: "extract-now" | "backfill", source: "mail" | "document") =>
+		run(async () => {
+			const data = await request("/api/agent/memory", {
+				method: "POST",
+				body: JSON.stringify({ action, source }),
+			});
+			const outcome = data?.extraction;
+			if (outcome) {
+				setNotice(t("aiMemory.extraction.done", {
+					processed: outcome.processed, stored: outcome.stored, proposed: outcome.proposed,
+				}));
+			}
 		});
 	const savePolicy = (next: MemoryPolicy) =>
 		run(async () => {
@@ -255,6 +282,42 @@ export function AiMemorySettings() {
 						</div>
 					</SettingRow>
 				))}
+			</section>
+
+			<section className="space-y-3">
+				<div>
+					<h2 className="text-base font-semibold text-fg">{t("aiMemory.extraction.title")}</h2>
+					<p className="text-sm text-fg-muted">{t("aiMemory.extraction.description")}</p>
+				</div>
+				{(["mail", "document"] as const).map((source) => {
+					const extraction = state.extraction?.find((entry) => entry.source === source);
+					const enabled = state.consents.memory[source] && state.consents.autoExtract[source];
+					return (
+						<SettingRow
+							key={source}
+							label={t(`aiMemory.consents.${source}`)}
+							description={enabled
+								? `${t("aiMemory.extraction.status", {
+									processed: extraction?.processedTotal ?? 0,
+									stored: extraction?.storedTotal ?? 0,
+									proposed: extraction?.proposedTotal ?? 0,
+								})} · ${extraction?.lastRunAt
+									? t("aiMemory.extraction.lastRun", { date: new Date(extraction.lastRunAt).toLocaleString() })
+									: t("aiMemory.extraction.never")}`
+								: t("aiMemory.extraction.enableFirst")}
+						>
+							<div className="flex flex-wrap gap-2">
+								<Button size="sm" disabled={busy || !enabled || !state.available} onClick={() => runExtraction("extract-now", source)}>
+									{t("aiMemory.extraction.runNow")}
+								</Button>
+								<Button size="sm" variant="ghost" disabled={busy || !enabled || !state.available} onClick={() => runExtraction("backfill", source)}>
+									{t("aiMemory.extraction.backfill")}
+								</Button>
+							</div>
+						</SettingRow>
+					);
+				})}
+				<p className="text-xs text-fg-muted">{t("aiMemory.extraction.backfillHint")}</p>
 			</section>
 
 			<section className="space-y-3">

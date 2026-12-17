@@ -8,6 +8,7 @@ import { isOthersDraft } from "@/lib/email/draft-access";
 import { readJsonBody } from "@/lib/http/request";
 import { newId } from "@/lib/ids";
 import { getMessageWithAccess } from "@/lib/mailboxes/access";
+import { getRequestLocale } from "@/lib/i18n/server";
 import { isWorkspaceModuleEnabled } from "@/lib/workspace/modules";
 import {
 	createTaskFromMail,
@@ -16,14 +17,18 @@ import {
 	upsertPlannerRow,
 } from "@/lib/workspace/planner-server";
 import {
+	TASK_TEMPLATES,
 	canDeletePlannerTask,
 	canEditPlannerTask,
 	canManagePlan,
 	isPlanColor,
 	isPlanIcon,
 	isTaskPriority,
+	localizeTaskTemplate,
+	parsePlanTemplateContent,
 	type PlanColor,
 	type PlanIcon,
+	type PlanTemplateContent,
 	type TaskPlan,
 	type TaskPriority,
 } from "@/lib/workspace/planner-utils";
@@ -157,6 +162,13 @@ const createPlanSchema = z.object({
 		memberIds: z.array(idSchema).max(MAX_MEMBERS_PER_PLAN).optional(),
 		/** Localized default bucket names from the client; English fallback server-side. */
 		bucketNames: z.array(z.string().trim().min(1).max(80)).min(1).max(MAX_BUCKETS_PER_PLAN).optional(),
+	}),
+});
+
+const createPlanFromTemplateSchema = z.object({
+	createPlanFromTemplate: z.object({
+		templateId: idSchema,
+		name: z.string().trim().min(1).max(120).optional(),
 	}),
 });
 
@@ -596,6 +608,114 @@ export async function POST(request: Request) {
 		}
 		const plans = await loadPlans(env.DB, user.id);
 		return NextResponse.json({ plan: plans.find((plan) => plan.id === planId) ?? null }, { status: 201 });
+	}
+
+	const fromTemplateParsed = createPlanFromTemplateSchema.safeParse(rawBody);
+	if (fromTemplateParsed.success) {
+		const input = fromTemplateParsed.data.createPlanFromTemplate;
+		// Built-in plan template, or the caller's own / workspace-shared custom
+		// template (kind "task"); anything else is refused, never silently blank.
+		const locale = await getRequestLocale();
+		const builtin = TASK_TEMPLATES.find((tpl) => tpl.id === input.templateId);
+		let content: PlanTemplateContent | null = null;
+		let templateName = "";
+		if (builtin) {
+			const tpl = localizeTaskTemplate(builtin, locale);
+			content = tpl.content;
+			templateName = tpl.name;
+		} else {
+			let row: { name: string; content: string } | null = null;
+			try {
+				row = await env.DB
+					.prepare(
+						`SELECT name, content FROM ep_workspace_templates
+						 WHERE id = ? AND kind = 'task' AND (owner_id = ? OR is_shared = 1) LIMIT 1`,
+					)
+					.bind(input.templateId, user.id)
+					.first<{ name: string; content: string }>();
+			} catch {
+				row = null;
+			}
+			content = row ? parsePlanTemplateContent(row.content) : null;
+			templateName = row?.name ?? "";
+		}
+		if (!content) {
+			return NextResponse.json({ error: "Template not found" }, { status: 404 });
+		}
+		const planCountRow = await env.DB
+			.prepare(`SELECT COUNT(*) AS total FROM ep_task_plans WHERE owner_id = ?`)
+			.bind(user.id)
+			.first<{ total: number }>();
+		if (Number(planCountRow?.total ?? 0) >= MAX_PLANS_PER_USER) {
+			return NextResponse.json({ error: "Too many plans" }, { status: 409 });
+		}
+		const templateTaskCount = content.buckets.reduce((sum, bucket) => sum + bucket.tasks.length, 0);
+		const taskCountRow = await env.DB
+			.prepare(`SELECT COUNT(*) AS total FROM ep_tasks WHERE user_id = ?`)
+			.bind(user.id)
+			.first<{ total: number }>();
+		if (Number(taskCountRow?.total ?? 0) + templateTaskCount > MAX_TASKS_PER_USER) {
+			return NextResponse.json({ error: "Too many tasks" }, { status: 409 });
+		}
+		const planId = newId("pln");
+		const now = Date.now();
+		const planName = (input.name?.trim() || content.name || templateName || "Plan").slice(0, 120);
+		await env.DB
+			.prepare(
+				`INSERT INTO ep_task_plans (id, name, color, icon, owner_id, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)`,
+			)
+			.bind(planId, planName, content.color, content.icon, user.id, now, now)
+			.run();
+		await env.DB
+			.prepare(`INSERT INTO ep_task_plan_members (plan_id, user_id, role, added_at) VALUES (?, ?, 'owner', ?)`)
+			.bind(planId, user.id, now)
+			.run();
+		const labelIdByName = new Map<string, string>();
+		for (const label of content.labels) {
+			const labelId = newId("lbl");
+			labelIdByName.set(label.name, labelId);
+			await env.DB
+				.prepare(`INSERT INTO ep_task_labels (id, plan_id, name, color, created_at) VALUES (?, ?, ?, ?, ?)`)
+				.bind(labelId, planId, label.name, label.color, now)
+				.run();
+		}
+		for (const [bucketIndex, bucket] of content.buckets.entries()) {
+			const bucketId = newId("bkt");
+			await env.DB
+				.prepare(`INSERT INTO ep_task_buckets (id, plan_id, name, position, created_at) VALUES (?, ?, ?, ?, ?)`)
+				.bind(bucketId, planId, bucket.name, bucketIndex * 1000, now)
+				.run();
+			for (const [taskIndex, task] of bucket.tasks.entries()) {
+				const taskId = newId("tsk");
+				const subtasks = (task.subtasks ?? []).map((title, subIndex) => ({
+					id: `${taskId}-${subIndex}`,
+					title,
+					done: false,
+				}));
+				await env.DB
+					.prepare(
+						`INSERT INTO ep_tasks (id, user_id, list_name, title, notes, due_date, completed, starred, subtasks, source_url, assignee_id, created_at, updated_at)
+						 VALUES (?, ?, ?, ?, ?, NULL, 0, 0, ?, NULL, NULL, ?, ?)`,
+					)
+					.bind(taskId, user.id, DEFAULT_LIST, task.title, task.notes ?? "", JSON.stringify(subtasks), now, now)
+					.run();
+				await upsertPlannerRow(env.DB, taskId, {
+					planId,
+					bucketId,
+					priority: task.priority ?? "normal",
+					labelIds: (task.labels ?? []).flatMap((name) => {
+						const labelId = labelIdByName.get(name);
+						return labelId ? [labelId] : [];
+					}),
+					position: taskIndex * 1000,
+				});
+			}
+		}
+		const plans = await loadPlans(env.DB, user.id);
+		return NextResponse.json(
+			{ plan: plans.find((plan) => plan.id === planId) ?? null, taskCount: templateTaskCount },
+			{ status: 201 },
+		);
 	}
 
 	const bucketParsed = createBucketSchema.safeParse(rawBody);

@@ -14,6 +14,14 @@ export type SecurityStatus = {
 	totpEnabled: boolean;
 	recoveryCodesLeft: number;
 	passkeys: PasskeySummary[];
+	/** False when the server has no TOTP encryption key; enrolment is refused. */
+	totpEncryptionReady?: boolean;
+	/** Administrator-enforced 2FA state for this account. */
+	mfaPolicy?: {
+		enforcement: "off" | "admins" | "all";
+		state: "not-covered" | "satisfied" | "grace" | "setup-required";
+		deadline: string | null;
+	};
 	error?: unknown;
 };
 

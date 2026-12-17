@@ -7,6 +7,7 @@ import { assertPrimaryAdmin } from "@/lib/auth/admin";
 import { requireUser } from "@/lib/auth/cookies";
 import { getEnv } from "@/lib/cloudflare";
 import { readJsonBody } from "@/lib/http/request";
+import { recordAudit } from "@/lib/audit/audit-log";
 
 const updateQuotaSchema = z.object({
 	target: z.enum(["user", "shared_drive"]),
@@ -100,8 +101,11 @@ export async function GET(request: Request) {
 
 export async function PUT(request: Request) {
 	const env = getEnv();
+	let actorId: string;
 	try {
-		assertPrimaryAdmin(await requireUser(env, request));
+		const actor = await requireUser(env, request);
+		assertPrimaryAdmin(actor);
+		actorId = actor.id;
 	} catch {
 		return NextResponse.json({ error: "Forbidden" }, { status: 403 });
 	}
@@ -142,5 +146,12 @@ export async function PUT(request: Request) {
 		);
 	}
 
+	await recordAudit(env, {
+		actorUserId: actorId,
+		targetUserId: target === "user" ? id : null,
+		action: "admin.quota_changed",
+		metadata: { target, quotaBytes },
+		request,
+	});
 	return NextResponse.json({ ok: true, target, id, quotaBytes });
 }

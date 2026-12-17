@@ -91,3 +91,28 @@ export async function submitPasskeyMfa(challengeToken: string): Promise<{ ok: bo
 	});
 	return { ok: res.ok, data: (await persistAuthSession(res)) as LoginResult };
 }
+
+/** Enforced-2FA setup, step 1: trade the login challenge for a QR enrolment. */
+export async function beginMfaSetup(challengeToken: string): Promise<{
+	ok: boolean;
+	data: { challengeToken?: string; secret?: string; qrSvg?: string; error?: string; code?: string };
+}> {
+	const res = await fetch("/api/auth/mfa/setup/enroll", {
+		method: "POST",
+		headers: { "Content-Type": "application/json" },
+		signal: AbortSignal.timeout(20_000),
+		body: JSON.stringify({ challengeToken }),
+	});
+	return { ok: res.ok, data: (await res.json()) as { challengeToken?: string; secret?: string; qrSvg?: string; error?: string; code?: string } };
+}
+
+/** Enforced-2FA setup, step 2: prove a code; the response carries the session and recovery codes. */
+export async function confirmMfaSetup(challengeToken: string, code: string): Promise<{ ok: boolean; data: LoginResult }> {
+	const res = await fetch("/api/auth/mfa/setup/confirm", {
+		method: "POST",
+		headers: { "Content-Type": "application/json" },
+		signal: AbortSignal.timeout(20_000),
+		body: JSON.stringify({ challengeToken, code }),
+	});
+	return { ok: res.ok, data: (await persistAuthSession(res)) as LoginResult };
+}

@@ -85,6 +85,9 @@ export function TwoStepSettings() {
 	}
 
 	const hasAnyFactor = status.passkeys.length > 0 || status.totpEnabled;
+	const policy = status.mfaPolicy;
+	const policyDeadline = policy?.deadline ? new Date(policy.deadline).toLocaleDateString() : "";
+	const policyCovers = policy && policy.state !== "not-covered";
 	const actionForPending = pending === "enroll"
 		? "mfa.enroll"
 		: pending === "disable"
@@ -135,8 +138,8 @@ export function TwoStepSettings() {
 					<h2 className="text-lg font-semibold text-neutral-900">{t("twoStep.title")}</h2>
 					{status.passwordSet && (
 						<Switch
-							checked={status.requireSecondFactor}
-							disabled={busy || (!hasAnyFactor && !status.requireSecondFactor)}
+							checked={status.requireSecondFactor || Boolean(policyCovers && hasAnyFactor)}
+							disabled={busy || Boolean(policyCovers) || (!hasAnyFactor && !status.requireSecondFactor)}
 							onCheckedChange={(enabled) => setPending(enabled ? "toggle-on" : "toggle-off")}
 							aria-label={t("twoStep.requireTitle")}
 						/>
@@ -147,6 +150,20 @@ export function TwoStepSettings() {
 
 			{status.passwordSet && !hasAnyFactor && (
 				<p className="text-xs leading-5 text-neutral-500">{t("twoStep.addMethodHint")}</p>
+			)}
+
+			{policyCovers && (
+				<p role="status" className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800">
+					{hasAnyFactor
+						? t("twoStep.policyRequired")
+						: t("twoStep.policyGrace", { date: policyDeadline })}
+				</p>
+			)}
+
+			{status.totpEncryptionReady === false && !status.totpEnabled && (
+				<p role="alert" className="rounded-xl border border-red-100 bg-red-50 px-4 py-3 text-sm text-red-700">
+					{t("twoStep.encryptionUnavailable")}
+				</p>
 			)}
 
 			{/* An enabled authenticator stays visible on a passwordless account so it can be turned off. */}

@@ -6,10 +6,17 @@ import { driveItems, users } from "@/db/schema";
 import { requireUser } from "@/lib/auth/cookies";
 import { hasValidSessionMutationOrigin } from "@/lib/auth/origin";
 import { getEnv } from "@/lib/cloudflare";
-import { getDriveItem, getDriveRole } from "@/lib/drive/access";
-import { canEditDrive, driveObjectKey } from "@/lib/drive/utils";
-import { listDriveVersions, recordDriveVersion, type DriveVersionDto } from "@/lib/drive/versions";
-import { classifyDriveFile, extractSlidesFromPptx } from "@/lib/workspace/files";
+import { getDriveChain, getDriveItem, getDriveRole } from "@/lib/drive/access";
+import {
+	getSharedDriveForChain, sharedDriveRoleFor, sharedDriveVersionPermissions,
+} from "@/lib/drive/shared-drives";
+import { canEditDrive, driveContentDisposition, driveObjectKey } from "@/lib/drive/utils";
+import {
+	deleteDriveVersion, getDriveVersionSettings, listDriveVersions, MAX_VERSION_NAME_LENGTH,
+	recordDriveVersion, updateDriveVersion, type DriveVersionDto,
+} from "@/lib/drive/versions";
+import { getPublicOrigin } from "@/lib/auth/oidc";
+import { classifyDriveFile, embedNativeFileMetadata, extractSlidesFromPptx } from "@/lib/workspace/files";
 import { contentToPlainText, diffText, trimDiffContext } from "@/lib/workspace/doc-review";
 import { readJsonBody } from "@/lib/http/request";
 import {
@@ -22,8 +29,42 @@ import { isQuarantined } from "@/lib/scanning/store";
 type Params = { params: Promise<{ id: string }> };
 
 const restoreSchema = z.object({
-	versionId: z.string().min(1),
+	versionId: z.string().min(1).optional(),
+	/** "snapshot" saves the live content as a (named) version instead of restoring. */
+	action: z.enum(["restore", "snapshot"]).optional(),
+	name: z.string().max(MAX_VERSION_NAME_LENGTH).optional(),
+	keepForever: z.boolean().optional(),
 });
+
+const patchSchema = z.object({
+	versionId: z.string().min(1),
+	name: z.string().max(MAX_VERSION_NAME_LENGTH).nullable().optional(),
+	keepForever: z.boolean().optional(),
+});
+
+/**
+ * Shared-drive context of an item, when it lives in one. Version permissions
+ * then follow the caller's drive role (viewer reads, editor restores/labels,
+ * manager also deletes) on top of the plain Drive role, which the root share
+ * already maps to view/edit.
+ */
+async function sharedVersionContext(env: CloudflareEnv, db: ReturnType<typeof getDb>, userId: string, item: NonNullable<Awaited<ReturnType<typeof getDriveItem>>>) {
+	const chain = await getDriveChain(db, item);
+	const drive = await getSharedDriveForChain(env.DB, chain.map((entry) => entry.id));
+	if (!drive) return null;
+	const driveRole = sharedDriveRoleFor(drive, userId);
+	return {
+		drive,
+		driveRole,
+		permissions: sharedDriveVersionPermissions(driveRole),
+		dto: {
+			id: drive.id,
+			name: drive.name,
+			role: driveRole,
+			canDeleteVersions: driveRole === "manager" || item.ownerId === userId,
+		},
+	};
+}
 
 export async function GET(request: Request, { params }: Params) {
 	const env = getEnv();
@@ -45,6 +86,12 @@ export async function GET(request: Request, { params }: Params) {
 	}
 
 	const versions = await listDriveVersions(env.DB, id);
+	const shared = await sharedVersionContext(env, db, user.id, item);
+	// Shared-drive history prunes by the admin cap alone; its settings are the
+	// manager's to see. Personal files keep the owner's combined settings.
+	const settings = shared
+		? (shared.driveRole === "manager" || role === "owner" ? await getDriveVersionSettings(env.DB, null).catch(() => null) : null)
+		: role === "owner" ? await getDriveVersionSettings(env.DB, item.ownerId).catch(() => null) : null;
 
 	// Human author names for the history list (createdBy is a user id).
 	const authorIds = [...new Set(versions.map((version) => version.createdBy))];
@@ -63,13 +110,60 @@ export async function GET(request: Request, { params }: Params) {
 	const search = new URL(request.url).searchParams;
 	const versionId = search.get("versionId");
 	if (!versionId) {
-		return NextResponse.json({ versions: withAuthors }, { headers: { "Cache-Control": "no-store" } });
+		return NextResponse.json({ versions: withAuthors, settings, sharedDrive: shared?.dto ?? null }, { headers: { "Cache-Control": "no-store" } });
 	}
 	const index = versions.findIndex((version) => version.id === versionId);
 	if (index === -1) return NextResponse.json({ error: "Version not found" }, { status: 404 });
 	const target = versions[index]!;
-	const compareCurrent = search.get("compare") === "current";
-	const previous = compareCurrent ? null : (versions[index + 1] ?? null);
+
+	// ?versionId=…&download=1 -> that version's bytes as a file download, for
+	// every file type (preview/diff below only make sense for readable text).
+	if (search.get("download") === "1") {
+		if (await isQuarantined(env, item.id)) {
+			return NextResponse.json({ error: "This file is quarantined by the antivirus scan. An administrator can release it in Admin → Scanning." }, { status: 403 });
+		}
+		const blob = await env.BUCKET.get(target.objectKey);
+		if (!blob) return NextResponse.json({ error: "Version blob missing from storage" }, { status: 404 });
+		let plain: Uint8Array;
+		try {
+			plain = decryptDriveBytes(new Uint8Array(await blob.arrayBuffer()), env);
+		} catch (error) {
+			if (isDriveEncryptionError(error)) return NextResponse.json({ error: error.message }, { status: 503 });
+			throw error;
+		}
+		// A downloaded old version of a native file still belongs to this
+		// item on this instance, whatever metadata it was saved with.
+		plain = embedNativeFileMetadata(item.name, target.contentType || item.contentType, plain, {
+			instance: getPublicOrigin(env, request),
+			fileId: item.id,
+		});
+		const dot = item.name.lastIndexOf(".");
+		const downloadName = dot > 0
+			? `${item.name.slice(0, dot)} (v${target.versionNumber ?? target.shortHash})${item.name.slice(dot)}`
+			: `${item.name} (v${target.versionNumber ?? target.shortHash})`;
+		return new Response(Buffer.from(plain), {
+			headers: {
+				"Content-Type": "application/octet-stream",
+				"Content-Disposition": driveContentDisposition(downloadName, false),
+				"Content-Length": String(plain.byteLength),
+				"X-Content-Type-Options": "nosniff",
+				"Content-Security-Policy": "default-src 'none'; sandbox",
+				"Cache-Control": "private, no-store",
+			},
+		});
+	}
+
+	// compare=current | compare=<versionId> | absent (the previous version).
+	const compareParam = search.get("compare");
+	const compareCurrent = compareParam === "current";
+	const previous = compareCurrent
+		? null
+		: compareParam
+			? (versions.find((version) => version.id === compareParam && version.id !== target.id) ?? null)
+			: (versions[index + 1] ?? null);
+	if (compareParam && !compareCurrent && !previous) {
+		return NextResponse.json({ error: "Version to compare with not found" }, { status: 404 });
+	}
 
 	const readText = async (version: DriveVersionDto): Promise<string | null> => {
 		if (version.size > MAX_PREVIEW_BYTES) return null;
@@ -113,6 +207,8 @@ export async function GET(request: Request, { params }: Params) {
 	return NextResponse.json(
 		{
 			versions: withAuthors,
+			settings,
+			sharedDrive: shared?.dto ?? null,
 			preview: {
 				version: withAuthors[index],
 				readable,
@@ -191,8 +287,28 @@ export async function POST(request: Request, { params }: Params) {
 		return NextResponse.json({ error: "Invalid JSON body" }, { status: 400 });
 	}
 	const parsed = restoreSchema.safeParse(rawBody);
-	if (!parsed.success) {
+	if (!parsed.success || (parsed.data.action !== "snapshot" && !parsed.data.versionId)) {
 		return NextResponse.json({ error: "versionId is required" }, { status: 400 });
+	}
+
+	// Snapshot: save the live content as a version now, optionally named.
+	// Works for every file type, including ones no editor ever opens.
+	if (parsed.data.action === "snapshot") {
+		const liveKey = item.r2Key ?? driveObjectKey(item.ownerId, item.id);
+		const live = await env.BUCKET.get(liveKey);
+		if (!live) return NextResponse.json({ error: "File content missing from storage" }, { status: 404 });
+		const stored = new Uint8Array(await live.arrayBuffer());
+		const version = await recordDriveVersion(env.DB, env.BUCKET, {
+			itemId: item.id,
+			bytes: stored,
+			contentType: item.contentType,
+			createdBy: user.id,
+			ownerId: item.ownerId,
+			message: parsed.data.name?.trim() ? "Named version" : "Manual snapshot",
+			name: parsed.data.name ?? null,
+			keepForever: parsed.data.keepForever,
+		});
+		return NextResponse.json({ ok: true, version }, { status: 201 });
 	}
 
 	const versions = await listDriveVersions(env.DB, id);
@@ -218,7 +334,8 @@ export async function POST(request: Request, { params }: Params) {
 	let plainSize = hasEncryptedDriveMagic(bytes) ? Math.max(bytes.byteLength - 34, 0) : bytes.byteLength;
 	try {
 		const encPolicy = await getDriveEncryptionPolicy(env.DB, { forWrite: true });
-		if (shouldEncryptDriveForUser(encPolicy, item.ownerId)) {
+		const mustEncrypt = shouldEncryptDriveForUser(encPolicy, item.ownerId);
+		if (mustEncrypt) {
 			if (bytes.byteLength <= DRIVE_ENCRYPTION_TRANSFORM_MAX_BYTES + 1024) {
 				plainBytes = hasEncryptedDriveMagic(bytes) ? decryptDriveBytes(bytes, env) : bytes;
 				storedBytes = encryptDriveBytes(plainBytes, env);
@@ -231,6 +348,21 @@ export async function POST(request: Request, { params }: Params) {
 		} else if (bytes.byteLength <= MAX_SCAN_BYTES + 1024) {
 			plainBytes = hasEncryptedDriveMagic(bytes) ? decryptDriveBytes(bytes, env) : bytes;
 			plainSize = plainBytes.byteLength;
+		}
+		if (plainBytes) {
+			// A version saved before metadata embedding (or uploaded from
+			// another instance) must not resurrect foreign metadata.
+			const embedded = embedNativeFileMetadata(item.name, target.contentType || item.contentType, plainBytes, {
+				instance: getPublicOrigin(env, request),
+				fileId: item.id,
+			});
+			if (embedded !== plainBytes) {
+				plainBytes = embedded;
+				plainSize = embedded.byteLength;
+				storedBytes = mustEncrypt || hasEncryptedDriveMagic(bytes)
+					? encryptDriveBytes(embedded, env)
+					: embedded;
+			}
 		}
 	} catch (error) {
 		if (isDriveEncryptionError(error)) return NextResponse.json({ error: error.message }, { status: 503 });
@@ -260,8 +392,70 @@ export async function POST(request: Request, { params }: Params) {
 		bytes: storedBytes,
 		contentType: target.contentType,
 		createdBy: user.id,
+		ownerId: item.ownerId,
 		message: `Restored from ${target.shortHash}`,
 	});
 
 	return NextResponse.json({ ok: true, restored });
+}
+
+/** Shared guard for version mutations: signed in, same origin, can edit, not quarantined. */
+async function authorizeVersionMutation(request: Request, params: Params["params"]) {
+	const env = getEnv();
+	let user;
+	try {
+		user = await requireUser(env, request);
+	} catch {
+		return { error: NextResponse.json({ error: "Unauthorized" }, { status: 401 }) } as const;
+	}
+	if (!hasValidSessionMutationOrigin(request)) {
+		return { error: NextResponse.json({ error: "Invalid origin" }, { status: 403 }) } as const;
+	}
+	const { id } = await params;
+	const db = getDb(env);
+	const item = await getDriveItem(db, id);
+	const role = item?.kind === "file" ? await getDriveRole(db, user.id, item) : null;
+	if (!item || item.kind !== "file" || !canEditDrive(role)) {
+		return { error: NextResponse.json({ error: "File not found" }, { status: 404 }) } as const;
+	}
+	return { env, user, item, role: role!, error: null } as const;
+}
+
+/** Rename a version and/or toggle keep-forever. */
+export async function PATCH(request: Request, { params }: Params) {
+	const ctx = await authorizeVersionMutation(request, params);
+	if (ctx.error) return ctx.error;
+	let rawBody: unknown;
+	try {
+		rawBody = await readJsonBody(request, 8 * 1024);
+	} catch {
+		return NextResponse.json({ error: "Invalid JSON body" }, { status: 400 });
+	}
+	const parsed = patchSchema.safeParse(rawBody);
+	if (!parsed.success || (parsed.data.name === undefined && parsed.data.keepForever === undefined)) {
+		return NextResponse.json({ error: "Nothing to update" }, { status: 400 });
+	}
+	const version = await updateDriveVersion(ctx.env.DB, ctx.item.id, parsed.data.versionId, {
+		name: parsed.data.name,
+		keepForever: parsed.data.keepForever,
+	});
+	if (!version) return NextResponse.json({ error: "Version not found" }, { status: 404 });
+	return NextResponse.json({ ok: true, version });
+}
+
+/** Delete one version. Owner-only on personal Drive; on a shared drive the drive manager may too, editors may not. */
+export async function DELETE(request: Request, { params }: Params) {
+	const ctx = await authorizeVersionMutation(request, params);
+	if (ctx.error) return ctx.error;
+	if (ctx.role !== "owner") {
+		const shared = await sharedVersionContext(ctx.env, getDb(ctx.env), ctx.user.id, ctx.item);
+		if (!shared?.permissions.canDelete) {
+			return NextResponse.json({ error: "Only the owner or the shared drive manager can delete versions" }, { status: 403 });
+		}
+	}
+	const versionId = new URL(request.url).searchParams.get("versionId")?.trim();
+	if (!versionId) return NextResponse.json({ error: "versionId is required" }, { status: 400 });
+	const deleted = await deleteDriveVersion(ctx.env.DB, ctx.env.BUCKET, ctx.item.id, versionId);
+	if (!deleted) return NextResponse.json({ error: "Version not found" }, { status: 404 });
+	return NextResponse.json({ ok: true });
 }

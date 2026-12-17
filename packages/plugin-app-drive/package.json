@@ -21,7 +21,9 @@
 		"tables": [
 			"drive_items",
 			"drive_shares",
-			"drive_upload_parts"
+			"drive_upload_parts",
+			"ep_drive_share_links",
+			"ep_drive_share_link_attempts"
 		],
 		"app": {
 			"href": "/drive",

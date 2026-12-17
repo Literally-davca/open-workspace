@@ -1,5 +1,6 @@
 import { dialectOf, listColumnNames, listTableNames, quoteIdentifier } from "@/db/introspect";
 import { appOwnedTables, ownedTablesOfSwitchedOffApps } from "@/lib/plugins/owned-tables";
+import { ownerOfTable } from "@/lib/plugins/owned-tables-utils";
 import { buildBackupHeader, collectBackupFileKeys } from "./header";
 import { isLaterTable, listBackupTables } from "./tables";
 import type { DatabaseDialect } from "@/db/dialect";
@@ -393,7 +394,10 @@ async function applyDatabaseBackup(db: D1Database, content: ArrayBuffer, options
 	const appTables = await ownedTablesOfSwitchedOffApps(db);
 	const chosenSkips = new Set(options.skipTables ?? []);
 	const onlyTables = options.onlyTables ? new Set(options.onlyTables) : null;
-	const absentApp = new Set(BACKUP_TABLES.filter((table) => (appTables.has(table) && !existing.has(table)) || chosenSkips.has(table) || (onlyTables && !onlyTables.has(table))));
+	// A switched-off app missing any of its tables has had its data removed: skip all of
+	// its tables, including ones that remain and reference the missing ones by foreign key.
+	const removedApps = new Set([...appTables].filter((table) => !existing.has(table)).map((table) => ownerOfTable(table)).filter(Boolean));
+	const absentApp = new Set(BACKUP_TABLES.filter((table) => (appTables.has(table) && (!existing.has(table) || removedApps.has(ownerOfTable(table)))) || chosenSkips.has(table) || (onlyTables && !onlyTables.has(table))));
 	const skippedTables = BACKUP_TABLES.filter((table) => absentApp.has(table) && document.tables[table]?.length);
 	if (skippedTables.length) console.warn("Restore skipped tables of apps that have no data tables", skippedTables);
 	const sharedLinksTable = existing.has("shared_attachment_links");

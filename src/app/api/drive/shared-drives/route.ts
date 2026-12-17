@@ -65,6 +65,7 @@ export async function GET(request: Request) {
 
 	const enriched = drives.map((d) => ({
 		...d,
+		myRole: d.members.find((m) => m.userId === user.id)?.role ?? null,
 		members: d.members.map((m) => ({
 			...m,
 			email: userMap.get(m.userId)?.email ?? m.userId,

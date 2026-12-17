@@ -84,7 +84,7 @@ export function formatEditorDateTime(locale: string, timestamp: number): string 
 	return new Intl.DateTimeFormat(tag, { dateStyle: "medium", timeStyle: "short" }).format(new Date(timestamp));
 }
 
-type VersionItem = { id: string; shortHash?: string; message?: string; size: number; createdAt: number; createdByName?: string | null };
+type VersionItem = { id: string; shortHash?: string; message?: string; name?: string | null; keepForever?: boolean; size: number; createdAt: number; createdByName?: string | null };
 type CommentItem = {
 	id: string;
 	authorName: string;
@@ -1121,7 +1121,7 @@ export function WorkspaceEditorHeader({
 											<li key={v.id} className="rounded-lg border border-line px-3 py-2 text-xs">
 												<div className="flex items-center justify-between gap-2">
 													<span className="min-w-0">
-														<strong>{v.message || t("workspace.editor.versionSaved")}</strong>
+														<strong>{v.name || v.message || t("workspace.editor.versionSaved")}</strong>{v.name && v.message ? <span className="text-fg-muted"> · {v.message}</span> : null}
 														{v.createdByName ? <span className="text-fg-muted"> · {v.createdByName}</span> : null}
 														<span className="text-fg-muted"> · {formatEditorDateTime(locale, v.createdAt)}</span>
 													</span>

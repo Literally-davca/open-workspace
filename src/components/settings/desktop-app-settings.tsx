@@ -6,10 +6,13 @@ import { HelpLink } from "@/components/help/help-link";
 import { useLanguage } from "@/components/language-provider";
 import { useSettingsHeaderClass } from "@/components/settings/settings-heading";
 
+// Downloads come from the stable channel: builds are assigned to it by
+// hand (see docs/desktop-release.md), a push to main only updates the
+// rolling desktop-latest build and must not reach users from here.
 const RELEASE_BASE =
-	"https://github.com/Literally-davca/open-workspace/releases/download/desktop-latest";
+	"https://github.com/Literally-davca/open-workspace/releases/download/desktop-stable";
 const RELEASE_PAGE =
-	"https://github.com/Literally-davca/open-workspace/releases/tag/desktop-latest";
+	"https://github.com/Literally-davca/open-workspace/releases/tag/desktop-stable";
 
 const DOWNLOADS = [
 	{ key: "windows", file: "OpenWorkspaceDesktop-Setup-x86_64.exe" },

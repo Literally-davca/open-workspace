@@ -32,6 +32,35 @@ CREATE TABLE `drive_upload_parts` (
 	FOREIGN KEY (`item_id`) REFERENCES `drive_items`(`id`) ON UPDATE no action ON DELETE cascade
 )
 --> statement-breakpoint
+CREATE TABLE `ep_drive_share_links` (
+	`id` text PRIMARY KEY NOT NULL,
+	`item_id` text NOT NULL,
+	`owner_id` text NOT NULL,
+	`token_hash` text NOT NULL,
+	`label` text DEFAULT '' NOT NULL,
+	`permission` text DEFAULT 'download' NOT NULL,
+	`password_hash` text,
+	`expires_at` integer,
+	`max_views` integer,
+	`max_downloads` integer,
+	`view_count` integer DEFAULT 0 NOT NULL,
+	`download_count` integer DEFAULT 0 NOT NULL,
+	`revoked_at` integer,
+	`last_accessed_at` integer,
+	`created_at` integer NOT NULL,
+	`updated_at` integer NOT NULL,
+	FOREIGN KEY (`item_id`) REFERENCES `drive_items`(`id`) ON UPDATE no action ON DELETE cascade,
+	FOREIGN KEY (`owner_id`) REFERENCES `users`(`id`) ON UPDATE no action ON DELETE cascade
+)
+--> statement-breakpoint
+CREATE TABLE `ep_drive_share_link_attempts` (
+	`id` text PRIMARY KEY NOT NULL,
+	`link_id` text NOT NULL,
+	`ip_hash` text NOT NULL,
+	`attempted_at` integer NOT NULL,
+	FOREIGN KEY (`link_id`) REFERENCES `ep_drive_share_links`(`id`) ON UPDATE no action ON DELETE cascade
+)
+--> statement-breakpoint
 CREATE INDEX `drive_items_owner_parent_idx` ON `drive_items` (`owner_id`,`parent_id`)
 --> statement-breakpoint
 CREATE UNIQUE INDEX `drive_items_link_token_idx` ON `drive_items` (`link_token`)
@@ -41,3 +70,17 @@ CREATE UNIQUE INDEX `drive_shares_item_user_idx` ON `drive_shares` (`item_id`,`u
 CREATE INDEX `drive_shares_user_idx` ON `drive_shares` (`user_id`)
 --> statement-breakpoint
 CREATE UNIQUE INDEX `drive_upload_parts_idx` ON `drive_upload_parts` (`item_id`,`part_number`)
+--> statement-breakpoint
+CREATE UNIQUE INDEX `ep_drive_share_links_token_idx` ON `ep_drive_share_links` (`token_hash`)
+--> statement-breakpoint
+CREATE INDEX `ep_drive_share_links_item_idx` ON `ep_drive_share_links` (`item_id`)
+--> statement-breakpoint
+CREATE INDEX `ep_drive_share_links_owner_idx` ON `ep_drive_share_links` (`owner_id`,`created_at`)
+--> statement-breakpoint
+CREATE INDEX `ep_drive_share_link_attempts_idx` ON `ep_drive_share_link_attempts` (`link_id`,`ip_hash`,`attempted_at`)
+--> statement-breakpoint
+CREATE INDEX drive_items_parent_idx ON drive_items (parent_id, trashed_at, updated_at)
+--> statement-breakpoint
+CREATE INDEX drive_items_owner_updated_idx ON drive_items (owner_id, trashed_at, updated_at)
+--> statement-breakpoint
+CREATE INDEX drive_shares_user_created_idx ON drive_shares (user_id, created_at, item_id, role)

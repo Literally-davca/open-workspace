@@ -139,7 +139,7 @@ export async function POST(request: Request, { params }: Params) {
 	const notifyIds = new Set(mentioned.map((person) => person.userId));
 	if (item.ownerId !== user.id) notifyIds.add(item.ownerId);
 	await notifyPeople(env, item, [...notifyIds], {
-		title: `${authorName} · ${item.name.replace(/\.(epdoc|epsheet|pptx)$/i, "")}`,
+		title: `${authorName} · ${item.name.replace(/\.(opendocs|opensheets|openslides|epdoc|epsheet|pptx)$/i, "")}`,
 		body: parsed.data.original
 			? `Suggested: “${parsed.data.original.slice(0, 70)}” → “${parsed.data.replacement.slice(0, 70)}”`
 			: `Suggested adding: “${parsed.data.replacement.slice(0, 120)}”`,
@@ -206,7 +206,7 @@ export async function PATCH(request: Request, { params }: Params) {
 
 	if (row.user_id !== user.id) {
 		await notifyPeople(env, item, [row.user_id], {
-			title: `${user.name || user.email} · ${item.name.replace(/\.(epdoc|epsheet|pptx)$/i, "")}`,
+			title: `${user.name || user.email} · ${item.name.replace(/\.(opendocs|opensheets|openslides|epdoc|epsheet|pptx)$/i, "")}`,
 			body: parsed.data.decision === "accepted" ? "Your suggestion was accepted." : "Your suggestion was rejected.",
 			tag: `suggestion-${row.id}`,
 		});

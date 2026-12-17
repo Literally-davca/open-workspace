@@ -87,7 +87,7 @@ export async function GET(request: Request, { params }: Params) {
 		throw error;
 	}
 
-	// Native .epsheet workbooks are JSON with `epCharts`; imported XLSX/ODS
+	// Native .opensheets workbooks are JSON with `epCharts`; imported XLSX/ODS
 	// files carry no chart specs, so they simply list no charts.
 	let workbook: Record<string, unknown> | null = null;
 	if (plainBytes) {

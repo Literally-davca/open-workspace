@@ -140,7 +140,7 @@ async function indexOneFile(env: CloudflareEnv, user: SessionUser, file: DriveRo
 	let extracted;
 	try {
 		const bytes = decryptDriveBytes(new Uint8Array(await object.arrayBuffer()), env);
-		extracted = driveFileText(file.name, file.contentType, bytes, MAX_INDEX_TEXT_CHARS);
+		extracted = await driveFileText(file.name, file.contentType, bytes, MAX_INDEX_TEXT_CHARS);
 	} catch {
 		return fail("error", "File could not be read");
 	}

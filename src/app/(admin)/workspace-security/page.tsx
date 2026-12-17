@@ -4,6 +4,15 @@ import { useCallback, useEffect, useState } from "react";
 import { ShieldCheck } from "@/components/icons";
 import { HelpLink } from "@/components/help/help-link";
 import { authFetch } from "@/lib/auth/client";
+import { useLanguage } from "@/components/language-provider";
+import { Select } from "@/components/ui/select";
+
+type MfaPolicyState = {
+	enforcement: "off" | "admins" | "all";
+	graceDays: number;
+	enforcedSince: string | null;
+	totpEncryptionReady: boolean;
+};
 
 type UserQuota = { id: string; email: string; name: string; role: string; usedBytes: number; quotaBytes: number | null };
 type SharedDriveQuota = { id: string; name: string; usedBytes: number; quotaBytes: number | null };
@@ -24,6 +33,11 @@ function bytesToGbInput(bytes: number | null): string {
 }
 
 export default function AdminWorkspaceSecurityPage() {
+	const { t } = useLanguage();
+	const [mfaPolicy, setMfaPolicy] = useState<MfaPolicyState | null>(null);
+	const [mfaEnforcement, setMfaEnforcement] = useState<MfaPolicyState["enforcement"]>("off");
+	const [mfaGraceDays, setMfaGraceDays] = useState("14");
+	const [savingMfaPolicy, setSavingMfaPolicy] = useState(false);
 	const [users, setUsers] = useState<UserQuota[]>([]);
 	const [sharedDrives, setSharedDrives] = useState<SharedDriveQuota[]>([]);
 	const [sessions, setSessions] = useState<SessionItem[]>([]);
@@ -36,10 +50,17 @@ export default function AdminWorkspaceSecurityPage() {
 	const reload = useCallback(async () => {
 		setLoading(true);
 		try {
-			const [qRes, sRes] = await Promise.all([
+			const [qRes, sRes, mfaRes] = await Promise.all([
 				authFetch("/api/admin/quotas"),
 				authFetch("/api/admin/security/sessions"),
+				authFetch("/api/admin/security/mfa-policy"),
 			]);
+			if (mfaRes.ok) {
+				const policy = (await mfaRes.json()) as MfaPolicyState;
+				setMfaPolicy(policy);
+				setMfaEnforcement(policy.enforcement);
+				setMfaGraceDays(String(policy.graceDays));
+			}
 			if (qRes.ok) {
 				const q = (await qRes.json()) as { users?: UserQuota[]; sharedDrives?: SharedDriveQuota[] };
 				const nextUsers = q.users ?? [];
@@ -94,6 +115,33 @@ export default function AdminWorkspaceSecurityPage() {
 			await reload();
 		} finally {
 			setSavingKey(null);
+		}
+	}
+
+	async function saveMfaPolicy() {
+		const graceDays = Number(mfaGraceDays);
+		if (!Number.isInteger(graceDays) || graceDays < 0 || graceDays > 90) {
+			setError(t("admin.mfaPolicy.saveFailed"));
+			return;
+		}
+		setSavingMfaPolicy(true);
+		setError(null);
+		setNotice(null);
+		try {
+			const res = await authFetch("/api/admin/security/mfa-policy", {
+				method: "PUT",
+				headers: { "Content-Type": "application/json" },
+				body: JSON.stringify({ enforcement: mfaEnforcement, graceDays }),
+			});
+			const data = (await res.json().catch(() => ({}))) as MfaPolicyState & { error?: string };
+			if (!res.ok) {
+				setError(data.error || t("admin.mfaPolicy.saveFailed"));
+				return;
+			}
+			setMfaPolicy(data);
+			setNotice(t("admin.mfaPolicy.saved"));
+		} finally {
+			setSavingMfaPolicy(false);
 		}
 	}
 
@@ -219,6 +267,57 @@ export default function AdminWorkspaceSecurityPage() {
 									);
 								})}
 							</div>
+						)}
+					</section>
+
+					<section className="space-y-3 rounded-2xl border border-line bg-surface p-5">
+						<h2 className="text-sm font-semibold uppercase tracking-wide text-fg-muted">{t("admin.mfaPolicy.title")}</h2>
+						<p className="text-sm text-fg-muted">{t("admin.mfaPolicy.description")}</p>
+						{mfaPolicy && !mfaPolicy.totpEncryptionReady && (
+							<p role="alert" className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800 dark:border-amber-900/50 dark:bg-amber-950/30 dark:text-amber-300">
+								{t("admin.mfaPolicy.keyMissing")}
+							</p>
+						)}
+						<div className="flex flex-wrap items-end gap-3">
+							<label className="space-y-1 text-xs font-medium text-fg-muted">
+								<span className="block">{t("admin.mfaPolicy.enforcement")}</span>
+								<Select
+									value={mfaEnforcement}
+									onChange={(e) => setMfaEnforcement(e.target.value as MfaPolicyState["enforcement"])}
+									containerClassName="w-52"
+									className="h-9 text-sm"
+								>
+									<option value="off">{t("admin.mfaPolicy.off")}</option>
+									<option value="admins">{t("admin.mfaPolicy.admins")}</option>
+									<option value="all">{t("admin.mfaPolicy.all")}</option>
+								</Select>
+							</label>
+							<label className="space-y-1 text-xs font-medium text-fg-muted">
+								<span className="block">{t("admin.mfaPolicy.graceDays")}</span>
+								<input
+									type="number"
+									min="0"
+									max="90"
+									step="1"
+									value={mfaGraceDays}
+									onChange={(e) => setMfaGraceDays(e.target.value)}
+									className="h-9 w-24 rounded-lg border border-line bg-surface-subtle px-2 text-sm text-fg outline-none focus:border-blue-500"
+								/>
+							</label>
+							<button
+								type="button"
+								disabled={savingMfaPolicy || !mfaPolicy}
+								onClick={() => void saveMfaPolicy()}
+								className="h-9 whitespace-nowrap rounded-full bg-blue-600 px-4 text-xs font-semibold text-white transition-[transform,background-color] duration-150 ease-[var(--ep-ease-out)] hover:bg-blue-700 active:scale-[0.97] disabled:opacity-50"
+							>
+								{t("common.save")}
+							</button>
+						</div>
+						<p className="text-xs text-fg-muted">{t("admin.mfaPolicy.graceHint")}</p>
+						{mfaPolicy?.enforcedSince && (
+							<p className="text-xs text-fg-muted">
+								{t("admin.mfaPolicy.enforcedSince", { date: new Date(mfaPolicy.enforcedSince).toLocaleDateString() })}
+							</p>
 						)}
 					</section>
 

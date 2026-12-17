@@ -16,6 +16,8 @@ import { defaultTranslator } from "@/lib/i18n/utils";
 import { AccountAliases } from "./account-aliases";
 import { AccountsTable } from "./accounts-table";
 import { DeleteAccountsDialog } from "./delete-accounts-dialog";
+import { PurgeAccountDialog } from "./purge-account-dialog";
+import { Checkbox } from "@/components/ui/checkbox";
 import type { Account, AccountAliasDraft, AccountResponse, Domain } from "./types";
 
 async function fetchAccounts(): Promise<AccountResponse> {
@@ -33,6 +35,12 @@ export default function AccountsPage() {
 	const [accounts, setAccounts] = useState<Account[]>([]);
 	const [domains, setDomains] = useState<Domain[]>([]);
 	const [username, setUsername] = useState("");
+	const [name, setName] = useState("");
+	const [invite, setInvite] = useState(false);
+	const [inviteEmail, setInviteEmail] = useState("");
+	const [quotaGb, setQuotaGb] = useState("");
+	const [inviteLink, setInviteLink] = useState<string | null>(null);
+	const [purgeAccount, setPurgeAccount] = useState<Account | null>(null);
 	const [domainId, setDomainId] = useState("");
 	const [role, setRole] = useState<"admin" | "user">("user");
 	const [password, setPassword] = useState("");
@@ -78,12 +86,23 @@ export default function AccountsPage() {
 			const response = await authFetch("/api/accounts", {
 				method: "POST",
 				headers: { "Content-Type": "application/json" },
-				body: JSON.stringify({ username, domainId, password, role, useAllDomains, aliases: aliases.map(({ domainId, localPart }) => ({ domainId, localPart })) }),
+				body: JSON.stringify({
+					username, domainId, role, useAllDomains,
+					name: name.trim() || undefined,
+					...(invite ? { invite: true, inviteEmail: inviteEmail.trim() || undefined } : { password }),
+					quotaBytes: quotaGb.trim() ? Math.round(Number(quotaGb) * 1024 * 1024 * 1024) : undefined,
+					aliases: aliases.map(({ domainId, localPart }) => ({ domainId, localPart })),
+				}),
 			});
 			const data = (await response.json()) as AccountResponse;
 			if (!response.ok) throw new Error(typeof data.error === "string" ? data.error : t("accounts.checkDetails"));
 			setUsername("");
+			setName("");
 			setPassword("");
+			setInvite(false);
+			setInviteEmail("");
+			setQuotaGb("");
+			setInviteLink(data.inviteLink ?? null);
 			setUseAllDomains(false);
 			setAliases([]);
 			setCreateOpen(false);
@@ -116,12 +135,19 @@ export default function AccountsPage() {
 		<div className="flex items-center justify-between gap-4"><div><h1 className="text-2xl md:text-3xl font-medium text-neutral-900">{t("accounts.title")}</h1><p className="mt-2 text-sm text-neutral-500">{t("accounts.description")}</p>{seats && seats.limit !== null && <p className={`mt-1 text-sm ${seatsFull ? "text-amber-700" : "text-neutral-500"}`}>{t("accounts.seatsUsed", { used: seats.used, limit: seats.limit })}{seatsFull ? ` ${t("accounts.seatsFull")}` : ""}</p>}</div>{!teamRequired && canManage && <Button disabled={seatsFull} className={mobilePrimaryActionClass} onClick={() => setCreateOpen(true)}><Plus className="h-4 w-4" />{t("accounts.new")}</Button>}</div>
 		{message && !createOpen && <p role="alert" className="text-sm text-red-600">{message}</p>}
 		<div className="relative">{teamRequired && <LicenseRequiredOverlay required="Pro or Team"><div className="min-h-48 rounded-3xl bg-white" /></LicenseRequiredOverlay>}
-			<AccountsTable accounts={accounts} currentUserId={currentUser?.id} isPrimaryAdmin={!!currentUser?.isPrimaryAdmin} loading={loading} selected={selected} onSelectedChange={setSelected} onDeleteSelected={() => setDeleteOpen(true)} onRestore={restoreAccount} restoringId={restoringId} />
+			<AccountsTable accounts={accounts} currentUserId={currentUser?.id} isPrimaryAdmin={!!currentUser?.isPrimaryAdmin} loading={loading} selected={selected} onSelectedChange={setSelected} onDeleteSelected={() => setDeleteOpen(true)} onRestore={restoreAccount} onPurgeNow={setPurgeAccount} restoringId={restoringId} />
 		</div>
+		{inviteLink && <p className="break-all rounded-xl bg-neutral-50 p-4 text-sm text-neutral-700">{t("accounts.inviteLinkHint")} <span className="font-medium">{inviteLink}</span></p>}
+		<PurgeAccountDialog account={purgeAccount} onOpenChange={(open) => { if (!open) setPurgeAccount(null); }} onPurged={loadAccounts} />
 		<DeleteAccountsDialog open={deleteOpen} onOpenChange={setDeleteOpen} accounts={accounts.filter((account) => selected.has(account.id))} candidates={accounts} onDeleted={async () => { setDeleteOpen(false); setSelected(new Set()); await loadAccounts(); }} />
 		<Dialog open={createOpen} onOpenChange={setCreateOpen}><DialogContent className="max-h-[calc(100dvh-4rem)] w-[min(640px,calc(100vw-32px))] overflow-y-auto"><DialogHeader><DialogTitle>{t("accounts.addTitle")}</DialogTitle><DialogDescription>{t("accounts.addDescription")}</DialogDescription></DialogHeader><form onSubmit={createAccount}><fieldset disabled={saving} className="space-y-4">
 			<div className="space-y-2"><Label htmlFor="account-username">{t("auth.email")}</Label><div className="flex h-10 overflow-hidden rounded-md border border-neutral-200 bg-white"><Input id="account-username" value={username} onChange={(event) => setUsername(event.target.value)} placeholder={t("accounts.username")} className="min-w-0 flex-1 rounded-none border-0 shadow-none" required /><span className="flex items-center text-sm text-neutral-500">@</span><Select aria-label={t("accounts.domain")} value={domainId} onChange={(event) => setDomainId(event.target.value)} containerClassName="min-w-0 max-w-[55%] shrink-0 rounded-none border-0 px-0" className="bg-transparent px-3 text-sm" required><option value="">{t("accounts.selectDomain")}</option>{domains.map((domain) => <option key={domain.id} value={domain.id}>{domain.hostname}</option>)}</Select></div></div>
-			<div className="space-y-2"><Label htmlFor="account-password">{t("auth.password")}</Label><Input id="account-password" type="password" minLength={8} value={password} onChange={(event) => setPassword(event.target.value)} required /></div>
+			<div className="space-y-2"><Label htmlFor="account-name">{t("accounts.name")}</Label><Input id="account-name" value={name} onChange={(event) => setName(event.target.value)} maxLength={100} placeholder={username} /></div>
+			<label className="flex items-start gap-3 rounded-xl bg-neutral-50 p-4"><Checkbox checked={invite} onChange={(event) => setInvite(event.target.checked)} /><span><span className="block text-sm font-medium">{t("accounts.invite")}</span><span className="mt-1 block text-sm text-neutral-500">{t("accounts.inviteHint")}</span></span></label>
+			{invite
+				? <div className="space-y-2"><Label htmlFor="account-invite-email">{t("accounts.inviteEmail")}</Label><Input id="account-invite-email" type="email" value={inviteEmail} onChange={(event) => setInviteEmail(event.target.value)} /></div>
+				: <div className="space-y-2"><Label htmlFor="account-password">{t("auth.password")}</Label><Input id="account-password" type="password" minLength={8} value={password} onChange={(event) => setPassword(event.target.value)} required /></div>}
+			<div className="space-y-2"><Label htmlFor="account-quota">{t("accounts.quotaGb")}</Label><Input id="account-quota" type="number" min="0" step="any" value={quotaGb} onChange={(event) => setQuotaGb(event.target.value)} placeholder={t("accounts.quotaUnlimited")} /></div>
 			{canChooseRole && <div className="space-y-2"><Label htmlFor="account-role">{t("accounts.role")}</Label><Select id="account-role" value={role} onChange={(event) => setRole(event.target.value as "admin" | "user")} containerClassName="h-10 w-full bg-white px-0" className="px-3 text-sm"><option value="user">{t("accounts.roleUser")}</option><option value="admin">{t("accounts.roleAdmin")}</option></Select></div>}
 			<AccountAliases domains={domains} domainId={domainId} username={username} useAllDomains={useAllDomains} onUseAllDomainsChange={setUseAllDomains} aliases={aliases} onAliasesChange={setAliases} />
 			{message && <p role="alert" className="text-sm text-red-600">{message}</p>}<Button type="submit" disabled={saving || !domainId}>{saving ? t("accounts.creating") : t("accounts.create")}</Button>

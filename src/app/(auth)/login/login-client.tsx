@@ -20,6 +20,8 @@ import { TurnstileField } from "@/components/auth/turnstile";
 import { authErrorText } from "@/lib/auth/error-messages";
 import { isPasskeyCancellation } from "@/lib/auth/webauthn/browser-errors";
 import {
+	beginMfaSetup,
+	confirmMfaSetup,
 	finishPasskeyLogin,
 	requestPasskeyLoginOptions,
 	submitLogin,
@@ -37,6 +39,12 @@ export function LoginClient({ adding = false }: { adding?: boolean }) {
   // Set once the password is accepted for an account with a second factor.
   const [challengeToken, setChallengeToken] = useState<string | null>(null);
   const [methods, setMethods] = useState<string[]>([]);
+  // Enforced-2FA setup after the grace period: QR enrolment before any session.
+  const [setupToken, setSetupToken] = useState<string | null>(null);
+  const [setupQrSvg, setSetupQrSvg] = useState<string | null>(null);
+  const [setupSecret, setSetupSecret] = useState("");
+  const [setupCodes, setSetupCodes] = useState<string[] | null>(null);
+  const [setupRedirect, setSetupRedirect] = useState<string | undefined>(undefined);
   const [code, setCode] = useState("");
   const runningRef = useRef(false);
   // Set while another kind of account is being added: its app shows its own sign-in instead of this form.
@@ -164,6 +172,10 @@ export function LoginClient({ adding = false }: { adding?: boolean }) {
         setMethods(data.methods ?? []);
         return;
       }
+      if (data.mfaSetupRequired && data.challengeToken) {
+        setSetupToken(data.challengeToken);
+        return;
+      }
       finish(data.redirect);
     } catch (error) {
       setError(
@@ -199,6 +211,133 @@ export function LoginClient({ adding = false }: { adding?: boolean }) {
     } finally {
       setLoading(false);
     }
+  }
+
+  async function onBeginSetup() {
+    if (!setupToken) return;
+    setLoading(true);
+    setError(null);
+    try {
+      const { ok, data } = await beginMfaSetup(setupToken);
+      if (!ok || !data.challengeToken || !data.qrSvg) {
+        setError(authErrorText(data.code, t, "auth.mfaSetupFailed"));
+        if (data.code === "passkey_expired") setSetupToken(null);
+        return;
+      }
+      setSetupToken(data.challengeToken);
+      setSetupQrSvg(data.qrSvg);
+      setSetupSecret(data.secret ?? "");
+    } catch {
+      setError(t("auth.loginUnreachable"));
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  async function onConfirmSetup(e: React.FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    if (!setupToken) return;
+    setLoading(true);
+    setError(null);
+    try {
+      const { ok, data } = await confirmMfaSetup(setupToken, code);
+      if (!ok) {
+        setError(authErrorText(data.code, t, "auth.mfaSetupFailed"));
+        if (data.code === "passkey_expired") {
+          setSetupToken(null);
+          setSetupQrSvg(null);
+        }
+        return;
+      }
+      setSetupRedirect(data.redirect);
+      setSetupCodes(data.recoveryCodes ?? []);
+      setCode("");
+    } catch {
+      setError(t("auth.loginUnreachable"));
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  if (setupCodes) {
+    return (
+      <AuthShell icon={ShieldCheck} title={t("mfa.saveCodesTitle")} description={t("mfa.saveCodesDescription")}>
+        <div className="space-y-5">
+          <ul className="grid grid-cols-2 gap-2 rounded-xl bg-neutral-50 p-4 font-mono text-sm text-neutral-800">
+            {setupCodes.map((recoveryCode) => (
+              <li key={recoveryCode}>{recoveryCode}</li>
+            ))}
+          </ul>
+          <Button type="button" className="h-11 w-full rounded-full" onClick={() => finish(setupRedirect)}>
+            {t("common.done")}
+          </Button>
+        </div>
+      </AuthShell>
+    );
+  }
+
+  if (setupToken) {
+    return (
+      <AuthShell icon={ShieldCheck} title={t("auth.mfaSetupTitle")} description={t("auth.mfaSetupDescription")}>
+        {setupQrSvg ? (
+          <form onSubmit={onConfirmSetup} className="space-y-5">
+            <p className="text-sm text-neutral-600">{t("auth.mfaSetupScanDescription")}</p>
+            <div
+              role="img"
+              aria-label={t("mfa.scanTitle")}
+              className="mx-auto w-48 rounded-xl border border-neutral-200 bg-white p-2"
+              dangerouslySetInnerHTML={{ __html: setupQrSvg }}
+            />
+            <details className="text-xs text-neutral-500">
+              <summary className="cursor-pointer">{t("mfa.cantScan")}</summary>
+              <code className="mt-2 block break-all rounded-md bg-neutral-50 p-2 font-mono text-neutral-800">{setupSecret}</code>
+            </details>
+            <div className="space-y-2">
+              <Label htmlFor="setup-code">{t("mfa.sixDigitCode")}</Label>
+              <Input
+                id="setup-code"
+                value={code}
+                onChange={(event) => setCode(event.target.value)}
+                inputMode="numeric"
+                autoComplete="one-time-code"
+                autoFocus
+                placeholder="123 456"
+                required
+              />
+            </div>
+            {error && (
+              <p role="alert" className="rounded-2xl border border-red-100 bg-red-50 px-4 py-3 text-sm font-medium text-red-700">
+                {error}
+              </p>
+            )}
+            <Button type="submit" className="h-11 w-full rounded-full" disabled={loading}>
+              {loading ? t("mfa.checking") : t("mfa.verifyAndTurnOn")}
+            </Button>
+          </form>
+        ) : (
+          <div className="space-y-5">
+            {error && (
+              <p role="alert" className="rounded-2xl border border-red-100 bg-red-50 px-4 py-3 text-sm font-medium text-red-700">
+                {error}
+              </p>
+            )}
+            <Button type="button" className="h-11 w-full rounded-full" disabled={loading} onClick={() => void onBeginSetup()}>
+              {t("auth.mfaSetupStart")}
+            </Button>
+            <button
+              type="button"
+              className="w-full text-center text-sm text-neutral-500 hover:text-neutral-800"
+              onClick={() => {
+                setSetupToken(null);
+                setError(null);
+              }}
+            >
+              {t("auth.backToSignIn")}
+            </button>
+          </div>
+        )}
+      </AuthShell>
+    );
   }
 
   if (challengeToken) {

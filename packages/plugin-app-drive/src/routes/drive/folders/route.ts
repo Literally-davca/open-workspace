@@ -10,9 +10,13 @@ async function getHandler(request: Request) {
 	const auth = await authorizeDrive(request);
 	if (auth.error) return auth.error;
 	const { db, user } = auth;
-	const rows = await db.select().from(driveItems).where(and(eq(driveItems.ownerId, user.id), eq(driveItems.kind, "folder"), isNull(driveItems.trashedAt))).limit(2000);
+	const rows = await db
+		.select({ id: driveItems.id, name: driveItems.name, parentId: driveItems.parentId })
+		.from(driveItems)
+		.where(and(eq(driveItems.ownerId, user.id), eq(driveItems.kind, "folder"), isNull(driveItems.trashedAt)))
+		.limit(2000);
 	const folders = await withoutTrashedAncestors(db, rows);
-	return NextResponse.json({ folders: folders.map((folder) => ({ id: folder.id, name: folder.name, parentId: folder.parentId })) });
+	return NextResponse.json({ folders });
 }
 
 export const GET = appGate("app-drive", getHandler);

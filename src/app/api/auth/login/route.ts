@@ -15,6 +15,8 @@ import { countPasskeys } from "@/lib/auth/webauthn/credentials";
 import { countUnusedRecoveryCodes } from "@/lib/auth/recovery-codes";
 import { authError } from "@/lib/http/auth-error";
 import { isForeignBrowserRequest } from "@/lib/auth/origin";
+import { recordAudit } from "@/lib/audit/audit-log";
+import { evaluateMfaPolicy, getMfaPolicy } from "@/lib/auth/mfa-policy";
 
 export async function POST(request: Request) {
 	const env = getEnv();
@@ -40,13 +42,36 @@ export async function POST(request: Request) {
 	// A passwordless account has no usable password; it still takes the same
 	// generic error so the response cannot be used to enumerate accounts.
 	if (!user || !verifyPassword(parsed.data.password, user.passwordHash)) {
+		// The attempted address is not stored: only the account it belongs to, when there is one.
+		await recordAudit(env, { targetUserId: user?.id ?? null, action: "auth.login_failed", metadata: { reason: "invalid_credentials" }, request });
 		return authError("invalid_credentials", 401);
 	}
-	if (user.disabled || user.deletedAt) return authError("account_disabled", 403);
+	if (user.disabled || user.deletedAt) {
+		await recordAudit(env, { targetUserId: user.id, action: "auth.login_failed", metadata: { reason: "account_disabled" }, request });
+		return authError("account_disabled", 403);
+	}
+
+	// Administrator-enforced 2FA: a covered account with a factor must use it
+	// even if its own toggle is off; without one it gets a grace window, after
+	// which sign-in pauses for enrolment instead of issuing a session.
+	const policy = await getMfaPolicy(env);
+	const hasFactor = Boolean(user.totpEnabled && user.totpSecret) || user.passkeyCount > 0;
+	const policyState = evaluateMfaPolicy(policy, user, hasFactor);
+	if (policyState.state === "setup-required") {
+		const challengeToken = await createLoginChallenge(env, user.id);
+		const pending = NextResponse.json({
+			ok: true,
+			mfaSetupRequired: true,
+			challengeToken,
+			deadline: policyState.deadline.toISOString(),
+		});
+		pending.headers.set("Cache-Control", "no-store");
+		return pending;
+	}
 
 	// The password is right but this account requires a second factor: hand
 	// back a short-lived challenge instead of a session.
-	if (user.requireSecondFactor) {
+	if (user.requireSecondFactor || policyState.state === "satisfied") {
 		const [passkeys, recoveryCodes] = await Promise.all([
 			countPasskeys(env, user.id),
 			countUnusedRecoveryCodes(env, user.id),
@@ -63,5 +88,7 @@ export async function POST(request: Request) {
 		return pending;
 	}
 
-	return completeLogin(env, request, user.id);
+	return completeLogin(env, request, user.id, {
+		body: policyState.state === "grace" ? { mfaGraceDeadline: policyState.deadline.toISOString() } : undefined,
+	});
 }

@@ -45,7 +45,7 @@ function toDto(item: DriveRow, role: string): FileMentionDto {
 	return {
 		id: item.id,
 		accessible: true,
-		name: item.name.replace(/\.(epdoc|epsheet)$/i, ""),
+		name: item.name.replace(/\.(opendocs|opensheets|openslides|epdoc|epsheet)$/i, ""),
 		kind: item.kind,
 		docKind,
 		href,

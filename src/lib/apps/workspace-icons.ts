@@ -23,6 +23,30 @@ export const WORKSPACE_APP_ICONS = {
 	designcraft: "/icons/apps/designcraft.svg",
 } as const;
 
+/**
+ * File-type icons for the native `.open*` formats (document shape in the
+ * module colour). The launcher keeps the app icons above; anywhere a *file*
+ * of that type is shown (Drive, hubs, mentions, search) use these instead.
+ * Mirrors OPEN_FORMATS in lib/workspace/files.ts.
+ */
+export const OPEN_FORMAT_ICONS = {
+	docs: "/icons/formats/opendocs.svg",
+	sheets: "/icons/formats/opensheets.svg",
+	slides: "/icons/formats/openslides.svg",
+	forms: "/icons/formats/openforms.svg",
+	keep: "/icons/formats/openkeep.svg",
+	tasks: "/icons/formats/opentasks.svg",
+	chat: "/icons/formats/openchat.svg",
+	automate: "/icons/formats/openautomate.svg",
+} as const;
+
+/** Format icon per workspace editor kind (doc/sheet/slide). */
+export const WORKSPACE_KIND_FORMAT_ICON: Record<"doc" | "sheet" | "slide", string> = {
+	doc: OPEN_FORMAT_ICONS.docs,
+	sheet: OPEN_FORMAT_ICONS.sheets,
+	slide: OPEN_FORMAT_ICONS.slides,
+};
+
 export const APP_ID_TO_WORKSPACE_ICON: Record<string, string> = {
 	"app-overview": WORKSPACE_APP_ICONS.overview,
 	"app-email": WORKSPACE_APP_ICONS.mail,

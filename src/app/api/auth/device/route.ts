@@ -15,6 +15,7 @@ import { clearSecondFactorAttempt, reserveSecondFactorAttempt } from "@/lib/auth
 import { countUnusedRecoveryCodes } from "@/lib/auth/recovery-codes";
 import { createDeviceKey, revokeDeviceKey } from "@/lib/auth/device-keys";
 import { authenticateApiRequest } from "@/lib/api/key-auth";
+import { evaluateMfaPolicy, getMfaPolicy } from "@/lib/auth/mfa-policy";
 
 function json(body: unknown, status = 200, headers: Record<string, string> = {}) {
 	return NextResponse.json(body, { status, headers: { "Cache-Control": "no-store", ...headers } });
@@ -46,7 +47,17 @@ export async function POST(request: Request) {
 		const [user] = await db.select().from(users).where(eq(users.email, parsed.data.email)).limit(1);
 		if (!user || !verifyPassword(parsed.data.password, user.passwordHash)) return json({ error: "Invalid credentials" }, 401);
 		if (user.disabled || user.deletedAt) return json({ error: "Account disabled" }, 403);
-		if (user.requireSecondFactor) {
+		// Administrator-enforced 2FA applies here too: past the grace deadline
+		// enrolment happens in the web app, never from a device key request.
+		const policyState = evaluateMfaPolicy(
+			await getMfaPolicy(env),
+			user,
+			Boolean(user.totpEnabled && user.totpSecret) || user.passkeyCount > 0,
+		);
+		if (policyState.state === "setup-required") {
+			return json({ error: "Two-factor authentication is required for this account. Sign in on the web to set it up first.", mfaSetupRequired: true }, 403);
+		}
+		if (user.requireSecondFactor || policyState.state === "satisfied") {
 			// The app can only finish with TOTP or a recovery code. Without one of
 			// those, point the user at an app password rather than issuing a key
 			// after the password alone.

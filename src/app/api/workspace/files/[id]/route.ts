@@ -15,7 +15,8 @@ import { scanAndRecord } from "@/lib/scanning/service";
 import { isQuarantined } from "@/lib/scanning/store";
 import { recordDriveVersion } from "@/lib/drive/versions";
 import { readJsonBody } from "@/lib/http/request";
-import { classifyDriveFile, createPptxFromSlides, extractSlidesFromPptx, type SlideItem } from "@/lib/workspace/files";
+import { classifyDriveFile, createPptxFromSlides, embedNativeFileMetadata, extractSlidesFromPptx, legacyFormatMigration, stripNativeFileMetadata, type SlideItem } from "@/lib/workspace/files";
+import { migrateLegacyWorkspaceFormat, recordFormatMigrationAudit } from "@/lib/workspace/format-migration";
 
 type Params = { params: Promise<{ id: string }> };
 
@@ -112,6 +113,16 @@ export async function GET(request: Request, { params }: Params) {
 
 	const canWrite = canEditDrive(role);
 	const fileKind = classifyDriveFile(item.name, item.contentType) ?? "doc";
+	// Opening a legacy native file (.epdoc/.epsheet/.pptx deck) in its editor
+	// migrates it to the .open* format right away (rename + retype only).
+	// View-only shares are left alone: a viewer must not rename someone
+	// else's file, and the content stays readable either way.
+	const migration = canWrite
+		? await migrateLegacyWorkspaceFormat(env, item, user.id, request).catch(() => null)
+		: null;
+	const itemName = migration?.name ?? item.name;
+	const itemContentType = migration?.contentType ?? item.contentType;
+	const itemRevision = migration?.revision ?? item.revision;
 	const key = item.r2Key ?? driveObjectKey(item.ownerId, item.id);
 	const obj = await env.BUCKET.get(key);
 	if (obj && obj.size > MAX_WORKSPACE_FILE_BYTES + 1024) {
@@ -125,9 +136,13 @@ export async function GET(request: Request, { params }: Params) {
 		if (isDriveEncryptionError(error)) return NextResponse.json({ error: error.message }, { status: 503 });
 		throw error;
 	}
-	const content = fileKind === "slide" ? "" : plainBytes ? new TextDecoder().decode(plainBytes) : "";
+	// Editors never see the embedded instance/file-id metadata; the save
+	// path re-embeds it, replacing whatever the client sends back.
+	const content = fileKind === "slide" || !plainBytes
+		? ""
+		: new TextDecoder().decode(stripNativeFileMetadata(itemName, itemContentType, plainBytes));
 	const slides: SlideItem[] | undefined =
-		fileKind === "slide" ? extractSlidesFromPptx(plainBytes ?? new Uint8Array(), item.name) : undefined;
+		fileKind === "slide" ? extractSlidesFromPptx(plainBytes ?? new Uint8Array(), itemName) : undefined;
 
 	const collaboraBase = getCollaboraUrl(env);
 	const rawPublicCollabora = (
@@ -146,7 +161,7 @@ export async function GET(request: Request, { params }: Params) {
 	if (collaboraBase && isWopiConfigured(env)) {
 		const { token } = createWopiToken(env, {
 			fileId: item.id,
-			filename: item.name,
+			filename: itemName,
 			userId: user.id,
 			userName: user.name || user.email,
 			canWrite,
@@ -159,14 +174,14 @@ export async function GET(request: Request, { params }: Params) {
 		{
 			file: {
 				id: item.id,
-				name: item.name,
+				name: itemName,
 				kind: fileKind,
-				contentType: item.contentType,
+				contentType: itemContentType,
 				parentId: item.parentId,
 				canWrite,
 				role,
 				updatedAt: item.updatedAt.toISOString(),
-				revision: item.revision,
+				revision: itemRevision,
 				collaboraEnabled: Boolean(collaboraBase) && isWopiConfigured(env),
 				collaboraUrl,
 			},
@@ -231,12 +246,30 @@ export async function PUT(request: Request, { params }: Params) {
 	}
 
 	let nextSize = item.size;
-	const nextName = parsed.data.name ?? item.name;
+	// A save is also an open: fold the legacy -> .open* migration into this
+	// write's atomic claim instead of renaming first (which would bump the
+	// revision and make the editor's baseRevision look stale).
+	const migrationPlan = legacyFormatMigration(item.name, item.contentType);
+	const requestedName = parsed.data.name ?? item.name;
+	const nextName = migrationPlan
+		? (legacyFormatMigration(requestedName, item.contentType)?.newName ?? requestedName)
+		: requestedName;
+	const nextContentType = migrationPlan?.newContentType ?? item.contentType;
 	let rawBytes: Uint8Array | null = null;
 	if (Array.isArray(parsed.data.slides)) {
 		rawBytes = createPptxFromSlides(parsed.data.slides, nextName);
 	} else if (typeof parsed.data.content === "string") {
 		rawBytes = new TextEncoder().encode(parsed.data.content);
+	}
+	if (rawBytes) {
+		// The server is the source of truth for embedded metadata: whatever
+		// instance/file-id the client content claims is replaced with this
+		// instance and this item, so downloads and mirror copies open in
+		// the right editor from the desktop app.
+		rawBytes = embedNativeFileMetadata(nextName, nextContentType, rawBytes, {
+			instance: getPublicOrigin(env, request),
+			fileId: item.id,
+		});
 	}
 	let storedBytes: Uint8Array | null = null;
 	if (rawBytes) {
@@ -244,7 +277,7 @@ export async function PUT(request: Request, { params }: Params) {
 		// stored version untouched, quarantine/flag are recorded for the item.
 		const scan = await scanAndRecord(env, {
 			source: "drive-upload", sourceId: item.id, ownerId: item.ownerId,
-			filename: nextName, contentType: item.contentType ?? undefined, bytes: rawBytes,
+			filename: nextName, contentType: nextContentType ?? undefined, bytes: rawBytes,
 		}).catch(() => null);
 		if (scan?.actionTaken === "block") {
 			return NextResponse.json({ error: "This content was blocked by the antivirus scan.", scan: { verdict: scan.verdict, detail: scan.detail } }, { status: 422 });
@@ -275,7 +308,7 @@ export async function PUT(request: Request, { params }: Params) {
 				: eq(driveItems.revision, item.revision);
 	const claimed = await db
 		.update(driveItems)
-		.set({ name: nextName, size: nextSize, updatedAt: now, revision: sql`${driveItems.revision} + 1` })
+		.set({ name: nextName, contentType: nextContentType, size: nextSize, updatedAt: now, revision: sql`${driveItems.revision} + 1` })
 		.where(and(eq(driveItems.id, item.id), claimCondition))
 		.returning({ id: driveItems.id, revision: driveItems.revision });
 	if (claimed.length === 0) {
@@ -287,14 +320,14 @@ export async function PUT(request: Request, { params }: Params) {
 	if (rawBytes && storedBytes) {
 		const key = item.r2Key ?? driveObjectKey(item.ownerId, item.id);
 		try {
-			await env.BUCKET.put(key, storedBytes, { httpMetadata: { contentType: item.contentType } });
+			await env.BUCKET.put(key, storedBytes, { httpMetadata: { contentType: nextContentType } });
 		} catch (error) {
 			// Roll the claim back so the file does not look saved when the
 			// content write failed; the editor keeps its payload and retries
 			// against the original base version.
 			await db
 				.update(driveItems)
-				.set({ name: item.name, size: item.size, updatedAt: item.updatedAt, revision: item.revision })
+				.set({ name: item.name, contentType: item.contentType, size: item.size, updatedAt: item.updatedAt, revision: item.revision })
 				.where(and(eq(driveItems.id, item.id), eq(driveItems.revision, nextRevision)))
 				.catch(() => undefined);
 			throw error;
@@ -302,16 +335,22 @@ export async function PUT(request: Request, { params }: Params) {
 		await recordDriveVersion(env.DB, env.BUCKET, {
 			itemId: item.id,
 			bytes: storedBytes,
-			contentType: item.contentType,
+			contentType: nextContentType,
 			createdBy: user.id,
+			ownerId: item.ownerId,
 			message: parsed.data.name && parsed.data.name !== item.name ? `Renamed & saved (${parsed.data.name})` : "Saved version",
 			// Editor autosave: fold saves within 10 minutes into one version.
 			coalesceWindowMs: 10 * 60_000,
 		}).catch(() => {});
 	}
 
+	if (migrationPlan) {
+		await recordFormatMigrationAudit(env, item.id, migrationPlan, user.id, request).catch(() => undefined);
+	}
 	return NextResponse.json({
 		ok: true,
+		name: nextName,
+		contentType: nextContentType,
 		updatedAt: now.toISOString(),
 		revision: nextRevision,
 		size: nextSize,

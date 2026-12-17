@@ -7,6 +7,7 @@ import { ArrowDown, ArrowUp, Check, Copy, Download, Plus, Trash2 } from "@/compo
 import { useLanguage } from "@/components/language-provider";
 import { Select, Checkbox } from "@/design-system";
 import { WorkspaceAppControls } from "@/components/workspace/workspace-app-controls";
+import { SaveAsTemplateButton } from "@/components/workspace/template-gallery";
 import { WORKSPACE_APP_ICONS } from "@/lib/apps/workspace-icons";
 import { authFetch } from "@/lib/auth/client";
 import type { TranslationKey } from "@/lib/i18n/types";
@@ -208,6 +209,26 @@ export default function FormBuilderPage() {
 							{copied ? <Check size={13} className="text-emerald-500" /> : <Copy size={13} />}
 							{copied ? t("forms.linkCopied") : t("drive.copyLink")}
 						</button>
+						{form && (
+							<SaveAsTemplateButton
+								kind="form"
+								label={t("workspace.saveAsTemplate")}
+								defaultName={form.title}
+								defaultDescription={form.description}
+								getContent={() =>
+									JSON.stringify({
+										description: form.description,
+										fields: form.fields.map((f) => ({
+											...f,
+											scaleMinLabel: f.scaleMinLabel?.trim() || undefined,
+											scaleMaxLabel: f.scaleMaxLabel?.trim() || undefined,
+										})),
+										themeColor: form.themeColor,
+									})
+								}
+								className="whitespace-nowrap rounded-full border border-line px-3.5 py-1.5 text-xs font-medium text-fg-body transition-[transform,background-color] duration-150 hover:bg-surface-muted active:scale-[0.97]"
+							/>
+						)}
 						<button
 							type="button"
 							disabled={saving || !form}

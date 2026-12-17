@@ -32,11 +32,134 @@ export function sanitizeLinkedChartRefs(value: unknown): LinkedChartRef[] | unde
 
 export type WorkspaceFileKind = "doc" | "sheet" | "slide";
 
+/**
+ * The native Open Workspace file formats (the `.open*` family).
+ *
+ * One format per mini-service, named after the app that owns it:
+ * `.opendocs`, `.opensheets`, `.openslides`, `.openforms`, `.openkeep`,
+ * `.opentasks`, `.openchat` and `.openautomate`. Only docs/sheets/slides are
+ * Drive files today; forms/keep/tasks/chat/automate live in their own tables,
+ * so their entries reserve the extension, MIME type and icon for a future
+ * export/import file instead of inventing a second naming scheme later.
+ *
+ * Content is unchanged from the legacy formats: docs are editor HTML, sheets
+ * are Univer workbook JSON and slides are a PPTX zip (with the slide JSON
+ * embedded), so migration is a rename + retype, never a conversion.
+ */
+export type OpenFormatKind = "docs" | "sheets" | "slides" | "forms" | "keep" | "tasks" | "chat" | "automate";
+
+export type OpenFormat = {
+	kind: OpenFormatKind;
+	extension: string;
+	mime: string;
+	/** File-type icon (document shape in the module colour), distinct from the launcher app icon. */
+	icon: string;
+	/** True when the format is a real Drive file today. */
+	fileBacked: boolean;
+	legacyExtensions: readonly string[];
+	legacyMimes: readonly string[];
+};
+
+export const OPEN_FORMATS: Record<OpenFormatKind, OpenFormat> = {
+	docs: { kind: "docs", extension: ".opendocs", mime: "application/vnd.open-workspace.docs+html", icon: "/icons/formats/opendocs.svg", fileBacked: true, legacyExtensions: [".epdoc"], legacyMimes: ["application/vnd.ep-workspace.doc+html"] },
+	sheets: { kind: "sheets", extension: ".opensheets", mime: "application/vnd.open-workspace.sheets+json", icon: "/icons/formats/opensheets.svg", fileBacked: true, legacyExtensions: [".epsheet"], legacyMimes: ["application/vnd.ep-workspace.sheet+json"] },
+	slides: { kind: "slides", extension: ".openslides", mime: "application/vnd.open-workspace.slides+zip", icon: "/icons/formats/openslides.svg", fileBacked: true, legacyExtensions: [".pptx", ".epslides"], legacyMimes: ["application/vnd.openxmlformats-officedocument.presentationml.presentation"] },
+	forms: { kind: "forms", extension: ".openforms", mime: "application/vnd.open-workspace.forms+json", icon: "/icons/formats/openforms.svg", fileBacked: false, legacyExtensions: [], legacyMimes: [] },
+	keep: { kind: "keep", extension: ".openkeep", mime: "application/vnd.open-workspace.keep+json", icon: "/icons/formats/openkeep.svg", fileBacked: false, legacyExtensions: [], legacyMimes: [] },
+	tasks: { kind: "tasks", extension: ".opentasks", mime: "application/vnd.open-workspace.tasks+json", icon: "/icons/formats/opentasks.svg", fileBacked: false, legacyExtensions: [], legacyMimes: [] },
+	chat: { kind: "chat", extension: ".openchat", mime: "application/vnd.open-workspace.chat+json", icon: "/icons/formats/openchat.svg", fileBacked: false, legacyExtensions: [], legacyMimes: [] },
+	automate: { kind: "automate", extension: ".openautomate", mime: "application/vnd.open-workspace.automate+json", icon: "/icons/formats/openautomate.svg", fileBacked: false, legacyExtensions: [], legacyMimes: [] },
+};
+
+/** Workspace editor kind -> its `.open*` format. */
+export const WORKSPACE_FORMAT_KIND: Record<WorkspaceFileKind, OpenFormatKind> = { doc: "docs", sheet: "sheets", slide: "slides" };
+
+export const WORKSPACE_EXTENSION: Record<WorkspaceFileKind, string> = {
+	doc: OPEN_FORMATS.docs.extension,
+	sheet: OPEN_FORMATS.sheets.extension,
+	slide: OPEN_FORMATS.slides.extension,
+};
+
 export const WORKSPACE_MIME = {
-	doc: "application/vnd.ep-workspace.doc+html",
-	sheet: "application/vnd.ep-workspace.sheet+json",
-	slide: "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+	doc: OPEN_FORMATS.docs.mime,
+	sheet: OPEN_FORMATS.sheets.mime,
+	slide: OPEN_FORMATS.slides.mime,
 } as const;
+
+/** Pre-`.open*` MIME types, still recognised on read and migrated on open. */
+export const LEGACY_WORKSPACE_MIME: Record<WorkspaceFileKind, string> = {
+	doc: OPEN_FORMATS.docs.legacyMimes[0]!,
+	sheet: OPEN_FORMATS.sheets.legacyMimes[0]!,
+	slide: OPEN_FORMATS.slides.legacyMimes[0]!,
+};
+
+/** The `.open*` format a file name / MIME type belongs to, new or legacy, or null. */
+export function openFormatFor(name: string, contentType: string): OpenFormat | null {
+	const lower = name.toLowerCase();
+	const ct = contentType.toLowerCase().split(";")[0]!.trim();
+	for (const format of Object.values(OPEN_FORMATS)) {
+		if (ct === format.mime || format.legacyMimes.includes(ct)) return format;
+		if (lower.endsWith(format.extension)) return format;
+		// `.pptx` is a foreign format too, so it never identifies a native deck
+		// by name alone; only the legacy native extensions do.
+		if (format.legacyExtensions.some((ext) => ext !== ".pptx" && lower.endsWith(ext))) return format;
+	}
+	return null;
+}
+
+const STRIPPABLE_EXTENSION = /\.(opendocs|opensheets|openslides|openforms|openkeep|opentasks|openchat|openautomate|epdoc|epsheet|epslides)$/i;
+
+/** File name without its native (new or legacy) extension; foreign extensions stay. */
+export function stripWorkspaceExtension(name: string): string {
+	const stripped = name.replace(STRIPPABLE_EXTENSION, "");
+	return stripped.trim() ? stripped : name;
+}
+
+export type LegacyFormatMigration = {
+	kind: WorkspaceFileKind;
+	fromExtension: string;
+	toExtension: string;
+	newName: string;
+	newContentType: string;
+};
+
+/**
+ * Migration plan for a file still in a legacy native format, or null when the
+ * file is already `.open*` (or foreign). A `.pptx` counts as legacy slides:
+ * decks used to be stored as real `.pptx`, and opening one in the Slides
+ * editor adopts it as a native deck (the editor rewrites the archive on save
+ * anyway), so it is retyped to `.openslides` with the bytes untouched and
+ * `.pptx` remains available as the export format. Foreign documents
+ * (`.docx`, `.xlsx`, `.odt`, ...) are never migrated.
+ */
+export function legacyFormatMigration(name: string, contentType: string): LegacyFormatMigration | null {
+	const lower = name.toLowerCase();
+	const ct = contentType.toLowerCase().split(";")[0]!.trim();
+	for (const kind of ["doc", "sheet", "slide"] as const) {
+		const format = OPEN_FORMATS[WORKSPACE_FORMAT_KIND[kind]];
+		const legacyExt = format.legacyExtensions.find((ext) => lower.endsWith(ext));
+		const legacyMime = format.legacyMimes.includes(ct);
+		// Also retype a file that already carries the new extension (or MIME)
+		// but not both, e.g. a WebDAV upload stored as octet-stream.
+		const halfMigrated = lower.endsWith(format.extension) !== (ct === format.mime) && (lower.endsWith(format.extension) || ct === format.mime);
+		if (!legacyExt && !legacyMime && !halfMigrated) continue;
+		if (lower.endsWith(format.extension) && ct === format.mime) return null;
+		const base = legacyExt ? name.slice(0, name.length - legacyExt.length) : stripWorkspaceExtension(name);
+		return {
+			kind,
+			fromExtension: legacyExt ?? (lower.endsWith(format.extension) ? format.extension : format.legacyExtensions[0] ?? ""),
+			toExtension: format.extension,
+			newName: `${base.trim() ? base : "Untitled"}${format.extension}`,
+			newContentType: format.mime,
+		};
+	}
+	return null;
+}
+
+export type TemplateCategory = "work" | "personal" | "finance" | "education" | "custom";
+
+/** Every template kind in the shared gallery; doc/sheet/slide are Drive files, form/task are not. */
+export type TemplateKind = WorkspaceFileKind | "form" | "task";
 
 export type BuiltinTemplate = {
 	id: string;
@@ -44,6 +167,7 @@ export type BuiltinTemplate = {
 	name: string;
 	description: string;
 	builtin: true;
+	category: TemplateCategory;
 	content: string;
 	/** Czech variant of name/description/content, used when the creator's UI locale is cs. */
 	cs?: { name: string; description: string; content: string };
@@ -60,17 +184,19 @@ export function classifyDriveFile(name: string, contentType: string): WorkspaceF
 	const ct = contentType.toLowerCase();
 	if (
 		ct === WORKSPACE_MIME.doc ||
+		ct === LEGACY_WORKSPACE_MIME.doc ||
 		ct.includes("wordprocessingml") ||
 		ct.includes("opendocument.text") ||
-		/\.(epdoc|docx|odt|doc|rtf|md)$/i.test(lower)
+		/\.(opendocs|epdoc|docx|odt|doc|rtf|md)$/i.test(lower)
 	) {
 		return "doc";
 	}
 	if (
 		ct === WORKSPACE_MIME.sheet ||
+		ct === LEGACY_WORKSPACE_MIME.sheet ||
 		ct.includes("spreadsheetml") ||
 		ct.includes("opendocument.spreadsheet") ||
-		/\.(epsheet|xlsx|ods|xls|csv)$/i.test(lower)
+		/\.(opensheets|epsheet|xlsx|ods|xls|csv)$/i.test(lower)
 	) {
 		return "sheet";
 	}
@@ -78,7 +204,7 @@ export function classifyDriveFile(name: string, contentType: string): WorkspaceF
 		ct === WORKSPACE_MIME.slide ||
 		ct.includes("presentationml") ||
 		ct.includes("opendocument.presentation") ||
-		/\.(pptx|odp|ppt)$/i.test(lower)
+		/\.(openslides|epslides|pptx|odp|ppt)$/i.test(lower)
 	) {
 		return "slide";
 	}
@@ -92,9 +218,24 @@ export function workspaceFileUrl(kind: WorkspaceFileKind, id: string): string {
 }
 
 export function defaultFileName(kind: WorkspaceFileKind): string {
-	if (kind === "doc") return "Untitled document.epdoc";
-	if (kind === "sheet") return "Untitled spreadsheet.epsheet";
-	return "Untitled presentation.pptx";
+	if (kind === "doc") return `Untitled document${WORKSPACE_EXTENSION.doc}`;
+	if (kind === "sheet") return `Untitled spreadsheet${WORKSPACE_EXTENSION.sheet}`;
+	return `Untitled presentation${WORKSPACE_EXTENSION.slide}`;
+}
+
+/**
+ * Stored name for a newly created native file: the `.open*` extension is
+ * appended when the name has none, a legacy extension is upgraded, and a
+ * foreign extension the user typed explicitly is left alone.
+ */
+export function workspaceFileName(kind: WorkspaceFileKind, name: string): string {
+	const trimmed = name.trim();
+	if (!trimmed) return defaultFileName(kind);
+	const format = OPEN_FORMATS[WORKSPACE_FORMAT_KIND[kind]];
+	if (trimmed.toLowerCase().endsWith(format.extension)) return trimmed;
+	const legacy = format.legacyExtensions.find((ext) => trimmed.toLowerCase().endsWith(ext));
+	if (legacy) return `${trimmed.slice(0, trimmed.length - legacy.length)}${format.extension}`;
+	return trimmed.includes(".") ? trimmed : `${trimmed}${format.extension}`;
 }
 
 export function defaultBlankContent(kind: WorkspaceFileKind): string {
@@ -399,7 +540,7 @@ ${shapesXml ? `${shapesXml}\n` : ""}${chartsXml ? `${chartsXml}\n` : ""}  </p:sp
 /** Generates a valid multi-slide 16:9 OpenXML .pptx archive with embedded JSON metadata for lossless Native Slides round-trip. */
 export function createPptxFromSlides(slides: SlideItem[], deckTitle = "Untitled presentation"): Uint8Array {
 	const enc = new TextEncoder();
-	const cleanDeckTitle = deckTitle.replace(/\.pptx$/i, "").trim() || "Untitled presentation";
+	const cleanDeckTitle = deckTitle.replace(/\.(openslides|pptx)$/i, "").trim() || "Untitled presentation";
 	const list: SlideItem[] =
 		slides.length > 0
 			? slides
@@ -503,7 +644,7 @@ ${slideRelsEntries}
 
 /** Extracts Native Slides JSON from a stored .pptx archive created by Open Workspace, or returns a clean default slide. */
 export function extractSlidesFromPptx(bytes: Uint8Array, fallbackTitle = "Untitled presentation"): SlideItem[] {
-	const cleanTitle = fallbackTitle.replace(/\.pptx$/i, "").trim() || "Untitled presentation";
+	const cleanTitle = fallbackTitle.replace(/\.(openslides|pptx)$/i, "").trim() || "Untitled presentation";
 	const fallback: SlideItem[] = [{ id: "slide-1", title: cleanTitle, body: "", notes: "", bg: "dark" }];
 	if (!bytes || bytes.length < 30) return fallback;
 
@@ -556,7 +697,7 @@ export function extractSlidesFromPptx(bytes: Uint8Array, fallbackTitle = "Untitl
 
 /** Generates a valid, non-empty OpenXML .pptx archive that opens in Collabora, LibreOffice, and PowerPoint. */
 export function createMinimalPptxBytes(title = "Untitled presentation"): Uint8Array {
-	const cleanTitle = title.replace(/\.pptx$/i, "").trim() || "Untitled presentation";
+	const cleanTitle = title.replace(/\.(openslides|pptx)$/i, "").trim() || "Untitled presentation";
 	return createPptxFromSlides(
 		[{ id: "slide-1", title: cleanTitle, body: "Click to add subtitle or bullet points", notes: "", bg: "dark" }],
 		cleanTitle,
@@ -589,6 +730,7 @@ export function createUniverWorkbook(
 export const BUILTIN_TEMPLATES: BuiltinTemplate[] = [
 	{
 		id: "tpl-doc-meeting",
+		category: "work",
 		kind: "doc",
 		name: "Meeting notes",
 		description: "Attendees, agenda, decisions, and action items",
@@ -604,6 +746,7 @@ export const BUILTIN_TEMPLATES: BuiltinTemplate[] = [
 	},
 	{
 		id: "tpl-doc-proposal",
+		category: "work",
 		kind: "doc",
 		name: "Project proposal",
 		description: "Overview, goals, milestones, and risks",
@@ -619,6 +762,7 @@ export const BUILTIN_TEMPLATES: BuiltinTemplate[] = [
 	},
 	{
 		id: "tpl-sheet-budget",
+		category: "finance",
 		kind: "sheet",
 		name: "Monthly budget",
 		description: "Income, expenses, and automatic SUM totals",
@@ -648,6 +792,7 @@ export const BUILTIN_TEMPLATES: BuiltinTemplate[] = [
 	},
 	{
 		id: "tpl-sheet-tracker",
+		category: "work",
 		kind: "sheet",
 		name: "Project tracker",
 		description: "Tasks, owners, priority, and status",
@@ -675,61 +820,767 @@ export const BUILTIN_TEMPLATES: BuiltinTemplate[] = [
 	},
 	{
 		id: "tpl-slide-pitch",
+		category: "work",
 		kind: "slide",
 		name: "Pitch deck",
-		description: "Opens in Collabora Online for full .pptx editing",
+		description: "Problem, solution, market, and the ask",
 		builtin: true,
-		content: "",
-		cs: { name: "Představení projektu", description: "Otevře se v Collabora Online pro plnou úpravu .pptx", content: "" },
+		content: JSON.stringify([
+			{ id: "slide-1", title: "Project pitch", body: "One line on what we are building", notes: "", bg: "dark", layout: "centered" },
+			{ id: "slide-2", title: "The problem", body: "• Who hurts today\n• How often\n• What it costs", notes: "", bg: "light" },
+			{ id: "slide-3", title: "Our solution", body: "• What we built\n• Why it wins\n• Proof so far", notes: "", bg: "blue" },
+			{ id: "slide-4", title: "The ask", body: "• What we need\n• By when\n• What you get", notes: "", bg: "dark" },
+		]),
+		cs: {
+			name: "Představení projektu",
+			description: "Problém, řešení, trh a co potřebujeme",
+			content: JSON.stringify([
+				{ id: "slide-1", title: "Představení projektu", body: "Jednou větou, co stavíme", notes: "", bg: "dark", layout: "centered" },
+				{ id: "slide-2", title: "Problém", body: "• Koho to dnes bolí\n• Jak často\n• Kolik to stojí", notes: "", bg: "light" },
+				{ id: "slide-3", title: "Naše řešení", body: "• Co jsme postavili\n• Proč to vyhrává\n• Dosavadní důkazy", notes: "", bg: "blue" },
+				{ id: "slide-4", title: "Co potřebujeme", body: "• Co potřebujeme\n• Do kdy\n• Co za to získáte", notes: "", bg: "dark" },
+			]),
+		},
 	},
 	{
 		id: "tpl-slide-update",
+		category: "work",
 		kind: "slide",
 		name: "Team status update",
 		description: "Weekly highlights, metrics, and roadmap",
 		builtin: true,
-		content: "",
-		cs: { name: "Stav týmu", description: "Týdenní novinky, metriky a plán", content: "" },
+		content: JSON.stringify([
+			{ id: "slide-1", title: "Team status update", body: "Week of …", notes: "", bg: "emerald", layout: "centered" },
+			{ id: "slide-2", title: "Highlights", body: "• Shipped\n• Learned\n• Decided", notes: "", bg: "light" },
+			{ id: "slide-3", title: "Metrics", body: "• Key number 1\n• Key number 2\n• Trend", notes: "", bg: "light" },
+			{ id: "slide-4", title: "Next week", body: "• Focus\n• Risks\n• Help needed", notes: "", bg: "dark" },
+		]),
+		cs: {
+			name: "Stav týmu",
+			description: "Týdenní novinky, metriky a plán",
+			content: JSON.stringify([
+				{ id: "slide-1", title: "Stav týmu", body: "Týden od …", notes: "", bg: "emerald", layout: "centered" },
+				{ id: "slide-2", title: "Novinky", body: "• Hotovo\n• Naučili jsme se\n• Rozhodnuto", notes: "", bg: "light" },
+				{ id: "slide-3", title: "Metriky", body: "• Klíčové číslo 1\n• Klíčové číslo 2\n• Trend", notes: "", bg: "light" },
+				{ id: "slide-4", title: "Příští týden", body: "• Zaměření\n• Rizika\n• Potřebná pomoc", notes: "", bg: "dark" },
+			]),
+		},
 	},
+	{
+		id: "tpl-doc-letter",
+		kind: "doc",
+		category: "personal",
+		name: "Formal letter",
+		description: "Sender, recipient, subject, and sign-off",
+		builtin: true,
+		content:
+			"<p>Your name<br>Street 1<br>City</p><p>Recipient name<br>Street 2<br>City</p><p><strong>Subject: …</strong></p><p>Dear …,</p><p>Write the letter here.</p><p>Kind regards,<br>Your name</p>",
+		cs: {
+			name: "Formální dopis",
+			description: "Odesílatel, adresát, věc a rozloučení",
+			content:
+				"<p>Vaše jméno<br>Ulice 1<br>Město</p><p>Jméno adresáta<br>Ulice 2<br>Město</p><p><strong>Věc: …</strong></p><p>Vážená paní / Vážený pane …,</p><p>Sem napište text dopisu.</p><p>S pozdravem<br>Vaše jméno</p>",
+		},
+	},
+	{
+		id: "tpl-doc-cv",
+		kind: "doc",
+		category: "personal",
+		name: "CV / résumé",
+		description: "Experience, education, and skills",
+		builtin: true,
+		content:
+			"<h1>Your name</h1><p>email@example.com · +420 000 000 000 · City</p><h2>Experience</h2><p><strong>Role — Company</strong> (2023–present)</p><ul><li>What you achieved</li></ul><h2>Education</h2><p>School, field (year)</p><h2>Skills</h2><ul><li>Skill</li></ul>",
+		cs: {
+			name: "Životopis",
+			description: "Praxe, vzdělání a dovednosti",
+			content:
+				"<h1>Vaše jméno</h1><p>email@example.com · +420 000 000 000 · Město</p><h2>Praxe</h2><p><strong>Pozice — Firma</strong> (2023–dosud)</p><ul><li>Čeho jste dosáhli</li></ul><h2>Vzdělání</h2><p>Škola, obor (rok)</p><h2>Dovednosti</h2><ul><li>Dovednost</li></ul>",
+		},
+	},
+	{
+		id: "tpl-sheet-invoice",
+		kind: "sheet",
+		category: "finance",
+		name: "Invoice",
+		description: "Items, quantities, VAT, and total",
+		builtin: true,
+		content: JSON.stringify(
+			createUniverWorkbook("Invoice", {
+				0: { 0: { v: "Item" }, 1: { v: "Qty" }, 2: { v: "Unit price" }, 3: { v: "Line total" } },
+				1: { 0: { v: "Service" }, 1: { v: 1 }, 2: { v: 1000 }, 3: { f: "=B2*C2" } },
+				2: { 0: { v: "Subtotal" }, 3: { f: "=SUM(D2:D2)" } },
+				3: { 0: { v: "VAT 21%" }, 3: { f: "=D3*0.21" } },
+				4: { 0: { v: "Total due" }, 3: { f: "=D3+D4" } },
+			}),
+		),
+		cs: {
+			name: "Faktura",
+			description: "Položky, množství, DPH a celkem",
+			content: JSON.stringify(
+				createUniverWorkbook("Faktura", {
+					0: { 0: { v: "Položka" }, 1: { v: "Množství" }, 2: { v: "Cena za kus" }, 3: { v: "Celkem" } },
+					1: { 0: { v: "Služba" }, 1: { v: 1 }, 2: { v: 1000 }, 3: { f: "=B2*C2" } },
+					2: { 0: { v: "Mezisoučet" }, 3: { f: "=SUM(D2:D2)" } },
+					3: { 0: { v: "DPH 21 %" }, 3: { f: "=D3*0.21" } },
+					4: { 0: { v: "Celkem k úhradě" }, 3: { f: "=D3+D4" } },
+				}),
+			),
+		},
+	},
+	{
+		id: "tpl-sheet-attendance",
+		kind: "sheet",
+		category: "education",
+		name: "Attendance",
+		description: "Names against days of the week",
+		builtin: true,
+		content: JSON.stringify(
+			createUniverWorkbook("Attendance", {
+				0: { 0: { v: "Name" }, 1: { v: "Mon" }, 2: { v: "Tue" }, 3: { v: "Wed" }, 4: { v: "Thu" }, 5: { v: "Fri" } },
+				1: { 0: { v: "Student 1" }, 1: { v: "✓" }, 2: { v: "✓" } },
+				2: { 0: { v: "Student 2" }, 1: { v: "✓" } },
+			}),
+		),
+		cs: {
+			name: "Docházka",
+			description: "Jména proti dnům v týdnu",
+			content: JSON.stringify(
+				createUniverWorkbook("Docházka", {
+					0: { 0: { v: "Jméno" }, 1: { v: "Po" }, 2: { v: "Út" }, 3: { v: "St" }, 4: { v: "Čt" }, 5: { v: "Pá" } },
+					1: { 0: { v: "Žák 1" }, 1: { v: "✓" }, 2: { v: "✓" } },
+					2: { 0: { v: "Žák 2" }, 1: { v: "✓" } },
+				}),
+			),
+		},
+	},
+	{
+		id: "tpl-slide-school",
+		kind: "slide",
+		category: "education",
+		name: "School presentation",
+		description: "Title, outline, content, and sources",
+		builtin: true,
+		content: JSON.stringify([
+			{ id: "slide-1", title: "Topic title", body: "Your name · Class", notes: "", bg: "blue", layout: "centered" },
+			{ id: "slide-2", title: "Outline", body: "• Introduction\n• Main part\n• Conclusion", notes: "", bg: "light" },
+			{ id: "slide-3", title: "Main part", body: "• Key point\n• Example\n• Picture", notes: "", bg: "light" },
+			{ id: "slide-4", title: "Sources", body: "• Book / website 1\n• Book / website 2", notes: "", bg: "dark" },
+		]),
+		cs: {
+			name: "Školní prezentace",
+			description: "Titul, osnova, obsah a zdroje",
+			content: JSON.stringify([
+				{ id: "slide-1", title: "Název tématu", body: "Vaše jméno · Třída", notes: "", bg: "blue", layout: "centered" },
+				{ id: "slide-2", title: "Osnova", body: "• Úvod\n• Hlavní část\n• Závěr", notes: "", bg: "light" },
+				{ id: "slide-3", title: "Hlavní část", body: "• Klíčový bod\n• Příklad\n• Obrázek", notes: "", bg: "light" },
+				{ id: "slide-4", title: "Zdroje", body: "• Kniha / web 1\n• Kniha / web 2", notes: "", bg: "dark" },
+			]),
+		},
+	},
+
 ];
 
+/** Slides stored as template content (JSON), or null when the content is not a deck. */
+export function parseSlideTemplateContent(content: string): SlideItem[] | null {
+	if (!content.trim()) return null;
+	try {
+		return sanitizeSlides(JSON.parse(content));
+	} catch {
+		return null;
+	}
+}
+
 /**
- * Native Open Workspace formats.
- *
- * A document created in the built-in editor is stored as a `.epdoc` file whose
- * content is the editor's HTML (`application/vnd.ep-workspace.doc+html`), and
- * a spreadsheet as a `.epsheet` file whose content is the Univer workbook
- * JSON (`application/vnd.ep-workspace.sheet+json`). Presentations have no
- * native extension: they are real `.pptx` archives (with the slide JSON
- * embedded for a lossless round-trip, see `createPptxFromSlides`), so a
- * native presentation cannot be told apart from an uploaded `.pptx` in a
- * listing and keeps its name as-is.
+ * Whether template content is usable for its kind. Docs are HTML (the editor
+ * sanitises on load), sheets must be workbook JSON, slides a JSON deck;
+ * empty content is a blank start and always allowed.
+ */
+export function isValidTemplateContent(kind: WorkspaceFileKind, content: string): boolean {
+	if (!content.trim()) return true;
+	if (kind === "doc") return true;
+	if (kind === "slide") return parseSlideTemplateContent(content) !== null;
+	try {
+		const parsed = JSON.parse(content) as Record<string, unknown>;
+		return Boolean(parsed && typeof parsed === "object" && parsed.sheets && typeof parsed.sheets === "object");
+	} catch {
+		return false;
+	}
+}
+
+/**
+ * Short plain-text preview lines for a template card: document text, the
+ * first sheet's cell values, or slide titles. Never markup, so the gallery
+ * can render it as text without an HTML sanitiser in the loop.
+ */
+export function templatePreviewLines(kind: WorkspaceFileKind, content: string, maxLines = 6): string[] {
+	const clean = (text: string) => text.replace(/\s+/g, " ").trim().slice(0, 120);
+	let lines: string[] = [];
+	if (kind === "doc") {
+		lines = content
+			.replace(/<(script|style)[\s\S]*?<\/\1>/gi, " ")
+			.split(/<\/(?:h[1-6]|p|li|tr)>/i)
+			.map((chunk) => clean(decodeHtmlEntities(chunk.replace(/<[^>]+>/g, " "))))
+			.filter(Boolean);
+	} else if (kind === "slide") {
+		lines = (parseSlideTemplateContent(content) ?? []).map((slide) => clean(slide.title)).filter(Boolean);
+	} else {
+		try {
+			const parsed = JSON.parse(content) as { sheets?: Record<string, { cellData?: Record<string, Record<string, { v?: unknown }>> }> };
+			const first = Object.values(parsed.sheets ?? {})[0];
+			const cellData = first?.cellData ?? {};
+			lines = Object.keys(cellData)
+				.sort((a, b) => Number(a) - Number(b))
+				.map((row) =>
+					Object.keys(cellData[row] ?? {})
+						.sort((a, b) => Number(a) - Number(b))
+						.map((col) => cellData[row]![col]?.v)
+						.filter((v) => v !== undefined && v !== "")
+						.join(" · "),
+				)
+				.map(clean)
+				.filter(Boolean);
+		} catch {
+			lines = [];
+		}
+	}
+	return lines.slice(0, maxLines);
+}
+
+/**
+ * Native Open Workspace formats are the `.open*` family (see OPEN_FORMATS):
+ * `.opendocs` (editor HTML), `.opensheets` (Univer workbook JSON) and
+ * `.openslides` (a PPTX zip with the slide JSON embedded). The legacy
+ * `.epdoc`/`.epsheet` names and MIME types are still recognised on read and
+ * migrated to `.open*` when the file is opened in its editor
+ * (`legacyFormatMigration`); a legacy `.pptx` deck is recognised as a
+ * presentation but is not "native" until that migration retypes it, because
+ * an uploaded `.pptx` cannot be told apart from a native deck in a listing.
  *
  * The extension is part of the stored file name and other code (editors,
  * search, WebDAV, scanning) keys off it, so it stays on disk; only the
  * display name hides it, paired with a human-readable type label.
  */
-export type NativeWorkspaceKind = "doc" | "sheet";
+export type NativeWorkspaceKind = WorkspaceFileKind;
 
 export function nativeWorkspaceKind(name: string, contentType: string): NativeWorkspaceKind | null {
 	const lower = name.toLowerCase();
-	const ct = contentType.toLowerCase();
-	if (ct === WORKSPACE_MIME.doc || lower.endsWith(".epdoc")) return "doc";
-	if (ct === WORKSPACE_MIME.sheet || lower.endsWith(".epsheet")) return "sheet";
+	const ct = contentType.toLowerCase().split(";")[0]!.trim();
+	if (ct === WORKSPACE_MIME.doc || ct === LEGACY_WORKSPACE_MIME.doc || lower.endsWith(".opendocs") || lower.endsWith(".epdoc")) return "doc";
+	if (ct === WORKSPACE_MIME.sheet || ct === LEGACY_WORKSPACE_MIME.sheet || lower.endsWith(".opensheets") || lower.endsWith(".epsheet")) return "sheet";
+	if (ct === WORKSPACE_MIME.slide || lower.endsWith(".openslides")) return "slide";
 	return null;
 }
 
-/** File name for display: the native `.epdoc`/`.epsheet` extension is hidden, everything else is untouched. */
+/** File name for display: the native `.open*` (or legacy) extension is hidden, everything else is untouched. */
 export function workspaceDisplayName(name: string, contentType: string): string {
 	if (!nativeWorkspaceKind(name, contentType)) return name;
-	const stripped = name.replace(/\.(epdoc|epsheet)$/i, "");
-	return stripped.trim() ? stripped : name;
+	return stripWorkspaceExtension(name);
+}
+
+/**
+ * Embedded `.open*` metadata: which instance a native file belongs to and
+ * which Drive item it is, so the desktop app can open a double-clicked
+ * download/mirror file straight in the right editor (see
+ * `desktop/src/filetypes.rs`, whose parser defines the shapes below).
+ *
+ * The server is the source of truth. Metadata is (re)written by the server
+ * on every save and download, replacing whatever a file arrived with, so an
+ * uploaded/imported file cannot claim to belong to another instance or item:
+ *  - `.opendocs` (HTML): `<meta name="openworkspace:instance|file-id|url">`
+ *    tags prepended to the fragment (existing ones are removed first);
+ *  - `.opensheets` (JSON): an `openWorkspace: { instance, fileId, url }`
+ *    object as the first top-level key;
+ *  - `.openslides` (ZIP): a stored `docProps/openworkspace.json` entry
+ *    holding the same object, placed first in the archive.
+ * The `url` deep link is always embedded alongside instance + file id: the
+ * desktop parser prefers a deep link and would otherwise pick up an editor
+ * URL that merely appears in the document content. No account is embedded:
+ * an e-mail address would leak to anyone the file is shared with (including
+ * public-link downloads), the server user id does not match the desktop
+ * app's local account ids, and with the deep link present the account would
+ * not change where the file opens anyway.
+ *
+ * Embedding is deterministic (no timestamps) and idempotent, so a mirror
+ * sync round-trip (download via WebDAV, upload back) does not churn bytes.
+ * Editors never see the metadata: the workspace file API strips it from the
+ * content it returns and re-embeds on save.
+ */
+export type NativeFileMetadata = {
+	/** Instance base URL, e.g. `https://workspace.example.eu` (may carry a path prefix). */
+	instance: string;
+	/** Drive item id on that instance. */
+	fileId: string;
+};
+
+/**
+ * Largest native file whose metadata is rewritten. Matches the workspace
+ * editor's whole-file limit and the desktop parser's read cap; larger files
+ * are served/stored untouched (they cannot be opened in the editor either).
+ */
+export const NATIVE_METADATA_MAX_BYTES = 32 * 1024 * 1024;
+
+/**
+ * Native kind for metadata purposes: like `nativeWorkspaceKind`, plus the
+ * legacy `.epslides` name the desktop app also registers. A legacy `.pptx`
+ * deck is deliberately excluded — the desktop does not claim `.pptx`.
+ */
+export function nativeMetadataKind(name: string, contentType: string): NativeWorkspaceKind | null {
+	return nativeWorkspaceKind(name, contentType) ?? (name.toLowerCase().endsWith(".epslides") ? "slide" : null);
+}
+
+/**
+ * Instance base URL to embed, mirroring `getPublicOrigin`
+ * (`src/lib/auth/oidc.ts`): the configured `APP_URL` wins, otherwise the
+ * address the request came in on. Kept here (pure, no env access) so the
+ * Drive plugin routes, which cannot import the OIDC module, resolve the
+ * instance exactly the same way. Set `APP_URL` so embedded metadata always
+ * carries the canonical public address.
+ */
+export function nativeMetadataInstance(
+	appUrl: string | null | undefined,
+	request: { url: string; headers: { get(name: string): string | null } },
+): string {
+	const configured = (appUrl ?? "").trim().replace(/\/+$/, "");
+	if (configured) return configured;
+	const proto = request.headers.get("x-forwarded-proto")?.split(",")[0]?.trim() || "https";
+	const host =
+		request.headers.get("x-forwarded-host")?.split(",")[0]?.trim() ||
+		request.headers.get("host")?.trim();
+	if (host && !host.startsWith("0.0.0.0")) return `${proto}://${host}`;
+	try {
+		return new URL(request.url).origin;
+	} catch {
+		return "";
+	}
+}
+
+/** Validated instance base (no credentials/query/fragment), or null when unusable. */
+function normalizeMetadataInstance(raw: string): string | null {
+	try {
+		const url = new URL(raw.trim());
+		if (url.protocol !== "https:" && url.protocol !== "http:") return null;
+		if (url.username || url.password || url.search || url.hash) return null;
+		return `${url.origin}${url.pathname}`.replace(/\/+$/, "");
+	} catch {
+		return null;
+	}
+}
+
+function validMetadataFileId(fileId: string): boolean {
+	// Same shape the desktop parser trusts into a URL.
+	return /^[A-Za-z0-9_-]{1,128}$/.test(fileId);
+}
+
+function escapeHtmlAttribute(value: string): string {
+	return value.replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+}
+
+/** Top-level keys that carry (or could spoof) metadata in a sheets workbook / slides JSON. */
+const METADATA_JSON_KEYS = [
+	"openWorkspace", "openworkspace", "owMeta", "__ow",
+	"instanceUrl", "instance_url", "serverUrl", "server_url",
+	"fileId", "file_id", "documentId",
+	"accountEmail", "account_email", "accountId", "account_id",
+	"deepLink", "deep_link",
+] as const;
+
+/**
+ * Marker spellings the desktop parser scans for in raw text. Only used to
+ * neutralise files too malformed for structured rewriting (unparseable
+ * workbook JSON, non-ZIP slides): such a file cannot be opened in an editor
+ * anyway, and leaving the markers would let it spoof another instance.
+ */
+const METADATA_MARKERS = [
+	"openWorkspace", "openworkspace", "owMeta", "__ow",
+	"instanceUrl", "accountEmail", "accountId", "deepLink", "fileId",
+];
+
+function neutralizeMetadataMarkers(text: string): string {
+	let out = text;
+	for (const marker of METADATA_MARKERS) out = out.split(marker).join("ow-removed");
+	return out;
+}
+
+/** Same-length byte-level marker removal, so offsets in a malformed binary stay put. */
+function neutralizeMetadataMarkerBytes(bytes: Uint8Array): Uint8Array {
+	const out = new Uint8Array(bytes);
+	const enc = new TextEncoder();
+	for (const marker of METADATA_MARKERS) {
+		const needle = enc.encode(marker.toLowerCase());
+		const replacement = enc.encode("ow-removed".slice(0, marker.length).padEnd(marker.length, "-"));
+		for (let i = 0; i + needle.length <= out.length; i += 1) {
+			let match = true;
+			for (let j = 0; j < needle.length; j += 1) {
+				const byte = out[i + j]!;
+				const lower = byte >= 0x41 && byte <= 0x5a ? byte + 0x20 : byte;
+				if (lower !== needle[j]) { match = false; break; }
+			}
+			if (match) out.set(replacement, i);
+		}
+	}
+	return out;
+}
+
+const DOC_METADATA_TAG = /<meta\b[^>]*\bopenworkspace:[^>]*>(?:\r?\n)?/gi;
+
+function stripDocMetadata(html: string): string {
+	return html.replace(DOC_METADATA_TAG, "");
+}
+
+function embedDocMetadata(html: string, instance: string, fileId: string, url: string): string {
+	const tags =
+		`<meta name="openworkspace:instance" content="${escapeHtmlAttribute(instance)}">\n` +
+		`<meta name="openworkspace:file-id" content="${escapeHtmlAttribute(fileId)}">\n` +
+		`<meta name="openworkspace:url" content="${escapeHtmlAttribute(url)}">\n`;
+	return tags + stripDocMetadata(html);
+}
+
+function parseJsonObject(text: string): Record<string, unknown> | null {
+	try {
+		const parsed: unknown = JSON.parse(text);
+		return parsed && typeof parsed === "object" && !Array.isArray(parsed)
+			? (parsed as Record<string, unknown>)
+			: null;
+	} catch {
+		return null;
+	}
+}
+
+function stripSheetMetadata(text: string): string {
+	const parsed = parseJsonObject(text);
+	if (!parsed) return neutralizeMetadataMarkers(text);
+	if (!METADATA_JSON_KEYS.some((key) => key in parsed)) return text;
+	for (const key of METADATA_JSON_KEYS) delete parsed[key];
+	return JSON.stringify(parsed);
+}
+
+function embedSheetMetadata(text: string, instance: string, fileId: string, url: string): string {
+	const parsed = parseJsonObject(text);
+	if (!parsed) return neutralizeMetadataMarkers(text);
+	const meta = { instance, fileId, url };
+	const existing = parsed.openWorkspace as Record<string, unknown> | undefined;
+	const otherKeys = METADATA_JSON_KEYS.filter((key) => key !== "openWorkspace" && key in parsed);
+	// Already carrying exactly this metadata as the first key: keep the
+	// original bytes (formatting included) so re-embedding is a no-op.
+	if (
+		existing && otherKeys.length === 0 &&
+		existing.instance === instance && existing.fileId === fileId && existing.url === url &&
+		/^\s*\{\s*"openWorkspace"\s*:/.test(text)
+	) {
+		return text;
+	}
+	if (!METADATA_JSON_KEYS.some((key) => key in parsed)) {
+		// No metadata yet: insert as the first key without reformatting the
+		// rest of the workbook.
+		const brace = text.indexOf("{");
+		if (brace >= 0) {
+			const rest = text.slice(brace + 1);
+			const separator = rest.trimStart().startsWith("}") ? "" : ",";
+			return `${text.slice(0, brace + 1)}"openWorkspace":${JSON.stringify(meta)}${separator}${rest}`;
+		}
+	}
+	for (const key of METADATA_JSON_KEYS) delete parsed[key];
+	return JSON.stringify({ openWorkspace: meta, ...parsed });
+}
+
+type ZipEntryRaw = {
+	name: string;
+	nameBytes: Uint8Array;
+	method: number;
+	flags: number;
+	modTime: number;
+	modDate: number;
+	crc: number;
+	/** Compressed payload, copied verbatim (entries are never inflated). */
+	data: Uint8Array;
+	uncompressedSize: number;
+	versionMadeBy: number;
+	internalAttrs: number;
+	externalAttrs: number;
+};
+
+/**
+ * Reads a ZIP's central directory. Returns null for anything that cannot be
+ * rewritten safely (zip64, multi-disk, encrypted entries, truncated data);
+ * callers then fall back to marker neutralisation / leaving bytes alone.
+ */
+function parseZipEntries(bytes: Uint8Array): ZipEntryRaw[] | null {
+	if (bytes.length < 22) return null;
+	const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+	// End of central directory: last 22 bytes plus an optional comment.
+	let eocd = -1;
+	const scanFrom = Math.max(0, bytes.length - 22 - 0xffff);
+	for (let i = bytes.length - 22; i >= scanFrom; i -= 1) {
+		if (view.getUint32(i, true) === 0x06054b50 && i + 22 + view.getUint16(i + 20, true) === bytes.length) {
+			eocd = i;
+			break;
+		}
+	}
+	if (eocd < 0) return null;
+	const count = view.getUint16(eocd + 10, true);
+	const cdSize = view.getUint32(eocd + 12, true);
+	const cdOffset = view.getUint32(eocd + 16, true);
+	if (view.getUint16(eocd + 4, true) !== 0 || view.getUint16(eocd + 6, true) !== 0) return null;
+	if (count === 0xffff || cdSize === 0xffffffff || cdOffset === 0xffffffff) return null;
+	if (cdOffset + cdSize > eocd) return null;
+
+	const dec = new TextDecoder();
+	const entries: ZipEntryRaw[] = [];
+	let offset = cdOffset;
+	for (let n = 0; n < count; n += 1) {
+		if (offset + 46 > bytes.length || view.getUint32(offset, true) !== 0x02014b50) return null;
+		const flags = view.getUint16(offset + 8, true);
+		const method = view.getUint16(offset + 10, true);
+		const crc = view.getUint32(offset + 16, true);
+		const compressedSize = view.getUint32(offset + 20, true);
+		const uncompressedSize = view.getUint32(offset + 24, true);
+		const nameLen = view.getUint16(offset + 28, true);
+		const extraLen = view.getUint16(offset + 30, true);
+		const commentLen = view.getUint16(offset + 32, true);
+		const diskStart = view.getUint16(offset + 34, true);
+		const localOffset = view.getUint32(offset + 42, true);
+		if (diskStart !== 0 || flags & 0x1) return null;
+		if (compressedSize === 0xffffffff || uncompressedSize === 0xffffffff || localOffset === 0xffffffff) return null;
+		const nameBytes = bytes.subarray(offset + 46, offset + 46 + nameLen);
+		if (nameBytes.length !== nameLen) return null;
+		// The payload is located through the local header (its name/extra
+		// lengths may differ from the central ones).
+		if (localOffset + 30 > bytes.length || view.getUint32(localOffset, true) !== 0x04034b50) return null;
+		const dataStart = localOffset + 30 + view.getUint16(localOffset + 26, true) + view.getUint16(localOffset + 28, true);
+		if (dataStart + compressedSize > bytes.length) return null;
+		entries.push({
+			name: dec.decode(nameBytes),
+			nameBytes: new Uint8Array(nameBytes),
+			method,
+			flags,
+			modTime: view.getUint16(offset + 12, true),
+			modDate: view.getUint16(offset + 14, true),
+			crc,
+			data: bytes.subarray(dataStart, dataStart + compressedSize),
+			uncompressedSize,
+			versionMadeBy: view.getUint16(offset + 4, true),
+			internalAttrs: view.getUint16(offset + 36, true),
+			externalAttrs: view.getUint32(offset + 38, true),
+		});
+		offset += 46 + nameLen + extraLen + commentLen;
+	}
+	return entries;
+}
+
+/** Rebuilds a ZIP from raw entries (payloads copied verbatim, no archive comment). */
+function buildZipFromRawEntries(entries: ZipEntryRaw[]): Uint8Array {
+	const localParts: Uint8Array[] = [];
+	const centralParts: Uint8Array[] = [];
+	let offset = 0;
+	for (const entry of entries) {
+		// Sizes are written into the local header, so the data-descriptor
+		// flag goes; the UTF-8 name flag stays.
+		const flags = entry.flags & 0x800;
+		const local = new Uint8Array(30 + entry.nameBytes.length);
+		const lv = new DataView(local.buffer);
+		lv.setUint32(0, 0x04034b50, true);
+		lv.setUint16(4, 20, true);
+		lv.setUint16(6, flags, true);
+		lv.setUint16(8, entry.method, true);
+		lv.setUint16(10, entry.modTime, true);
+		lv.setUint16(12, entry.modDate, true);
+		lv.setUint32(14, entry.crc, true);
+		lv.setUint32(18, entry.data.length, true);
+		lv.setUint32(22, entry.uncompressedSize, true);
+		lv.setUint16(26, entry.nameBytes.length, true);
+		lv.setUint16(28, 0, true);
+		local.set(entry.nameBytes, 30);
+		localParts.push(local, entry.data);
+
+		const central = new Uint8Array(46 + entry.nameBytes.length);
+		const cv = new DataView(central.buffer);
+		cv.setUint32(0, 0x02014b50, true);
+		cv.setUint16(4, entry.versionMadeBy, true);
+		cv.setUint16(6, 20, true);
+		cv.setUint16(8, flags, true);
+		cv.setUint16(10, entry.method, true);
+		cv.setUint16(12, entry.modTime, true);
+		cv.setUint16(14, entry.modDate, true);
+		cv.setUint32(16, entry.crc, true);
+		cv.setUint32(20, entry.data.length, true);
+		cv.setUint32(24, entry.uncompressedSize, true);
+		cv.setUint16(28, entry.nameBytes.length, true);
+		cv.setUint16(32, 0, true);
+		cv.setUint16(36, entry.internalAttrs, true);
+		cv.setUint32(38, entry.externalAttrs, true);
+		cv.setUint32(42, offset, true);
+		central.set(entry.nameBytes, 46);
+		centralParts.push(central);
+
+		offset += local.length + entry.data.length;
+	}
+	const centralSize = centralParts.reduce((sum, part) => sum + part.length, 0);
+	const eocd = new Uint8Array(22);
+	const ev = new DataView(eocd.buffer);
+	ev.setUint32(0, 0x06054b50, true);
+	ev.setUint16(8, entries.length, true);
+	ev.setUint16(10, entries.length, true);
+	ev.setUint32(12, centralSize, true);
+	ev.setUint32(16, offset, true);
+	const out = new Uint8Array(offset + centralSize + eocd.length);
+	let pos = 0;
+	for (const part of [...localParts, ...centralParts, eocd]) {
+		out.set(part, pos);
+		pos += part.length;
+	}
+	return out;
+}
+
+function storedZipEntry(name: string, data: Uint8Array): ZipEntryRaw {
+	return {
+		name,
+		nameBytes: new TextEncoder().encode(name),
+		method: 0,
+		flags: 0x800,
+		modTime: 0,
+		modDate: 0,
+		crc: crc32(data),
+		data,
+		uncompressedSize: data.length,
+		versionMadeBy: 20,
+		internalAttrs: 0,
+		externalAttrs: 0,
+	};
+}
+
+const SLIDES_METADATA_ENTRY = "docProps/openworkspace.json";
+
+/**
+ * Cleans a stored entry that the desktop parser also reads metadata from
+ * (`docProps/ep-slides.json`, `customXml/…`), so foreign metadata there
+ * cannot fill in fields (e.g. account) next to ours. Deflated entries are
+ * left alone: the parser cannot read their text either.
+ */
+function cleanSlidesSideEntry(entry: ZipEntryRaw): ZipEntryRaw {
+	const lower = entry.name.toLowerCase();
+	const isSlidesJson = lower === "docProps/ep-slides.json";
+	if (entry.method !== 0 || (!isSlidesJson && !lower.startsWith("customxml/"))) return entry;
+	const text = new TextDecoder().decode(entry.data);
+	let cleaned: string;
+	if (isSlidesJson) {
+		const parsed = parseJsonObject(text);
+		if (!parsed) {
+			cleaned = neutralizeMetadataMarkers(text);
+		} else if (METADATA_JSON_KEYS.some((key) => key in parsed)) {
+			for (const key of METADATA_JSON_KEYS) delete parsed[key];
+			cleaned = JSON.stringify(parsed);
+		} else {
+			return entry;
+		}
+	} else {
+		cleaned = neutralizeMetadataMarkers(text);
+	}
+	if (cleaned === text) return entry;
+	const data = new TextEncoder().encode(cleaned);
+	return { ...entry, data, crc: crc32(data), uncompressedSize: data.length };
+}
+
+/**
+ * Makes sure `[Content_Types].xml` declares the JSON metadata part, so
+ * PowerPoint does not meet an undeclared part in a `.pptx` export. Only
+ * possible when the entry is stored; our own decks already declare a JSON
+ * default, foreign deflated ones are left as they are.
+ */
+function declareSlidesMetadataPart(entry: ZipEntryRaw): ZipEntryRaw {
+	if (entry.name !== "[Content_Types].xml" || entry.method !== 0) return entry;
+	const text = new TextDecoder().decode(entry.data);
+	if (/Extension="json"/i.test(text) || text.includes(`PartName="/${SLIDES_METADATA_ENTRY}"`)) return entry;
+	if (!text.includes("</Types>")) return entry;
+	const override = `  <Override PartName="/${SLIDES_METADATA_ENTRY}" ContentType="application/json"/>\n`;
+	const data = new TextEncoder().encode(text.replace("</Types>", `${override}</Types>`));
+	return { ...entry, data, crc: crc32(data), uncompressedSize: data.length };
+}
+
+function rewriteSlidesMetadata(
+	bytes: Uint8Array,
+	meta: { instance: string; fileId: string; url: string } | null,
+): Uint8Array {
+	const entries = parseZipEntries(bytes);
+	if (!entries) return neutralizeMetadataMarkerBytes(bytes);
+	const kept = entries
+		.filter((entry) => !entry.name.toLowerCase().includes("openworkspace"))
+		.map((entry) => {
+			const cleaned = cleanSlidesSideEntry(entry);
+			return meta ? declareSlidesMetadataPart(cleaned) : cleaned;
+		});
+	if (!meta) return buildZipFromRawEntries(kept);
+	// First entry, so entry-scoped parsing on the desktop finds ours before
+	// anything else in the archive.
+	const data = new TextEncoder().encode(JSON.stringify({ openWorkspace: meta }));
+	return buildZipFromRawEntries([storedZipEntry(SLIDES_METADATA_ENTRY, data), ...kept]);
+}
+
+/**
+ * Returns `bytes` with this instance's metadata embedded (replacing any
+ * metadata the file arrived with). Invalid instance/file id leaves the
+ * bytes untouched rather than embedding something the desktop cannot use.
+ */
+export function embedNativeMetadata(
+	kind: NativeWorkspaceKind,
+	bytes: Uint8Array,
+	metadata: NativeFileMetadata,
+): Uint8Array {
+	const instance = normalizeMetadataInstance(metadata.instance);
+	if (!instance || !validMetadataFileId(metadata.fileId)) return bytes;
+	const url = `${instance}${workspaceFileUrl(kind, metadata.fileId)}`;
+	const meta = { instance, fileId: metadata.fileId, url };
+	if (kind === "slide") return rewriteSlidesMetadata(bytes, meta);
+	const text = new TextDecoder().decode(bytes);
+	const embedded = kind === "doc"
+		? embedDocMetadata(text, instance, metadata.fileId, url)
+		: embedSheetMetadata(text, instance, metadata.fileId, url);
+	return new TextEncoder().encode(embedded);
+}
+
+/** Returns `bytes` with embedded metadata removed (editor view of a stored file). */
+export function stripNativeMetadata(kind: NativeWorkspaceKind, bytes: Uint8Array): Uint8Array {
+	if (kind === "slide") return rewriteSlidesMetadata(bytes, null);
+	const text = new TextDecoder().decode(bytes);
+	const stripped = kind === "doc" ? stripDocMetadata(text) : stripSheetMetadata(text);
+	return stripped === text ? bytes : new TextEncoder().encode(stripped);
+}
+
+/**
+ * Embeds metadata when `name`/`contentType` is a native file within the
+ * size cap; otherwise returns `bytes` unchanged. This is the entry point
+ * for save/download/upload paths, which handle native and foreign files
+ * alike.
+ */
+export function embedNativeFileMetadata(
+	name: string,
+	contentType: string,
+	bytes: Uint8Array,
+	metadata: NativeFileMetadata,
+): Uint8Array {
+	const kind = nativeMetadataKind(name, contentType);
+	if (!kind || bytes.byteLength > NATIVE_METADATA_MAX_BYTES) return bytes;
+	return embedNativeMetadata(kind, bytes, metadata);
+}
+
+/** Strips metadata when `name`/`contentType` is a native file within the size cap. */
+export function stripNativeFileMetadata(name: string, contentType: string, bytes: Uint8Array): Uint8Array {
+	const kind = nativeMetadataKind(name, contentType);
+	if (!kind || bytes.byteLength > NATIVE_METADATA_MAX_BYTES) return bytes;
+	return stripNativeMetadata(kind, bytes);
 }
 
 /** Office format a native file can be exported to for use outside Open Workspace. */
 export const NATIVE_EXPORT_EXTENSION: Record<NativeWorkspaceKind, string> = {
 	doc: "docx",
 	sheet: "xlsx",
+	slide: "pptx",
+};
+
+export const NATIVE_EXPORT_MIME: Record<NativeWorkspaceKind, string> = {
+	doc: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+	sheet: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+	slide: LEGACY_WORKSPACE_MIME.slide,
 };
 
 function decodeHtmlEntities(text: string): string {
@@ -859,7 +1710,7 @@ function docxRunXml(run: DocxRun, headingLevel?: number): string {
 }
 
 /**
- * Exports a native document (`.epdoc`, editor HTML) as a real `.docx`
+ * Exports a native document (`.opendocs`, editor HTML) as a real `.docx`
  * (Office Open XML) archive that opens in Word, LibreOffice and Collabora.
  * Formatting is the editor subset: headings, bold/italic/underline/strike,
  * lists and table rows as text. Images are represented by their alt text.
@@ -942,7 +1793,7 @@ function xlsxSheetXml(sheet: UniverSheet): string {
 }
 
 /**
- * Exports a native spreadsheet (`.epsheet`, Univer workbook JSON) as a real
+ * Exports a native spreadsheet (`.opensheets`, Univer workbook JSON) as a real
  * `.xlsx` archive: every sheet, values and formulas (without cached results,
  * so the opening app recalculates). Cell styling is not carried over.
  * Throws when the content is not a workbook JSON object.

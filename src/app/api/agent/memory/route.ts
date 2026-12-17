@@ -12,7 +12,8 @@ import {
 	MemoryUnavailableError,
 	rememberMemory,
 } from "@/lib/agent/memory/service";
-import { auditMemory, saveAssistantPreferences, saveMemoryConsents, saveMemoryPolicy } from "@/lib/agent/memory/store";
+import { backfillMemoryExtraction, noteExtractionConsentChange, runMemoryExtractionForUser } from "@/lib/agent/memory/producers";
+import { auditMemory, getMemoryConsents, saveAssistantPreferences, saveMemoryConsents, saveMemoryPolicy } from "@/lib/agent/memory/store";
 
 /*
  * Settings > AI memory API. One route for the whole surface:
@@ -20,6 +21,7 @@ import { auditMemory, saveAssistantPreferences, saveMemoryConsents, saveMemoryPo
  *          admin policy) or ?export=1 for a JSON download
  *   POST   add a memory manually
  *   PATCH  edit / approve a memory
+ *   POST   { action: "extract-now" | "backfill", source: "mail" | "document" } — producer run
  *   PUT    { type: "preferences" | "consents" | "policy", value } — policy is admin-only
  *   DELETE ?id=<memory> or ?all=1
  */
@@ -67,7 +69,27 @@ export async function POST(request: Request) {
 	const user = await getCurrentUser(env, request);
 	if (!user) return Response.json({ error: "Unauthorized" }, { status: 401 });
 	if (!hasValidSessionMutationOrigin(request)) return Response.json({ error: "Invalid origin" }, { status: 403 });
-	const parsed = memoryBody.safeParse(await request.json().catch(() => null));
+	const rawBody = (await request.json().catch(() => null)) as { action?: unknown; source?: unknown } | null;
+	if (rawBody && (rawBody.action === "extract-now" || rawBody.action === "backfill")) {
+		if (rawBody.source !== "mail" && rawBody.source !== "document") {
+			return Response.json({ error: "Invalid source" }, { status: 400 });
+		}
+		try {
+			const outcome = rawBody.action === "backfill"
+				? await backfillMemoryExtraction(env, user.id, rawBody.source)
+				: await runMemoryExtractionForUser(env, user.id, rawBody.source, { manual: true });
+			if (outcome.status === "no_consent") {
+				return Response.json({ error: "Enable memory and automatic learning for this source first." }, { status: 403 });
+			}
+			if (outcome.status === "disabled") {
+				return Response.json({ error: "AI memory or automatic learning is disabled." }, { status: 403 });
+			}
+			return Response.json({ extraction: outcome });
+		} catch (error) {
+			return failure(error);
+		}
+	}
+	const parsed = memoryBody.safeParse(rawBody);
 	if (!parsed.success) return Response.json({ error: "Invalid memory" }, { status: 400 });
 	try {
 		const result = await rememberMemory(env.DB, user.id, { ...parsed.data, source: "manual" }, env);
@@ -109,7 +131,9 @@ export async function PUT(request: Request) {
 			return Response.json({ preferences });
 		}
 		if (body.type === "consents") {
+			const before = await getMemoryConsents(env.DB, user.id);
 			const consents = await saveMemoryConsents(env.DB, user.id, body.value);
+			await noteExtractionConsentChange(env, user.id, before, consents);
 			await auditMemory(env.DB, user.id, "consents.updated", null);
 			return Response.json({ consents });
 		}

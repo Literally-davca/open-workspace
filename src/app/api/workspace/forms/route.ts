@@ -6,7 +6,7 @@ import { getEnv } from "@/lib/cloudflare";
 import { readJsonBody } from "@/lib/http/request";
 import { newId } from "@/lib/ids";
 import { getRequestLocale } from "@/lib/i18n/server";
-import { ensureFormsTables, FORM_TEMPLATES, hasDuplicateFieldIds, isValidThemeColor, localizeFormTemplate, type FormField } from "@/lib/workspace/forms";
+import { ensureFormsTables, FORM_TEMPLATES, hasDuplicateFieldIds, isValidThemeColor, localizeFormTemplate, parseFormTemplateContent, type FormField } from "@/lib/workspace/forms";
 import { isWorkspaceModuleEnabled } from "@/lib/workspace/modules";
 
 const fieldSchema = z.object({
@@ -103,11 +103,51 @@ export async function POST(request: Request) {
 	}
 
 	const locale = await getRequestLocale();
-	const tpl = localizeFormTemplate(FORM_TEMPLATES.find((t) => t.id === parsed.data.templateId) ?? FORM_TEMPLATES[0]!, locale);
-	const title = parsed.data.title || (tpl.id === "blank" ? (locale === "cs" ? "Formulář bez názvu" : "Untitled form") : tpl.name);
-	const description = parsed.data.description ?? (tpl.id === "blank" ? "" : tpl.description);
-	const fields = parsed.data.fields && parsed.data.fields.length > 0 ? parsed.data.fields : tpl.fields;
-	const themeColor = parsed.data.themeColor || "#7c3aed";
+	// A templateId is either a built-in form template or one of the caller's
+	// own / workspace-shared custom templates (kind "form" in the shared
+	// templates table); anything else is refused instead of silently blank.
+	let templateName = "";
+	let templateDescription = "";
+	let templateFields: FormField[] | null = null;
+	let templateThemeColor: string | undefined;
+	if (parsed.data.templateId) {
+		const builtin = FORM_TEMPLATES.find((t) => t.id === parsed.data.templateId);
+		if (builtin) {
+			const tpl = localizeFormTemplate(builtin, locale);
+			templateName = tpl.id === "blank" ? "" : tpl.name;
+			templateDescription = tpl.id === "blank" ? "" : tpl.description;
+			templateFields = tpl.fields;
+		} else {
+			let row: { name: string; description: string; content: string } | null = null;
+			try {
+				row = await env.DB
+					.prepare(
+						`SELECT name, description, content FROM ep_workspace_templates
+						 WHERE id = ? AND kind = 'form' AND (owner_id = ? OR is_shared = 1) LIMIT 1`,
+					)
+					.bind(parsed.data.templateId, user.id)
+					.first<{ name: string; description: string; content: string }>();
+			} catch {
+				row = null;
+			}
+			const content = row ? parseFormTemplateContent(row.content) : null;
+			if (!row || !content) {
+				return NextResponse.json({ error: "Template not found" }, { status: 404 });
+			}
+			templateName = row.name;
+			templateDescription = content.description || row.description;
+			templateFields = content.fields;
+			templateThemeColor = content.themeColor;
+		}
+	}
+	const blank = FORM_TEMPLATES[0]!;
+	const title = parsed.data.title || templateName || (locale === "cs" ? "Formulář bez názvu" : "Untitled form");
+	const description = parsed.data.description ?? templateDescription;
+	const fields =
+		parsed.data.fields && parsed.data.fields.length > 0
+			? parsed.data.fields
+			: (templateFields ?? localizeFormTemplate(blank, locale).fields);
+	const themeColor = parsed.data.themeColor || templateThemeColor || "#7c3aed";
 	const id = newId("frm");
 	const now = Date.now();
 

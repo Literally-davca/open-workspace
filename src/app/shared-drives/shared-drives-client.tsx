@@ -1,18 +1,19 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { AppHeader, HeaderPaletteSearch } from "@/components/app-header";
 import { WORKSPACE_APP_ICONS } from "@/lib/apps/workspace-icons";
 import { authFetch } from "@/lib/auth/client";
 import { Select } from "@/design-system";
 
-type SharedDriveMember = { userId: string; role: "manager" | "editor" | "viewer"; addedAt: number };
+type SharedDriveMember = { userId: string; role: "manager" | "editor" | "viewer"; addedAt: number; email?: string; name?: string };
 type SharedDrive = {
 	id: string;
 	name: string;
 	description: string | null;
 	members: SharedDriveMember[];
+	myRole: "manager" | "editor" | "viewer" | null;
 };
 
 export function SharedDrivesClient() {
@@ -23,13 +24,18 @@ export function SharedDrivesClient() {
 	const [memberUserId, setMemberUserId] = useState<Record<string, string>>({});
 	const [memberRole, setMemberRole] = useState<Record<string, "manager" | "editor" | "viewer">>({});
 	const [error, setError] = useState<string | null>(null);
+	const [notice, setNotice] = useState<string | null>(null);
+	const [canCreate, setCanCreate] = useState(false);
+	const [backupBusy, setBackupBusy] = useState<string | null>(null);
+	const restoreInputRef = useRef<HTMLInputElement | null>(null);
+	const restoreTargetRef = useRef<string>("new");
 
 	async function reload() {
 		setLoading(true);
 		try {
 			const res = await authFetch("/api/drive/shared-drives");
-			const data = (await res.json()) as { sharedDrives?: SharedDrive[]; error?: string };
-			if (res.ok && data.sharedDrives) setDrives(data.sharedDrives);
+			const data = (await res.json()) as { sharedDrives?: SharedDrive[]; canCreate?: boolean; error?: string };
+			if (res.ok && data.sharedDrives) { setDrives(data.sharedDrives); setCanCreate(!!data.canCreate); }
 			else setError(data.error ?? "Nepodařilo se načíst sdílené disky.");
 		} catch {
 			setError("Server neodpovídá.");
@@ -85,6 +91,75 @@ export function SharedDrivesClient() {
 		await reload();
 	}
 
+	async function onDownloadBackup(drive: SharedDrive) {
+		setError(null);
+		setNotice(null);
+		setBackupBusy(drive.id);
+		try {
+			const res = await authFetch(`/api/drive/shared-drives/${drive.id}/backup`);
+			if (!res.ok) {
+				const data = (await res.json().catch(() => ({}))) as { error?: string };
+				setError(data.error ?? "Zálohu se nepodařilo vytvořit.");
+				return;
+			}
+			const blob = await res.blob();
+			const disposition = res.headers.get("content-disposition") ?? "";
+			const filename = /filename\*=UTF-8''([^;]+)/.exec(disposition)?.[1]
+				? decodeURIComponent(/filename\*=UTF-8''([^;]+)/.exec(disposition)![1]!)
+				: `${drive.name}-backup.zip`;
+			const url = URL.createObjectURL(blob);
+			const anchor = document.createElement("a");
+			anchor.href = url;
+			anchor.download = filename;
+			anchor.click();
+			URL.revokeObjectURL(url);
+			const skipped = Number(res.headers.get("x-backup-skipped") ?? 0);
+			setNotice(skipped > 0
+				? `Záloha disku ${drive.name} stažena; ${skipped} položek bylo vynecháno (viz skipped-files.txt v archivu).`
+				: `Záloha disku ${drive.name} stažena.`);
+		} catch {
+			setError("Server neodpovídá.");
+		} finally {
+			setBackupBusy(null);
+		}
+	}
+
+	function onPickRestore(targetDriveId: string) {
+		restoreTargetRef.current = targetDriveId;
+		restoreInputRef.current?.click();
+	}
+
+	async function onRestoreFile(file: File) {
+		const target = restoreTargetRef.current;
+		setError(null);
+		setNotice(null);
+		setBackupBusy(target);
+		try {
+			const res = await authFetch(`/api/drive/shared-drives/${target}/backup`, {
+				method: "POST",
+				headers: { "Content-Type": "application/zip" },
+				body: file,
+			});
+			const data = (await res.json().catch(() => ({}))) as {
+				error?: string; drive?: { name: string }; files?: number; folders?: number; renamed?: number; skipped?: string[];
+			};
+			if (!res.ok) {
+				setError(data.error ?? "Obnova ze zálohy selhala.");
+				return;
+			}
+			setNotice(
+				`Obnoveno do disku ${data.drive?.name ?? ""}: ${data.files ?? 0} souborů, ${data.folders ?? 0} složek`
+				+ `${data.renamed ? `, ${data.renamed} přejmenováno kvůli kolizi názvů` : ""}`
+				+ `${data.skipped?.length ? `, ${data.skipped.length} vynecháno` : ""}.`,
+			);
+			await reload();
+		} catch {
+			setError("Server neodpovídá.");
+		} finally {
+			setBackupBusy(null);
+		}
+	}
+
 	return (
 		<div className="min-h-dvh overflow-x-clip bg-canvas text-fg lg:pr-(--ep-right-rail-width) transition-[padding-right] duration-200 motion-reduce:transition-none">
 			<AppHeader
@@ -130,6 +205,32 @@ export function SharedDrivesClient() {
 				</form>
 
 				{error && <p className="rounded-xl bg-red-50 px-4 py-3 text-sm font-medium text-red-700">{error}</p>}
+				{notice && <p className="rounded-xl bg-emerald-50 px-4 py-3 text-sm font-medium text-emerald-800">{notice}</p>}
+				<input
+					ref={restoreInputRef}
+					type="file"
+					accept=".zip,application/zip"
+					className="hidden"
+					aria-label="Vybrat zálohu sdíleného disku (zip)"
+					onChange={(e) => {
+						const file = e.target.files?.[0];
+						e.target.value = "";
+						if (file) void onRestoreFile(file);
+					}}
+				/>
+				{canCreate && (
+					<div className="flex flex-wrap items-center gap-3">
+						<button
+							type="button"
+							disabled={backupBusy !== null}
+							onClick={() => onPickRestore("new")}
+							className="rounded-full border border-line px-3.5 py-1.5 text-xs font-medium text-fg-body hover:bg-surface-muted disabled:opacity-50"
+						>
+							{backupBusy === "new" ? "Obnovuji…" : "Obnovit zálohu jako nový disk"}
+						</button>
+						<span className="text-xs text-[var(--ep-ink-muted)]">Zip záloha celého disku včetně struktury složek.</span>
+					</div>
+				)}
 
 				{loading ? (
 					<p className="text-sm text-[var(--ep-ink-muted)]">Načítám sdílené disky…</p>
@@ -163,7 +264,7 @@ export function SharedDrivesClient() {
 										<p className="text-xs font-semibold uppercase tracking-wide text-[var(--ep-ink-muted)]">Členové ({drive.members.length})</p>
 										{drive.members.map((m) => (
 											<div key={m.userId} className="flex items-center justify-between rounded-lg bg-[var(--ep-surface-1)] px-3 py-1.5 text-xs">
-												<span className="truncate font-mono">{m.userId}</span>
+												<span className="truncate" title={m.email ?? m.userId}>{m.name || m.email || m.userId}</span>
 												<div className="flex items-center gap-2">
 													<span className="rounded-full bg-[var(--ep-accent-soft)] px-2 py-0.5 font-medium">{m.role}</span>
 													<button type="button" onClick={() => void onRemoveMember(drive.id, m.userId)} className="text-[var(--ep-ink-muted)] hover:text-red-600">
@@ -173,6 +274,27 @@ export function SharedDrivesClient() {
 											</div>
 										))}
 									</div>
+								</div>
+
+								<div className="flex flex-wrap gap-2 border-t border-[var(--ep-border-subtle)] pt-3">
+									<button
+										type="button"
+										disabled={backupBusy !== null}
+										onClick={() => void onDownloadBackup(drive)}
+										className="rounded-full border border-line px-3 py-1.5 text-xs font-medium text-fg-body hover:bg-surface-muted disabled:opacity-50"
+									>
+										{backupBusy === drive.id ? "Připravuji zálohu…" : "Stáhnout zálohu (zip)"}
+									</button>
+									{drive.myRole === "manager" && (
+										<button
+											type="button"
+											disabled={backupBusy !== null}
+											onClick={() => onPickRestore(drive.id)}
+											className="rounded-full border border-line px-3 py-1.5 text-xs font-medium text-fg-body hover:bg-surface-muted disabled:opacity-50"
+										>
+											Obnovit ze zálohy
+										</button>
+									)}
 								</div>
 
 								<div className="flex gap-2 border-t border-[var(--ep-border-subtle)] pt-3">

@@ -5,6 +5,7 @@ import { authorizeDrive } from "../../../system/lib/drive/auth";
 import { deleteDriveItems } from "@mailflare/plugin-sdk/host/lib/drive/access";
 import { deleteUnreferencedObjects } from "@mailflare/plugin-sdk/host/lib/drive/shared-objects";
 import { appGate } from "@mailflare/plugin-sdk/host/lib/apps/gate";
+import { recordAudit } from "@mailflare/plugin-sdk/host/lib/audit/audit-log";
 
 const BATCH_SIZE = 100;
 const MAX_PASSES = 20;
@@ -41,6 +42,7 @@ async function postHandler(request: Request) {
 		removed += items.length + attachments.length;
 		if (items.length < BATCH_SIZE && attachments.length < BATCH_SIZE) break;
 	}
+	if (removed > 0) await recordAudit(env, { actorUserId: user.id, action: "drive.trash_emptied", metadata: { count: removed }, request });
 	return NextResponse.json({ count: removed });
 }
 

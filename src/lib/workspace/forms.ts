@@ -1,3 +1,5 @@
+import type { TemplateCategory } from "./files";
+
 export type FormFieldType =
 	| "short_text"
 	| "paragraph"
@@ -43,6 +45,7 @@ export type FormTemplate = {
 	id: string;
 	name: string;
 	description: string;
+	category: TemplateCategory;
 	fields: FormField[];
 	/** Czech variant used when the creator's UI locale is cs. */
 	cs?: { name: string; description: string; fields: FormField[] };
@@ -57,6 +60,7 @@ export function localizeFormTemplate(template: FormTemplate, locale: string): Fo
 export const FORM_TEMPLATES: FormTemplate[] = [
 	{
 		id: "blank",
+		category: "custom",
 		name: "Blank form",
 		description: "Start with a single editable question",
 		fields: [
@@ -70,6 +74,7 @@ export const FORM_TEMPLATES: FormTemplate[] = [
 	},
 	{
 		id: "feedback",
+		category: "work",
 		name: "Customer feedback",
 		description: "Satisfaction rating, comments, and optional email",
 		fields: [
@@ -91,6 +96,7 @@ export const FORM_TEMPLATES: FormTemplate[] = [
 	},
 	{
 		id: "rsvp",
+		category: "personal",
 		name: "Event RSVP",
 		description: "Attendance confirmation, dietary preferences, and notes",
 		fields: [
@@ -107,6 +113,114 @@ export const FORM_TEMPLATES: FormTemplate[] = [
 				{ id: "q2", type: "email", label: "E-mailová adresa", required: true },
 				{ id: "q3", type: "multiple_choice", label: "Zúčastníte se?", required: true, options: ["Ano, přijdu", "Možná", "Nemůžu přijít"] },
 				{ id: "q4", type: "checkboxes", label: "Stravovací preference", required: false, options: ["Žádné", "Vegetariánské", "Veganské", "Bez lepku"] },
+			],
+		},
+	},
+	{
+		id: "order",
+		category: "work",
+		name: "Order form",
+		description: "Product, quantity, delivery, and contact details",
+		fields: [
+			{ id: "q1", type: "short_text", label: "Full name", required: true },
+			{ id: "q2", type: "email", label: "Email address", required: true },
+			{ id: "q3", type: "dropdown", label: "Product", required: true, options: ["Product A", "Product B", "Product C"] },
+			{ id: "q4", type: "dropdown", label: "Quantity", required: true, options: ["1", "2", "3", "4", "5 or more"] },
+			{ id: "q5", type: "multiple_choice", label: "Delivery method", required: true, options: ["Pickup", "Courier", "Parcel locker", "Post"] },
+			{ id: "q6", type: "paragraph", label: "Delivery address and notes", required: false },
+		],
+		cs: {
+			name: "Objednávkový formulář",
+			description: "Produkt, množství, doručení a kontaktní údaje",
+			fields: [
+				{ id: "q1", type: "short_text", label: "Celé jméno", required: true },
+				{ id: "q2", type: "email", label: "E-mailová adresa", required: true },
+				{ id: "q3", type: "dropdown", label: "Produkt", required: true, options: ["Produkt A", "Produkt B", "Produkt C"] },
+				{ id: "q4", type: "dropdown", label: "Množství", required: true, options: ["1", "2", "3", "4", "5 a více"] },
+				{ id: "q5", type: "multiple_choice", label: "Způsob doručení", required: true, options: ["Osobní odběr", "Kurýr", "Výdejní box", "Pošta"] },
+				{ id: "q6", type: "paragraph", label: "Doručovací adresa a poznámky", required: false },
+			],
+		},
+	},
+	{
+		id: "satisfaction",
+		category: "work",
+		name: "Satisfaction survey",
+		description: "Ratings for quality, speed, and support, plus open comments",
+		fields: [
+			{ id: "q1", type: "rating", label: "Overall, how satisfied are you? (1–5)", required: true, scaleMinLabel: "Very dissatisfied", scaleMaxLabel: "Very satisfied" },
+			{ id: "q2", type: "rating", label: "Quality of the product or service (1–5)", required: true, scaleMinLabel: "Poor", scaleMaxLabel: "Excellent" },
+			{ id: "q3", type: "rating", label: "Speed of delivery or response (1–5)", required: false, scaleMinLabel: "Slow", scaleMaxLabel: "Fast" },
+			{ id: "q4", type: "multiple_choice", label: "How likely are you to use us again?", required: true, options: ["Definitely", "Probably", "Not sure", "Probably not", "Definitely not"] },
+			{ id: "q5", type: "checkboxes", label: "What did you like most?", required: false, options: ["Quality", "Price", "Speed", "Support", "Ease of use"] },
+			{ id: "q6", type: "paragraph", label: "Anything else you would like to tell us?", required: false },
+		],
+		cs: {
+			name: "Průzkum spokojenosti",
+			description: "Hodnocení kvality, rychlosti a podpory plus volné komentáře",
+			fields: [
+				{ id: "q1", type: "rating", label: "Jak jste celkově spokojeni? (1–5)", required: true, scaleMinLabel: "Velmi nespokojeni", scaleMaxLabel: "Velmi spokojeni" },
+				{ id: "q2", type: "rating", label: "Kvalita produktu nebo služby (1–5)", required: true, scaleMinLabel: "Špatná", scaleMaxLabel: "Výborná" },
+				{ id: "q3", type: "rating", label: "Rychlost doručení nebo odpovědi (1–5)", required: false, scaleMinLabel: "Pomalá", scaleMaxLabel: "Rychlá" },
+				{ id: "q4", type: "multiple_choice", label: "Jak pravděpodobně nás využijete znovu?", required: true, options: ["Rozhodně ano", "Asi ano", "Nejsem si jistý/á", "Asi ne", "Rozhodně ne"] },
+				{ id: "q5", type: "checkboxes", label: "Co se vám líbilo nejvíce?", required: false, options: ["Kvalita", "Cena", "Rychlost", "Podpora", "Snadné použití"] },
+				{ id: "q6", type: "paragraph", label: "Chcete nám ještě něco sdělit?", required: false },
+			],
+		},
+	},
+	{
+		id: "vacation",
+		category: "work",
+		name: "Vacation request",
+		description: "Dates, type of leave, cover, and handover notes",
+		fields: [
+			{ id: "q1", type: "short_text", label: "Full name", required: true },
+			{ id: "q2", type: "email", label: "Work email", required: true },
+			{ id: "q3", type: "multiple_choice", label: "Type of leave", required: true, options: ["Vacation", "Sick leave", "Personal day", "Unpaid leave", "Other"] },
+			{ id: "q4", type: "short_text", label: "First day of leave (YYYY-MM-DD)", required: true },
+			{ id: "q5", type: "short_text", label: "Last day of leave (YYYY-MM-DD)", required: true },
+			{ id: "q6", type: "short_text", label: "Who covers for you?", required: false },
+			{ id: "q7", type: "paragraph", label: "Handover notes", required: false },
+		],
+		cs: {
+			name: "Žádost o dovolenou",
+			description: "Termíny, typ volna, zástup a předávací poznámky",
+			fields: [
+				{ id: "q1", type: "short_text", label: "Celé jméno", required: true },
+				{ id: "q2", type: "email", label: "Pracovní e-mail", required: true },
+				{ id: "q3", type: "multiple_choice", label: "Typ volna", required: true, options: ["Dovolená", "Nemocenská", "Osobní volno", "Neplacené volno", "Jiné"] },
+				{ id: "q4", type: "short_text", label: "První den volna (RRRR-MM-DD)", required: true },
+				{ id: "q5", type: "short_text", label: "Poslední den volna (RRRR-MM-DD)", required: true },
+				{ id: "q6", type: "short_text", label: "Kdo vás zastoupí?", required: false },
+				{ id: "q7", type: "paragraph", label: "Předávací poznámky", required: false },
+			],
+		},
+	},
+	{
+		id: "job-application",
+		category: "work",
+		name: "Job application",
+		description: "Contact details, role, experience, and motivation",
+		fields: [
+			{ id: "q1", type: "short_text", label: "Full name", required: true },
+			{ id: "q2", type: "email", label: "Email address", required: true },
+			{ id: "q3", type: "short_text", label: "Phone number", required: false },
+			{ id: "q4", type: "dropdown", label: "Position you are applying for", required: true, options: ["Engineering", "Design", "Marketing", "Sales", "Support", "Other"] },
+			{ id: "q5", type: "multiple_choice", label: "Years of experience", required: true, options: ["0–1", "2–4", "5–9", "10 or more"] },
+			{ id: "q6", type: "paragraph", label: "Why are you a good fit for this role?", required: true },
+			{ id: "q7", type: "short_text", label: "Link to CV or portfolio", required: false },
+		],
+		cs: {
+			name: "Přihláška na pozici",
+			description: "Kontaktní údaje, pozice, praxe a motivace",
+			fields: [
+				{ id: "q1", type: "short_text", label: "Celé jméno", required: true },
+				{ id: "q2", type: "email", label: "E-mailová adresa", required: true },
+				{ id: "q3", type: "short_text", label: "Telefonní číslo", required: false },
+				{ id: "q4", type: "dropdown", label: "Pozice, o kterou se ucházíte", required: true, options: ["Vývoj", "Design", "Marketing", "Obchod", "Podpora", "Jiná"] },
+				{ id: "q5", type: "multiple_choice", label: "Roky praxe", required: true, options: ["0–1", "2–4", "5–9", "10 a více"] },
+				{ id: "q6", type: "paragraph", label: "Proč jste vhodným kandidátem na tuto pozici?", required: true },
+				{ id: "q7", type: "short_text", label: "Odkaz na životopis nebo portfolio", required: false },
 			],
 		},
 	},
@@ -330,4 +444,86 @@ export function summarizeFieldResponses(field: FormField, responses: FormRespons
 		if (text) entries.push({ text, submittedAt: r.submittedAt });
 	}
 	return { kind: "text", answered: entries.length, entries };
+}
+
+/** What a form template stores in the shared templates table (kind "form"). */
+export type FormTemplateContent = {
+	description: string;
+	fields: FormField[];
+	themeColor?: string;
+};
+
+export function formTemplateContent(template: FormTemplate): string {
+	return JSON.stringify({ description: template.description, fields: template.fields } satisfies FormTemplateContent);
+}
+
+const FORM_FIELD_TYPES: FormFieldType[] = [
+	"short_text",
+	"paragraph",
+	"multiple_choice",
+	"checkboxes",
+	"dropdown",
+	"email",
+	"rating",
+];
+
+/**
+ * Parses stored form-template content, or null when it is not a usable form
+ * definition. Limits mirror the forms API schema, so anything accepted here
+ * can be created as a form without further checks.
+ */
+export function parseFormTemplateContent(content: string): FormTemplateContent | null {
+	if (!content.trim()) return null;
+	let parsed: unknown;
+	try {
+		parsed = JSON.parse(content);
+	} catch {
+		return null;
+	}
+	if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return null;
+	const raw = parsed as Record<string, unknown>;
+	if (!Array.isArray(raw.fields) || raw.fields.length === 0 || raw.fields.length > 100) return null;
+	const fields: FormField[] = [];
+	for (const entry of raw.fields) {
+		if (!entry || typeof entry !== "object" || Array.isArray(entry)) return null;
+		const field = entry as Record<string, unknown>;
+		if (typeof field.id !== "string" || !field.id.trim() || field.id.length > 64) return null;
+		if (!FORM_FIELD_TYPES.includes(field.type as FormFieldType)) return null;
+		if (typeof field.label !== "string" || !field.label.trim() || field.label.trim().length > 300) return null;
+		let options: string[] | undefined;
+		if (field.options !== undefined) {
+			if (!Array.isArray(field.options) || field.options.length > 50) return null;
+			options = [];
+			for (const option of field.options) {
+				if (typeof option !== "string" || !option.trim() || option.trim().length > 200) return null;
+				options.push(option.trim());
+			}
+		}
+		const scaleLabel = (value: unknown): string | undefined | null =>
+			value === undefined ? undefined : typeof value === "string" && value.trim().length <= 100 ? value.trim() || undefined : null;
+		const scaleMinLabel = scaleLabel(field.scaleMinLabel);
+		const scaleMaxLabel = scaleLabel(field.scaleMaxLabel);
+		if (scaleMinLabel === null || scaleMaxLabel === null) return null;
+		fields.push({
+			id: field.id,
+			type: field.type as FormFieldType,
+			label: field.label.trim(),
+			required: field.required === true,
+			...(options ? { options } : {}),
+			...(scaleMinLabel ? { scaleMinLabel } : {}),
+			...(scaleMaxLabel ? { scaleMaxLabel } : {}),
+		});
+	}
+	if (hasDuplicateFieldIds(fields)) return null;
+	const description = typeof raw.description === "string" ? raw.description.slice(0, 2000) : "";
+	const themeColor =
+		typeof raw.themeColor === "string" && isValidThemeColor(raw.themeColor) ? raw.themeColor : undefined;
+	return { description, fields, ...(themeColor ? { themeColor } : {}) };
+}
+
+/** Question labels as plain-text preview lines for the template gallery card. */
+export function formTemplatePreviewLines(content: string, maxLines = 6): string[] {
+	const parsed = parseFormTemplateContent(content);
+	if (!parsed) return [];
+	return parsed.fields.map((field) => field.label.replace(/\s+/g, " ").trim().slice(0, 120)).slice(0, maxLines);
 }

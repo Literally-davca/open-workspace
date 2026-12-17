@@ -48,6 +48,42 @@ mod win {
 
     #[link(name = "kernel32")]
     extern "system" {
+        fn CreateNamedPipeW(
+            name: *const u16,
+            open_mode: u32,
+            pipe_mode: u32,
+            max_instances: u32,
+            out_buffer_size: u32,
+            in_buffer_size: u32,
+            default_timeout: u32,
+            security_attributes: *const std::ffi::c_void,
+        ) -> isize;
+        fn ConnectNamedPipe(pipe: isize, overlapped: *mut std::ffi::c_void) -> i32;
+        fn DisconnectNamedPipe(pipe: isize) -> i32;
+        fn CreateFileW(
+            file_name: *const u16,
+            desired_access: u32,
+            share_mode: u32,
+            security_attributes: *const std::ffi::c_void,
+            creation_disposition: u32,
+            flags_and_attributes: u32,
+            template_file: isize,
+        ) -> isize;
+        fn ReadFile(
+            file: isize,
+            buffer: *mut u8,
+            bytes_to_read: u32,
+            bytes_read: *mut u32,
+            overlapped: *mut std::ffi::c_void,
+        ) -> i32;
+        fn WriteFile(
+            file: isize,
+            buffer: *const u8,
+            bytes_to_write: u32,
+            bytes_written: *mut u32,
+            overlapped: *mut std::ffi::c_void,
+        ) -> i32;
+        fn WaitNamedPipeW(name: *const u16, timeout: u32) -> i32;
         fn CreateMutexW(
             attrs: *const std::ffi::c_void,
             initial_owner: i32,
@@ -628,13 +664,193 @@ mod win {
         }
         Ok(exit_code as i32)
     }
+    /// HKCU string write for file-association registration
+    /// (src/filetypes.rs). Thin wrapper over reg_set_string.
+    pub fn reg_set_hkcu(key: &str, name: Option<&str>, value: &str) -> Result<(), String> {
+        reg_set_string(super::RegHive::CurrentUser, key, name, value)
+    }
+
+    /// HKCU string read; `None` when missing/not a string.
+    pub fn reg_get_hkcu(key: &str, name: Option<&str>) -> Option<String> {
+        reg_get_string(super::RegHive::CurrentUser, key, name)
+    }
+
+    /// HKCU DWORD read (e.g. Themes\\Personalize\\AppsUseLightTheme).
+    pub fn reg_get_hkcu_dword(key: &str, name: &str) -> Option<u32> {
+        const REG_DWORD: u32 = 4;
+        let key_w = wide(key);
+        let mut handle: isize = 0;
+        let rc =
+            unsafe { RegOpenKeyExW(HKEY_CURRENT_USER, key_w.as_ptr(), 0, KEY_READ, &mut handle) };
+        if rc != 0 {
+            return None;
+        }
+        let name_w = wide(name);
+        let mut value_type: u32 = 0;
+        let mut data: u32 = 0;
+        let mut data_len: u32 = 4;
+        let rc = unsafe {
+            RegQueryValueExW(
+                handle,
+                name_w.as_ptr(),
+                std::ptr::null_mut(),
+                &mut value_type,
+                (&mut data as *mut u32).cast::<u8>(),
+                &mut data_len,
+            )
+        };
+        unsafe { RegCloseKey(handle) };
+        (rc == 0 && value_type == REG_DWORD).then_some(data)
+    }
+
+    /// Windows light/dark app mode: `AppsUseLightTheme` = 1 light,
+    /// 0 dark. `None` when the value is absent (older Windows).
+    pub fn system_prefers_dark() -> Option<bool> {
+        reg_get_hkcu_dword(
+            r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize",
+            "AppsUseLightTheme",
+        )
+        .map(|light| light == 0)
+    }
+
+    /// Tells Explorer file associations/icons changed
+    /// (SHCNE_ASSOCCHANGED), so new .open* icons show without a
+    /// logoff.
+    pub fn notify_assoc_changed() {
+        const SHCNE_ASSOCCHANGED: i32 = 0x0800_0000;
+        const SHCNF_IDLIST: u32 = 0x0000;
+        unsafe {
+            SHChangeNotify(
+                SHCNE_ASSOCCHANGED,
+                SHCNF_IDLIST,
+                std::ptr::null(),
+                std::ptr::null(),
+            );
+        }
+    }
+
+    const OPEN_PIPE_NAME: &str = r"\\.\pipe\OpenWorkspaceDesktop-Open-v1";
+
+    /// Secondary launch: hand a file path to the running instance
+    /// over the named pipe. The pipe lives in the user's session
+    /// namespace with the default DACL (same user only). Retries
+    /// briefly — the primary may be between pipe instances.
+    pub fn send_open_request_pipe(path: &std::path::Path) -> bool {
+        const GENERIC_WRITE: u32 = 0x4000_0000;
+        const OPEN_EXISTING: u32 = 3;
+        let name = wide(OPEN_PIPE_NAME);
+        let payload = format!("{}\n", path.to_string_lossy());
+        for _ in 0..20 {
+            let handle = unsafe {
+                CreateFileW(
+                    name.as_ptr(),
+                    GENERIC_WRITE,
+                    0,
+                    std::ptr::null(),
+                    OPEN_EXISTING,
+                    0,
+                    0,
+                )
+            };
+            if handle != -1 {
+                let mut written: u32 = 0;
+                let ok = unsafe {
+                    WriteFile(
+                        handle,
+                        payload.as_ptr(),
+                        payload.len() as u32,
+                        &mut written,
+                        std::ptr::null_mut(),
+                    )
+                };
+                unsafe { CloseHandle(handle) };
+                return ok != 0 && written as usize == payload.len();
+            }
+            // Pipe exists but all instances busy: wait, then retry.
+            unsafe { WaitNamedPipeW(name.as_ptr(), 100) };
+            std::thread::sleep(std::time::Duration::from_millis(50));
+        }
+        false
+    }
+
+    /// Primary instance: serve the named pipe forever on a background
+    /// thread, one connection (one UTF-8 path per line) at a time —
+    /// double-clicks are rare and the client retries while busy.
+    pub fn spawn_open_request_pipe_server<F>(on_path: F)
+    where
+        F: Fn(std::path::PathBuf) + Send + 'static,
+    {
+        const PIPE_ACCESS_INBOUND: u32 = 0x0000_0001;
+        const PIPE_TYPE_BYTE: u32 = 0x0000_0000;
+        const PIPE_WAIT: u32 = 0x0000_0000;
+        const ERROR_PIPE_CONNECTED: u32 = 535;
+        std::thread::spawn(move || {
+            let name = wide(OPEN_PIPE_NAME);
+            loop {
+                let pipe = unsafe {
+                    CreateNamedPipeW(
+                        name.as_ptr(),
+                        PIPE_ACCESS_INBOUND,
+                        PIPE_TYPE_BYTE | PIPE_WAIT,
+                        1,
+                        4096,
+                        4096,
+                        0,
+                        std::ptr::null(),
+                    )
+                };
+                if pipe == -1 {
+                    // Another primary already serves it (should not
+                    // happen behind the mutex); do not spin.
+                    std::thread::sleep(std::time::Duration::from_secs(5));
+                    continue;
+                }
+                let connected = unsafe { ConnectNamedPipe(pipe, std::ptr::null_mut()) } != 0
+                    || unsafe { GetLastError() } == ERROR_PIPE_CONNECTED;
+                if connected {
+                    let mut buf = Vec::new();
+                    let mut chunk = [0u8; 4096];
+                    loop {
+                        let mut read: u32 = 0;
+                        let ok = unsafe {
+                            ReadFile(
+                                pipe,
+                                chunk.as_mut_ptr(),
+                                chunk.len() as u32,
+                                &mut read,
+                                std::ptr::null_mut(),
+                            )
+                        };
+                        if ok == 0 || read == 0 {
+                            break;
+                        }
+                        buf.extend_from_slice(&chunk[..read as usize]);
+                        if buf.len() > 64 * 1024 {
+                            break; // a path is never this long
+                        }
+                    }
+                    for line in String::from_utf8_lossy(&buf).lines() {
+                        let line = line.trim();
+                        if !line.is_empty() {
+                            on_path(std::path::PathBuf::from(line));
+                        }
+                    }
+                }
+                unsafe {
+                    DisconnectNamedPipe(pipe);
+                    CloseHandle(pipe);
+                }
+            }
+        });
+    }
 }
 
 #[cfg(target_os = "windows")]
 pub use win::{
     activate_existing_instance, clear_network_drive_icon, decode_console_bytes,
-    release_single_instance, run_elevated_and_wait, set_network_drive_label, show_main_window,
-    try_acquire_single_instance,
+    notify_assoc_changed, reg_get_hkcu, reg_set_hkcu, release_single_instance,
+    run_elevated_and_wait, send_open_request_pipe, set_network_drive_label, show_main_window,
+    spawn_open_request_pipe_server, system_prefers_dark, try_acquire_single_instance,
 };
 
 // ---------------------------------------------------------------------------
@@ -745,6 +961,39 @@ mod fallback {
             "Zvýšení práv přes UAC je dostupné jen ve Windows.".to_string(),
         ))
     }
+
+    /// System light/dark preference, best-effort off Windows:
+    /// macOS `AppleInterfaceStyle`, GNOME `color-scheme`. `None`
+    /// when unknown (the caller falls back to the dark palette, the
+    /// historical desktop default).
+    pub fn system_prefers_dark() -> Option<bool> {
+        #[cfg(target_os = "macos")]
+        {
+            let out = std::process::Command::new("defaults")
+                .args(["read", "-g", "AppleInterfaceStyle"])
+                .output()
+                .ok()?;
+            // The key only exists in dark mode.
+            return Some(String::from_utf8_lossy(&out.stdout).trim() == "Dark");
+        }
+        #[cfg(target_os = "linux")]
+        {
+            let out = std::process::Command::new("gsettings")
+                .args(["get", "org.gnome.desktop.interface", "color-scheme"])
+                .output()
+                .ok()?;
+            let value = String::from_utf8_lossy(&out.stdout).to_lowercase();
+            if value.contains("dark") {
+                return Some(true);
+            }
+            if value.contains("light") || value.contains("default") {
+                return Some(false);
+            }
+            return None;
+        }
+        #[allow(unreachable_code)]
+        None
+    }
 }
 
 #[cfg(not(target_os = "windows"))]
@@ -752,7 +1001,7 @@ mod fallback {
 pub use fallback::{
     activate_existing_instance, clear_network_drive_icon, decode_console_bytes,
     release_single_instance, run_elevated_and_wait, set_network_drive_label, show_main_window,
-    try_acquire_single_instance,
+    system_prefers_dark, try_acquire_single_instance,
 };
 
 /// Why an elevated (UAC) helper run did not produce an exit code.
@@ -1000,6 +1249,12 @@ pub enum InstanceGuard {
 /// Claims the single-instance slot. When the process was just spawned by the
 /// self-updater (`--after-update`), the previous instance may still be
 /// shutting down, so wait for the slot instead of activating a dying window.
+///
+/// A secondary launch carrying a native file (double-click on a
+/// `.opendocs` etc.) hands the path to the running instance instead
+/// of activating its window: the file opens in the browser, and the
+/// running instance only shows itself when it has something to say
+/// (fallback banner). See src/filetypes.rs.
 pub fn acquire_instance_or_activate() -> InstanceGuard {
     let after_update = std::env::args().any(|a| a == "--after-update");
     if after_update {
@@ -1013,6 +1268,14 @@ pub fn acquire_instance_or_activate() -> InstanceGuard {
         // behaviour (activate it) rather than running two copies.
     } else if try_acquire_single_instance() {
         return InstanceGuard::Primary;
+    }
+    if let Some(path) = crate::filetypes::file_argument(std::env::args()) {
+        if crate::filetypes::send_open_request(&path) {
+            return InstanceGuard::Secondary;
+        }
+        // Hand-off failed (primary still starting?): fall through to
+        // activating it; the file argument is lost, but the user at
+        // least sees the app instead of nothing happening.
     }
     activate_existing_instance();
     InstanceGuard::Secondary

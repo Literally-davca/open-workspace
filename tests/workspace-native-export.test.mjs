@@ -60,14 +60,18 @@ test("native kinds are recognised by extension and by MIME type, foreign office 
 	assert.equal(nativeWorkspaceKind("bez přípony", WORKSPACE_MIME.doc), "doc");
 	assert.equal(nativeWorkspaceKind("bez přípony", WORKSPACE_MIME.sheet), "sheet");
 	assert.equal(nativeWorkspaceKind("smlouva.docx", "application/vnd.openxmlformats-officedocument.wordprocessingml.document"), null);
-	assert.equal(nativeWorkspaceKind("prezentace.pptx", WORKSPACE_MIME.slide), null);
+	// A legacy .pptx deck is not native until opening it migrates it to .openslides.
+	assert.equal(nativeWorkspaceKind("prezentace.pptx", "application/vnd.openxmlformats-officedocument.presentationml.presentation"), null);
+	assert.equal(nativeWorkspaceKind("prezentace.openslides", "application/octet-stream"), "slide");
+	assert.equal(nativeWorkspaceKind("Zápis.opendocs", "application/octet-stream"), "doc");
 });
 
 test("display name hides only the native extension", () => {
 	assert.equal(workspaceDisplayName("Zápis ze schůzky.epdoc", WORKSPACE_MIME.doc), "Zápis ze schůzky");
 	assert.equal(workspaceDisplayName("Rozpočet 2026.epsheet", WORKSPACE_MIME.sheet), "Rozpočet 2026");
 	assert.equal(workspaceDisplayName("smlouva.docx", ""), "smlouva.docx");
-	assert.equal(workspaceDisplayName("prezentace.pptx", WORKSPACE_MIME.slide), "prezentace.pptx");
+	assert.equal(workspaceDisplayName("prezentace.pptx", "application/vnd.openxmlformats-officedocument.presentationml.presentation"), "prezentace.pptx");
+	assert.equal(workspaceDisplayName("prezentace.openslides", WORKSPACE_MIME.slide), "prezentace");
 	assert.equal(workspaceDisplayName(".epdoc", WORKSPACE_MIME.doc), ".epdoc");
 });
 

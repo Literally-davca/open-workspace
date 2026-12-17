@@ -251,7 +251,7 @@ export async function POST(request: Request, { params }: Params) {
 	if (rootAuthorId && rootAuthorId !== user.id) notifyIds.add(rootAuthorId);
 	const anchorText = anchorLabel(anchor);
 	await notifyPeople(env, item, [...notifyIds], {
-		title: `${authorName} · ${item.name.replace(/\.(epdoc|epsheet|pptx)$/i, "")}`,
+		title: `${authorName} · ${item.name.replace(/\.(opendocs|opensheets|openslides|epdoc|epsheet|pptx)$/i, "")}`,
 		body: `${anchorText ? `“${anchorText.slice(0, 80)}” — ` : ""}${parsed.data.body.slice(0, 160)}`,
 		tag: `comment-${commentId}`,
 	});
@@ -327,7 +327,7 @@ export async function PATCH(request: Request, { params }: Params) {
 		if (newlyMentioned.length) {
 			const authorName = user.name || user.email;
 			await notifyPeople(env, item, newlyMentioned.map((person) => person.userId), {
-				title: `${authorName} · ${item.name.replace(/\.(epdoc|epsheet|pptx)$/i, "")}`,
+				title: `${authorName} · ${item.name.replace(/\.(opendocs|opensheets|openslides|epdoc|epsheet|pptx)$/i, "")}`,
 				body: parsed.data.body.slice(0, 160),
 				tag: `comment-${row.id}`,
 			});

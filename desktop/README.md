@@ -14,9 +14,40 @@ Lightweight desktop sync client and native OS notification center for **Open Wor
   - **Offline folder (Mirror):** downloads files into a local folder with SHA-256 change detection and conflict copies that never overwrite local edits.
 - **Native OS notifications** over `/api/realtime` WebSocket (0 polling) for Mail, Chat, Calendar & Tasks, Drive, Forms, and Meet, with per-account/per-app toggles and Do Not Disturb. Preference changes apply immediately.
 - **Autostart at login.**
-- **Self-update without an installer:** when a new version is available, "Aktualizovat a restartovat" downloads the raw `OpenWorkspaceDesktop-x86_64.exe` asset from the `desktop-latest` GitHub Release, verifies its size and SHA-256 (from `desktop-latest.json` / `SHA256SUMS.txt`), renames the running exe to `.old`, moves the new binary into place, and restarts. Configuration and accounts (in AppData) are preserved; the `.old` file is cleaned up on the next start. If anything fails before the swap, the installed version is left untouched.
+- **Native file types (`.open*`):** the whole set — `.opendocs`,
+  `.opensheets`, `.openslides`, `.openforms`, `.openkeep`,
+  `.opentasks`, `.openchat`, `.openautomate` (plus the legacy
+  `.epdoc`/`.epsheet`/`.epslides` names) — is
+  registered per-user in Windows (HKCU ProgIds, "Open with",
+  Default Apps capabilities), each with its own icon. Double-clicking
+  such a file — in Explorer, the WebDAV mount or a mirror folder —
+  hands the path to the running instance (named pipe) and opens the
+  document in the browser on the right instance/account, using
+  metadata embedded in the file (deep link, or instance + file id);
+  without metadata it opens a Drive search for the file name on the
+  matching account and explains itself in a banner. `.pptx` is
+  deliberately not claimed. The installer registers the associations
+  and removes them on uninstall; the app also self-registers on
+  startup so portable/self-updated installs keep them.
+- **Colour mode auto/light/dark** (Settings → Vzhled, remembered in
+  `config.json`): auto follows the Windows light/dark app mode and
+  switches live when the system does. Both palettes are the web UI
+  tokens (`:root` light / `.dark` dark in `src/app/globals.css`);
+  `theme.css` can override per mode (`:root` both, `.dark`/`.light`
+  one mode).
+- **Self-update without an installer, per channel:** the app checks the channel chosen in Settings → Aktualizace (**stable** by default, **beta** opt-in with a warning) — the rolling `desktop-stable` / `desktop-beta` GitHub Release and its `desktop-stable.json` / `desktop-beta.json` manifest (channel, version, commit, changelog). Builds reach a channel only by manual assignment (workflow dispatch channel choice or a `desktop-vX.Y.Z` / `desktop-beta-vX.Y.Z` tag); a push to `main` publishes only `desktop-latest`, which self-update does not read. Returning from beta to stable never downgrades silently: it waits for a higher stable version and explains itself in Settings. "Aktualizovat a restartovat" downloads the raw `OpenWorkspaceDesktop-x86_64.exe` asset, verifies its size and SHA-256 (from the manifest / `SHA256SUMS.txt`), renames the running exe to `.old`, moves the new binary into place, and restarts. Configuration and accounts (in AppData) are preserved; the `.old` file is cleaned up on the next start. If anything fails before the swap, the installed version is left untouched.
 
 ## Icon & Windows installer
+Per-file-type icons live in `assets/filetypes/` — one SVG source and
+one multi-size `.ico` (16–256) per registered extension
+(`opendocs` … `openautomate`, legacy `epdoc`/`epsheet`/`epslides`
+with a grey badge), mirroring the web format icons in
+`public/icons/formats/`.
+Regenerate them with `python3 assets/generate_filetype_icons.py`
+(after editing an SVG; geometry is mirrored in the script). The
+installer ships them to `{app}\icons`; the exe also embeds them and
+writes copies to `filetype-icons\` next to `config.json` for
+self-registration.
 The app icon (blue gradient, four white tiles, same motif as the web
 `overview` app icon) lives in `assets/` (`icon.png` 512, `icon.ico`
 16–256, `icon-64.rgba` embedded for tray/window); regenerate it with

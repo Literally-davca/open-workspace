@@ -9,18 +9,25 @@ import { getEnv } from "@/lib/cloudflare";
 import { getDriveItem, getDriveRole } from "@/lib/drive/access";
 import { getDriveStorageLimit, getDriveStorageUsed } from "@/lib/drive/storage";
 import { canEditDrive, driveObjectKey, normalizeDriveName } from "@/lib/drive/utils";
+import { recordDriveVersion } from "@/lib/drive/versions";
 import { encryptDriveBytes, getDriveEncryptionPolicy, isDriveEncryptionError, shouldEncryptDriveForUser } from "@/lib/drive/encryption";
 import { readJsonBody } from "@/lib/http/request";
 import { newId } from "@/lib/ids";
 import { getRequestLocale } from "@/lib/i18n/server";
+import { getPublicOrigin } from "@/lib/auth/oidc";
 import {
 	BUILTIN_TEMPLATES,
 	localizeBuiltinTemplate,
 	classifyDriveFile,
 	createMinimalPptxBytes,
+	createPptxFromSlides,
+	embedNativeMetadata,
+	parseSlideTemplateContent,
 	defaultBlankContent,
 	defaultFileName,
+	WORKSPACE_EXTENSION,
 	WORKSPACE_MIME,
+	workspaceFileName,
 	workspaceFileUrl,
 	type WorkspaceFileKind,
 } from "@/lib/workspace/files";
@@ -164,7 +171,7 @@ export async function POST(request: Request) {
 		if (builtin) {
 			content = builtin.content;
 			if (!parsed.data.name) {
-				const ext = kind === "doc" ? ".epdoc" : kind === "sheet" ? ".epsheet" : ".pptx";
+				const ext = WORKSPACE_EXTENSION[kind];
 				resolvedName = `${builtin.name}${ext}`;
 			}
 		} else {
@@ -186,20 +193,32 @@ export async function POST(request: Request) {
 			}
 			content = row.content;
 			if (!parsed.data.name) {
-				const ext = kind === "doc" ? ".epdoc" : kind === "sheet" ? ".epsheet" : ".pptx";
+				const ext = WORKSPACE_EXTENSION[kind];
 				resolvedName = `${row.name}${ext}`;
 			}
 		}
 	}
 
-	resolvedName = normalizeDriveName(resolvedName) ?? defaultFileName(kind);
+	resolvedName = normalizeDriveName(workspaceFileName(kind, resolvedName)) ?? defaultFileName(kind);
 	const id = newId("drv");
 	const key = driveObjectKey(ownerId, id);
 	const contentType = WORKSPACE_MIME[kind];
-	const rawBytes =
-		kind === "slide" && !content
-			? createMinimalPptxBytes(resolvedName)
+	// Slide templates store a JSON deck; it becomes a native .openslides (PPTX zip) here. Empty
+	// or legacy non-deck content falls back to a one-slide presentation.
+	const slideDeck = kind === "slide" ? parseSlideTemplateContent(content) : null;
+	const contentBytes =
+		kind === "slide"
+			? slideDeck
+				? createPptxFromSlides(slideDeck, resolvedName.replace(/\.(openslides|pptx)$/i, ""))
+				: createMinimalPptxBytes(resolvedName)
 			: new TextEncoder().encode(content);
+	// Embed instance + file id so a downloaded/mirrored copy opens straight
+	// in this editor from the desktop app. Template content is untrusted
+	// here (shared templates): embedding replaces any metadata it carried.
+	const rawBytes = embedNativeMetadata(kind, contentBytes, {
+		instance: getPublicOrigin(env, request),
+		fileId: id,
+	});
 	const limit = await getDriveStorageLimit(env);
 	if (limit !== null && (await getDriveStorageUsed(db, ownerId)) + rawBytes.byteLength > limit) {
 		return NextResponse.json({ error: "Not enough Drive storage left for this file" }, { status: 413 });
@@ -227,6 +246,9 @@ export async function POST(request: Request) {
 		createdAt: now,
 		updatedAt: now,
 	});
+	await recordDriveVersion(env.DB, env.BUCKET, {
+		itemId: id, bytes: storedBytes, contentType, createdBy: user.id, ownerId, message: "Created",
+	}).catch(() => null);
 
 	return NextResponse.json(
 		{

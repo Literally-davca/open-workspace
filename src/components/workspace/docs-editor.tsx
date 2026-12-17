@@ -295,7 +295,7 @@ export function DocsEditor({ fileId }: { fileId: string }) {
 	const buildPayload = useCallback(
 		(html: string, nextTitle?: string) => {
 			const rawName = (nextTitle ?? titleRef.current).trim() || t("docs.untitled");
-			const finalName = rawName.endsWith(".epdoc") || rawName.includes(".") ? rawName : `${rawName}.epdoc`;
+			const finalName = /\.(opendocs|epdoc)$/i.test(rawName) ? rawName.replace(/\.epdoc$/i, ".opendocs") : rawName.includes(".") ? rawName : `${rawName}.opendocs`;
 			return { name: finalName, content: html };
 		},
 		[t],
@@ -520,7 +520,7 @@ export function DocsEditor({ fileId }: { fileId: string }) {
 				if (backupIsCurrent) clearOfflineBackup(fileId);
 				const initialContent =
 					backup && !backupIsCurrent ? backup.payload.content : data.content || "<p></p>";
-				setTitle((backup && !backupIsCurrent ? backup.payload.name : data.file.name).replace(/\.epdoc$/i, ""));
+				setTitle((backup && !backupIsCurrent ? backup.payload.name : data.file.name).replace(/\.(opendocs|epdoc)$/i, ""));
 				setLoadedContent(initialContent);
 				collabStateRef.current = initialContent;
 				session.reset(token);
@@ -693,7 +693,7 @@ export function DocsEditor({ fileId }: { fileId: string }) {
 		URL.revokeObjectURL(url);
 	}, [editor, title, t]);
 
-	const exportBaseName = (title || t("docs.documentFileName")).replace(/\.(epdoc|html?|md|pdf)$/i, "").trim() || t("docs.documentFileName");
+	const exportBaseName = (title || t("docs.documentFileName")).replace(/\.(opendocs|epdoc|html?|md|pdf)$/i, "").trim() || t("docs.documentFileName");
 
 	const exportHtml = useCallback(() => {
 		if (!editor) return;

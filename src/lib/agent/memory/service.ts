@@ -36,6 +36,8 @@ import {
 	deleteMemory,
 	getAssistantPreferences,
 	getMemoryConsents,
+	listExtractionStates,
+	type ExtractionState,
 	getMemoryPolicy,
 	insertMemory,
 	listMemories,
@@ -168,11 +170,17 @@ export type MemoryState = {
 	preferences: AssistantPreferences;
 	consents: MemoryConsents;
 	memories: AiMemory[];
+	/** Mail/document producer progress per source (empty until first enabled). */
+	extraction: ExtractionState[];
 };
 
 export async function getMemoryState(db: Db, userId: string, isAdmin: boolean, env?: EnvLike): Promise<MemoryState> {
 	const { available, reason, policy } = await memoryAvailability(db, env);
-	const [preferences, consents] = await Promise.all([getAssistantPreferences(db, userId), getMemoryConsents(db, userId)]);
+	const [preferences, consents, extraction] = await Promise.all([
+		getAssistantPreferences(db, userId),
+		getMemoryConsents(db, userId),
+		listExtractionStates(db, userId).catch(() => [] as ExtractionState[]),
+	]);
 	// Without the key the rows cannot be decrypted; report unavailable instead
 	// of failing the whole settings page. Preferences/consents still load.
 	let memories: AiMemory[] = [];
@@ -180,7 +188,7 @@ export async function getMemoryState(db: Db, userId: string, isAdmin: boolean, e
 		await purgeExpiredMemories(db, userId);
 		memories = await listMemories(db, userId, env);
 	}
-	return { available, reason, isAdmin, policy, preferences, consents, memories };
+	return { available, reason, isAdmin, policy, preferences, consents, memories, extraction };
 }
 
 /** Full export of the user's own memory data (decrypted, for the owner only). */
@@ -299,6 +307,40 @@ export async function handleMemoryCommand(
 export type ExtractionOutcome = { stored: number; proposed: number };
 
 /**
+ * Stores extracted items under the policy: sensitive findings only ever
+ * become proposals (and are dropped entirely when the admin forbids them),
+ * duplicates and cap overflow are silently skipped by rememberMemory.
+ */
+export async function storeExtractedMemories(
+	db: Db,
+	userId: string,
+	items: { memory: ExtractedMemory; sourceRef: string | null }[],
+	options: { source: MemorySource; app?: string | null; policy: MemoryPolicy; env?: EnvLike },
+): Promise<ExtractionOutcome> {
+	const outcome: ExtractionOutcome = { stored: 0, proposed: 0 };
+	const app = options.app && options.app !== "workspace" ? options.app : null;
+	for (const { memory: item, sourceRef } of items) {
+		const status = item.sensitivity === "sensitive" ? "proposed" : "active";
+		if (item.sensitivity === "sensitive" && !options.policy.allowSensitive) continue;
+		const result = await rememberMemory(db, userId, {
+			text: item.text,
+			kind: item.kind,
+			scope: app ? "app" : "global",
+			app: app as MemoryInput["app"],
+			source: options.source,
+			sourceRef,
+			sensitivity: item.sensitivity,
+			status,
+		}, options.env).catch(() => null);
+		if (result?.created) {
+			if (status === "proposed") outcome.proposed += 1;
+			else outcome.stored += 1;
+		}
+	}
+	return outcome;
+}
+
+/**
  * Learns from one user message when every gate allows it: policy, key,
  * master consent and auto-extract consent for the source. `extract` is the
  * optional model call; its failure (or absence) falls back to the heuristic
@@ -335,26 +377,12 @@ export async function extractMemoriesFromMessage(
 		}
 		if (extracted.length === 0) extracted = extractMemoriesHeuristic(text);
 
-		const outcome: ExtractionOutcome = { stored: 0, proposed: 0 };
-		const app = options?.app && options.app !== "workspace" ? options.app : null;
-		for (const item of extracted) {
-			const status = item.sensitivity === "sensitive" ? "proposed" : "active";
-			if (item.sensitivity === "sensitive" && !policy.allowSensitive) continue;
-			const result = await rememberMemory(db, userId, {
-				text: item.text,
-				kind: item.kind,
-				scope: app ? "app" : "global",
-				app: app as MemoryInput["app"],
-				source: source as MemorySource,
-				sourceRef: options?.sourceRef ?? null,
-				sensitivity: item.sensitivity,
-				status,
-			}, options?.env).catch(() => null);
-			if (result?.created) {
-				if (status === "proposed") outcome.proposed += 1;
-				else outcome.stored += 1;
-			}
-		}
+		const outcome = await storeExtractedMemories(
+			db,
+			userId,
+			extracted.map((memory) => ({ memory, sourceRef: options?.sourceRef ?? null })),
+			{ source: source as MemorySource, app: options?.app ?? null, policy, env: options?.env },
+		);
 		if (outcome.stored + outcome.proposed > 0) {
 			await auditMemory(db, userId, "memory.auto_extracted", null, { ...outcome, source });
 		}

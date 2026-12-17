@@ -9,6 +9,7 @@ import { requireSecondFactorSchema } from "@/lib/validators";
 import { getSessionTokenFromRequestHeaders, revokeAllUserKeys } from "@/lib/auth/session";
 import { bumpSecurityVersion, consumeStepUpGrant } from "@/lib/auth/webauthn/grants";
 import { authError } from "@/lib/http/auth-error";
+import { getMfaPolicy, mfaPolicyApplies } from "@/lib/auth/mfa-policy";
 
 /** Controls whether a password sign-in needs a passkey or a code. Passkeys themselves never do. */
 export async function POST(request: Request) {
@@ -19,6 +20,11 @@ export async function POST(request: Request) {
 	const sessionToken = getSessionTokenFromRequestHeaders(request);
 	if (!parsed.success || !sessionToken) return authError("verification_required", 400);
 	const db = getDb(env);
+	if (!parsed.data.enabled && mfaPolicyApplies(await getMfaPolicy(env), auth.user)) {
+		// The administrator's policy, not this toggle, decides; login enforces
+		// it regardless, so refuse rather than pretend it turned off.
+		return authError("mfa_policy_required", 409);
+	}
 	if (parsed.data.enabled) {
 		// Reject before spending the grant when no usable factor exists.
 		const [factor] = await db

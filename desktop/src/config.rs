@@ -123,6 +123,122 @@ impl UpdateCheckInterval {
     }
 }
 
+/// Self-update channel, chosen by the user in Settings → Aktualizace.
+///
+/// Builds reach a channel only when the maintainer assigns them by hand
+/// (workflow dispatch with a channel choice, or a `desktop-vX.Y.Z` /
+/// `desktop-beta-vX.Y.Z` tag — see docs/desktop-release.md). A push to
+/// `main` publishes only the rolling `desktop-latest` build and never
+/// touches either channel, so the default here is the safe one.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Default)]
+#[serde(rename_all = "lowercase")]
+pub enum UpdateChannel {
+    #[default]
+    Stable,
+    Beta,
+}
+
+// Manual Deserialize: an unknown channel name (written by a newer
+// version) falls back to stable instead of failing the whole config.
+impl<'de> Deserialize<'de> for UpdateChannel {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let value = String::deserialize(deserializer)?;
+        Ok(Self::from_str(&value))
+    }
+}
+
+impl UpdateChannel {
+    /// Value stored in config.json and sent to the UI.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Stable => "stable",
+            Self::Beta => "beta",
+        }
+    }
+
+    pub fn from_str(value: &str) -> Self {
+        match value.trim().to_ascii_lowercase().as_str() {
+            "beta" => Self::Beta,
+            _ => Self::Stable,
+        }
+    }
+
+    /// Czech label shown in the UI and notifications.
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Stable => "stable (doporučený)",
+            Self::Beta => "beta (testovací)",
+        }
+    }
+}
+
+/// Colour mode chosen in Settings → Vzhled. `Auto` (default) follows
+/// the operating system (Windows light/dark app mode) and reacts to
+/// changes while running; `Light`/`Dark` pin the palette. The actual
+/// colours are the web UI tokens (see theme.rs / theme.css).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Default)]
+#[serde(rename_all = "lowercase")]
+pub enum ThemeMode {
+    #[default]
+    Auto,
+    Light,
+    Dark,
+}
+
+// Manual Deserialize: an unknown mode name (written by a newer
+// version) falls back to auto instead of failing the whole config.
+impl<'de> Deserialize<'de> for ThemeMode {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let value = String::deserialize(deserializer)?;
+        Ok(Self::from_str(&value))
+    }
+}
+
+impl ThemeMode {
+    /// Value stored in config.json and sent to the UI.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Auto => "auto",
+            Self::Light => "light",
+            Self::Dark => "dark",
+        }
+    }
+
+    pub fn from_str(value: &str) -> Self {
+        match value.trim().to_ascii_lowercase().as_str() {
+            "light" => Self::Light,
+            "dark" => Self::Dark,
+            _ => Self::Auto,
+        }
+    }
+
+    /// Czech label shown in the UI.
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Auto => "Automaticky (dle systému)",
+            Self::Light => "Světlý",
+            Self::Dark => "Tmavý",
+        }
+    }
+
+    /// Resolves the mode to "dark palette?" given the OS preference
+    /// (`None` = unknown; auto then keeps the historical dark
+    /// default rather than guessing light).
+    pub fn resolve_dark(self, system_prefers_dark: Option<bool>) -> bool {
+        match self {
+            Self::Dark => true,
+            Self::Light => false,
+            Self::Auto => system_prefers_dark.unwrap_or(true),
+        }
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct DesktopConfig {
     #[serde(default)]
@@ -133,10 +249,26 @@ pub struct DesktopConfig {
     pub sync_paused: bool,
     #[serde(default)]
     pub autostart: bool,
+    /// Colour mode: auto (system) / light / dark. Default auto.
+    #[serde(default)]
+    pub theme_mode: ThemeMode,
     #[serde(default)]
     pub update_interval: UpdateCheckInterval,
     #[serde(default = "default_custom_update_hours")]
     pub custom_update_hours: u64,
+    /// Channel self-update checks (default stable; beta is opt-in).
+    #[serde(default)]
+    pub update_channel: UpdateChannel,
+    /// Channel the currently running build was installed from via
+    /// self-update, recorded after a successful swap. `None` for
+    /// installer installs / builds predating channels. Used to refuse a
+    /// silent beta → stable downgrade (see updater::evaluate_update).
+    #[serde(default)]
+    pub installed_channel: Option<UpdateChannel>,
+    #[serde(default)]
+    pub installed_version: String,
+    #[serde(default)]
+    pub installed_commit: String,
 }
 
 fn default_custom_update_hours() -> u64 {
@@ -150,8 +282,13 @@ impl Default for DesktopConfig {
             dnd: false,
             sync_paused: false,
             autostart: false,
+            theme_mode: ThemeMode::Auto,
             update_interval: UpdateCheckInterval::Daily,
             custom_update_hours: 12,
+            update_channel: UpdateChannel::Stable,
+            installed_channel: None,
+            installed_version: String::new(),
+            installed_commit: String::new(),
         }
     }
 }
@@ -203,15 +340,53 @@ pub fn load_config() -> DesktopConfig {
 }
 
 pub fn save_config(cfg: &DesktopConfig) -> Result<(), String> {
+    save_config_inner(cfg, true)
+}
+
+fn save_config_inner(cfg: &DesktopConfig, preserve_installed: bool) -> Result<(), String> {
     let path = config_path();
     if let Some(parent) = path.parent() {
         fs::create_dir_all(parent).map_err(|e| e.to_string())?;
     }
+    // The installed_* provenance is written by record_installed_update
+    // from the update task while the UI still holds its in-memory copy;
+    // a settings save in between must not roll it back. No UI edits
+    // these fields, so the on-disk values win.
+    let mut owned;
+    let cfg = if preserve_installed {
+        match fs::read_to_string(&path)
+            .ok()
+            .and_then(|raw| serde_json::from_str::<DesktopConfig>(&raw).ok())
+        {
+            Some(on_disk) if on_disk.installed_channel.is_some() => {
+                owned = cfg.clone();
+                owned.installed_channel = on_disk.installed_channel;
+                owned.installed_version = on_disk.installed_version;
+                owned.installed_commit = on_disk.installed_commit;
+                &owned
+            }
+            _ => cfg,
+        }
+    } else {
+        cfg
+    };
     let json = serde_json::to_string_pretty(cfg).map_err(|e| e.to_string())?;
     // Atomic write: a crash/power loss mid-write must not corrupt the config.
     let tmp = path.with_extension("json.tmp");
     fs::write(&tmp, json).map_err(|e| e.to_string())?;
     fs::rename(&tmp, &path).map_err(|e| e.to_string())
+}
+
+/// Records which channel/version/commit a successful self-update just
+/// installed, so the next launch knows its own provenance (the beta →
+/// stable downgrade guard needs it). Best-effort load-modify-save of the
+/// on-disk config; the running app's in-memory copy is about to exit.
+pub fn record_installed_update(channel: UpdateChannel, version: &str, commit: &str) {
+    let mut cfg = load_config();
+    cfg.installed_channel = Some(channel);
+    cfg.installed_version = version.to_string();
+    cfg.installed_commit = commit.to_string();
+    let _ = save_config_inner(&cfg, false);
 }
 
 fn fallback_tokens_path() -> PathBuf {
@@ -356,5 +531,50 @@ mod tests {
         assert_eq!(cfg.accounts.len(), 1);
         assert!(cfg.accounts[0].enabled);
         assert_eq!(cfg.custom_update_hours, 12);
+        // Pre-channel configs default to the stable channel.
+        assert_eq!(cfg.update_channel, UpdateChannel::Stable);
+        assert_eq!(cfg.installed_channel, None);
+    }
+
+    #[test]
+    fn theme_mode_defaults_resolves_and_round_trips() {
+        // Pre-theme-mode configs default to auto.
+        let cfg: DesktopConfig = serde_json::from_str("{}").unwrap();
+        assert_eq!(cfg.theme_mode, ThemeMode::Auto);
+        let cfg: DesktopConfig = serde_json::from_str(r#"{"theme_mode":"light"}"#).unwrap();
+        assert_eq!(cfg.theme_mode, ThemeMode::Light);
+        // Unknown names fall back to auto, never fail the config.
+        let cfg: DesktopConfig = serde_json::from_str(r#"{"theme_mode":"midnight"}"#).unwrap();
+        assert_eq!(cfg.theme_mode, ThemeMode::Auto);
+        assert_eq!(
+            serde_json::to_string(&ThemeMode::Dark).unwrap(),
+            r#""dark""#
+        );
+        // Resolution: pinned modes ignore the system; auto follows it
+        // and keeps dark when the system preference is unknown.
+        assert!(ThemeMode::Dark.resolve_dark(Some(false)));
+        assert!(!ThemeMode::Light.resolve_dark(Some(true)));
+        assert!(ThemeMode::Auto.resolve_dark(Some(true)));
+        assert!(!ThemeMode::Auto.resolve_dark(Some(false)));
+        assert!(ThemeMode::Auto.resolve_dark(None));
+    }
+
+    #[test]
+    fn update_channel_round_trips_and_unknown_values_fall_back_to_stable() {
+        let raw =
+            r#"{"update_channel":"beta","installed_channel":"beta","installed_version":"0.2.0"}"#;
+        let cfg: DesktopConfig = serde_json::from_str(raw).expect("beta config must load");
+        assert_eq!(cfg.update_channel, UpdateChannel::Beta);
+        assert_eq!(cfg.installed_channel, Some(UpdateChannel::Beta));
+        let json = serde_json::to_string(&cfg).unwrap();
+        assert!(json.contains(r#""update_channel":"beta""#), "{json}");
+
+        // A channel name from a newer version must not corrupt the config.
+        let raw = r#"{"update_channel":"nightly"}"#;
+        let cfg: DesktopConfig = serde_json::from_str(raw).expect("unknown channel must load");
+        assert_eq!(cfg.update_channel, UpdateChannel::Stable);
+        assert_eq!(UpdateChannel::from_str("beta"), UpdateChannel::Beta);
+        assert_eq!(UpdateChannel::from_str("stable"), UpdateChannel::Stable);
+        assert_eq!(UpdateChannel::from_str(""), UpdateChannel::Stable);
     }
 }

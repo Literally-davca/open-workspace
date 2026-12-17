@@ -331,7 +331,7 @@ export function SheetsEditor({ fileId }: { fileId: string }) {
 			...(Object.keys(aiCacheRef.current).length ? { epAiCache: aiCacheRef.current } : {}),
 		});
 		const rawName = (nextTitle ?? titleRef.current).trim() || t("sheets.untitled");
-		const finalName = rawName.endsWith(".epsheet") || rawName.includes(".") ? rawName : `${rawName}.epsheet`;
+		const finalName = /\.(opensheets|epsheet)$/i.test(rawName) ? rawName.replace(/\.epsheet$/i, ".opensheets") : rawName.includes(".") ? rawName : `${rawName}.opensheets`;
 		return { name: finalName, content };
 	}, [t]);
 
@@ -655,7 +655,7 @@ export function SheetsEditor({ fileId }: { fileId: string }) {
 		const url = URL.createObjectURL(blob);
 		const a = document.createElement("a");
 		a.href = url;
-		a.download = `${(titleRef.current || t("sheets.spreadsheetFileName")).replace(/\.epsheet$/i, "")}.csv`;
+		a.download = `${(titleRef.current || t("sheets.spreadsheetFileName")).replace(/\.(opensheets|epsheet)$/i, "")}.csv`;
 		a.click();
 		URL.revokeObjectURL(url);
 	}, [t]);
@@ -671,7 +671,7 @@ export function SheetsEditor({ fileId }: { fileId: string }) {
 			const url = URL.createObjectURL(blob);
 			const a = document.createElement("a");
 			a.href = url;
-			a.download = `${(titleRef.current || t("sheets.spreadsheetFileName")).replace(/\.epsheet$/i, "")}.xlsx`;
+			a.download = `${(titleRef.current || t("sheets.spreadsheetFileName")).replace(/\.(opensheets|epsheet)$/i, "")}.xlsx`;
 			a.click();
 			URL.revokeObjectURL(url);
 		} catch {
@@ -744,7 +744,7 @@ export function SheetsEditor({ fileId }: { fileId: string }) {
 
 				setMeta(data.file);
 				canWriteRef.current = Boolean(data.file.canWrite);
-				const cleanTitle = data.file.name.replace(/\.epsheet$/i, "");
+				const cleanTitle = data.file.name.replace(/\.(opensheets|epsheet)$/i, "");
 				setTitle(cleanTitle);
 				const token = makeVersionToken(data.file.revision);
 				const backup = data.file.canWrite
@@ -758,7 +758,7 @@ export function SheetsEditor({ fileId }: { fileId: string }) {
 				const initialContent =
 					pendingRemote ?? (backup && !backupIsCurrent ? backup.payload.content : data.content);
 				if (backup && !backupIsCurrent && !pendingRemote) {
-					setTitle(backup.payload.name.replace(/\.epsheet$/i, ""));
+					setTitle(backup.payload.name.replace(/\.(opensheets|epsheet)$/i, ""));
 				}
 
 				const [{ createUniver, LocaleType, mergeLocales, defaultTheme }, { UniverSheetsCorePreset }, enUSModule, csModule] = await Promise.all([

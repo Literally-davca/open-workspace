@@ -175,6 +175,7 @@ function ShapeView({
 					className="absolute -bottom-1.5 -right-1.5 h-3.5 w-3.5 cursor-nwse-resize touch-none rounded-full border-2 border-amber-500 bg-white shadow"
 				/>
 			)}
+
 		</div>
 	);
 }
@@ -226,6 +227,10 @@ export function SlidesEditor({ fileId }: { fileId: string }) {
 	selectedShapeIdRef.current = selectedShapeId;
 	const [shapeColor, setShapeColor] = useState(SHAPE_COLORS[0]!);
 	const [chartDialogOpen, setChartDialogOpen] = useState(false);
+	const [templateModalOpen, setTemplateModalOpen] = useState(false);
+	const [templateName, setTemplateName] = useState("");
+	const [templateShared, setTemplateShared] = useState(false);
+	const [templateSaved, setTemplateSaved] = useState(false);
 	const [presentDir, setPresentDir] = useState<1 | -1>(1);
 	// Review tab: comment pinned to the active slide / open the header's
 	// comments or version-history dialog (same entry points as its icons).
@@ -244,10 +249,31 @@ export function SlidesEditor({ fileId }: { fileId: string }) {
 	const activeIndexRef = useRef(0);
 	activeIndexRef.current = activeIndex;
 
+	async function saveAsTemplate(e: React.FormEvent) {
+		e.preventDefault();
+		const finalName = templateName.trim() || titleRef.current.replace(/\.(openslides|pptx)$/i, "") || t("slides.templateDefault");
+		const res = await authFetch("/api/workspace/templates", {
+			method: "POST",
+			headers: { "Content-Type": "application/json" },
+			body: JSON.stringify({
+				kind: "slide",
+				name: finalName,
+				description: t("slides.templateDescription"),
+				content: JSON.stringify(slidesRef.current),
+				isShared: templateShared,
+			}),
+		});
+		if (res.ok) {
+			setTemplateModalOpen(false);
+			setTemplateSaved(true);
+			setTimeout(() => setTemplateSaved(false), 2500);
+		}
+	}
+
 	const buildPayload = useCallback(
 		(nextSlides?: SlideItem[], nextTitle?: string) => {
 			const rawName = (nextTitle ?? titleRef.current).trim() || t("slides.untitled");
-			const finalName = rawName.endsWith(".pptx") || rawName.includes(".") ? rawName : `${rawName}.pptx`;
+			const finalName = /\.(openslides|epslides|pptx)$/i.test(rawName) ? rawName.replace(/\.(epslides|pptx)$/i, ".openslides") : rawName.includes(".") ? rawName : `${rawName}.openslides`;
 			return { name: finalName, slides: nextSlides ?? slidesRef.current };
 		},
 		[t],
@@ -381,7 +407,7 @@ export function SlidesEditor({ fileId }: { fileId: string }) {
 				if (!active) return;
 				setMeta(data.file);
 				canWriteRef.current = Boolean(data.file.canWrite);
-				const cleanTitle = data.file.name.replace(/\.pptx$/i, "");
+				const cleanTitle = data.file.name.replace(/\.(openslides|pptx)$/i, "");
 				const serverSlides =
 					Array.isArray(data.slides) && data.slides.length > 0
 						? data.slides
@@ -396,7 +422,7 @@ export function SlidesEditor({ fileId }: { fileId: string }) {
 					backup.payload.name === data.file.name;
 				if (backupIsCurrent) clearOfflineBackup(fileId);
 				const initialSlides = backup && !backupIsCurrent ? backup.payload.slides : serverSlides;
-				setTitle((backup && !backupIsCurrent ? backup.payload.name : data.file.name).replace(/\.pptx$/i, ""));
+				setTitle((backup && !backupIsCurrent ? backup.payload.name : data.file.name).replace(/\.(openslides|epslides|pptx)$/i, ""));
 				setSlides(initialSlides);
 				slidesRef.current = initialSlides;
 				setActiveIndex(0);
@@ -759,7 +785,7 @@ export function SlidesEditor({ fileId }: { fileId: string }) {
 		const url = URL.createObjectURL(new Blob([lines.join("\n")], { type: "text/markdown;charset=utf-8" }));
 		const anchor = document.createElement("a");
 		anchor.href = url;
-		anchor.download = `${(title || "presentation").replace(/\.(pptx|epslides)$/i, "")}-handout.md`;
+		anchor.download = `${(title || "presentation").replace(/\.(openslides|pptx|epslides)$/i, "")}-handout.md`;
 		anchor.click();
 		URL.revokeObjectURL(url);
 	}, [t, title]);
@@ -774,7 +800,7 @@ export function SlidesEditor({ fileId }: { fileId: string }) {
 			const url = URL.createObjectURL(blob);
 			const a = document.createElement("a");
 			a.href = url;
-			a.download = `${(titleRef.current || t("slides.untitled")).replace(/\.pptx$/i, "")}.pptx`;
+			a.download = `${(titleRef.current || t("slides.untitled")).replace(/\.(openslides|pptx)$/i, "")}.pptx`;
 			a.click();
 			URL.revokeObjectURL(url);
 		} catch {
@@ -836,6 +862,13 @@ export function SlidesEditor({ fileId }: { fileId: string }) {
 							disabled: !meta?.canWrite,
 						},
 						{ label: t("slides.exportHandout"), onClick: exportHandout },
+					{
+						label: t("workspace.saveAsTemplate"),
+						onClick: () => {
+							setTemplateName(titleRef.current.replace(/\.(openslides|pptx)$/i, ""));
+							setTemplateModalOpen(true);
+						},
+					},
 						{ label: t("workspace.print"), shortcut: "Ctrl+P", onClick: () => setPrintOpen(true) },
 					],
 				},
@@ -1860,6 +1893,47 @@ export function SlidesEditor({ fileId }: { fileId: string }) {
 							</button>
 						</div>
 					</div>
+				</div>
+			)}
+
+			{templateSaved && (
+				<div role="status" className="fixed bottom-6 left-1/2 z-[300] -translate-x-1/2 rounded-full bg-neutral-900 px-4 py-2.5 text-sm text-white shadow-xl dark:bg-neutral-100 dark:text-neutral-900">
+					{t("workspace.templateSaved")}
+				</div>
+			)}
+
+			{templateModalOpen && (
+				<div
+					className="fixed inset-0 z-[300] flex items-center justify-center bg-black/45 p-4 backdrop-blur-[1px]"
+					onMouseDown={(e) => { if (e.target === e.currentTarget) setTemplateModalOpen(false); }}
+				>
+					<form onSubmit={(e) => void saveAsTemplate(e)} className="ep-palette-in w-full max-w-sm space-y-4 rounded-2xl border border-line bg-surface p-5 shadow-2xl">
+						<h3 className="text-base font-semibold text-fg">{t("workspace.saveAsTemplate")}</h3>
+						<input
+							required
+							value={templateName}
+							onChange={(e) => setTemplateName(e.target.value)}
+							placeholder={t("workspace.templateNamePlaceholder")}
+							className="w-full rounded-lg border border-line bg-surface-subtle px-3 py-2 text-sm text-fg outline-none focus:border-blue-500"
+						/>
+						<div className="rounded-lg bg-surface-subtle p-3" aria-hidden="true">
+							{slides.slice(0, 4).map((slide) => (
+								<p key={slide.id} className="truncate text-xs text-fg-muted">{slide.title}</p>
+							))}
+						</div>
+						<label className="flex items-center gap-2 text-xs text-fg-muted">
+							<input type="checkbox" checked={templateShared} onChange={(e) => setTemplateShared(e.target.checked)} />
+							{t("workspace.shareWithAll")}
+						</label>
+						<div className="flex justify-end gap-2">
+							<button type="button" onClick={() => setTemplateModalOpen(false)} className="whitespace-nowrap rounded-lg px-3.5 py-1.5 text-xs font-medium text-fg-muted hover:bg-surface-muted">
+								{t("common.cancel")}
+							</button>
+							<button type="submit" className="whitespace-nowrap rounded-lg bg-blue-600 px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-blue-700">
+								{t("workspace.hub.saveTemplate")}
+							</button>
+						</div>
+					</form>
 				</div>
 			)}
 		</div>

@@ -10,6 +10,7 @@ import { countPasskeys, deletePasskey, renamePasskey } from "@/lib/auth/webauthn
 import { recordAuthActivity } from "@/lib/auth/activity";
 import { getDb } from "@/db";
 import { authError, isLastAuthMethodError } from "@/lib/http/auth-error";
+import { getMfaPolicy, mfaPolicyApplies } from "@/lib/auth/mfa-policy";
 
 type Params = { params: Promise<{ id: string }> };
 
@@ -39,6 +40,11 @@ export async function DELETE(request: Request, { params }: Params) {
 	const passwordless = !hasPasswordHash(auth.user.passwordHash);
 	// Friendly pre-check; the database trigger remains the final guard.
 	if (count <= 1 && passwordless) return authError("last_method", 409);
+	// Under an administrator-enforced policy the last factor stays: this
+	// passkey can only go when TOTP or another passkey remains.
+	if (count <= 1 && !auth.user.totpEnabled && mfaPolicyApplies(await getMfaPolicy(env), auth.user)) {
+		return authError("mfa_policy_required", 409);
+	}
 
 	if (!(await consumeStepUpGrant(env, {
 		token: parsed.data.stepUpToken,

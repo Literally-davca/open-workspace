@@ -2,6 +2,10 @@ export const CONVERTIBLE_INPUT_EXTENSIONS = new Set([
 	"doc", "docx", "odt", "rtf", "txt", "md", "html", "htm",
 	"xls", "xlsx", "ods", "csv",
 	"ppt", "pptx", "odp",
+	// Native .open* formats whose bytes a converter already understands:
+	// .opendocs is editor HTML, .openslides is a PPTX zip. .opensheets is
+	// workbook JSON, so it exports to .xlsx in Drive instead of converting.
+	"opendocs", "epdoc", "openslides", "epslides",
 ]);
 
 /**
@@ -34,9 +38,9 @@ export const CONVERT_TARGET_MIME: Record<TargetConvertFormat, string> = {
 	html: "text/html; charset=utf-8",
 };
 
-const WRITER_INPUTS = new Set(["doc", "docx", "odt", "rtf", "txt", "md", "html", "htm"]);
+const WRITER_INPUTS = new Set(["doc", "docx", "odt", "rtf", "txt", "md", "html", "htm", "opendocs", "epdoc"]);
 const SPREADSHEET_INPUTS = new Set(["xls", "xlsx", "ods", "csv"]);
-const PRESENTATION_INPUTS = new Set(["ppt", "pptx", "odp"]);
+const PRESENTATION_INPUTS = new Set(["ppt", "pptx", "odp", "openslides", "epslides"]);
 
 /** Targets that make sense for an input extension (same-format excluded). */
 export function allowedConvertTargets(inputExtension: string): TargetConvertFormat[] {
@@ -130,12 +134,17 @@ export async function convertDocumentWithGotenberg(
 	}
 
 	const form = new FormData();
-	const isHtml = ext === "html" || ext === "htm";
+	const isHtml = ext === "html" || ext === "htm" || ext === "opendocs" || ext === "epdoc";
+	// Gotenberg/LibreOffice key off the extension, so native files are sent
+	// under the name of the format their bytes already are.
+	const sentName = isHtml
+		? safeName.replace(/\.(opendocs|epdoc)$/i, ".html")
+		: safeName.replace(/\.(openslides|epslides)$/i, ".pptx");
 	// Chromium renders HTML to PDF; every other target goes through LibreOffice.
 	const useChromium = isHtml && target === "pdf";
 	const blob = new Blob([input.content], { type: input.mimeType || (isHtml ? "text/html; charset=utf-8" : "application/octet-stream") });
 	// Gotenberg's Chromium HTML route requires the entry file to be named index.html.
-	form.append("files", blob, useChromium ? "index.html" : safeName);
+	form.append("files", blob, useChromium ? "index.html" : sentName);
 	if (target !== "pdf") form.append("convertTo", target);
 
 	const endpoint = useChromium ? `${url}/forms/chromium/convert/html` : `${url}/forms/libreoffice/convert`;

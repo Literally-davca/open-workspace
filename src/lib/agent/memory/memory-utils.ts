@@ -130,6 +130,26 @@ export function looksLikeSecret(text: string): boolean {
 	return SECRET_PATTERNS.some((pattern) => pattern.test(text));
 }
 
+/**
+ * Redacts secret-looking spans before mail/document text is sent to a model
+ * for extraction: the extractor never needs a key, card or IBAN to learn a
+ * durable fact, so it never sees one. Broader than looksLikeSecret (which
+ * refuses a whole memory): labelled assignments count too.
+ */
+const SECRET_REDACTIONS: RegExp[] = [
+	...SECRET_PATTERNS.map((pattern) => new RegExp(pattern.source, "g")),
+	/\b(password|passwd|heslo|api[_-]?key|secret|token|pin)\b(\s*[:=]\s*)\S+/gi,
+];
+export function redactSecrets(text: string): string {
+	let result = text;
+	for (const pattern of SECRET_REDACTIONS) {
+		result = result.replace(pattern, (match, label, separator) =>
+			typeof label === "string" && typeof separator === "string" ? `${label}${separator}[redacted]` : "[redacted]",
+		);
+	}
+	return result;
+}
+
 /* ------------------------------------------------------------------ */
 /* Assistant preferences                                               */
 /* ------------------------------------------------------------------ */
@@ -400,6 +420,8 @@ export type ExtractedMemory = {
 	text: string;
 	kind: MemoryKind;
 	sensitivity: MemorySensitivity;
+	/** Batch extraction: which source item this came from, when the model says. */
+	ref?: string;
 };
 
 const EXTRACTION_PATTERNS: { pattern: RegExp; kind: MemoryKind; render: (value: string) => string }[] = [
@@ -452,7 +474,7 @@ export function extractMemoriesHeuristic(text: string): ExtractedMemory[] {
 }
 
 /** Validates a model extraction reply: a JSON array of {text, kind} objects. */
-export function parseExtractedMemories(raw: string): ExtractedMemory[] {
+export function parseExtractedMemories(raw: string, maxItems = 5): ExtractedMemory[] {
 	const start = raw.indexOf("[");
 	const end = raw.lastIndexOf("]");
 	if (start < 0 || end <= start) return [];
@@ -476,10 +498,11 @@ export function parseExtractedMemories(raw: string): ExtractedMemory[] {
 		found.push({
 			text: cleaned,
 			kind: isMemoryKind(row.kind) ? row.kind : "fact",
+			ref: typeof row.ref === "string" && row.ref.trim() ? row.ref.trim().slice(0, 191) : undefined,
 			// The model may flag sensitivity, but our classifier has the last word.
 			sensitivity: row.sensitivity === "sensitive" || classifySensitivity(cleaned) === "sensitive" ? "sensitive" : "normal",
 		});
-		if (found.length >= 5) break;
+		if (found.length >= maxItems) break;
 	}
 	return found;
 }

@@ -197,17 +197,17 @@ export async function GET(request: Request) {
 									: `/drive${item.parentId ? `?folder=${encodeURIComponent(item.parentId)}` : ""}`;
 						const icon =
 							docKind === "doc"
-								? "/icons/apps/docs.svg"
+								? "/icons/formats/opendocs.svg"
 								: docKind === "sheet"
-									? "/icons/apps/sheets.svg"
+									? "/icons/formats/opensheets.svg"
 									: docKind === "slide"
-										? "/icons/apps/slides.svg"
+										? "/icons/formats/openslides.svg"
 										: "/icons/apps/drive.svg";
 
 						results.push({
 							id: `drive:${item.id}`,
 							category: "drive",
-							title: item.name.replace(/\.(epdoc|epsheet)$/i, ""),
+							title: item.name.replace(/\.(opendocs|opensheets|openslides|epdoc|epsheet)$/i, ""),
 							subtitle: item.kind === "folder" ? "Folder in Drive" : docKind ? docKind.toUpperCase() : item.contentType,
 							href,
 							icon,

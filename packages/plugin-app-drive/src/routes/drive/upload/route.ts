@@ -9,6 +9,7 @@ import { getDriveStorageLimit, getDriveStorageUsed } from "@mailflare/plugin-sdk
 import { isVercelRuntime } from "@mailflare/plugin-sdk/host/lib/runtime";
 import { canEditDrive, DRIVE_MAX_FILE_BYTES, DRIVE_MAX_PARTS, DRIVE_PART_BYTES, DRIVE_UPLOAD_RESUME_MS, DRIVE_VERCEL_PART_BYTES, driveObjectKey, normalizeDriveName } from "@mailflare/plugin-sdk/host/lib/drive/utils";
 import { appGate } from "@mailflare/plugin-sdk/host/lib/apps/gate";
+import { recordDriveVersion } from "@mailflare/plugin-sdk/host/lib/drive/versions";
 
 /** Unfinished uploads that count against the signed-in user's storage, whoever started them. */
 async function getHandler(request: Request) {
@@ -110,6 +111,9 @@ async function postHandler(request: Request) {
 		await env.BUCKET.put(key, emptyPayload, { httpMetadata: { contentType } });
 		try { await db.insert(driveItems).values(row); }
 		catch (error) { await env.BUCKET.delete(key); throw error; }
+		await recordDriveVersion(env.DB, env.BUCKET, {
+			itemId: id, bytes: emptyPayload, contentType, createdBy: user.id, ownerId, message: "Uploaded",
+		}).catch(() => null);
 		const [item] = await toDriveItemDtos(db, [row], user.id, () => role);
 		return NextResponse.json({ item, complete: true });
 	}

@@ -1283,6 +1283,68 @@
         "CREATE INDEX IF NOT EXISTS ep_agent_choices_conversation_idx ON ep_agent_choices (conversation_id, status);",
         "CREATE INDEX IF NOT EXISTS ep_agent_choice_audit_choice_idx ON ep_agent_choice_audit (choice_id, created_at);"
       ]
+    },
+    {
+      "name": "0132_ep_drive_versions_labels.sql",
+      "statements": [
+        "ALTER TABLE ep_drive_versions ADD COLUMN name TEXT;",
+        "ALTER TABLE ep_drive_versions ADD COLUMN keep_forever INTEGER NOT NULL DEFAULT 0;",
+        "CREATE TABLE IF NOT EXISTS ep_drive_version_settings (id VARCHAR(191) PRIMARY KEY, max_versions INTEGER NOT NULL DEFAULT 100, max_age_days INTEGER NOT NULL DEFAULT 0, updated_by TEXT, updated_at BIGINT NOT NULL DEFAULT 0);",
+        "CREATE TABLE IF NOT EXISTS ep_drive_version_user_settings (user_id VARCHAR(191) PRIMARY KEY, max_versions INTEGER, updated_at BIGINT NOT NULL DEFAULT 0);",
+        "CREATE TABLE IF NOT EXISTS ep_drive_labels (id VARCHAR(191) PRIMARY KEY, owner_id VARCHAR(191) NOT NULL, name TEXT NOT NULL, color VARCHAR(191) NOT NULL DEFAULT 'gray', created_at BIGINT NOT NULL);",
+        "CREATE TABLE IF NOT EXISTS ep_drive_label_items (label_id VARCHAR(191) NOT NULL, item_id VARCHAR(191) NOT NULL, created_at BIGINT NOT NULL, PRIMARY KEY (label_id, item_id));",
+        "CREATE INDEX IF NOT EXISTS ep_drive_versions_item_idx ON ep_drive_versions (item_id, created_at);",
+        "CREATE INDEX IF NOT EXISTS ep_drive_labels_owner_idx ON ep_drive_labels (owner_id);",
+        "CREATE INDEX IF NOT EXISTS ep_drive_label_items_item_idx ON ep_drive_label_items (item_id);"
+      ]
+    },
+    {
+      "name": "0133_ep_share_links_audit.sql",
+      "statements": [
+        "CREATE TABLE `ep_drive_share_links` (\n\t`id` text PRIMARY KEY NOT NULL,\n\t`item_id` text NOT NULL,\n\t`owner_id` text NOT NULL,\n\t`token_hash` text NOT NULL,\n\t`label` text DEFAULT '' NOT NULL,\n\t`permission` text DEFAULT 'download' NOT NULL,\n\t`password_hash` text,\n\t`expires_at` integer,\n\t`max_views` integer,\n\t`max_downloads` integer,\n\t`view_count` integer DEFAULT 0 NOT NULL,\n\t`download_count` integer DEFAULT 0 NOT NULL,\n\t`revoked_at` integer,\n\t`last_accessed_at` integer,\n\t`created_at` integer NOT NULL,\n\t`updated_at` integer NOT NULL,\n\tFOREIGN KEY (`item_id`) REFERENCES `drive_items`(`id`) ON UPDATE no action ON DELETE cascade,\n\tFOREIGN KEY (`owner_id`) REFERENCES `users`(`id`) ON UPDATE no action ON DELETE cascade\n);",
+        "CREATE UNIQUE INDEX `ep_drive_share_links_token_idx` ON `ep_drive_share_links` (`token_hash`);",
+        "CREATE INDEX `ep_drive_share_links_item_idx` ON `ep_drive_share_links` (`item_id`);",
+        "CREATE INDEX `ep_drive_share_links_owner_idx` ON `ep_drive_share_links` (`owner_id`,`created_at`);",
+        "CREATE TABLE `ep_drive_share_link_attempts` (\n\t`id` text PRIMARY KEY NOT NULL,\n\t`link_id` text NOT NULL,\n\t`ip_hash` text NOT NULL,\n\t`attempted_at` integer NOT NULL,\n\tFOREIGN KEY (`link_id`) REFERENCES `ep_drive_share_links`(`id`) ON UPDATE no action ON DELETE cascade\n);",
+        "CREATE INDEX `ep_drive_share_link_attempts_idx` ON `ep_drive_share_link_attempts` (`link_id`,`ip_hash`,`attempted_at`);",
+        "ALTER TABLE `app_settings` ADD `audit_retention_days` integer NOT NULL DEFAULT 365;"
+      ]
+    },
+    {
+      "name": "0134_ep_ai_memory_extraction.sql",
+      "statements": [
+        "CREATE TABLE IF NOT EXISTS ep_ai_memory_extraction_state (user_id TEXT NOT NULL, source TEXT NOT NULL, cursor_at BIGINT NOT NULL DEFAULT 0, last_run_at BIGINT, last_status TEXT, processed_total BIGINT NOT NULL DEFAULT 0, stored_total BIGINT NOT NULL DEFAULT 0, proposed_total BIGINT NOT NULL DEFAULT 0, updated_at BIGINT NOT NULL, PRIMARY KEY (user_id, source));",
+        "CREATE TABLE IF NOT EXISTS ep_ai_memory_extraction_seen (user_id TEXT NOT NULL, source TEXT NOT NULL, source_ref TEXT NOT NULL, version_key TEXT NOT NULL DEFAULT '', processed_at BIGINT NOT NULL, PRIMARY KEY (user_id, source, source_ref));",
+        "CREATE INDEX IF NOT EXISTS ep_ai_memory_extraction_seen_idx ON ep_ai_memory_extraction_seen (processed_at);"
+      ]
+    },
+    {
+      "name": "0135_ep_templates_mfa_policy.sql",
+      "statements": [
+        "CREATE TABLE IF NOT EXISTS ep_workspace_templates (id VARCHAR(191) PRIMARY KEY, kind VARCHAR(16) NOT NULL, name TEXT NOT NULL, description TEXT NOT NULL DEFAULT '', content TEXT NOT NULL DEFAULT '', owner_id VARCHAR(191) NOT NULL, is_shared INTEGER NOT NULL DEFAULT 0, created_at BIGINT NOT NULL, updated_at BIGINT NOT NULL);",
+        "CREATE INDEX IF NOT EXISTS ep_workspace_templates_owner_idx ON ep_workspace_templates (owner_id, kind, updated_at);",
+        "CREATE INDEX IF NOT EXISTS ep_workspace_templates_shared_idx ON ep_workspace_templates (is_shared, kind, updated_at);",
+        "ALTER TABLE app_settings ADD COLUMN mfa_enforcement TEXT NOT NULL DEFAULT 'off';",
+        "ALTER TABLE app_settings ADD COLUMN mfa_grace_days INTEGER NOT NULL DEFAULT 14;",
+        "ALTER TABLE app_settings ADD COLUMN mfa_enforced_since INTEGER;"
+      ]
+    },
+    {
+      "name": "0136_ep_drive_listing_indexes.sql",
+      "statements": [
+        "CREATE INDEX IF NOT EXISTS drive_items_parent_idx ON drive_items (parent_id, trashed_at, updated_at);",
+        "CREATE INDEX IF NOT EXISTS drive_items_owner_updated_idx ON drive_items (owner_id, trashed_at, updated_at);",
+        "CREATE INDEX IF NOT EXISTS drive_shares_user_created_idx ON drive_shares (user_id, created_at, item_id, role);",
+        "CREATE INDEX IF NOT EXISTS ep_drive_stars_user_created_idx ON ep_drive_stars (user_id, created_at);"
+      ]
+    },
+    {
+      "name": "0137_ep_account_merges.sql",
+      "statements": [
+        "CREATE TABLE IF NOT EXISTS ep_account_merges (id VARCHAR(191) PRIMARY KEY, source_user_id VARCHAR(191) NOT NULL, target_user_id VARCHAR(191) NOT NULL, status VARCHAR(16) NOT NULL DEFAULT 'pending', report_json TEXT, created_by VARCHAR(191), created_at BIGINT NOT NULL, completed_at BIGINT);",
+        "CREATE INDEX IF NOT EXISTS ep_account_merges_source_idx ON ep_account_merges (source_user_id, status);",
+        "CREATE INDEX IF NOT EXISTS ep_account_merges_target_idx ON ep_account_merges (target_user_id, status);"
+      ]
     }
   ]
 }

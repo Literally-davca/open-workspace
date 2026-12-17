@@ -6,13 +6,14 @@ import { deleteDriveItems, getDriveItem, getDriveRole, toDriveItemDtos } from "@
 import { canEditDrive, normalizeDriveName } from "@mailflare/plugin-sdk/host/lib/drive/utils";
 import type { DriveItemParams } from "./types";
 import { appGate } from "@mailflare/plugin-sdk/host/lib/apps/gate";
+import { recordAudit } from "@mailflare/plugin-sdk/host/lib/audit/audit-log";
 
 /** Rename, move to trash or restore. */
 async function patchHandler(request: Request, { params }: DriveItemParams) {
 	const { id } = await params;
 	const auth = await authorizeDrive(request, true);
 	if (auth.error) return auth.error;
-	const { db, user } = auth;
+	const { env, db, user } = auth;
 	const item = await getDriveItem(db, id);
 	if (!item) return NextResponse.json({ error: "Not found" }, { status: 404 });
 	const body = await request.json().catch(() => ({})) as { name?: unknown; trashed?: unknown };
@@ -35,6 +36,9 @@ async function patchHandler(request: Request, { params }: DriveItemParams) {
 	}
 	if (typeof body.trashed === "boolean") patch.trashedAt = body.trashed ? new Date() : null;
 	await db.update(driveItems).set(patch).where(eq(driveItems.id, id));
+	if (body.trashed === true && !item.trashedAt) {
+		await recordAudit(env, { actorUserId: user.id, targetUserId: item.ownerId, action: "drive.item_trashed", metadata: { itemId: item.id, kind: item.kind }, request });
+	}
 	const [updated] = await toDriveItemDtos(db, [{ ...item, ...patch } as typeof item], user.id, () => role!);
 	return NextResponse.json({ item: updated });
 }
@@ -49,6 +53,7 @@ async function deleteHandler(request: Request, { params }: DriveItemParams) {
 	if (!item || item.ownerId !== user.id) return NextResponse.json({ error: "Not found" }, { status: 404 });
 	if (!item.trashedAt) return NextResponse.json({ error: "Move the item to trash first" }, { status: 409 });
 	await deleteDriveItems(env, [item]);
+	await recordAudit(env, { actorUserId: user.id, action: "drive.item_deleted", metadata: { itemId: item.id, kind: item.kind }, request });
 	return NextResponse.json({ ok: true });
 }
 

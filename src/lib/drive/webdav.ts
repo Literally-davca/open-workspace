@@ -13,7 +13,10 @@ import { isWorkspaceModuleEnabled } from "@/lib/workspace/modules";
 import { scanAndRecord } from "@/lib/scanning/service";
 import { isQuarantined } from "@/lib/scanning/store";
 import { recordDriveVersion } from "@/lib/drive/versions";
+import { listSharedDrivesForUser, sharedDriveRoleFor, type SharedDrive, type SharedDriveRole } from "@/lib/drive/shared-drives";
 import { newId } from "@/lib/ids";
+import { getPublicOrigin } from "@/lib/auth/oidc";
+import { embedNativeFileMetadata } from "@/lib/workspace/files";
 
 const WEBDAV_PREFIX = "/webdav";
 const ALLOW_METHODS = "OPTIONS, PROPFIND, GET, HEAD, PUT, MKCOL, DELETE";
@@ -274,26 +277,57 @@ export async function handleDriveWebDavRequest(request: Request, env: Cloudflare
 	if (!segments) return new Response("Bad Request", { status: 400 });
 	const db = getDb(env);
 
-	// Resolve path segments under user's Drive items.
+	// Resolve path segments under the user's Drive items. A shared drive the
+	// user belongs to also appears as a top-level folder (its root item), so
+	// members reach its files over WebDAV too; an own folder of the same name
+	// wins, and inside a shared drive children resolve regardless of owner
+	// (files there are owned by the drive creator).
 	let parentId: string | null = null;
 	let currentItem: (typeof driveItems.$inferSelect) | null = null;
 	let missingParent = false;
+	let sharedRole: SharedDriveRole | null = null;
+	let sharedRootId: string | null = null;
+	const sharedDrives: SharedDrive[] = await listSharedDrivesForUser(env.DB, user.id, false).catch(() => [] as SharedDrive[]);
+	const sharedByRootId = new Map(sharedDrives.map((drive) => [drive.id, drive]));
 
 	for (let i = 0; i < segments.length; i += 1) {
 		const seg = segments[i];
-		const [found] = await db
-			.select()
-			.from(driveItems)
-			.where(
-				and(
-					eq(driveItems.ownerId, user.id),
-					parentId ? eq(driveItems.parentId, parentId) : isNull(driveItems.parentId),
-					eq(driveItems.name, seg),
-					isNull(driveItems.trashedAt),
-					isNull(driveItems.uploadId),
-				),
-			)
-			.limit(1);
+		let found: (typeof driveItems.$inferSelect) | undefined;
+		if (sharedRootId) {
+			[found] = await db
+				.select()
+				.from(driveItems)
+				.where(and(eq(driveItems.parentId, parentId!), eq(driveItems.name, seg), isNull(driveItems.trashedAt), isNull(driveItems.uploadId)))
+				.limit(1);
+		} else {
+			[found] = await db
+				.select()
+				.from(driveItems)
+				.where(
+					and(
+						eq(driveItems.ownerId, user.id),
+						parentId ? eq(driveItems.parentId, parentId) : isNull(driveItems.parentId),
+						eq(driveItems.name, seg),
+						isNull(driveItems.trashedAt),
+						isNull(driveItems.uploadId),
+					),
+				)
+				.limit(1);
+			if (!found && i === 0) {
+				const drive = sharedDrives.find((entry) => entry.name === seg);
+				if (drive) {
+					[found] = await db
+						.select()
+						.from(driveItems)
+						.where(and(eq(driveItems.id, drive.id), isNull(driveItems.trashedAt)))
+						.limit(1);
+				}
+			}
+			if (found && i === 0 && sharedByRootId.has(found.id)) {
+				sharedRootId = found.id;
+				sharedRole = sharedDriveRoleFor(sharedByRootId.get(found.id)!, user.id);
+			}
+		}
 
 		if (!found) {
 			if (i < segments.length - 1) missingParent = true;
@@ -303,6 +337,8 @@ export async function handleDriveWebDavRequest(request: Request, env: Cloudflare
 		currentItem = found;
 		parentId = found.id;
 	}
+	// Writes inside a shared drive need editor/manager; a viewer only reads.
+	const sharedReadOnly = sharedRootId !== null && sharedRole === "viewer";
 
 	if (request.method === "PROPFIND") {
 		const depth = request.headers.get("depth") ?? "1";
@@ -334,6 +370,16 @@ export async function handleDriveWebDavRequest(request: Request, env: Cloudflare
 					const childHref = `${WEBDAV_PREFIX}/${encodeURIComponent(c.name)}${c.kind === "folder" ? "/" : ""}`;
 					responses.push(propXml(childHref, { isCollection: c.kind === "folder", displayName: c.name, size: c.size, contentType: c.contentType, updatedAt: c.updatedAt }));
 				}
+				// Shared drives the user belongs to, unless the root is already
+				// listed as an own folder or an own item shadows the name.
+				const listedIds = new Set(children.map((c) => c.id));
+				const listedNames = new Set(children.map((c) => c.name));
+				for (const drive of sharedDrives) {
+					if (listedIds.has(drive.id) || listedNames.has(drive.name)) continue;
+					responses.push(propXml(`${WEBDAV_PREFIX}/${encodeURIComponent(drive.name)}/`, {
+						isCollection: true, displayName: drive.name, updatedAt: new Date(drive.createdAt),
+					}));
+				}
 			}
 		} else if (currentItem) {
 			responses.push(
@@ -346,10 +392,11 @@ export async function handleDriveWebDavRequest(request: Request, env: Cloudflare
 				}),
 			);
 			if (currentItem.kind === "folder" && depth !== "0") {
-				const children = await db
-					.select()
-					.from(driveItems)
-					.where(and(eq(driveItems.ownerId, user.id), eq(driveItems.parentId, currentItem.id), isNull(driveItems.trashedAt), isNull(driveItems.uploadId)));
+				const children = sharedRootId
+					? await db.select().from(driveItems)
+						.where(and(eq(driveItems.parentId, currentItem.id), isNull(driveItems.trashedAt), isNull(driveItems.uploadId)))
+					: await db.select().from(driveItems)
+						.where(and(eq(driveItems.ownerId, user.id), eq(driveItems.parentId, currentItem.id), isNull(driveItems.trashedAt), isNull(driveItems.uploadId)));
 				for (const c of children) {
 					const childHref = `${baseHref}${encodeURIComponent(c.name)}${c.kind === "folder" ? "/" : ""}`;
 					responses.push(propXml(childHref, { isCollection: c.kind === "folder", displayName: c.name, size: c.size, contentType: c.contentType, updatedAt: c.updatedAt }));
@@ -386,12 +433,15 @@ export async function handleDriveWebDavRequest(request: Request, env: Cloudflare
 	if (request.method === "MKCOL") {
 		if (segments.length === 0 || missingParent) return new Response("Conflict", { status: 409 });
 		if (currentItem) return new Response("Method Not Allowed", { status: 405 });
-		const name = segments[segments.length - 1];
+		if (sharedReadOnly) return new Response("Forbidden", { status: 403 });
+		const name = segments[segments.length - 1]!;
 		const id = newId("drv");
 		const now = new Date();
+		const parent = parentId ? await db.select().from(driveItems).where(eq(driveItems.id, parentId)).limit(1).then((rows) => rows[0] ?? null) : null;
 		await db.insert(driveItems).values({
 			id,
-			ownerId: user.id,
+			// Inside a shared drive new items belong to the drive creator, like uploads.
+			ownerId: sharedRootId && parent ? parent.ownerId : user.id,
 			parentId,
 			kind: "folder",
 			name,
@@ -406,41 +456,55 @@ export async function handleDriveWebDavRequest(request: Request, env: Cloudflare
 	if (request.method === "PUT") {
 		if (segments.length === 0 || missingParent) return new Response("Conflict", { status: 409 });
 		if (currentItem?.kind === "folder") return new Response("Method Not Allowed", { status: 405 });
-		const name = segments[segments.length - 1];
-		const rawBytes = await readBodyWithLimit(request, WEBDAV_MAX_PUT_BYTES);
-		if (!rawBytes) return new Response("Payload Too Large", { status: 413 });
+		if (sharedReadOnly) return new Response("Forbidden", { status: 403 });
+		// The account whose storage/encryption policy a shared-drive write spends.
+		const writeOwnerId: string = currentItem?.ownerId
+			?? (sharedRootId && parentId
+				? await db.select({ ownerId: driveItems.ownerId }).from(driveItems).where(eq(driveItems.id, parentId)).limit(1).then((rows) => rows[0]?.ownerId ?? user.id)
+				: user.id);
+		const name = segments[segments.length - 1]!;
+		const uploadedBytes = await readBodyWithLimit(request, WEBDAV_MAX_PUT_BYTES);
+		if (!uploadedBytes) return new Response("Payload Too Large", { status: 413 });
+		// Store only the parsed essence: the header is uploader-controlled and is
+		// echoed back on download and in PROPFIND.
+		const contentType = getMimeEssence(request.headers.get("content-type")) ?? getMimeEssence(currentItem?.contentType) ?? "application/octet-stream";
+		let pendingItemId: string | null = null;
+		// A native `.open*` file's embedded metadata is rewritten to this
+		// instance + this item (deterministically, so a mirror-sync
+		// round-trip of an unchanged file stores identical bytes): a file
+		// copied in from another instance cannot claim to belong there.
+		const rawBytes = embedNativeFileMetadata(name, contentType, uploadedBytes, {
+			instance: getPublicOrigin(env, request),
+			fileId: currentItem?.id ?? (pendingItemId ??= newId("drv")),
+		});
 
 		// The per-user Drive cap, when the admin set one. Replacing a file only
 		// spends the growth; size is the plaintext length on both paths below.
 		const storageLimit = await getDriveStorageLimit(env);
 		if (storageLimit !== null) {
-			const used = await getDriveStorageUsed(db, user.id);
+			const used = await getDriveStorageUsed(db, writeOwnerId);
 			if (used - (currentItem?.size ?? 0) + rawBytes.byteLength > storageLimit) {
 				return new Response("Insufficient Storage", { status: 507 });
 			}
 		}
 
-		let pendingItemId: string | null = null;
 		const scan = await scanAndRecord(env, {
-			source: "drive-upload", sourceId: currentItem?.id ?? (pendingItemId ??= newId("drv")), ownerId: user.id,
+			source: "drive-upload", sourceId: currentItem?.id ?? (pendingItemId ??= newId("drv")), ownerId: writeOwnerId,
 			filename: name, bytes: rawBytes,
 		}).catch(() => null);
 		if (scan?.actionTaken === "block") return new Response("Blocked by the antivirus scan", { status: 403 });
 		let bytes: Uint8Array;
 		try {
 			const encPolicy = await getDriveEncryptionPolicy(env.DB, { forWrite: true });
-			bytes = shouldEncryptDriveForUser(encPolicy, user.id) ? encryptDriveBytes(rawBytes, env) : rawBytes;
+			bytes = shouldEncryptDriveForUser(encPolicy, writeOwnerId) ? encryptDriveBytes(rawBytes, env) : rawBytes;
 		} catch (error) {
 			if (isDriveEncryptionError(error)) return new Response(error.message, { status: 503 });
 			throw error;
 		}
-		// Store only the parsed essence: the header is uploader-controlled and is
-		// echoed back on download and in PROPFIND.
-		const contentType = getMimeEssence(request.headers.get("content-type")) ?? getMimeEssence(currentItem?.contentType) ?? "application/octet-stream";
 		const now = new Date();
 
 		if (currentItem) {
-			const key = currentItem.r2Key ?? driveObjectKey(user.id, currentItem.id);
+			const key = currentItem.r2Key ?? driveObjectKey(currentItem.ownerId, currentItem.id);
 			await env.BUCKET.put(key, bytes, { httpMetadata: { contentType } });
 			await db
 				.update(driveItems)
@@ -451,17 +515,18 @@ export async function handleDriveWebDavRequest(request: Request, env: Cloudflare
 				bytes,
 				contentType,
 				createdBy: user.id,
+				ownerId: sharedRootId ? null : currentItem.ownerId,
 				message: "Updated via WebDAV",
 			}).catch(() => {});
 			return new Response(null, { status: 204 });
 		}
 
 		const id = pendingItemId ?? newId("drv");
-		const key = driveObjectKey(user.id, id);
+		const key = driveObjectKey(writeOwnerId, id);
 		await env.BUCKET.put(key, bytes, { httpMetadata: { contentType } });
 		await db.insert(driveItems).values({
 			id,
-			ownerId: user.id,
+			ownerId: writeOwnerId,
 			parentId,
 			kind: "file",
 			name,
@@ -478,6 +543,7 @@ export async function handleDriveWebDavRequest(request: Request, env: Cloudflare
 			bytes,
 			contentType,
 			createdBy: user.id,
+			ownerId: sharedRootId ? null : writeOwnerId,
 			message: "Created via WebDAV",
 		}).catch(() => {});
 		return new Response(null, { status: 201 });
@@ -485,6 +551,9 @@ export async function handleDriveWebDavRequest(request: Request, env: Cloudflare
 
 	if (request.method === "DELETE") {
 		if (!currentItem) return new Response("Not Found", { status: 404 });
+		if (sharedReadOnly) return new Response("Forbidden", { status: 403 });
+		// The shared-drive root itself is deleted from drive settings, not WebDAV.
+		if (sharedRootId && currentItem.id === sharedRootId) return new Response("Forbidden", { status: 403 });
 		await db.update(driveItems).set({ trashedAt: new Date() }).where(eq(driveItems.id, currentItem.id));
 		return new Response(null, { status: 204 });
 	}

@@ -45,7 +45,7 @@ function database() {
 	return sqlite;
 }
 const toBuffer = (backup) => backup.buffer.slice(backup.byteOffset, backup.byteOffset + backup.byteLength);
-const driveTables = ["drive_shares", "drive_upload_parts", "drive_items"];
+const driveTables = ["ep_drive_share_link_attempts", "ep_drive_share_links", "drive_shares", "drive_upload_parts", "drive_items"];
 const removeDrive = (sqlite, off) => {
 	for (const table of driveTables) sqlite.exec(`drop table ${table}`);
 	if (off) sqlite.exec("insert into plugin_states (plugin_id, enabled, updated_at) values ('app-drive', 0, 1)");

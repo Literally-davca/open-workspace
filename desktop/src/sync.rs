@@ -280,6 +280,20 @@ async fn sync_mirror(client: &Client, account: &AccountConfig) -> Result<SyncSta
         used_names.insert(safe_name.clone(), item.id.clone());
         let dest = root_dir.join(&safe_name);
 
+        // Native-format rename (.epdoc -> .opendocs, .epsheet ->
+        // .opensheets): if the local copy still carries the legacy
+        // name and the new name is free, rename it in place instead
+        // of downloading a duplicate and orphaning the old file.
+        // The unchanged check below then decides by size/hash.
+        if !dest.exists() {
+            if let Some(legacy) = crate::filetypes::legacy_name_for(&safe_name) {
+                let legacy_path = root_dir.join(&legacy);
+                if legacy_path.exists() {
+                    let _ = fs::rename(&legacy_path, &dest);
+                }
+            }
+        }
+
         // Cheap unchanged check: same size on disk as the server reports.
         // (Content is still verified by hash after download when sizes
         // differ or the file is missing.)

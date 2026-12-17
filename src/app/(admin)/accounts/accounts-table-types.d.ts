@@ -9,6 +9,7 @@ export type AccountsTableProps = {
 	onSelectedChange: (selected: Set<string>) => void;
 	onDeleteSelected: () => void;
 	onRestore: (account: Account) => void;
+	onPurgeNow: (account: Account) => void;
 	restoringId: string | null;
 };
 

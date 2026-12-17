@@ -4,10 +4,13 @@
 <meta charset="utf-8">
 <title>Open Workspace</title>
 <style>
-/* Tokeny = web UI (.dark) a desktop theme.css. Rust sem při startu a
-   při "Znovu načíst téma" injektuje :root proměnné z palety, takže
-   uživatelské theme.css přepíše hodnoty níže. */
+/* Tokeny = web UI (:root světlý / .dark tmavý) a desktop theme.css.
+   Rust sem při startu, při přepnutí režimu (auto/světlý/tmavý) a při
+   "Znovu načíst téma" injektuje :root proměnné z palety, takže
+   uživatelské theme.css přepíše hodnoty níže. Výchozí hodnoty tady
+   jen kryjí první vykreslení před injekcí. */
 :root{
+  color-scheme:dark;
   --background:#1b1b1b; --card:#131314; --muted:#202124;
   --ep-surface-2:#282a2c; --color-surface-strong:#333537;
   --border:#444746; --foreground:#e3e3e3; --color-fg-muted:#a8aeb4;
@@ -22,6 +25,21 @@
   --ow-font-family:"Segoe UI",system-ui,sans-serif;
   --ep-duration-fast:120ms; --ep-duration-normal:200ms;
   --ep-ease-out:cubic-bezier(.2,.8,.2,1);
+}
+/* Světlý systémový režim před injekcí z Rustu (režim auto). */
+@media (prefers-color-scheme:light){
+  :root{
+    color-scheme:light;
+    --background:#f1f5fa; --card:#fdfeff; --muted:#f4f7fb;
+    --ep-surface-2:#e8edf4; --color-surface-strong:#e5e5e5;
+    --border:#d4d4d4; --foreground:#11171d; --color-fg-muted:#555c63;
+    --ep-ink-muted:#a3a3a3; --primary:#006dd8; --color-primary:#155dfc;
+    --primary-foreground:#fafcfe; --ep-accent-soft:#d5eaff;
+    --color-blue-900:#1c398e; --color-success:#008236;
+    --color-success-accent:#00a63e; --color-warning:#bb4d00;
+    --color-danger:#e7000b; --color-danger-strong:#c10007;
+    --color-violet-600:#7f22fe; --color-sky-600:#0084d1;
+  }
 }
 *{box-sizing:border-box;margin:0}
 html,body{height:100%}
@@ -169,6 +187,10 @@ progress{width:220px;height:8px;accent-color:var(--color-success-accent)}
 .acct-head{display:flex;gap:12px;align-items:center;flex-wrap:wrap}
 .acct-head .avatar{width:42px;height:42px;font-size:14px}
 .mono{font-family:ui-monospace,Consolas,monospace;font-size:12px;color:var(--color-fg-muted);overflow-wrap:anywhere}
+.changelog{white-space:pre-wrap;word-break:break-word;color:var(--color-fg-muted);font-size:12.5px;line-height:1.55;
+  background:var(--card);border:1px solid var(--border);border-radius:var(--ep-radius-card);padding:10px 14px;margin-top:10px;max-height:220px;overflow-y:auto}
+.warnbox{border:1px solid var(--color-warning);border-radius:var(--ep-radius-card);padding:12px 14px;margin-top:10px}
+.warnbox p{color:var(--color-fg-muted);font-size:12.5px;line-height:1.55;margin:4px 0 10px}
 </style>
 </head>
 <body>
@@ -178,6 +200,7 @@ progress{width:220px;height:8px;accent-color:var(--color-success-accent)}
 let S = null;            // poslední stav z Rustu
 let tab = "home";        // home|accounts|activity|notifications|settings
 let confirmRemove = null;
+let confirmBeta = false;
 let lastJson = "";
 
 function send(action, data) {
@@ -222,8 +245,9 @@ function bannerHtml(){
   let h="";
   if(S.update && S.update.hasUpdate || S.updateProgress){
     const p=S.updateProgress;
-    h+=`<div class="banner success"><div><b>${p?esc(p.label):`Je dostupná nová verze ${esc(S.update.latest)} (máte ${esc(S.update.current)})`}</b>
+    h+=`<div class="banner success"><div><b>${p?esc(p.label):`Je dostupná nová verze ${esc(S.update.latest)} (kanál ${esc(S.update.channel||S.updateChannel||"stable")}, máte ${esc(S.update.current)})`}</b>
       <div class="body">Aktualizace proběhne přímo v aplikaci, bez instalátoru, a aplikace se sama restartuje.</div>
+      ${!p&&S.update&&S.update.changelog?`<div class="changelog">${esc(S.update.changelog)}</div>`:""}
       ${p&&p.percent!=null?`<progress value="${p.percent}" max="100"></progress>`:""}</div>
       <div class="acts">${S.update?`<button class="btn text" data-act="openUrl" data-url="${esc(S.update.downloadUrl)}">Co je nového</button>`:""}
       ${!p?`<button class="btn success" data-act="selfUpdate">Aktualizovat a restartovat</button>`:""}</div></div>`;
@@ -466,14 +490,35 @@ function settingsHtml(){
         <button class="switch ${v?"on":""}" role="switch" aria-checked="${v}" data-toggle="${k}"></button></div>`).join("")}
   </section>
   <section class="card"><h2>Vzhled</h2>
-    <p class="sub">Téma se načítá ze souboru theme.css se stejnými tokeny jako webové UI.</p>
+    <p class="sub">Barevný režim aplikace. Barvy jsou stejné tokeny jako ve webovém UI
+      a jdou upravit v souboru theme.css.</p>
+    ${[["auto","Automaticky (dle systému)"],["light","Světlý"],["dark","Tmavý"]]
+      .map(([v,label])=>`<label class="radio"><input type="radio" name="thememode" value="${v}" ${(S.themeMode||"auto")===v?"checked":""}> ${label}</label>`).join("")}
+    <p class="hint">${S.themeMode==="auto"
+      ? `Systém je právě v ${S.systemTheme==="light"?"světlém":S.systemTheme==="dark"?"tmavém":"neznámém"} režimu, aplikace používá ${S.resolvedTheme==="light"?"světlý":"tmavý"} vzhled a přepne se spolu se systémem.`
+      : `Vzhled je pevně nastavený na ${S.resolvedTheme==="light"?"světlý":"tmavý"} režim.`}</p>
+    <p class="hint" style="margin-top:12px"><b>Uživatelské téma (theme.css)</b></p>
     <div class="row"><button class="btn ghost" data-act="openThemeFolder">Otevřít složku tématu</button>
     <button class="btn" data-act="reloadTheme">Znovu načíst téma</button></div>
     ${S.themeStatus?`<p class="hint">${esc(S.themeStatus)}</p>`:""}
   </section>
   <section class="card"><h2>Aktualizace</h2>
     <p class="sub">Nová verze se nainstaluje přímo v aplikaci, bez instalátoru, a aplikace se sama restartuje.</p>
-    <p class="hint">Aktuální verze ${esc(S.version)} · kontrola ${esc(S.updateIntervalLabel)}</p>
+    <p class="hint">Aktuální verze ${esc(S.version)} · kanál ${esc(S.updateChannel||"stable")}${S.installedChannel&&S.installedChannel!==S.updateChannel?` (nainstalovaná verze je z kanálu ${esc(S.installedChannel)})`:""} · kontrola ${esc(S.updateIntervalLabel)}</p>
+    <p class="hint" style="margin-top:12px"><b>Kanál aktualizací</b></p>
+    <label class="radio"><input type="radio" name="uchannel" value="stable" ${(S.updateChannel||"stable")==="stable"&&!confirmBeta?"checked":""}>
+      Stable (doporučený) – jen verze, které správce ručně uvolní jako stabilní</label>
+    <label class="radio"><input type="radio" name="uchannel" value="beta" ${S.updateChannel==="beta"||confirmBeta?"checked":""}>
+      Beta (testovací) – novější verze dřív, ale mohou být nestabilní</label>
+    ${confirmBeta?`<div class="warnbox"><b>Přepnout na beta kanál?</b>
+      <p>Beta verze mohou obsahovat chyby a nedokončené funkce. Návrat na stable se nabídne, až stable kanál ponese vyšší verzi, než máte nainstalovanou – aplikace se sama nevrátí na starší verzi.</p>
+      <div class="row"><button class="btn" data-act="confirmBeta">Přepnout na beta</button>
+      <button class="btn text" data-act="cancelBeta">Zrušit</button></div></div>`:""}
+    ${S.updateChannel==="beta"?`<p class="hint">Jste na beta kanálu. Beta verze mohou být nestabilní; návrat na stable proběhne, až bude ve stable vyšší verze.</p>`:""}
+    ${S.update?`<p class="hint">Kanál ${esc(S.update.channel||S.updateChannel||"stable")}: ${S.update.hasUpdate?`dostupná verze ${esc(S.update.latest)}`:`nejnovější verze ${esc(S.update.latest)}`}${S.update.commit?` · build ${esc(String(S.update.commit).slice(0,7))}`:""}</p>`:""}
+    ${S.update&&S.update.notice?`<div class="warnbox"><b>Aktualizace se zatím nenabízí</b><p>${esc(S.update.notice)}</p></div>`:""}
+    ${S.update&&S.update.changelog?`<p class="hint"><b>Co je nového (kanál ${esc(S.update.channel||"stable")}, verze ${esc(S.update.latest)})</b></p><div class="changelog">${esc(S.update.changelog)}</div>`:""}
+    <p class="hint" style="margin-top:12px"><b>Jak často kontrolovat</b></p>
     <div class="row" style="align-items:flex-start;gap:22px">
       <div>${radio("off","Jen ručně")}${radio("onStartup","Při spuštění")}${radio("hourly","Každou hodinu")}</div>
       <div>${radio("daily","Denně")}${radio("weekly","Týdně")}${radio("custom","Vlastní interval")}</div>
@@ -532,7 +577,7 @@ function render(){
         ${primary?`<div class="name"><span class="dot ${esc(S.stateKind)}"></span>${esc(primary.name||primary.email)}</div>
           <div class="mail">${esc(primary.email)}</div>
           <div class="server">${esc(primary.serverUrl)}</div>`:""}
-        <div class="ver">Verze ${esc(S.version)}</div>
+        <div class="ver">Verze ${esc(S.version)} · ${esc(S.updateChannel||"stable")}</div>
       </div>
     </nav>
     <main>${bannerHtml()}${body}</main>
@@ -570,6 +615,8 @@ document.addEventListener("click",e=>{
   const b=e.target.closest("[data-act]");
   if(!b||b.disabled) return;
   const act=b.dataset.act;
+  if(act==="confirmBeta"){confirmBeta=false;send("updateChannel",{value:"beta"});return;}
+  if(act==="cancelBeta"){confirmBeta=false;render();return;}
   if(act==="confirmRemove"){confirmRemove=b.dataset.id;render();return;}
   if(act==="cancelRemove"){confirmRemove=null;render();return;}
   if(act==="removeAccount") confirmRemove=null;
@@ -593,6 +640,11 @@ document.addEventListener("change",e=>{
   const el=e.target;
   if(el.id==="dndToggle") send("toggle",{key:"dnd"});
   else if(el.name==="wmode"){S.wizardMode=el.value;lastJson="";render();}
+  else if(el.name==="uchannel"){
+    if(el.value==="beta"&&S.updateChannel!=="beta"){confirmBeta=true;render();}
+    else{confirmBeta=false;send("updateChannel",{value:el.value});}
+  }
+  else if(el.name==="thememode") send("themeMode",{value:el.value});
   else if(el.name==="uiv") send("updateInterval",{value:el.value,
     hours:parseInt(document.getElementById("customHours")?.value||S.customUpdateHours,10)});
   else if(el.id==="customHours") send("updateInterval",{value:"custom",hours:parseInt(el.value,10)||12});

@@ -60,6 +60,12 @@ Ask the assistant about your documents and it searches the index with the read-o
 
 Access is re-checked on every question: unsharing, trashing or deleting a file removes it from results, and deleting a file deletes its chunks. The settings page shows index status, lets you refresh or remove sources, and revoking consent deletes your whole index. Administrators set the policy (on/off, shared files, consent, embedding mode, file/size/chunk/token limits, purge) on the Agent admin page.
 
+Besides native Docs/Sheets/Slides and plain text, the index reads PDF (its text layer, page by page, so citations can name the page: `[smlouva.pdf, strana 2]`) and binary Office/OpenDocument files (`.docx`, `.xlsx`, `.pptx`, `.odt`, `.ods`, `.odp`, `.rtf`). Scanned PDFs without a text layer and legacy `.doc`/`.xls`/`.ppt` files cannot be indexed; OCR stays a client-side PDF tool.
+
+### AI memory from mail and documents
+
+In **Settings → AI memory** you can let the assistant learn durable facts about you from chat, mail and your own documents — each source separately, and nothing is learned until you turn it on. Learning starts from the moment you enable a source; older mail or documents are only scanned when you explicitly choose **Scan history too**. New items are checked in small batches in the background, secrets are redacted before any model call, sensitive findings (health, finance, identity, …) wait for your approval, and every memory can be edited or deleted in the same settings page. Memories are stored encrypted; without a strong `AI_MEMORY_ENCRYPTION_KEY` (or `DRIVE_ENCRYPTION_KEY`) on the server, AI memory stays off.
+
 ### Read the open email
 
 It reads the email you have open, and its conversation when needed, only when it uses the `get_current_email` tool. Nothing about the email reaches the AI provider before that.

@@ -15,6 +15,9 @@ import { runMailPolling } from "@/lib/mail-connectors/poll";
 import type { ScheduledJob } from "./jobs-types";
 import { refreshPlannerStatistics } from "./planner-statistics";
 import { runAutomateSweep } from "@/lib/automate/service";
+import { purgeAuditLogs } from "@/lib/audit/audit-log";
+import { pruneShareLinkAttempts } from "@/lib/drive/share-links";
+import { runMemoryExtractionSweep } from "@/lib/agent/memory/producers";
 
 /*
  * The recurring jobs of every runtime: the Worker cron triggers (worker.ts), the self-hosted scheduler
@@ -40,6 +43,8 @@ export function frequentJobs(env: CloudflareEnv, now: Date): ScheduledJob[] {
 		{ name: "Plugin list sync", run: () => syncPluginList(env, now) },
 		// OpenAutomate: due schedule slots, new Drive files, expired approvals (dedupe keys make ticks idempotent).
 		{ name: "OpenAutomate sweep", run: () => runAutomateSweep(env, now) },
+		// AI memory producers: opt-in mail/document extraction in small batches (consent + policy gated).
+		{ name: "AI memory extraction", run: () => runMemoryExtractionSweep(env), everyFiveMinutes: true },
 	];
 }
 
@@ -49,6 +54,7 @@ export function dailyJobs(env: CloudflareEnv, now: Date): ScheduledJob[] {
 		{ name: "Scheduled backup", run: () => runScheduledDatabaseBackup(env, now) },
 		{ name: "Account retention", run: () => runAccountRetention(env, now) },
 		{ name: "Expired auth row purge", run: () => purgeExpiredAuthRows(env, now) },
+		{ name: "Audit log retention", run: async () => { await purgeAuditLogs(env, now); await pruneShareLinkAttempts(env, now); } },
 		{ name: "Deliverability daily job", run: () => runDeliverabilityDaily(env, now) },
 		{ name: "Query planner statistics", run: () => refreshPlannerStatistics(env) },
 		{ name: "Plugin installation", run: () => installNewPlugins(env) },

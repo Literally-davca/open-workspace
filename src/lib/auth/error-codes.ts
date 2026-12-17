@@ -26,7 +26,9 @@ export type AuthErrorCode =
 	| "password_incorrect"
 	| "invalid_request"
 	| "action_conflict"
-	| "recovery_cleanup_failed";
+	| "recovery_cleanup_failed"
+	| "mfa_unavailable"
+	| "mfa_policy_required";
 
 export const AUTH_ERROR_MESSAGES: Record<AuthErrorCode, string> = {
 	rate_limited: "Too many attempts. Try again shortly.",
@@ -52,4 +54,6 @@ export const AUTH_ERROR_MESSAGES: Record<AuthErrorCode, string> = {
 	invalid_request: "Invalid request.",
 	action_conflict: "Another security change is in progress. Refresh and try again.",
 	recovery_cleanup_failed: "The new passkey was created, but older sign-in methods could not be removed. Sign in with the new passkey, then review Security settings.",
+	mfa_unavailable: "Two-factor authentication is unavailable: the server has no TOTP_ENCRYPTION_KEY (or DRIVE_ENCRYPTION_KEY) of at least 32 characters configured. Ask an administrator to set one and restart the server.",
+	mfa_policy_required: "Your administrator requires two-factor authentication for this account, so the last second factor cannot be removed.",
 };

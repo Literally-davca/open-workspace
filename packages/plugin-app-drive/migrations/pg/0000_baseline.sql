@@ -50,3 +50,53 @@ CREATE INDEX "drive_shares_user_idx" ON "drive_shares" USING btree ("user_id");
 CREATE UNIQUE INDEX "drive_upload_parts_idx" ON "drive_upload_parts" USING btree ("item_id","part_number");
 --> statement-breakpoint
 ALTER TABLE "drive_items" ADD COLUMN "revision" integer NOT NULL DEFAULT 0;
+--> statement-breakpoint
+-- Public Drive share links (token hash only, optional password, expiry, view/download limits, revocation)
+-- and the audit log retention setting.
+CREATE TABLE "ep_drive_share_links" (
+	"id" text PRIMARY KEY NOT NULL,
+	"item_id" text NOT NULL,
+	"owner_id" text NOT NULL,
+	"token_hash" text NOT NULL,
+	"label" text DEFAULT '' NOT NULL,
+	"permission" text DEFAULT 'download' NOT NULL,
+	"password_hash" text,
+	"expires_at" bigint,
+	"max_views" bigint,
+	"max_downloads" bigint,
+	"view_count" bigint DEFAULT 0 NOT NULL,
+	"download_count" bigint DEFAULT 0 NOT NULL,
+	"revoked_at" bigint,
+	"last_accessed_at" bigint,
+	"created_at" bigint NOT NULL,
+	"updated_at" bigint NOT NULL,
+	CONSTRAINT "ep_drive_share_links_item_id_drive_items_id_fk" FOREIGN KEY ("item_id") REFERENCES "drive_items"("id") ON DELETE cascade ON UPDATE no action,
+	CONSTRAINT "ep_drive_share_links_owner_id_users_id_fk" FOREIGN KEY ("owner_id") REFERENCES "users"("id") ON DELETE cascade ON UPDATE no action
+);
+--> statement-breakpoint
+CREATE UNIQUE INDEX "ep_drive_share_links_token_idx" ON "ep_drive_share_links" ("token_hash");
+--> statement-breakpoint
+CREATE INDEX "ep_drive_share_links_item_idx" ON "ep_drive_share_links" ("item_id");
+--> statement-breakpoint
+CREATE INDEX "ep_drive_share_links_owner_idx" ON "ep_drive_share_links" ("owner_id","created_at");
+--> statement-breakpoint
+CREATE TABLE "ep_drive_share_link_attempts" (
+	"id" text PRIMARY KEY NOT NULL,
+	"link_id" text NOT NULL,
+	"ip_hash" text NOT NULL,
+	"attempted_at" bigint NOT NULL,
+	CONSTRAINT "ep_drive_share_link_attempts_link_id_fk" FOREIGN KEY ("link_id") REFERENCES "ep_drive_share_links"("id") ON DELETE cascade ON UPDATE no action
+);
+--> statement-breakpoint
+CREATE INDEX "ep_drive_share_link_attempts_idx" ON "ep_drive_share_link_attempts" ("link_id","ip_hash","attempted_at");
+--> statement-breakpoint
+-- Drive listing indexes: folder views filter by parent alone (a shared folder is not the
+-- viewer's, so the owner+parent index cannot serve them), and Recent / My Drive / Trash /
+-- search order one owner's rows by modification or trash time. Without these, folder
+-- listings scanned the whole table and the ordered views sorted every row the owner has.
+CREATE INDEX IF NOT EXISTS drive_items_parent_idx ON drive_items (parent_id, trashed_at, updated_at);
+--> statement-breakpoint
+CREATE INDEX IF NOT EXISTS drive_items_owner_updated_idx ON drive_items (owner_id, trashed_at, updated_at);
+--> statement-breakpoint
+-- "Shared with me", newest share first; covering so the share side needs no row lookups.
+CREATE INDEX IF NOT EXISTS drive_shares_user_created_idx ON drive_shares (user_id, created_at, item_id, role);

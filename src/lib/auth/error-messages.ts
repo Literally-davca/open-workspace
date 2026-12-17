@@ -25,6 +25,8 @@ const ERROR_KEYS: Record<AuthErrorCode, TranslationKey> = {
 	invalid_request: "authError.invalidRequest",
 	action_conflict: "authError.actionConflict",
 	recovery_cleanup_failed: "authError.recoveryCleanupFailed",
+	mfa_unavailable: "authError.mfaUnavailable",
+	mfa_policy_required: "authError.mfaPolicyRequired",
 };
 
 /** Translate a server error code, falling back to a call-site key. */

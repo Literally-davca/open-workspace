@@ -1,0 +1,65 @@
+name: E2E critical flows
+
+# Browser tests for the critical user flows (sign-in, document creation,
+# editor autosave, sharing, Drive upload) against a fresh production build
+# with a throwaway SQLite data dir — no Docker, no production data.
+# Playwright starts the server itself (scripts/e2e-server.mjs via
+# playwright.config.ts) and the spec seeds the first admin through the real
+# setup flow. The passkeys/message-undo specs need a dev instance with
+# /api/seed and are not part of this job; see tests/e2e/README.md.
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: e2e-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  e2e:
+    # Update copies .github/workflows into every installation repository;
+    # this keeps the e2e run from using Actions minutes there.
+    if: github.repository == 'Literally-davca/open-workspace'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      # Cache the Chromium download keyed by the lockfile (which pins the
+      # @playwright/test version, and with it the browser revision).
+      - name: Cache Playwright browsers
+        id: playwright-cache
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
+      - name: Install Chromium
+        if: steps.playwright-cache.outputs.cache-hit != 'true'
+        run: npx playwright install --with-deps chromium
+      - name: Install Chromium system dependencies
+        if: steps.playwright-cache.outputs.cache-hit == 'true'
+        run: npx playwright install-deps chromium
+      - run: npm run build
+      - name: Run critical-flows e2e tests
+        run: npm run test:e2e:critical
+        timeout-minutes: 15
+      # Trace, screenshot and video per failed test (playwright.config.ts),
+      # plus the HTML report and the server data dir for post-mortem.
+      - uses: actions/upload-artifact@v7
+        if: failure()
+        with:
+          name: e2e-failure-artifacts
+          path: |
+            playwright-report/
+            test-results/
+          retention-days: 7

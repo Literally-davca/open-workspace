@@ -1,7 +1,7 @@
 /**
  * Sheets charts + pivot tables: pure helpers shared by the editor UI and tests.
  *
- * Charts are stored inside the native `.epsheet` workbook JSON under the
+ * Charts are stored inside the native `.opensheets` workbook JSON under the
  * `epCharts` key (a chart spec: type, title, sheet id, cell range). Univer
  * does not know the key, so the editor strips it before handing the snapshot
  * to Univer and merges it back into every save payload; older builds simply

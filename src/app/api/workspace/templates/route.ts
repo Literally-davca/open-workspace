@@ -1,22 +1,33 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { requireUser } from "@/lib/auth/cookies";
+import { hasValidSessionMutationOrigin } from "@/lib/auth/origin";
 import { getEnv } from "@/lib/cloudflare";
 import { readJsonBody } from "@/lib/http/request";
 import { newId } from "@/lib/ids";
 import { getRequestLocale } from "@/lib/i18n/server";
-import { BUILTIN_TEMPLATES, localizeBuiltinTemplate, type WorkspaceFileKind } from "@/lib/workspace/files";
+import {
+	anyTemplatePreviewLines,
+	builtinTemplates,
+	isTemplateKind,
+	isValidAnyTemplateContent,
+	type TemplateKind,
+} from "@/lib/workspace/templates";
 
+/**
+ * The table is created by migration 0132 (0056 on pg/mysql); this keeps
+ * installs that have not run it yet working, with the same shape.
+ */
 async function ensureTemplatesTable(db: D1Database) {
 	await db
 		.prepare(
 			`CREATE TABLE IF NOT EXISTS ep_workspace_templates (
-				id TEXT PRIMARY KEY,
-				kind TEXT NOT NULL,
+				id VARCHAR(191) PRIMARY KEY,
+				kind VARCHAR(16) NOT NULL,
 				name TEXT NOT NULL,
 				description TEXT NOT NULL DEFAULT '',
 				content TEXT NOT NULL DEFAULT '',
-				owner_id TEXT NOT NULL,
+				owner_id VARCHAR(191) NOT NULL,
 				is_shared INTEGER NOT NULL DEFAULT 0,
 				created_at BIGINT NOT NULL,
 				updated_at BIGINT NOT NULL
@@ -26,12 +37,23 @@ async function ensureTemplatesTable(db: D1Database) {
 }
 
 const createTemplateSchema = z.object({
-	kind: z.enum(["doc", "sheet", "slide"]),
+	kind: z.enum(["doc", "sheet", "slide", "form", "task"]),
 	name: z.string().trim().min(1).max(120),
 	description: z.string().trim().max(300).optional(),
 	content: z.string().max(5 * 1024 * 1024).default(""),
 	isShared: z.boolean().optional(),
 });
+
+type TemplateRow = {
+	id: string;
+	kind: TemplateKind;
+	name: string;
+	description: string;
+	content: string;
+	owner_id: string;
+	is_shared: number;
+	updated_at: number;
+};
 
 export async function GET(request: Request) {
 	const env = getEnv();
@@ -42,49 +64,63 @@ export async function GET(request: Request) {
 		return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 	}
 	await ensureTemplatesTable(env.DB);
-	const kind = new URL(request.url).searchParams.get("kind") as WorkspaceFileKind | null;
+	const params = new URL(request.url).searchParams;
+	const kindParam = params.get("kind");
+	const kind = isTemplateKind(kindParam) ? kindParam : null;
+	const query = (params.get("q") ?? "").trim().toLowerCase().slice(0, 80);
 
 	const { results } = kind
 		? await env.DB
 				.prepare(
-					`SELECT id, kind, name, description, owner_id, is_shared, updated_at
+					`SELECT id, kind, name, description, content, owner_id, is_shared, updated_at
 					 FROM ep_workspace_templates
 					 WHERE kind = ? AND (owner_id = ? OR is_shared = 1)
 					 ORDER BY updated_at DESC`,
 				)
 				.bind(kind, user.id)
-				.all<{ id: string; kind: WorkspaceFileKind; name: string; description: string; owner_id: string; is_shared: number; updated_at: number }>()
+				.all<TemplateRow>()
 		: await env.DB
 				.prepare(
-					`SELECT id, kind, name, description, owner_id, is_shared, updated_at
+					`SELECT id, kind, name, description, content, owner_id, is_shared, updated_at
 					 FROM ep_workspace_templates
 					 WHERE owner_id = ? OR is_shared = 1
 					 ORDER BY updated_at DESC`,
 				)
 				.bind(user.id)
-				.all<{ id: string; kind: WorkspaceFileKind; name: string; description: string; owner_id: string; is_shared: number; updated_at: number }>();
+				.all<TemplateRow>();
 
 	const locale = await getRequestLocale();
-	const builtins = BUILTIN_TEMPLATES.filter((t) => !kind || t.kind === kind).map((raw) => localizeBuiltinTemplate(raw, locale)).map((t) => ({
+	const builtins = builtinTemplates(kind, locale).map((t) => ({
 		id: t.id,
 		kind: t.kind,
 		name: t.name,
 		description: t.description,
+		category: t.category,
 		builtin: true,
+		isShared: false,
+		isMine: false,
 		canDelete: false,
+		preview: anyTemplatePreviewLines(t.kind, t.content),
 	}));
 
-	const custom = (results ?? []).map((row) => ({
+	const custom = (results ?? []).filter((row) => isTemplateKind(row.kind)).map((row) => ({
 		id: row.id,
 		kind: row.kind,
 		name: row.name,
 		description: row.description,
+		category: "custom" as const,
 		builtin: false,
 		isShared: Boolean(row.is_shared),
+		isMine: row.owner_id === user.id,
 		canDelete: row.owner_id === user.id,
+		updatedAt: new Date(Number(row.updated_at)).toISOString(),
+		preview: anyTemplatePreviewLines(row.kind, row.content),
 	}));
 
-	return NextResponse.json({ templates: [...builtins, ...custom] }, { headers: { "Cache-Control": "no-store" } });
+	const templates = [...builtins, ...custom].filter(
+		(t) => !query || `${t.name} ${t.description}`.toLowerCase().includes(query),
+	);
+	return NextResponse.json({ templates }, { headers: { "Cache-Control": "no-store" } });
 }
 
 export async function POST(request: Request) {
@@ -94,6 +130,9 @@ export async function POST(request: Request) {
 		user = await requireUser(env, request);
 	} catch {
 		return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+	}
+	if (!hasValidSessionMutationOrigin(request)) {
+		return NextResponse.json({ error: "Invalid origin" }, { status: 403 });
 	}
 	await ensureTemplatesTable(env.DB);
 
@@ -106,6 +145,9 @@ export async function POST(request: Request) {
 	const parsed = createTemplateSchema.safeParse(rawBody);
 	if (!parsed.success) {
 		return NextResponse.json({ error: "Invalid template payload" }, { status: 400 });
+	}
+	if (!isValidAnyTemplateContent(parsed.data.kind, parsed.data.content)) {
+		return NextResponse.json({ error: "Template content does not match its kind" }, { status: 400 });
 	}
 
 	const id = newId("tpl");
@@ -135,9 +177,12 @@ export async function POST(request: Request) {
 				kind: parsed.data.kind,
 				name: parsed.data.name,
 				description: parsed.data.description ?? "",
+				category: "custom",
 				builtin: false,
 				isShared: Boolean(parsed.data.isShared),
+				isMine: true,
 				canDelete: true,
+				preview: anyTemplatePreviewLines(parsed.data.kind, parsed.data.content),
 			},
 		},
 		{ status: 201 },

@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <!-- .openkeep file type icon. Mirrors the web format icon
+       public/icons/formats/openkeep.svg (document shape, module
+       colours). Source of truth for openkeep.ico; regenerate all
+       file-type icons with:
+       python3 desktop/assets/generate_filetype_icons.py -->
+  <defs>
+    <linearGradient id="g" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#fbbc04"/>
+      <stop offset="100%" stop-color="#ea8600"/>
+    </linearGradient>
+  </defs>
+  <path d="M140 40h168l84 84v324a24 24 0 0 1-24 24H140a24 24 0 0 1-24-24V64a24 24 0 0 1 24-24z" fill="url(#g)"/>
+  <path d="M308 40v84h84z" fill="#fff" fill-opacity="0.45"/>
+  <path d="M256 196c-48 0-86 37-86 83 0 29 15 55 40 70v28c0 9 7 15 15 15h62c8 0 15-6 15-15v-28c25-15 40-41 40-70 0-46-38-83-86-83z" fill="none" stroke="#fff" stroke-width="26" stroke-linejoin="round"/><path d="M224 420h64" stroke="#fff" stroke-width="26" stroke-linecap="round"/>
+</svg>

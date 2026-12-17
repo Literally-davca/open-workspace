@@ -44,7 +44,9 @@ export const users = sqliteTable("users", {
 	showFullRecipientAddresses: bool("show_full_recipient_addresses").notNull().default(false),
 	// When the reader loads remote images and styles without being asked: always ask, only for senders not yet allowed, or always.
 	remoteContentMode: text("remote_content_mode", { enum: ["ask", "new_sender", "allow"] }).notNull().default("allow"),
-	// TOTP second factor. The secret is written at enrolment and only counts
+	// TOTP second factor. The secret is written at enrolment (AES-256-GCM
+	// ciphertext, see src/lib/auth/totp-secret.ts; legacy rows may still hold
+	// bare base32 until first successful use upgrades them) and only counts
 	// once the user has proven a code from their authenticator.
 	totpSecret: text("totp_secret"),
 	totpEnabled: bool("totp_enabled").notNull().default(false),
@@ -1730,6 +1732,8 @@ export const appSettings = sqliteTable("app_settings", {
 	resendApiKey: text("resend_api_key"),
 	/** JSON: AWS access key, secret and region (see packages/plugin-email-ses/src/config.ts). */
 	awsConfig: text("aws_config"),
+	/** Days audit log rows are kept; 0 keeps them forever. The daily job deletes older rows. */
+	auditRetentionDays: integer("audit_retention_days").notNull().default(365),
 	/** JSON: the shared SES inbound resources Mailflare created (bucket, topic, rule set, webhook token). */
 	sesReceiving: text("ses_receiving"),
 	resendWebhookId: text("resend_webhook_id"),
@@ -1773,6 +1777,12 @@ export const appSettings = sqliteTable("app_settings", {
 	resendEventsWebhookSecret: text("resend_events_webhook_secret"),
 	/** JSON: the SNS topic, URL token and SES identities that feed bounces and complaints (see packages/plugin-email-ses/src/feed.ts). */
 	sesFeedback: text("ses_feedback"),
+	/** Administrator-enforced 2FA: who must have a second factor (see src/lib/auth/mfa-policy.ts). */
+	mfaEnforcement: text("mfa_enforcement", { enum: ["off", "admins", "all"] }).notNull().default("off"),
+	/** Grace days a covered account without a factor gets before sign-in requires enrolment. */
+	mfaGraceDays: integer("mfa_grace_days").notNull().default(14),
+	/** When enforcement was switched on or widened; the grace clock starts here (or at account creation). */
+	mfaEnforcedSince: timestamp("mfa_enforced_since"),
 	updatedAt: timestamp("updated_at")
 		.notNull()
 		.$defaultFn(() => new Date()),
@@ -1976,6 +1986,12 @@ export const driveItems = sqliteTable("drive_items", {
 	updatedAt: timestamp("updated_at").notNull().$defaultFn(() => new Date()),
 }, (t) => [
 	index("drive_items_owner_parent_idx").on(t.ownerId, t.parentId),
+	// Folder listings and descendant walks filter by parent alone (shared folders are not the
+	// viewer's), ordered by modification time.
+	index("drive_items_parent_idx").on(t.parentId, t.trashedAt, t.updatedAt),
+	// Recent / My Drive root / type filter / search / Trash: one owner's rows, live or trashed,
+	// newest first, without scanning and sorting everything the owner has.
+	index("drive_items_owner_updated_idx").on(t.ownerId, t.trashedAt, t.updatedAt),
 	uniqueIndex("drive_items_link_token_idx").on(t.linkToken),
 ]);
 
@@ -1994,6 +2010,48 @@ export const driveShares = sqliteTable("drive_shares", {
 }, (t) => [
 	uniqueIndex("drive_shares_item_user_idx").on(t.itemId, t.userId),
 	index("drive_shares_user_idx").on(t.userId),
+	// "Shared with me", newest share first; covering so the share side needs no row lookups.
+	index("drive_shares_user_created_idx").on(t.userId, t.createdAt, t.itemId, t.role),
+]);
+
+/**
+ * A public share link for a Drive item. Only the SHA-256 hash of the token is
+ * stored, so a database leak does not hand out working links; the token itself
+ * is shown to the owner once, at creation. The optional password is a bcrypt
+ * hash. A null limit or expiry means "no limit"; `revokedAt` turns the link
+ * off immediately and permanently until the owner deletes the row.
+ */
+export const driveShareLinks = sqliteTable("ep_drive_share_links", {
+	id: text("id").primaryKey(),
+	itemId: text("item_id").notNull().references(() => driveItems.id, { onDelete: "cascade" }),
+	ownerId: text("owner_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+	tokenHash: text("token_hash").notNull(),
+	label: text("label").notNull().default(""),
+	permission: text("permission", { enum: ["view", "download", "edit"] }).notNull().default("download"),
+	passwordHash: text("password_hash"),
+	expiresAt: timestamp("expires_at"),
+	maxViews: integer("max_views"),
+	maxDownloads: integer("max_downloads"),
+	viewCount: integer("view_count").notNull().default(0),
+	downloadCount: integer("download_count").notNull().default(0),
+	revokedAt: timestamp("revoked_at"),
+	lastAccessedAt: timestamp("last_accessed_at"),
+	createdAt: timestamp("created_at").notNull().$defaultFn(() => new Date()),
+	updatedAt: timestamp("updated_at").notNull().$defaultFn(() => new Date()),
+}, (t) => [
+	uniqueIndex("ep_drive_share_links_token_idx").on(t.tokenHash),
+	index("ep_drive_share_links_item_idx").on(t.itemId),
+	index("ep_drive_share_links_owner_idx").on(t.ownerId, t.createdAt),
+]);
+
+/** One failed share-link password attempt; counted per link and hashed client address to rate-limit guessing. */
+export const driveShareLinkAttempts = sqliteTable("ep_drive_share_link_attempts", {
+	id: text("id").primaryKey(),
+	linkId: text("link_id").notNull().references(() => driveShareLinks.id, { onDelete: "cascade" }),
+	ipHash: text("ip_hash").notNull(),
+	attemptedAt: timestamp("attempted_at").notNull().$defaultFn(() => new Date()),
+}, (t) => [
+	index("ep_drive_share_link_attempts_idx").on(t.linkId, t.ipHash, t.attemptedAt),
 ]);
 
 export const importJobs = sqliteTable("import_jobs", {
@@ -2108,6 +2166,8 @@ export const schema = {
 	driveItems,
 	driveUploadParts,
 	driveShares,
+	driveShareLinks,
+	driveShareLinkAttempts,
 	auditLogs,
 	backupSettings,
 	backupRestoreState,

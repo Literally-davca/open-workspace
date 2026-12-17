@@ -1,18 +1,39 @@
 name: Build Desktop App
 
-# Release model:
-# - Push to main touching desktop/** (or manual dispatch) publishes the
-#   rolling "desktop-latest" release the in-app self-updater reads.
-# - A "desktop-vX.Y.Z" tag publishes a versioned release; the tag version
-#   must match desktop/Cargo.toml or the build fails before publishing.
+# Release model (channels are assigned BY HAND only; see
+# docs/desktop-release.md):
+# - Push to main touching desktop/** publishes ONLY the rolling
+#   "desktop-latest" build. It never changes the stable/beta channels,
+#   and the in-app self-updater does not read desktop-latest.
+# - Manual dispatch with channel=stable|beta publishes the build from
+#   the dispatched ref (run it on main) into that channel's rolling
+#   release ("desktop-stable" / "desktop-beta"). channel=none (default)
+#   publishes only desktop-latest, like a push.
+# - A "desktop-vX.Y.Z" tag publishes a versioned release AND assigns
+#   the same build to the stable channel. A "desktop-beta-vX.Y.Z" tag
+#   publishes a versioned prerelease AND assigns it to beta. The tag
+#   version must match desktop/Cargo.toml or the build fails before
+#   publishing. There is no automatic beta -> stable promotion.
 # - The publish job needs every platform build, so a failed platform can
 #   never produce a half-populated release.
 
 on:
   workflow_dispatch:
+    inputs:
+      channel:
+        description: "Manually assign this build to a channel (none = only desktop-latest)"
+        type: choice
+        options: [none, stable, beta]
+        default: none
+        required: true
+      changelog:
+        description: "Optional release notes for the manifest/UI (empty = generated from desktop commits)"
+        type: string
+        default: ""
+        required: false
   push:
     branches: [main]
-    tags: ["desktop-v*"]
+    tags: ["desktop-v*", "desktop-beta-v*"]
     paths:
       - "desktop/**"
       - ".github/workflows/build-desktop.yml"
@@ -53,10 +74,19 @@ jobs:
           VERSION=$(grep -m1 '^version' desktop/Cargo.toml | sed -E 's/.*"([^"]+)".*/\1/')
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
           echo "Desktop version: $VERSION"
-          if [[ "$GITHUB_REF" == refs/tags/desktop-v* ]]; then
+          TAG_VERSION=""
+          if [[ "$GITHUB_REF" == refs/tags/desktop-beta-v* ]]; then
+            TAG_VERSION="${GITHUB_REF#refs/tags/desktop-beta-v}"
+          elif [[ "$GITHUB_REF" == refs/tags/desktop-v* ]]; then
             TAG_VERSION="${GITHUB_REF#refs/tags/desktop-v}"
+          fi
+          if [[ -n "$TAG_VERSION" ]]; then
+            if [[ ! "$TAG_VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+              echo "::error::Tag version '$TAG_VERSION' is not X.Y.Z. Use desktop-vX.Y.Z (stable) or desktop-beta-vX.Y.Z (beta)."
+              exit 1
+            fi
             if [[ "$TAG_VERSION" != "$VERSION" ]]; then
-              echo "::error::Tag desktop-v$TAG_VERSION does not match desktop/Cargo.toml version $VERSION. Bump Cargo.toml or retag."
+              echo "::error::Tag version $TAG_VERSION does not match desktop/Cargo.toml version $VERSION. Bump Cargo.toml or retag."
               exit 1
             fi
           fi
@@ -160,7 +190,7 @@ jobs:
           Set-Content -Path "windows-signed.txt" -Value $signed -NoNewline
 
       # Raw binary for in-app self-update (no installer): the desktop app
-      # downloads this asset, verifies its SHA-256 from desktop-latest.json
+      # downloads this asset, verifies its SHA-256 from the channel manifest
       # / SHA256SUMS.txt, swaps it in place and restarts.
       - name: Stage raw Windows binary for self-update
         if: runner.os == 'Windows'
@@ -248,7 +278,10 @@ jobs:
   publish:
     name: Publish desktop release
     needs: build
-    if: github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/desktop-v')
+    if: >-
+      github.ref == 'refs/heads/main' ||
+      startsWith(github.ref, 'refs/tags/desktop-v') ||
+      startsWith(github.ref, 'refs/tags/desktop-beta-v')
     runs-on: ubuntu-24.04
     permissions:
       contents: write
@@ -287,84 +320,158 @@ jobs:
           head -c 2 release-assets/OpenWorkspaceDesktop-x86_64.exe | grep -q '^MZ$' \
             || { echo "::error::Raw Windows exe has no MZ header"; exit 1; }
 
-      - name: Generate manifest, checksums and release notes
+      # Decide where this build goes. Channels change ONLY on a manual
+      # assignment: a dispatch channel choice or a version tag. A plain
+      # push to main (or dispatch with channel=none) targets only the
+      # rolling desktop-latest build.
+      - name: Resolve publish targets, changelog and release notes
         id: meta
         shell: bash
+        env:
+          INPUT_CHANNEL: ${{ inputs.channel }}
+          INPUT_CHANGELOG: ${{ inputs.changelog }}
         run: |
           VERSION=$(grep -m1 '^version' desktop/Cargo.toml | sed -E 's/.*"([^"]+)".*/\1/')
-          if [[ "$GITHUB_REF" == refs/tags/desktop-v* ]]; then
-            TAG="desktop-v${VERSION}"
-          else
-            TAG="desktop-latest"
+          CHANNEL="latest"
+          TARGETS="desktop-latest"
+          if [[ "$GITHUB_REF" == refs/tags/desktop-beta-v* ]]; then
+            CHANNEL="beta"
+            TARGETS="desktop-beta-v${VERSION} desktop-beta"
+          elif [[ "$GITHUB_REF" == refs/tags/desktop-v* ]]; then
+            CHANNEL="stable"
+            TARGETS="desktop-v${VERSION} desktop-stable"
+          elif [[ "$GITHUB_EVENT_NAME" == "workflow_dispatch" && "$INPUT_CHANNEL" == "stable" ]]; then
+            CHANNEL="stable"
+            TARGETS="desktop-stable"
+          elif [[ "$GITHUB_EVENT_NAME" == "workflow_dispatch" && "$INPUT_CHANNEL" == "beta" ]]; then
+            CHANNEL="beta"
+            TARGETS="desktop-beta"
+          elif [[ "$GITHUB_EVENT_NAME" == "workflow_dispatch" && "$INPUT_CHANNEL" != "none" && -n "$INPUT_CHANNEL" ]]; then
+            echo "::error::Unknown channel input '$INPUT_CHANNEL' (expected none, stable or beta)."
+            exit 1
           fi
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
-          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
-          BUILT_AT=$(date -u +"%Y-%m-%dT%H:%M:%SZ")
-          EXE="release-assets/OpenWorkspaceDesktop-x86_64.exe"
-          EXE_SHA256=$(sha256sum "$EXE" | cut -d' ' -f1)
-          EXE_SIZE=$(stat -c%s "$EXE")
+          echo "channel=$CHANNEL" >> "$GITHUB_OUTPUT"
+          echo "targets=$TARGETS" >> "$GITHUB_OUTPUT"
+          echo "Publishing version $VERSION, channel $CHANNEL, targets: $TARGETS"
+
           WINDOWS_SIGNED=$(cat release-assets/windows-signed.txt 2>/dev/null || echo false)
           rm -f release-assets/windows-signed.txt
-          cat > release-assets/desktop-latest.json <<EOF
-          {
-            "version": "${VERSION}",
-            "commit": "${GITHUB_SHA}",
-            "built_at": "${BUILT_AT}",
-            "release_url": "https://github.com/${GITHUB_REPOSITORY}/releases/tag/${TAG}",
-            "windows_signed": ${WINDOWS_SIGNED},
-            "windows_exe_url": "https://github.com/${GITHUB_REPOSITORY}/releases/download/desktop-latest/OpenWorkspaceDesktop-x86_64.exe",
-            "windows_exe_sha256": "${EXE_SHA256}",
-            "windows_exe_size": ${EXE_SIZE}
-          }
-          EOF
-          (cd release-assets && sha256sum -- * > SHA256SUMS.txt)
-          PREV_TAG=$(git tag --list 'desktop-v*' --sort=-v:refname | grep -vx "$TAG" | head -1 || true)
-          if [[ -n "$PREV_TAG" ]]; then
-            CHANGES=$(git log --pretty='- %s (%h)' "$PREV_TAG..HEAD" -- desktop/ .github/workflows/build-desktop.yml)
+          echo "windows_signed=$WINDOWS_SIGNED" >> "$GITHUB_OUTPUT"
+
+          if [[ -n "$INPUT_CHANGELOG" ]]; then
+            printf '%s\n' "$INPUT_CHANGELOG" > changelog.txt
           else
-            CHANGES=$(git log -20 --pretty='- %s (%h)' -- desktop/ .github/workflows/build-desktop.yml)
+            PREV_TAG=$(git tag --list 'desktop-v*' 'desktop-beta-v*' --sort=-v:refname \
+              | grep -vx "desktop-v${VERSION}" | grep -vx "desktop-beta-v${VERSION}" | head -1 || true)
+            if [[ -n "$PREV_TAG" ]]; then
+              git log --pretty='- %s (%h)' "$PREV_TAG..HEAD" \
+                -- desktop/ .github/workflows/build-desktop.yml > changelog.txt
+            else
+              git log -20 --pretty='- %s (%h)' \
+                -- desktop/ .github/workflows/build-desktop.yml > changelog.txt
+            fi
+            [[ -s changelog.txt ]] || echo "- No desktop changes recorded." > changelog.txt
           fi
-          [[ -z "$CHANGES" ]] && CHANGES="- No desktop changes recorded."
+
           if [[ "$WINDOWS_SIGNED" == "true" ]]; then
             SIGNING="Windows binaries are Authenticode-signed."
           else
             SIGNING="Windows binaries are **not code-signed yet**; SmartScreen may warn on first run (More info -> Run anyway). Verify downloads against SHA256SUMS.txt."
           fi
+          case "$CHANNEL" in
+            stable) CHANNEL_LINE="Channel: **stable** (manually assigned; this is what the desktop app updates from by default)." ;;
+            beta)   CHANNEL_LINE="Channel: **beta** (manually assigned test build; only users who opted into beta in the desktop app receive it)." ;;
+            *)      CHANNEL_LINE="Rolling build from \`main\` (\`desktop-latest\`). This does **not** change the stable or beta channel; the desktop app does not update from here." ;;
+          esac
           {
             echo "Open Workspace Desktop v${VERSION} (${GITHUB_SHA:0:7})"
+            echo
+            echo "$CHANNEL_LINE"
             echo
             echo "Native installers for Windows (.exe Setup), macOS (.dmg, unsigned/unnotarized) and Linux (.deb), plus the raw Windows exe used by in-app self-update. System Tray, Network Drive (WebDAV) mount or offline Mirror sync, and live OS notifications."
             echo
             echo "$SIGNING"
             echo
             echo "## Changes"
-            echo "$CHANGES"
+            cat changelog.txt
           } > release-notes.md
-          cat release-assets/desktop-latest.json
-          cat release-assets/SHA256SUMS.txt
+          cat changelog.txt
           cat release-notes.md
 
-      - name: Create or update GitHub Release
+      # One release per target (versioned tag and/or rolling channel, or
+      # desktop-latest). Each gets the same installers plus its own
+      # manifest (desktop-stable.json / desktop-beta.json /
+      # desktop-latest.json) carrying channel, version, commit and
+      # changelog for the in-app updater, and SHA256SUMS.txt.
+      - name: Create or update GitHub Releases
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          VERSION: ${{ steps.meta.outputs.version }}
+          CHANNEL: ${{ steps.meta.outputs.channel }}
+          TARGETS: ${{ steps.meta.outputs.targets }}
+          WINDOWS_SIGNED: ${{ steps.meta.outputs.windows_signed }}
         shell: bash
         run: |
-          TAG="${{ steps.meta.outputs.tag }}"
-          VERSION="${{ steps.meta.outputs.version }}"
-          if [[ "$TAG" == "desktop-latest" ]]; then
-            TITLE="Open Workspace Desktop (latest)"
-          else
-            TITLE="Open Workspace Desktop v${VERSION}"
-          fi
-          if gh release view "$TAG" --repo "${{ github.repository }}" >/dev/null 2>&1; then
-            gh release upload "$TAG" release-assets/* --clobber --repo "${{ github.repository }}"
-            gh release edit "$TAG" --title "$TITLE" --notes-file release-notes.md --repo "${{ github.repository }}"
-          else
-            gh release create "$TAG" release-assets/* \
-              --repo "${{ github.repository }}" \
-              --title "$TITLE" \
-              --notes-file release-notes.md
-          fi
-          if [[ "$TAG" == "desktop-latest" ]]; then
-            gh release edit "$TAG" --latest --repo "${{ github.repository }}"
-          fi
+          BUILT_AT=$(date -u +"%Y-%m-%dT%H:%M:%SZ")
+          for TAG in $TARGETS; do
+            case "$TAG" in
+              desktop-stable) TITLE="Open Workspace Desktop (stable)"; MANIFEST="desktop-stable.json" ;;
+              desktop-beta)   TITLE="Open Workspace Desktop (beta)";   MANIFEST="desktop-beta.json" ;;
+              desktop-latest) TITLE="Open Workspace Desktop (latest)"; MANIFEST="desktop-latest.json" ;;
+              desktop-beta-v*) TITLE="Open Workspace Desktop v${VERSION} (beta)"; MANIFEST="desktop-beta.json" ;;
+              *)              TITLE="Open Workspace Desktop v${VERSION}"; MANIFEST="desktop-stable.json" ;;
+            esac
+            STAGE="stage-$TAG"
+            rm -rf "$STAGE"
+            mkdir -p "$STAGE"
+            cp release-assets/* "$STAGE/"
+            STAGE_DIR="$STAGE" CHANNEL="$CHANNEL" MANIFEST="$MANIFEST" TAG="$TAG" BUILT_AT="$BUILT_AT" \
+            python3 - <<'PYEOF'
+          import hashlib, json, os, pathlib
+          stage = pathlib.Path(os.environ["STAGE_DIR"])
+          exe = stage / "OpenWorkspaceDesktop-x86_64.exe"
+          channel = os.environ["CHANNEL"]
+          # The exe URL always points at the rolling channel release so
+          # it stays valid after later assignments; for desktop-latest
+          # builds it points at desktop-latest itself.
+          exe_tag = {"stable": "desktop-stable", "beta": "desktop-beta"}.get(channel, "desktop-latest")
+          manifest = {
+              "channel": channel,
+              "version": os.environ["VERSION"],
+              "commit": os.environ["GITHUB_SHA"],
+              "built_at": os.environ["BUILT_AT"],
+              "changelog": pathlib.Path("changelog.txt").read_text(encoding="utf-8").strip(),
+              "release_url": f"https://github.com/{os.environ['GITHUB_REPOSITORY']}/releases/tag/{os.environ['TAG']}",
+              "windows_signed": os.environ["WINDOWS_SIGNED"] == "true",
+              "windows_exe_url": f"https://github.com/{os.environ['GITHUB_REPOSITORY']}/releases/download/{exe_tag}/OpenWorkspaceDesktop-x86_64.exe",
+              "windows_exe_sha256": hashlib.sha256(exe.read_bytes()).hexdigest(),
+              "windows_exe_size": exe.stat().st_size,
+          }
+          (stage / os.environ["MANIFEST"]).write_text(
+              json.dumps(manifest, indent=2, ensure_ascii=False) + "\n", encoding="utf-8"
+          )
+          print(json.dumps(manifest, indent=2, ensure_ascii=False))
+          PYEOF
+            (cd "$STAGE" && sha256sum -- * > SHA256SUMS.txt)
+            cat "$STAGE/SHA256SUMS.txt"
+            PRERELEASE=()
+            if [[ "$CHANNEL" == "beta" ]]; then PRERELEASE=(--prerelease); fi
+            if gh release view "$TAG" --repo "${{ github.repository }}" >/dev/null 2>&1; then
+              gh release upload "$TAG" "$STAGE"/* --clobber --repo "${{ github.repository }}"
+              gh release edit "$TAG" --title "$TITLE" --notes-file release-notes.md \
+                "${PRERELEASE[@]}" --repo "${{ github.repository }}"
+            else
+              gh release create "$TAG" "$STAGE"/* \
+                --repo "${{ github.repository }}" \
+                --target "$GITHUB_SHA" \
+                --title "$TITLE" \
+                --notes-file release-notes.md \
+                "${PRERELEASE[@]}"
+            fi
+            # Only the stable channel carries GitHub's "Latest" badge;
+            # desktop-latest/beta must not steal it on every push.
+            if [[ "$TAG" == "desktop-stable" ]]; then
+              gh release edit "$TAG" --latest --repo "${{ github.repository }}"
+            fi
+          done

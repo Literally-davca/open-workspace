@@ -42,6 +42,18 @@ import {
 	type TaskPriority,
 } from "@/lib/workspace/planner-utils";
 import { PLAN_COLOR_VAR, PlanCharts, PlanGlyph } from "@/components/workspace/task-planner";
+import { SaveAsTemplateButton, TemplateGallery } from "@/components/workspace/template-gallery";
+import { planTemplateContentFromPlan } from "@/lib/workspace/planner-utils";
+import type { TranslationKey } from "@/lib/i18n/types";
+
+/** Display names for the built-in plan templates (ids from TASK_TEMPLATES). */
+const PLAN_TEMPLATE_KEYS: Record<string, { name: TranslationKey; description: TranslationKey }> = {
+	"tpl-task-onboarding": { name: "tasks.template.onboarding.name", description: "tasks.template.onboarding.description" },
+	"tpl-task-sprint": { name: "tasks.template.sprint.name", description: "tasks.template.sprint.description" },
+	"tpl-task-office-move": { name: "tasks.template.officeMove.name", description: "tasks.template.officeMove.description" },
+	"tpl-task-marketing": { name: "tasks.template.marketing.name", description: "tasks.template.marketing.description" },
+	"tpl-task-weekly": { name: "tasks.template.weekly.name", description: "tasks.template.weekly.description" },
+};
 
 type Subtask = { id: string; title: string; done: boolean };
 
@@ -134,6 +146,9 @@ export default function TasksPage() {
 	const [dragTaskId, setDragTaskId] = useState<string | null>(null);
 	const [dropBucketId, setDropBucketId] = useState<string | null>(null);
 	const [expandedCardId, setExpandedCardId] = useState<string | null>(null);
+	const [showPlanTemplates, setShowPlanTemplates] = useState(false);
+	const [creatingTemplateId, setCreatingTemplateId] = useState<string | null>(null);
+	const [templateReloadKey, setTemplateReloadKey] = useState(0);
 
 	const today = localDateString(new Date());
 	const activePlanId = viewPlanId(view);
@@ -371,6 +386,31 @@ export default function TasksPage() {
 			setError(null);
 		} catch {
 			setError(t("tasks.errorSave"));
+		}
+	}
+
+	async function createPlanFromTemplate(templateId: string) {
+		if (creatingTemplateId) return;
+		setCreatingTemplateId(templateId);
+		try {
+			const res = await authFetch("/api/workspace/tasks", {
+				method: "POST",
+				headers: { "Content-Type": "application/json" },
+				body: JSON.stringify({ createPlanFromTemplate: { templateId } }),
+			});
+			if (!res.ok) throw new Error("save failed");
+			const data = (await res.json()) as { plan?: TaskPlan | null };
+			await reload();
+			if (data.plan) {
+				setView(planView(data.plan.id));
+				setPlanTab("board");
+			}
+			setShowPlanTemplates(false);
+			setError(null);
+		} catch {
+			setError(t("tasks.errorSave"));
+		} finally {
+			setCreatingTemplateId(null);
 		}
 	}
 
@@ -1702,6 +1742,15 @@ export default function TasksPage() {
 							<Plus size={16} className="shrink-0" />
 							<span className="whitespace-nowrap">{t("tasks.newPlan")}</span>
 						</button>
+						<button
+							type="button"
+							onClick={() => setShowPlanTemplates((open) => !open)}
+							aria-expanded={showPlanTemplates}
+							className={`${navItem(showPlanTemplates)} font-medium text-accent hover:bg-accent-tint`}
+						>
+							<ListChecks size={16} className="shrink-0" />
+							<span className="whitespace-nowrap">{t("tasks.planTemplates")}</span>
+						</button>
 					</nav>
 				</aside>
 
@@ -1731,6 +1780,19 @@ export default function TasksPage() {
 					)}
 
 					{renderPlanForm()}
+
+					{showPlanTemplates && (
+						<section className="mb-4 rounded-2xl border border-line bg-surface-subtle p-4">
+							<h2 className="mb-4 text-base font-medium text-fg">{t("tasks.planTemplates")}</h2>
+							<TemplateGallery
+								kind="task"
+								creatingId={creatingTemplateId}
+								onUse={(tpl) => void createPlanFromTemplate(tpl.id)}
+								nameKeys={PLAN_TEMPLATE_KEYS}
+								reloadKey={templateReloadKey}
+							/>
+						</section>
+					)}
 
 					{activePlan && (
 						<div className="mb-4 flex flex-wrap items-center gap-3">
@@ -1769,6 +1831,21 @@ export default function TasksPage() {
 									</span>
 								))}
 							</div>
+							<SaveAsTemplateButton
+								kind="task"
+								label={t("tasks.savePlanAsTemplate")}
+								defaultName={activePlan.name}
+								getContent={() =>
+									JSON.stringify(
+										planTemplateContentFromPlan(
+											activePlan,
+											tasks.filter((task) => task.planId === activePlan.id),
+										),
+									)
+								}
+								onSaved={() => setTemplateReloadKey((key) => key + 1)}
+								className="ml-auto whitespace-nowrap rounded-full px-3 py-1.5 text-xs font-medium text-fg-muted transition-[transform,background-color] duration-150 hover:bg-surface-muted active:scale-[0.97]"
+							/>
 							{activePlan.ownerId === meId && (
 								<button
 									type="button"
@@ -1783,7 +1860,7 @@ export default function TasksPage() {
 												.map((member) => member.id),
 										});
 									}}
-									className="ml-auto inline-flex items-center gap-1 rounded-full px-3 py-1.5 text-xs font-medium text-fg-muted hover:bg-surface-muted"
+									className="inline-flex items-center gap-1 rounded-full px-3 py-1.5 text-xs font-medium text-fg-muted hover:bg-surface-muted"
 								>
 									<Pencil size={13} /> {t("tasks.editPlan")}
 								</button>

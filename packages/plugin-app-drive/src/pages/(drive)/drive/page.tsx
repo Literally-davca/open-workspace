@@ -23,12 +23,13 @@ import { DrivePreviewBody } from "../drive-preview";
 import { DriveShareDialog } from "../drive-share-dialog";
 import { DriveConvertDialog } from "../drive-convert-dialog";
 import { isConvertible } from "../drive-convert";
-import { downloadDriveExport, driveDisplayName, driveEditorTarget, driveExportExtension, driveFileUrl, driveIconFor, driveTypeLabelKey, emailUrl, formatDriveDate, formatDriveDateTime, sortDriveItems } from "../drive-utils";
+import { downloadDriveExport, driveDisplayName, driveEditorTarget, driveExportExtension, driveFileUrl, DriveFileIcon, driveTypeLabelKey, emailUrl, formatDriveDate, formatDriveDateTime, sortDriveItems } from "../drive-utils";
 import { useVisibleApps } from "@mailflare/plugin-sdk/host/plugins/use-visible-apps";
 import type { DriveSortKey } from "../drive-utils";
-import { DriveBulkActions, showUndoToast } from "../drive-bulk-actions";
+import { bulk, DriveBulkActions, LABEL_COLOR_CLASSES, showUndoToast } from "../drive-bulk-actions";
 import { DriveDetailsDrawer } from "../drive-details-drawer";
 import { DriveStorageView } from "../drive-storage-view";
+import { DriveLinksView } from "../drive-links-view";
 import { Checkbox } from "@mailflare/plugin-sdk/host/components/ui/checkbox";
 import { Select } from "@mailflare/plugin-sdk/host/design-system";
 import { DriveOwnerAvatar } from "../drive-owner-avatar";
@@ -145,23 +146,19 @@ export default function DrivePage() {
 	}, [starredIds, view, t]);
 
 	const bulkStar = useCallback(async (ids: string[], star: boolean) => {
-		let done = 0;
-		for (let index = 0; index < ids.length; index += 10) {
-			const results = await Promise.all(ids.slice(index, index + 10).map((id) => (star
-				? authFetch("/api/drive/starred", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ itemId: id }) })
-				: authFetch(`/api/drive/starred?itemId=${encodeURIComponent(id)}`, { method: "DELETE" })
-			).then((res) => res.ok).catch(() => false)));
-			done += results.filter(Boolean).length;
-		}
-		if (done) {
+		const outcome = await bulk({ action: star ? "star" : "unstar", ids }, t("drive.actionFailed"));
+		if (!outcome) return;
+		const doneIds = outcome.results.filter((result) => result.ok).map((result) => result.id);
+		if (doneIds.length) {
 			setStarredIds((prev) => {
 				const next = new Set(prev);
-				for (const id of ids) { if (star) next.add(id); else next.delete(id); }
+				for (const id of doneIds) { if (star) next.add(id); else next.delete(id); }
 				return next;
 			});
-			toast.success(t(star ? "drive.bulkStarred" : "drive.bulkUnstarred", { count: done }));
+			toast.success(t(star ? "drive.bulkStarred" : "drive.bulkUnstarred", { count: outcome.count }));
 			if (view === "starred") window.dispatchEvent(new Event(DRIVE_REFRESH_EVENT));
-		} else toast.error(t("drive.actionFailed"));
+		}
+		if (outcome.failed > 0) toast.error(t("drive.bulkPartialFailed", { count: outcome.failed }));
 	}, [t, view]);
 
 	const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
@@ -436,6 +433,12 @@ export default function DrivePage() {
 		});
 	}, [items, modifiedFilter, ownerFilter]);
 	const sorted = useMemo(() => sortDriveItems(filteredItems, sortKey, ascending), [filteredItems, sortKey, ascending]);
+	// Render at most a page of rows at a time: a 1000-item listing otherwise mounts 1000
+	// dropdown menus and checkboxes up front. Selection/sort still cover the whole listing.
+	const RENDER_PAGE = 200;
+	const [renderState, setRenderState] = useState({ key: requestKey, count: RENDER_PAGE });
+	if (renderState.key !== requestKey) setRenderState({ key: requestKey, count: RENDER_PAGE });
+	const visibleItems = sorted.slice(0, renderState.count);
 	// Attachments can only be selected when the user may delete them.
 	const selectable = useMemo(() => sorted.filter((item) => (item.source ? item.source.canDelete : canEditDrive(item.role))), [sorted]);
 	const selectableIds = useMemo(() => new Set(selectable.map((item) => item.id)), [selectable]);
@@ -444,7 +447,7 @@ export default function DrivePage() {
 	useEffect(() => { if (selectAllRef.current) selectAllRef.current.indeterminate = selectedItems.length > 0 && !allSelected; }, [selectedItems.length, allSelected]);
 	const toggleItem = (id: string) => setSelectedIds((current) => { const next = new Set(current); if (!next.delete(id)) next.add(id); return next; });
 	const attachmentsView = view === "attachments" && !folder;
-	const title = view === "storage" ? t("drive.storage") : view === "attachments" ? t("drive.attachments") : view === "trash" ? t("drive.trash") : view === "shared" ? t("drive.sharedWithMe") : query ? t("drive.search") : t("drive.myDrive");
+	const title = view === "links" ? t("drive.linksTitle") : view === "storage" ? t("drive.storage") : view === "attachments" ? t("drive.attachments") : view === "trash" ? t("drive.trash") : view === "shared" ? t("drive.sharedWithMe") : query ? t("drive.search") : t("drive.myDrive");
 	const rootHref = view === "shared" ? "/drive?view=shared" : "/drive";
 	const filtersActive = types.length > 0 || modifiedFilter !== "any" || ownerFilter !== "any";
 	const emptyText = filtersActive && items.length > 0 ? t("drive.emptyFiltered") : view === "attachments" ? t("drive.emptyAttachments") : view === "trash" ? t("drive.emptyTrash") : view === "shared" ? t("drive.emptyShared") : query ? t("drive.emptySearch") : t("drive.empty");
@@ -586,7 +589,9 @@ export default function DrivePage() {
 						</Button>
 					</div>
 				)}
-				{view === "storage" ? (
+				{view === "links" ? (
+					<div className="min-h-0 flex-1 overflow-y-auto overscroll-contain"><DriveLinksView /></div>
+				) : view === "storage" ? (
 					<div className="min-h-0 flex-1 overflow-y-auto overscroll-contain"><DriveStorageView onOpen={(item) => void open(item)} /></div>
 				) : (<>
 				{viewMode === "list" && (loading || sorted.length > 0) && (
@@ -623,8 +628,7 @@ export default function DrivePage() {
 							)
 								: viewMode === "grid" ? (
 									<div className="grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-4 xl:grid-cols-5">
-										{sorted.map((item) => {
-											const { Icon, className } = driveIconFor(item);
+										{visibleItems.map((item) => {
 											return (
 												<div
 													key={item.id}
@@ -636,7 +640,7 @@ export default function DrivePage() {
 													)}
 												>
 													<div className="flex items-center justify-between gap-2">
-														<Icon size={20} className={clsx("shrink-0", className)} fill="currentColor" stroke="transparent" />
+														<DriveFileIcon item={item} size={20} />
 														<div className="flex items-center gap-1" onClick={(e) => e.stopPropagation()}>
 															{starredIds.has(item.id) && <Star size={12} className="fill-amber-400 text-amber-500" />}
 															<Checkbox checked={selectedIds.has(item.id)} onChange={() => toggleItem(item.id)} disabled={!selectableIds.has(item.id)} aria-label={t("drive.selectItem", { name: item.name })} />
@@ -644,6 +648,13 @@ export default function DrivePage() {
 													</div>
 													<div className="mt-4">
 														<p className="truncate text-sm font-medium text-neutral-900" title={item.name}>{driveDisplayName(item)}</p>
+								{item.labels && item.labels.length > 0 && (
+									<p className="mt-1 flex flex-wrap gap-1">
+										{item.labels.slice(0, 3).map((label) => (
+											<span key={label.id} className={clsx("rounded-full px-1.5 py-0.5 text-[10px] font-medium", LABEL_COLOR_CLASSES[label.color] ?? LABEL_COLOR_CLASSES.gray)}>{label.name}</span>
+										))}
+									</p>
+								)}
 														<p className="mt-0.5 truncate text-[11px] text-neutral-500">
 															{driveTypeLabelKey(item) ? `${t(driveTypeLabelKey(item)!)} · ` : ""}
 															<span title={formatDriveDateTime(locale, item.updatedAt)}>{formatDriveDate(locale, item.updatedAt)}</span> {item.kind === "file" ? `· ${formatDriveSize(item.size)}` : ""}
@@ -654,8 +665,7 @@ export default function DrivePage() {
 										})}
 									</div>
 								)
-								: sorted.map((item) => {
-									const { Icon, className } = driveIconFor(item);
+								: visibleItems.map((item) => {
 									// Only the owner's own folders take drops, matching what the move endpoint allows.
 									const dropTarget = item.kind === "folder" && item.role === "owner" && !item.trashedAt && !item.source
 										? driveDropHandlers({ kind: "folder", id: item.id }, () => canDropDrive({ kind: "folder", id: item.id }), t, (over) => setDropFolder((current) => (over ? item.id : current === item.id ? null : current)))
@@ -665,11 +675,14 @@ export default function DrivePage() {
 											<Checkbox checked={selectedIds.has(item.id)} onChange={() => toggleItem(item.id)} disabled={!selectableIds.has(item.id)} aria-label={t("drive.selectItem", { name: item.name })} className={clsx("ml-1", !selectableIds.has(item.id) && "invisible")} />
 											<span className="flex min-w-0 items-center gap-1">
 												<button type="button" onClick={() => open(item)} aria-disabled={item.trashedAt ? true : undefined} className="flex min-w-0 flex-1 items-center gap-3 py-3 text-left aria-disabled:cursor-default">
-													<Icon size={16} className={clsx("shrink-0", className)} fill="currentColor" stroke="transparent" />
+													<DriveFileIcon item={item} size={16} />
 													<span className="truncate text-neutral-900" title={item.name}>{driveDisplayName(item)}</span>
 													{driveTypeLabelKey(item) && <span className="hidden shrink-0 text-xs text-neutral-500 lg:inline">{t(driveTypeLabelKey(item)!)}</span>}
 													{starredIds.has(item.id) && <Star size={12} className="shrink-0 fill-amber-400 text-amber-500" aria-label={t("drive.starredAdded")} />}
 													{item.shared && item.role === "owner" && <Share2 size={12} className="shrink-0 text-neutral-500" aria-label={t("drive.share")} />}
+												{item.labels?.slice(0, 3).map((label) => (
+													<span key={label.id} className={clsx("hidden shrink-0 rounded-full px-1.5 py-0.5 text-[10px] font-medium sm:inline", LABEL_COLOR_CLASSES[label.color] ?? LABEL_COLOR_CLASSES.gray)}>{label.name}</span>
+												))}
 												</button>
 												{!item.trashedAt && (
 													<span className="hidden shrink-0 items-center gap-0.5 group-hover:flex group-focus-within:flex [@media(hover:none)]:hidden">
@@ -719,6 +732,16 @@ export default function DrivePage() {
 										</div>
 									);
 								})}
+					{!loading && !failed && sorted.length > visibleItems.length && (
+						<div className="flex justify-center p-4">
+							<button type="button" onClick={() => setRenderState((state) => ({ ...state, count: state.count + RENDER_PAGE }))} className="h-9 rounded-full border border-neutral-300 px-4 text-sm font-medium text-neutral-700 hover:bg-neutral-50">
+								{t("drive.showMoreItems", { count: sorted.length - visibleItems.length })}
+							</button>
+						</div>
+					)}
+					{!loading && !failed && sorted.length <= visibleItems.length && current?.hasMore && (
+						<p className="p-4 text-center text-sm text-neutral-500">{t("drive.moreItemsOnServer")}</p>
+					)}
 				</div>
 				</>)}
 			</div>

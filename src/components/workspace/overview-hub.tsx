@@ -10,7 +10,7 @@ import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
 import { useLanguage } from "@/components/language-provider";
 import { AppHeader, HeaderPaletteSearch } from "@/components/app-header";
-import { WORKSPACE_APP_ICONS } from "@/lib/apps/workspace-icons";
+import { OPEN_FORMAT_ICONS, WORKSPACE_APP_ICONS } from "@/lib/apps/workspace-icons";
 import { authFetch } from "@/lib/auth/client";
 import type { TranslationKey } from "@/lib/i18n/types";
 import { useVisibleApps } from "@/plugins/use-visible-apps";
@@ -57,11 +57,12 @@ type TaskItem = {
 	updatedAt: number;
 };
 
+// Recent files/templates show the .open* format icon, not the launcher icon.
 const KIND_ICON: Record<FileKind, string> = {
-	doc: WORKSPACE_APP_ICONS.docs,
-	sheet: WORKSPACE_APP_ICONS.sheets,
-	slide: WORKSPACE_APP_ICONS.slides,
-	form: WORKSPACE_APP_ICONS.forms,
+	doc: OPEN_FORMAT_ICONS.docs,
+	sheet: OPEN_FORMAT_ICONS.sheets,
+	slide: OPEN_FORMAT_ICONS.slides,
+	form: OPEN_FORMAT_ICONS.forms,
 };
 
 const KIND_LABEL_KEY: Record<FileKind, TranslationKey> = {
@@ -98,9 +99,9 @@ const TEMPLATES: TemplateCard[] = [
 ];
 
 const FILE_EXT: Record<Exclude<FileKind, "form">, string> = {
-	doc: ".epdoc",
-	sheet: ".epsheet",
-	slide: ".pptx",
+	doc: ".opendocs",
+	sheet: ".opensheets",
+	slide: ".openslides",
 };
 
 const KEEP_COLOR_STYLES: Record<string, string> = {
@@ -218,7 +219,7 @@ export function OverviewHub() {
 				recent.push({
 					id: file.id,
 					kind: file.kind,
-					title: file.name.replace(/\.(epdoc|epsheet|pptx)$/i, ""),
+					title: file.name.replace(/\.(opendocs|opensheets|openslides|epdoc|epsheet|pptx)$/i, ""),
 					url: file.url,
 					updatedAt: new Date(file.updatedAt).getTime() || 0,
 					starred: Boolean(file.starred),

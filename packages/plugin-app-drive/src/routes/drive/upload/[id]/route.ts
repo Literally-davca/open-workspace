@@ -9,6 +9,13 @@ import { resolveUploadedRequest } from "@mailflare/plugin-sdk/host/lib/uploads/d
 import type { DriveItemParams } from "../../items/[id]/types";
 import { appGate } from "@mailflare/plugin-sdk/host/lib/apps/gate";
 import { MAX_SCAN_BYTES, scanAndRecord } from "@mailflare/plugin-sdk/host/lib/scanning/service";
+import { recordDriveVersionFromObject } from "@mailflare/plugin-sdk/host/lib/drive/versions";
+import {
+	NATIVE_METADATA_MAX_BYTES,
+	embedNativeMetadata,
+	nativeMetadataInstance,
+	nativeMetadataKind,
+} from "@mailflare/plugin-sdk/host/lib/workspace/files";
 
 async function loadPending(request: Request, params: DriveItemParams["params"]) {
 	const { id } = await params;
@@ -63,11 +70,17 @@ async function postHandler(request: Request, { params }: DriveItemParams) {
 	let object;
 	try { object = await ctx.upload.complete(parts); }
 	catch { return NextResponse.json({ error: "Could not complete the upload" }, { status: 400 }); }
-	const plaintextSize = object.size;
+	let plaintextSize = object.size;
 	const key = ctx.item.r2Key ?? driveObjectKey(ctx.item.ownerId, ctx.item.id);
+	// A native `.open*` upload may carry another instance's embedded
+	// metadata; it is replaced with this instance + the new item id below,
+	// so the stored file can never claim to belong elsewhere.
+	const nativeKind = nativeMetadataKind(ctx.item.name, ctx.item.contentType ?? "");
 	// Scan the plaintext before any encryption; a "block" verdict deletes the upload.
 	// Files over the scan limit are not buffered just to be skipped (encryption still needs the bytes).
-	const needsBytes = plaintextSize <= MAX_SCAN_BYTES || shouldEncryptDriveForUser(encPolicyPrecheck, ctx.item.ownerId);
+	const needsBytes = plaintextSize <= MAX_SCAN_BYTES
+		|| shouldEncryptDriveForUser(encPolicyPrecheck, ctx.item.ownerId)
+		|| (nativeKind !== null && plaintextSize <= NATIVE_METADATA_MAX_BYTES);
 	const storedObject = needsBytes ? await ctx.env.BUCKET.get(key) : null;
 	if (storedObject) {
 		const plain = new Uint8Array(await storedObject.arrayBuffer());
@@ -81,10 +94,18 @@ async function postHandler(request: Request, { params }: DriveItemParams) {
 			await ctx.db.delete(driveItems).where(eq(driveItems.id, ctx.item.id));
 			return NextResponse.json({ error: "This file was blocked by the antivirus scan.", scan: { verdict: scan.verdict, detail: scan.detail } }, { status: 422 });
 		}
+		let storedPlain: Uint8Array = plain;
+		if (nativeKind && plain.byteLength <= NATIVE_METADATA_MAX_BYTES) {
+			storedPlain = embedNativeMetadata(nativeKind, plain, {
+				instance: nativeMetadataInstance(ctx.env.APP_URL, request),
+				fileId: ctx.item.id,
+			});
+			plaintextSize = storedPlain.byteLength;
+		}
 		if (shouldEncryptDriveForUser(encPolicyPrecheck, ctx.item.ownerId)) {
 			let encrypted: Uint8Array;
 			try {
-				encrypted = encryptDriveBytes(plain, ctx.env);
+				encrypted = encryptDriveBytes(storedPlain, ctx.env);
 			} catch (error) {
 				if (isDriveEncryptionError(error)) return NextResponse.json({ error: error.message }, { status: 503 });
 				throw error;
@@ -92,11 +113,20 @@ async function postHandler(request: Request, { params }: DriveItemParams) {
 			await ctx.env.BUCKET.put(key, encrypted, {
 				httpMetadata: { contentType: ctx.item.contentType || "application/octet-stream" },
 			});
+		} else if (storedPlain !== plain) {
+			await ctx.env.BUCKET.put(key, storedPlain, {
+				httpMetadata: { contentType: ctx.item.contentType || "application/octet-stream" },
+			});
 		}
 	}
 	const row = { ...ctx.item, size: plaintextSize, uploadId: null, uploadPartSize: null, uploadFingerprint: null, updatedAt: new Date() };
 	await ctx.db.update(driveItems).set({ size: row.size, uploadId: null, uploadPartSize: null, uploadFingerprint: null, updatedAt: row.updatedAt, revision: sql`${driveItems.revision} + 1` }).where(eq(driveItems.id, ctx.item.id));
 	await ctx.db.delete(driveUploadParts).where(eq(driveUploadParts.itemId, ctx.item.id));
+	// Every uploaded file starts its version history, whatever its type.
+	await recordDriveVersionFromObject(ctx.env.DB, ctx.env.BUCKET, {
+		itemId: ctx.item.id, objectKey: key, contentType: ctx.item.contentType || "application/octet-stream",
+		createdBy: ctx.user.id, ownerId: ctx.item.ownerId, message: "Uploaded",
+	}).catch(() => null);
 	const [item] = await toDriveItemDtos(ctx.db, [row], ctx.user.id, () => ctx.role);
 	return NextResponse.json({ item });
 }

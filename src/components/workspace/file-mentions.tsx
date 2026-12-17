@@ -14,7 +14,7 @@ import Link from "next/link";
 import { File, Folder, LockKeyhole, X } from "@/components/icons";
 import { useLanguage } from "@/components/language-provider";
 import { authFetch } from "@/lib/auth/client";
-import { WORKSPACE_APP_ICONS } from "@/lib/apps/workspace-icons";
+import { WORKSPACE_KIND_FORMAT_ICON } from "@/lib/apps/workspace-icons";
 import {
 	detectMentionQuery,
 	extractFileMentionIds,
@@ -103,14 +103,7 @@ function useResolvedFiles(ids: string[]): Map<string, ResolvedFileMention> {
 
 function MentionIcon({ file }: { file: ResolvedFileMention }) {
 	if (file.kind === "folder") return <Folder size={13} className="shrink-0" aria-hidden="true" />;
-	const icon =
-		file.docKind === "doc"
-			? WORKSPACE_APP_ICONS.docs
-			: file.docKind === "sheet"
-				? WORKSPACE_APP_ICONS.sheets
-				: file.docKind === "slide"
-					? WORKSPACE_APP_ICONS.slides
-					: null;
+	const icon = file.docKind ? WORKSPACE_KIND_FORMAT_ICON[file.docKind] : null;
 	if (icon) return <img src={icon} alt="" className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />;
 	return <File size={13} className="shrink-0" aria-hidden="true" />;
 }

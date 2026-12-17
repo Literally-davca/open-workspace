@@ -32,14 +32,19 @@ export default function PluginsPage() {
 	const [hasCustomKey, setHasCustomKey] = useState(false);
 	const [savingEnc, setSavingEnc] = useState(false);
 	const [encSaved, setEncSaved] = useState(false);
+	const [versionMax, setVersionMax] = useState(100);
+	const [versionMaxAge, setVersionMaxAge] = useState(0);
+	const [savingVersions, setSavingVersions] = useState(false);
+	const [versionsSaved, setVersionsSaved] = useState(false);
 
 	const reload = useCallback(async () => {
 		setLoading(true);
 		setError(null);
 		try {
-			const [modRes, encRes] = await Promise.all([
+			const [modRes, encRes, verRes] = await Promise.all([
 				authFetch("/api/admin/modules"),
 				authFetch("/api/admin/drive-encryption"),
+				authFetch("/api/admin/drive-versions"),
 			]);
 			if (modRes.ok) {
 				const data = (await modRes.json()) as { modules?: ModuleItem[] };
@@ -59,6 +64,13 @@ export default function PluginsPage() {
 				}
 				setHasCustomKey(Boolean(data.hasCustomKey));
 				setUsers(data.users ?? []);
+			}
+			if (verRes.ok) {
+				const data = (await verRes.json()) as { settings?: { adminMaxVersions: number; adminMaxAgeDays: number } };
+				if (data.settings) {
+					setVersionMax(data.settings.adminMaxVersions);
+					setVersionMaxAge(data.settings.adminMaxAgeDays);
+				}
 			}
 		} catch {
 			setError(t("plugins.loadFailed"));
@@ -118,6 +130,30 @@ export default function PluginsPage() {
 			await reload();
 		} finally {
 			setSavingEnc(false);
+		}
+	}
+
+	async function saveVersionLimit() {
+		setSavingVersions(true);
+		setVersionsSaved(false);
+		setError(null);
+		try {
+			const res = await authFetch("/api/admin/drive-versions", {
+				method: "PUT",
+				headers: { "Content-Type": "application/json" },
+				body: JSON.stringify({
+					maxVersions: Math.max(0, Math.min(1000, Math.trunc(versionMax) || 0)),
+					maxAgeDays: Math.max(0, Math.min(3650, Math.trunc(versionMaxAge) || 0)),
+				}),
+			});
+			const data = (await res.json().catch(() => ({}))) as { error?: string };
+			if (!res.ok) throw new Error(data.error || `Failed to save version limit (HTTP ${res.status})`);
+			setVersionsSaved(true);
+			setTimeout(() => setVersionsSaved(false), 2000);
+		} catch (err) {
+			setError(err instanceof Error ? err.message : "Failed to save version limit");
+		} finally {
+			setSavingVersions(false);
 		}
 	}
 
@@ -221,6 +257,45 @@ export default function PluginsPage() {
 								</button>
 							</div>
 						)}
+					</section>
+
+					<section className="space-y-4 rounded-2xl border border-line bg-surface p-5">
+						<div className="flex flex-wrap items-start justify-between gap-3">
+							<div>
+								<h2 className="text-base font-semibold text-fg">{t("admin.driveVersionLimit")}</h2>
+								<p className="mt-0.5 max-w-xl text-xs text-fg-muted">{t("admin.driveVersionLimitHint")}</p>
+							</div>
+							{versionsSaved && <Badge className="ep-success-pulse">{t("common.saved")}</Badge>}
+						</div>
+						<div className="flex flex-wrap items-end gap-4">
+							<label className="space-y-1 text-xs font-medium text-fg-muted">
+								<span className="block">{t("drive.versionLimit")}</span>
+								<input
+									type="number" min={0} max={1000} value={versionMax}
+									onChange={(event) => setVersionMax(Number(event.target.value))}
+									className="h-9 w-28 rounded-lg border border-line bg-surface px-2.5 text-sm text-fg focus:border-blue-600 focus:outline-none"
+								/>
+							</label>
+							<label className="space-y-1 text-xs font-medium text-fg-muted">
+								<span className="block">{t("admin.driveVersionMaxAge")}</span>
+								<input
+									type="number" min={0} max={3650} value={versionMaxAge}
+									onChange={(event) => setVersionMaxAge(Number(event.target.value))}
+									className="h-9 w-28 rounded-lg border border-line bg-surface px-2.5 text-sm text-fg focus:border-blue-600 focus:outline-none"
+								/>
+							</label>
+							<button
+								type="button"
+								disabled={savingVersions}
+								onClick={() => void saveVersionLimit()}
+								className="whitespace-nowrap rounded-full bg-blue-600 px-4 py-2 text-xs font-semibold text-white transition-[transform,background-color] duration-150 ease-[var(--ep-ease-out)] hover:bg-blue-700 active:scale-[0.97] disabled:opacity-50"
+							>
+								<TextStateSwap
+									activeKey={savingVersions ? "saving" : versionsSaved ? "saved" : "idle"}
+									states={{ idle: t("common.save"), saving: "…", saved: t("common.saved") }}
+								/>
+							</button>
+						</div>
 					</section>
 				</>
 			)}
