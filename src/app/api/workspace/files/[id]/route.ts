@@ -43,6 +43,18 @@ const slideItemSchema = z.object({
 		)
 		.max(100)
 		.optional(),
+	charts: z
+		.array(
+			z.object({
+				id: z.string().min(1).max(64),
+				sourceFileId: z.string().min(1).max(128),
+				chartId: z.string().min(1).max(64),
+				title: z.string().max(200).optional(),
+				sourceName: z.string().max(200).optional(),
+			}),
+		)
+		.max(50)
+		.optional(),
 	transition: z.enum(["none", "fade", "slide", "zoom"]).optional(),
 	animation: z.enum(["none", "fade", "rise", "zoom"]).optional(),
 });
@@ -293,6 +305,8 @@ export async function PUT(request: Request, { params }: Params) {
 			contentType: item.contentType,
 			createdBy: user.id,
 			message: parsed.data.name && parsed.data.name !== item.name ? `Renamed & saved (${parsed.data.name})` : "Saved version",
+			// Editor autosave: fold saves within 10 minutes into one version.
+			coalesceWindowMs: 10 * 60_000,
 		}).catch(() => {});
 	}
 

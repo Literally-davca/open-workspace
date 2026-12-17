@@ -18,11 +18,20 @@ import { useLanguage } from "@/components/language-provider";
 import { useBranding } from "@/components/branding-provider";
 import { Select, Checkbox } from "@/design-system";
 import { EditorToolbar, EditorToolbarSeparator, WorkspaceEditorHeader, type EditorMenuGroup } from "@/components/workspace/editor-header";
+import { trashEditorFile } from "@/components/workspace/editor-trash";
+import { InsertLinkedChartDialog, LinkedChartNode } from "@/components/workspace/linked-chart";
+import type { LinkedChartRef } from "@/lib/workspace/linked-chart";
 import { WORKSPACE_APP_ICONS } from "@/lib/apps/workspace-icons";
 import { authFetch } from "@/lib/auth/client";
 import { EditorSaveSession, makeVersionToken, parseRevisionToken, putWorkspaceFile, workspaceFilePutBody, type EditorSaveStatus } from "@/lib/editor/save-session";
 import { useRemoteVersionPoll } from "@/components/workspace/use-collab-presence";
 import { useEditorCollab } from "@/components/workspace/use-editor-collab";
+import {
+	RemoteCursors,
+	collectRemoteCursors,
+	setRemoteDocCursors,
+	type RemotePeerCursor,
+} from "@/components/workspace/remote-cursors";
 import { clearOfflineBackup, readOfflineBackup } from "@/lib/editor/offline-backup";
 import type { TranslationKey } from "@/lib/i18n/types";
 import { createDocxFromHtml } from "@/lib/workspace/files";
@@ -211,6 +220,7 @@ export function DocsEditor({ fileId }: { fileId: string }) {
 	const [pendingAnchor, setPendingAnchor] = useState<{ anchor: CommentAnchor; nonce: number } | null>(null);
 	const [hasSelection, setHasSelection] = useState(false);
 	const [reviewNotice, setReviewNotice] = useState<string | null>(null);
+	const [chartDialogOpen, setChartDialogOpen] = useState(false);
 
 	const titleRef = useRef(title);
 	titleRef.current = title;
@@ -220,6 +230,9 @@ export function DocsEditor({ fileId }: { fileId: string }) {
 	// Serialized co-editing state (HTML) + editor handle for remote applies.
 	const collabStateRef = useRef<string | null>(null);
 	const editorRef = useRef<ReturnType<typeof useEditor>>(null);
+	// Latest peer cursors, re-applied after a remote setContent (which would
+	// otherwise map the caret decorations to a meaningless position).
+	const remoteCursorsRef = useRef<RemotePeerCursor[]>([]);
 	const syncDocStatsRef = useRef<((instance: NonNullable<ReturnType<typeof useEditor>>) => void) | null>(null);
 
 	const buildPayload = useCallback(
@@ -241,6 +254,7 @@ export function DocsEditor({ fileId }: { fileId: string }) {
 			save: (payload, baseToken, force) =>
 				putWorkspaceFile(fileId, payload, baseToken, force, (input, init) => authFetch(input as string, init)),
 			onStatus: setStatus,
+			onBackupFailed: () => setError(t("workspace.editor.offlineBackupFailed")),
 			onSaved: (token) => {
 				setRemoteSavedBy(null);
 				notifySavedRef.current(parseRevisionToken(token));
@@ -272,6 +286,7 @@ export function DocsEditor({ fileId }: { fileId: string }) {
 			} catch {
 				// selection no longer valid in the merged document
 			}
+			setRemoteDocCursors(instance, remoteCursorsRef.current);
 			syncDocStatsRef.current?.(instance);
 		},
 		onExternalSave: (peer) => {
@@ -364,6 +379,8 @@ export function DocsEditor({ fileId }: { fileId: string }) {
 			Placeholder.configure({ placeholder: t("docs.placeholder") }),
 			TextColor,
 			SearchHighlight,
+			RemoteCursors,
+			LinkedChartNode,
 		],
 		content: "<p></p>",
 		editorProps: {
@@ -394,6 +411,27 @@ export function DocsEditor({ fileId }: { fileId: string }) {
 	});
 
 	editorRef.current = editor;
+
+	// Render peers' carets/selections in the text (not just avatar tooltips),
+	// and re-broadcast our own caret when someone joins so the newcomer sees
+	// it without waiting for our next selection change.
+	const peerCountRef = useRef(0);
+	useEffect(() => {
+		const remote = collectRemoteCursors(presence.peers, presence.cursors, presence.selfId, "doc");
+		remoteCursorsRef.current = remote;
+		setRemoteDocCursors(editor, remote);
+		const others = presence.peers.filter((peer) => peer.clientId !== presence.selfId).length;
+		if (editor && others > peerCountRef.current) {
+			const { from, to } = editor.state.selection;
+			collabRef.current.sendCursor({
+				kind: "doc",
+				from,
+				to,
+				label: t("workspace.editor.selectionAt", { pos: from }),
+			});
+		}
+		peerCountRef.current = others;
+	}, [editor, presence.peers, presence.cursors, presence.selfId, t]);
 
 	// 1. Fetch document independently of TipTap initialization so there is never a race condition.
 	useEffect(() => {
@@ -560,15 +598,16 @@ export function DocsEditor({ fileId }: { fileId: string }) {
 	}, [title, t, appName]);
 
 	const moveToTrash = useCallback(async () => {
-		if (!window.confirm(t("drive.moveToTrash") + "?")) return;
-		const res = await authFetch(`/api/drive/items/${encodeURIComponent(fileId)}`, {
-			method: "PATCH",
-			headers: { "Content-Type": "application/json" },
-			body: JSON.stringify({ trashed: true }),
-		}).catch(() => null);
-		if (res?.ok) window.location.href = "/docs";
-		else setError(t("workspace.editor.exportFailed"));
-	}, [fileId, t]);
+		setError(null);
+		await trashEditorFile({
+			fileId,
+			backHref: "/docs",
+			toastText: t("drive.trashed"),
+			// Drop pending autosave so leaving does not prompt or re-save.
+			onTrashed: () => session.reset(null),
+			onError: () => setError(t("drive.actionFailed")),
+		});
+	}, [fileId, session, t]);
 
 	const exportPdf = useCallback(async () => {
 		if (!editor) return;
@@ -662,6 +701,27 @@ export function DocsEditor({ fileId }: { fileId: string }) {
 			editor.chain().focus().extendMarkRange("link").setLink({ href: normalized }).run();
 		}
 	}, [editor, t]);
+
+	const insertLinkedChart = useCallback(
+		(ref: LinkedChartRef) => {
+			editor
+				?.chain()
+				.focus()
+				.insertContent({
+					type: "linkedChart",
+					attrs: {
+						refId: ref.id,
+						sourceFileId: ref.sourceFileId,
+						chartId: ref.chartId,
+						title: ref.title ?? null,
+						sourceName: ref.sourceName ?? null,
+					},
+				})
+				.run();
+			setChartDialogOpen(false);
+		},
+		[editor],
+	);
 
 	async function saveAsTemplate(e: React.FormEvent) {
 		e.preventDefault();
@@ -774,6 +834,7 @@ export function DocsEditor({ fileId }: { fileId: string }) {
 				items: [
 					{ label: t("docs.link"), onClick: promptLink, disabled: !meta?.canWrite },
 					{ label: t("docs.table"), onClick: () => editor?.chain().focus().insertTable({ rows: 3, cols: 3, withHeaderRow: true }).run(), disabled: !meta?.canWrite },
+					{ label: t("workspace.linkedChart.insert"), onClick: () => setChartDialogOpen(true), disabled: !meta?.canWrite },
 					{ label: t("docs.divider"), onClick: () => editor?.chain().focus().setHorizontalRule().run(), disabled: !meta?.canWrite },
 					{ label: t("docs.codeBlock"), onClick: () => editor?.chain().focus().toggleCodeBlock().run(), disabled: !meta?.canWrite },
 				],
@@ -927,6 +988,7 @@ export function DocsEditor({ fileId }: { fileId: string }) {
 				<button type="button" onClick={() => editor.chain().focus().toggleOrderedList().run()} className={btnClass(editor.isActive("orderedList"))}>{t("docs.numbered")}</button>
 				<button type="button" onClick={() => editor.chain().focus().toggleBlockquote().run()} className={btnClass(editor.isActive("blockquote"))}>{t("docs.quote")}</button>
 				<button type="button" onClick={() => editor.chain().focus().insertTable({ rows: 3, cols: 3, withHeaderRow: true }).run()} className={btnClass(editor.isActive("table"))}>{t("docs.addTable")}</button>
+				<button type="button" onClick={() => setChartDialogOpen(true)} className={btnClass(editor.isActive("linkedChart"))}>{t("workspace.linkedChart.insert")}</button>
 		</EditorToolbar>
 	) : undefined;
 
@@ -1215,6 +1277,10 @@ export function DocsEditor({ fileId }: { fileId: string }) {
 						</div>
 					</div>
 				</div>
+			)}
+
+			{chartDialogOpen && (
+				<InsertLinkedChartDialog onClose={() => setChartDialogOpen(false)} onInsert={insertLinkedChart} />
 			)}
 
 			{templateModalOpen && (

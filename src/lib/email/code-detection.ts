@@ -86,7 +86,7 @@ function collect(
 function acceptVerification(raw: string): string | null {
 	const compact = raw.replace(/[\s-]/g, "");
 	if (/^\d{4,8}$/.test(compact)) return compact;
-	if (/^(?=.*\d)(?=.*[a-zA-Z])[a-zA-Z0-9]{4,8}$/.test(compact)) return compact.toUpperCase();
+	if (/^(?=.*\d)(?=.*[a-zA-Z])[a-zA-Z0-9]{4,8}$/.test(compact)) return compact;
 	return null;
 }
 
@@ -96,7 +96,7 @@ function acceptDiscount(raw: string): string | null {
 	if (code.length < 4 || code.length > 24) return null;
 	if (!/[a-zA-Z]/.test(code)) return null;
 	if (!/[\d-]/.test(code) && code !== code.toUpperCase()) return null;
-	return code.toUpperCase();
+	return code;
 }
 
 /** Long alphanumeric or digit runs; short numbers are order ids, not tracking. */

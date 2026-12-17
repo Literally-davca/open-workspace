@@ -6,14 +6,19 @@ import { ArrowDown, ArrowUp, ChevronLeft, ChevronRight, Copy, Image as ImageIcon
 import { useLanguage } from "@/components/language-provider";
 import { useBranding } from "@/components/branding-provider";
 import { EditorToolbar, EditorToolbarSeparator, WorkspaceEditorHeader, type EditorMenuGroup } from "@/components/workspace/editor-header";
+import { trashEditorFile } from "@/components/workspace/editor-trash";
+import { InsertLinkedChartDialog, LinkedChartView } from "@/components/workspace/linked-chart";
+import type { LinkedChartRef } from "@/lib/workspace/linked-chart";
 import { WORKSPACE_APP_ICONS } from "@/lib/apps/workspace-icons";
 import { authFetch } from "@/lib/auth/client";
 import { EditorSaveSession, makeVersionToken, parseRevisionToken, putWorkspaceFile, workspaceFilePutBody, type EditorSaveStatus } from "@/lib/editor/save-session";
 import { useRemoteVersionPoll } from "@/components/workspace/use-collab-presence";
 import { useEditorCollab } from "@/components/workspace/use-editor-collab";
+import { RemotePeerChip, collectRemoteCursors } from "@/components/workspace/remote-cursors";
 import { clearOfflineBackup, readOfflineBackup } from "@/lib/editor/offline-backup";
 import { Select } from "@/design-system";
 import type { TranslationKey } from "@/lib/i18n/types";
+import { sanitizeSlides } from "@/lib/workspace/files";
 import type {
 	SlideAnimation,
 	SlideBg,
@@ -106,21 +111,34 @@ const SHAPE_LABEL_KEYS: Record<SlideShapeKind, TranslationKey> = {
 function ShapeView({
 	shape,
 	selected = false,
+	remoteColor,
 	onPointerDown,
 	onResizePointerDown,
 }: {
 	shape: SlideShape;
 	selected?: boolean;
+	/** A co-editing peer has this shape selected: outline in their colour. */
+	remoteColor?: string;
 	onPointerDown?: (e: React.PointerEvent) => void;
 	onResizePointerDown?: (e: React.PointerEvent) => void;
 }) {
+	const { t } = useLanguage();
 	return (
 		<div
 			role={onPointerDown ? "button" : undefined}
-			aria-label={shape.kind}
+			tabIndex={onPointerDown ? 0 : undefined}
+			aria-label={t(SHAPE_LABEL_KEYS[shape.kind])}
 			onPointerDown={onPointerDown}
 			className={`absolute ${onPointerDown ? "pointer-events-auto cursor-move touch-none" : "pointer-events-none"} ${selected ? "outline-2 outline-offset-2 outline-amber-500" : ""}`}
-			style={{ left: `${shape.x}%`, top: `${shape.y}%`, width: `${shape.w}%`, height: `${shape.h}%` }}
+			style={{
+				left: `${shape.x}%`,
+				top: `${shape.y}%`,
+				width: `${shape.w}%`,
+				height: `${shape.h}%`,
+				...(remoteColor && !selected
+					? { outline: `2px solid ${remoteColor}`, outlineOffset: "2px" }
+					: {}),
+			}}
 		>
 			{shape.kind === "rect" && <div className="h-full w-full rounded-[4%]" style={{ backgroundColor: shape.color }} />}
 			{shape.kind === "ellipse" && <div className="h-full w-full rounded-full" style={{ backgroundColor: shape.color }} />}
@@ -186,6 +204,7 @@ export function SlidesEditor({ fileId }: { fileId: string }) {
 	const selectedShapeIdRef = useRef<string | null>(null);
 	selectedShapeIdRef.current = selectedShapeId;
 	const [shapeColor, setShapeColor] = useState(SHAPE_COLORS[0]!);
+	const [chartDialogOpen, setChartDialogOpen] = useState(false);
 	const [presentDir, setPresentDir] = useState<1 | -1>(1);
 	const canvasRef = useRef<HTMLDivElement | null>(null);
 	const deleteSelectedShapeRef = useRef<() => void>(() => undefined);
@@ -218,6 +237,7 @@ export function SlidesEditor({ fileId }: { fileId: string }) {
 			save: (payload, baseToken, force) =>
 				putWorkspaceFile(fileId, payload, baseToken, force, (input, init) => authFetch(input as string, init)),
 			onStatus: setStatus,
+			onBackupFailed: () => setError(t("workspace.editor.offlineBackupFailed")),
 			onSaved: (token) => {
 				setRemoteSavedBy(null);
 				notifySavedRef.current(parseRevisionToken(token));
@@ -235,8 +255,8 @@ export function SlidesEditor({ fileId }: { fileId: string }) {
 		applyRemoteDoc: (doc) => {
 			collabStateRef.current = doc;
 			try {
-				const parsed = JSON.parse(doc) as SlideItem[];
-				if (!Array.isArray(parsed) || parsed.length === 0) return;
+				const parsed = sanitizeSlides(JSON.parse(doc));
+				if (!parsed) return;
 				const activeId = slidesRef.current[activeIndexRef.current]?.id;
 				slidesRef.current = parsed;
 				setSlides(parsed);
@@ -261,15 +281,21 @@ export function SlidesEditor({ fileId }: { fileId: string }) {
 	const collabRef = useRef(collab);
 	collabRef.current = collab;
 
-	// Cursor presence: which slide this editor is looking at.
+	// Cursor presence: which slide (and shape) this editor is looking at.
+	// Re-sent when a peer joins so they see us without waiting for a move.
+	const peerCount = presence.peers.filter((peer) => peer.clientId !== presence.selfId).length;
 	useEffect(() => {
 		if (!meta) return;
 		collabRef.current.sendCursor({
 			kind: "slide",
 			index: activeIndex,
+			shapeId: selectedShapeId,
 			label: t("workspace.editor.slideAt", { number: activeIndex + 1 }),
 		});
-	}, [activeIndex, meta, t]);
+	}, [activeIndex, selectedShapeId, peerCount, meta, t]);
+
+	// Peers' slide/shape positions, rendered on thumbnails and the canvas.
+	const remoteSlideCursors = collectRemoteCursors(presence.peers, presence.cursors, presence.selfId, "slide");
 
 	// Without the collab socket, poll for peer saves (clean editor only).
 	useRemoteVersionPoll(fileId, {
@@ -525,10 +551,12 @@ export function SlidesEditor({ fileId }: { fileId: string }) {
 			const onUp = () => {
 				window.removeEventListener("pointermove", onMove);
 				window.removeEventListener("pointerup", onUp);
+				window.removeEventListener("pointercancel", onUp);
 				scheduleSave(slidesRef.current);
 			};
 			window.addEventListener("pointermove", onMove);
 			window.addEventListener("pointerup", onUp);
+			window.addEventListener("pointercancel", onUp);
 		},
 		[activeIndex, scheduleSave, updateShapes],
 	);
@@ -552,6 +580,10 @@ export function SlidesEditor({ fileId }: { fileId: string }) {
 			shapes: activeSlide.shapes?.map((s) => ({
 				...s,
 				id: `shape-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+			})),
+			charts: activeSlide.charts?.map((c) => ({
+				...c,
+				id: `linked-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
 			})),
 		};
 		const next = [...slidesRef.current.slice(0, activeIndex + 1), copy, ...slidesRef.current.slice(activeIndex + 1)];
@@ -582,19 +614,46 @@ export function SlidesEditor({ fileId }: { fileId: string }) {
 		[activeIndex, scheduleSave],
 	);
 
+	// A theme is presentation-wide: picking one restyles every slide,
+	// not just the active one.
+	const applyTheme = useCallback(
+		(bg: SlideBg) => {
+			const next = slidesRef.current.map((slide) => ({ ...slide, bg }));
+			setSlides(next);
+			slidesRef.current = next;
+			scheduleSave(next);
+		},
+		[scheduleSave],
+	);
+
 	const applyThemeToAll = useCallback(() => {
 		const bg = slidesRef.current[activeIndex]?.bg;
-		if (!bg) return;
-		const next = slidesRef.current.map((slide) => ({ ...slide, bg }));
-		setSlides(next);
-		scheduleSave(next);
-	}, [activeIndex, scheduleSave]);
+		if (bg) applyTheme(bg);
+	}, [activeIndex, applyTheme]);
 
 	const promptImage = useCallback(() => {
 		const url = window.prompt(t("slides.imagePrompt"), activeSlide.imageUrl ?? "");
 		if (url === null) return;
 		updateActiveSlide({ imageUrl: url.trim() || undefined });
 	}, [activeSlide.imageUrl, updateActiveSlide, t]);
+
+	const insertLinkedChart = useCallback(
+		(ref: LinkedChartRef) => {
+			const existing = slidesRef.current[activeIndex]?.charts ?? [];
+			updateActiveSlide({ charts: [...existing, ref] });
+			setChartDialogOpen(false);
+		},
+		[activeIndex, updateActiveSlide],
+	);
+
+	const removeLinkedChart = useCallback(
+		(id: string) => {
+			const existing = slidesRef.current[activeIndex]?.charts ?? [];
+			const next = existing.filter((c) => c.id !== id);
+			updateActiveSlide({ charts: next.length ? next : undefined });
+		},
+		[activeIndex, updateActiveSlide],
+	);
 
 	const exportPptx = useCallback(async () => {
 		setError(null);
@@ -615,15 +674,16 @@ export function SlidesEditor({ fileId }: { fileId: string }) {
 	}, [fileId, persistSlides, t]);
 
 	const moveToTrash = useCallback(async () => {
-		if (!window.confirm(t("drive.moveToTrash") + "?")) return;
-		const res = await authFetch(`/api/drive/items/${encodeURIComponent(fileId)}`, {
-			method: "PATCH",
-			headers: { "Content-Type": "application/json" },
-			body: JSON.stringify({ trashed: true }),
-		}).catch(() => null);
-		if (res?.ok) window.location.href = "/slides";
-		else setError(t("workspace.editor.exportFailed"));
-	}, [fileId, t]);
+		setError(null);
+		await trashEditorFile({
+			fileId,
+			backHref: "/slides",
+			toastText: t("drive.trashed"),
+			// Drop pending autosave so leaving does not prompt or re-save.
+			onTrashed: () => session.reset(null),
+			onError: () => setError(t("drive.actionFailed")),
+		});
+	}, [fileId, session, t]);
 
 	const menus = useMemo<EditorMenuGroup[]>(
 		() => {
@@ -668,6 +728,7 @@ export function SlidesEditor({ fileId }: { fileId: string }) {
 					items: [
 						{ label: t("slides.newSlide"), onClick: addSlide, disabled: !canEdit },
 						{ label: t("slides.imageUrl"), onClick: promptImage, disabled: !canEdit },
+						{ label: t("workspace.linkedChart.insert"), onClick: () => setChartDialogOpen(true), disabled: !canEdit },
 						...(Object.keys(SHAPE_LABEL_KEYS) as SlideShapeKind[]).map((kind, idx) => ({
 							label: t(SHAPE_LABEL_KEYS[kind]),
 							dividerBefore: idx === 0,
@@ -681,7 +742,7 @@ export function SlidesEditor({ fileId }: { fileId: string }) {
 					items: [
 						...(Object.keys(SLIDE_THEMES) as SlideBg[]).map((bgKey) => ({
 							label: t(SLIDE_THEMES[bgKey].labelKey),
-							onClick: () => updateActiveSlide({ bg: bgKey }),
+							onClick: () => applyTheme(bgKey),
 							disabled: !canEdit,
 						})),
 						{ label: t("slides.applyThemeToAll"), dividerBefore: true, onClick: applyThemeToAll, disabled: !canEdit || slides.length <= 1 },
@@ -703,7 +764,7 @@ export function SlidesEditor({ fileId }: { fileId: string }) {
 				},
 			];
 		},
-		[activeIndex, addShape, addSlide, applyThemeToAll, deleteSlide, duplicateSlide, exportPptx, fileId, meta?.canWrite, meta?.collaboraUrl, mode, moveSlide, moveToTrash, persistSlides, promptImage, slides.length, t, updateActiveSlide],
+		[activeIndex, addShape, addSlide, applyTheme, applyThemeToAll, deleteSlide, duplicateSlide, exportPptx, fileId, meta?.canWrite, meta?.collaboraUrl, mode, moveSlide, moveToTrash, persistSlides, promptImage, slides.length, t, updateActiveSlide],
 	);
 
 	const slidesToolbar = mode === "native" && meta?.canWrite ? (
@@ -760,7 +821,7 @@ export function SlidesEditor({ fileId }: { fileId: string }) {
 					key={bgKey}
 					type="button"
 					title={t(SLIDE_THEMES[bgKey].labelKey)}
-					onClick={() => updateActiveSlide({ bg: bgKey })}
+					onClick={() => applyTheme(bgKey)}
 					className={`h-5 w-5 rounded-full border border-line transition-transform hover:scale-110 ${activeSlide.bg === bgKey ? "ring-2 ring-amber-500 ring-offset-1" : ""}`}
 					style={{ backgroundColor: SLIDE_THEMES[bgKey].swatch }}
 				/>
@@ -856,8 +917,18 @@ export function SlidesEditor({ fileId }: { fileId: string }) {
 				icon={WORKSPACE_APP_ICONS.slides}
 				title={title}
 				onTitleChange={(next) => {
+					const first = slidesRef.current[0];
+					const untitled = [t("slides.untitled"), "Untitled presentation", "Prezentace bez názvu", "Untitled"];
+					const syncFirst = first !== undefined && (first.title === title || untitled.includes(first.title.trim()));
 					setTitle(next);
-					if (canWriteRef.current) session.markDirty(buildPayload(undefined, next));
+					if (syncFirst) {
+						const nextSlides = slidesRef.current.map((slide, idx) => (idx === 0 ? { ...slide, title: next } : slide));
+						setSlides(nextSlides);
+						slidesRef.current = nextSlides;
+						if (canWriteRef.current) session.markDirty(buildPayload(nextSlides, next));
+					} else if (canWriteRef.current) {
+						session.markDirty(buildPayload(undefined, next));
+					}
 				}}
 				onTitleBlur={() => void persistSlides(undefined, title)}
 				canWrite={Boolean(meta?.canWrite)}
@@ -998,6 +1069,21 @@ export function SlidesEditor({ fileId }: { fileId: string }) {
 											{(s.shapes ?? []).map((shape) => (
 												<ShapeView key={shape.id} shape={shape} />
 											))}
+											{remoteSlideCursors
+												.filter((peer) => peer.cursor.index === idx)
+												.map((peer) => (
+													<span
+														key={peer.clientId}
+														title={peer.name}
+														className="absolute bottom-1 left-1 max-w-[calc(100%-0.5rem)] truncate rounded-full px-1.5 py-px text-[9px] font-semibold text-white shadow"
+														style={{ backgroundColor: peer.color }}
+													>
+														{peer.name}
+													</span>
+												))}
+											{(s.charts ?? []).length > 0 && (
+												<p className="mt-0.5 text-[8px] opacity-80">▦ {(s.charts ?? []).length}</p>
+											)}
 										</div>
 									</button>
 								);
@@ -1023,11 +1109,25 @@ export function SlidesEditor({ fileId }: { fileId: string }) {
 											key={shape.id}
 											shape={shape}
 											selected={shape.id === selectedShapeId}
+											remoteColor={
+												remoteSlideCursors.find(
+													(peer) => peer.cursor.index === activeIndex && peer.cursor.shapeId === shape.id,
+												)?.color
+											}
 											onPointerDown={meta?.canWrite ? startShapeDrag(shape, "move") : undefined}
 											onResizePointerDown={meta?.canWrite ? startShapeDrag(shape, "resize") : undefined}
 										/>
 									))}
 								</div>
+								{remoteSlideCursors.some((peer) => peer.cursor.index === activeIndex) && (
+									<div className="pointer-events-none absolute left-2 top-2 z-20 flex max-w-[70%] flex-wrap gap-1">
+										{remoteSlideCursors
+											.filter((peer) => peer.cursor.index === activeIndex)
+											.map((peer) => (
+												<RemotePeerChip key={peer.clientId} name={peer.name} color={peer.color} />
+											))}
+									</div>
+								)}
 								<input
 									value={activeSlide.title}
 									onChange={(e) => updateActiveSlide({ title: e.target.value })}
@@ -1050,6 +1150,18 @@ export function SlidesEditor({ fileId }: { fileId: string }) {
 										</div>
 									)}
 								</div>
+								{(activeSlide.charts ?? []).length > 0 && (
+									<div className="mt-3 grid min-h-0 shrink grid-cols-1 gap-3 overflow-y-auto sm:grid-cols-2">
+										{(activeSlide.charts ?? []).map((ref) => (
+											<LinkedChartView
+												key={ref.id}
+												chartRef={ref}
+												compact
+												onRemove={meta?.canWrite ? () => removeLinkedChart(ref.id) : undefined}
+											/>
+										))}
+									</div>
+								)}
 								<div className="mt-3 flex items-center justify-between text-[11px] opacity-60">
 									<span>{title}</span>
 									<span>{activeIndex + 1} / {slides.length}</span>
@@ -1070,6 +1182,10 @@ export function SlidesEditor({ fileId }: { fileId: string }) {
 						</div>
 					</div>
 				</div>
+			)}
+
+			{chartDialogOpen && (
+				<InsertLinkedChartDialog onClose={() => setChartDialogOpen(false)} onInsert={insertLinkedChart} />
 			)}
 
 			{/* Fullscreen Presentation Mode */}
@@ -1126,6 +1242,13 @@ export function SlidesEditor({ fileId }: { fileId: string }) {
 									</div>
 								))}
 							</div>
+							{(activeSlide.charts ?? []).length > 0 && (
+								<div className="mt-4 grid min-h-0 shrink grid-cols-1 gap-4 overflow-y-auto sm:grid-cols-2">
+									{(activeSlide.charts ?? []).map((ref) => (
+										<LinkedChartView key={ref.id} chartRef={ref} compact />
+									))}
+								</div>
+							)}
 							<div className="mt-4 flex items-center justify-between text-xs opacity-65">
 								<span>{title}</span>
 								<span>{activeIndex + 1} / {slides.length}</span>

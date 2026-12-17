@@ -85,11 +85,11 @@ export function MessageCodes({ subject, textBody, htmlBody }: {
 			{codes.map(({ kind, code }) => (
 				<div
 					key={`${kind}:${code}`}
-					className="flex items-center gap-3 rounded-lg border border-neutral-200 bg-neutral-50 py-2 pl-4 pr-2"
+					className="flex items-center gap-3 rounded-lg border border-neutral-200 bg-neutral-50 dark:border-neutral-700 dark:bg-neutral-800 py-2 pl-4 pr-2"
 				>
 					<div className="min-w-0">
-						<p className="text-[11px] font-medium uppercase tracking-wide text-neutral-500">{t(KIND_LABEL[kind])}</p>
-						<p className="select-all font-mono text-base font-semibold tracking-wider text-neutral-900">{code}</p>
+						<p className="text-[11px] font-medium uppercase tracking-wide text-neutral-500 dark:text-neutral-400">{t(KIND_LABEL[kind])}</p>
+						<p className="select-all font-mono text-base font-semibold tracking-wider text-neutral-900 dark:text-neutral-50">{code}</p>
 					</div>
 					<Button
 						type="button"

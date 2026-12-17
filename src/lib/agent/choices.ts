@@ -213,7 +213,8 @@ export async function cancelChoice(db: Db, userId: string, choiceId: string): Pr
 	const choice = await getChoice(db, userId, choiceId);
 	if (!choice) throw new Error("Choice not found");
 	if (choice.status !== "pending") throw new Error("This choice is no longer open");
-	await db.prepare("UPDATE ep_agent_choices SET status = 'cancelled' WHERE id = ? AND user_id = ? AND status = 'pending'").bind(choiceId, userId).run();
+	const cancelled = await db.prepare("UPDATE ep_agent_choices SET status = 'cancelled' WHERE id = ? AND user_id = ? AND status = 'pending'").bind(choiceId, userId).run();
+	if (!cancelled.meta.changes) throw new Error("This choice is no longer open");
 	await audit(db, choiceId, userId, "cancelled", {});
 	return { ...choice, status: "cancelled" };
 }

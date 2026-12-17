@@ -2,6 +2,7 @@
 
 import { useMemo } from "react";
 import { useLanguage } from "@/components/language-provider";
+import { regionalLocale } from "@/lib/i18n/regional-locale";
 import {
 	chartDataFromGrid,
 	extractGrid,
@@ -50,7 +51,7 @@ export function SheetChartView({
 		[snapshot, chart],
 	);
 	const format = useMemo(
-		() => new Intl.NumberFormat(locale === "cs" ? "cs-CZ" : undefined, { maximumFractionDigits: 2 }),
+		() => new Intl.NumberFormat(regionalLocale(locale), { maximumFractionDigits: 2 }),
 		[locale],
 	);
 
@@ -95,15 +96,22 @@ export function SheetChartView({
 							</path>
 						);
 					})}
-					{data.labels.map((label, i) =>
-						values[i] !== null && (values[i] ?? 0) > 0 ? (
-							<g key={label + i} transform={`translate(${W - 150}, ${PAD.top + 6 + i * 22})`}>
+					{data.labels
+						.map((label, i) => ({ label, i }))
+						.filter(({ i }) => values[i] !== null && (values[i] ?? 0) > 0)
+						.slice(0, 12)
+						.map(({ label, i }, legendIndex) => (
+							<g key={label + i} transform={`translate(${W - 150}, ${PAD.top + 6 + legendIndex * 22})`}>
 								<rect width={12} height={12} rx={3} fill={CHART_COLORS[i % CHART_COLORS.length]} />
 								<text x={18} y={11} fontSize={12} fill="currentColor">
 									{truncate(label, 16)}
 								</text>
 							</g>
-						) : null,
+						))}
+					{data.labels.filter((_, i) => values[i] !== null && (values[i] ?? 0) > 0).length > 12 && (
+						<text x={W - 150} y={PAD.top + 6 + 12 * 22 + 11} fontSize={12} fill="currentColor" opacity={0.65}>
+							+{data.labels.filter((_, i) => values[i] !== null && (values[i] ?? 0) > 0).length - 12}
+						</text>
 					)}
 				</>
 			);
@@ -189,7 +197,8 @@ export function SheetChartView({
 								</g>
 							);
 						})}
-				{data.labels.map((label, i) => (
+				{data.labels.map((label, i) =>
+					i % Math.max(1, Math.ceil(data.labels.length / 12)) !== 0 ? null : (
 					<text
 						key={label + i}
 						x={PAD.left + i * band + band / 2}
@@ -201,7 +210,8 @@ export function SheetChartView({
 					>
 						{truncate(label, data.labels.length > 8 ? 8 : 14)}
 					</text>
-				))}
+					),
+				)}
 			</>
 		);
 	}
@@ -223,7 +233,7 @@ export function SheetChartView({
 					viewBox={`0 0 ${W} ${H}`}
 					role="img"
 					aria-label={chart.title || t("sheets.chartUntitled")}
-					className={`w-full text-fg ${compact ? "max-h-56" : ""}`}
+					className={`w-full text-fg ${compact ? "max-h-[min(14rem,38dvh)]" : ""}`}
 				>
 					{body}
 				</svg>

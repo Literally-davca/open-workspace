@@ -137,6 +137,12 @@ export async function editMemory(
 	if (patch.sensitivity === "sensitive" && !policy.allowSensitive) {
 		throw new MemoryUnavailableError("Sensitive memories are disabled by an administrator.");
 	}
+	if (patch.status === "active" && !policy.allowSensitive) {
+		const existing = (await listMemories(db, userId, env)).find((memory) => memory.id === memoryId);
+		if (existing?.sensitivity === "sensitive" && patch.sensitivity !== "normal") {
+			throw new MemoryUnavailableError("Sensitive memories are disabled by an administrator.");
+		}
+	}
 	const updated = await updateMemory(db, userId, memoryId, patch, env);
 	if (updated) await auditMemory(db, userId, patch.status === "active" ? "memory.approved" : "memory.updated", memoryId, { status: updated.status });
 	return updated;

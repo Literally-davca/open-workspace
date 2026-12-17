@@ -1,3 +1,4 @@
+import { regionalLocale } from "../i18n/regional-locale";
 import type { ZonedDay } from "./types";
 
 const fieldFormatters = new Map<string, Intl.DateTimeFormat>();
@@ -73,10 +74,14 @@ export function getRequestTimeZone(request: Request, preferredTimeZone?: string 
 	return normalizeTimeZone(preferredTimeZone ?? new URL(request.url).searchParams.get("timeZone") ?? request.headers.get("X-Time-Zone"));
 }
 
-/** The interface language the language provider keeps on `<html lang>`; the browser default when unset or on the server. */
-export function getDisplayLocale(): string | undefined {
-	if (typeof document === "undefined") return undefined;
-	return document.documentElement.lang || undefined;
+/**
+ * Regional conventions for displayed dates/times: the interface language the
+ * language provider keeps on `<html lang>`, except bare `en`, which follows
+ * the device region instead of `Intl`'s en-US default (see regional-locale).
+ */
+export function getDisplayLocale(): string {
+	const lang = typeof document === "undefined" ? undefined : document.documentElement.lang || undefined;
+	return regionalLocale(lang);
 }
 
 export function formatUserDate(value: Date | string, options: Intl.DateTimeFormatOptions): string {

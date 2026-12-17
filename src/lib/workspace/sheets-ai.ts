@@ -746,16 +746,18 @@ export function isSafeGeneratedFormula(value: string): boolean {
 	if (!value.startsWith("=") || value.length < 2 || value.length > 200) return false;
 	if (/[[\]{};]/.test(value)) return false;
 	if (/\bAI\s*\(/i.test(value)) return false;
-	return /^=[A-Za-z0-9_.,:()+\-*/%^<>=&"'\s$!]+$/.test(value);
+	return /^=[A-Za-z0-9_.,:()+\-*/%^<>=&"'\s$]+$/.test(value);
 }
 
 export function parseTableProposal(raw: string): TableProposal | null {
 	const parsed = parseProposalJson(raw);
 	if (!parsed) return null;
+	// Keep column positions: dropping an empty header would shift every
+	// cell under it one column left relative to the model's rows.
 	const columns = Array.isArray(parsed.columns)
-		? parsed.columns.filter((c): c is string => typeof c === "string" && !!c.trim()).map((c) => c.trim().slice(0, 80)).slice(0, MAX_TABLE_COLS)
+		? parsed.columns.slice(0, MAX_TABLE_COLS).map((c) => (typeof c === "string" ? c.trim().slice(0, 80) : ""))
 		: [];
-	if (columns.length === 0 || !Array.isArray(parsed.rows)) return null;
+	if (columns.length === 0 || columns.every((c) => !c) || !Array.isArray(parsed.rows)) return null;
 	const rows: (string | number | null)[][] = [];
 	for (const rawRow of parsed.rows.slice(0, MAX_TABLE_ROWS)) {
 		if (!Array.isArray(rawRow)) continue;

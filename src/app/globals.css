@@ -1358,6 +1358,46 @@ html:is([data-theme="dark"], [data-theme="midnight"], [data-theme="forest"], [da
 	pointer-events: none;
 	height: 0;
 }
+/* Remote co-editing caret (remote-cursors.tsx): coloured bar + name flag.
+   Zero-width inline widget so it never reflows the peer's text. */
+.ep-remote-caret {
+	position: relative;
+	display: inline-block;
+	width: 0;
+	height: 1em;
+	vertical-align: text-bottom;
+	pointer-events: none;
+	user-select: none;
+}
+.ep-remote-caret-bar {
+	position: absolute;
+	left: -1px;
+	top: -0.15em;
+	width: 2px;
+	height: 1.3em;
+	border-radius: 1px;
+	background: var(--ep-peer-color, #2563eb);
+}
+.ep-remote-caret-flag {
+	position: absolute;
+	left: -1px;
+	top: -1.55em;
+	z-index: 20;
+	max-width: 10rem;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+	padding: 0.05rem 0.4rem;
+	border-radius: 0.25rem 0.25rem 0.25rem 0;
+	background: var(--ep-peer-color, #2563eb);
+	color: #fff;
+	font-size: 10px;
+	font-weight: 600;
+	line-height: 1.5;
+}
+@media print {
+	.ep-remote-caret { display: none !important; }
+}
 @media print {
 	.ep-no-print { display: none !important; }
 	.ep-doc-paper { box-shadow: none !important; border: 0 !important; margin: 0 !important; padding: 0 !important; }

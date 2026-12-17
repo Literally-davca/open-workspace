@@ -1,7 +1,7 @@
 "use client";
 
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import { lazy, Suspense, useEffect, useState, type ComponentType } from "react";
+import { lazy, Suspense, useEffect, useRef, useState, type ComponentType } from "react";
 import { Settings } from "@/components/icons";
 import { useLanguage } from "@/components/language-provider";
 import { useSelectedMailbox } from "@/components/mailbox-provider";
@@ -52,7 +52,16 @@ export function SettingsModal({ hideButton = false }: { hideButton?: boolean }) 
 	const search = searchParams.toString();
 	const value = searchParams.get(SETTINGS_PARAM);
 	const open = value !== null;
-	const { section, mailboxId, pluginId } = parseSettingsParam(value ?? "");
+	// Closing only removes the query parameter, so without remembering the
+	// last open section the exit animation would render Appearance (the
+	// empty-parameter default) for a frame — a visible flicker. Keep showing
+	// the section that is closing until the dialog is gone.
+	const [lastOpenValue, setLastOpenValue] = useState<string | null>(null);
+	useEffect(() => {
+		if (value !== null) setLastOpenValue(value);
+	}, [value]);
+	const shownValue = value ?? lastOpenValue;
+	const { section, mailboxId, pluginId } = parseSettingsParam(shownValue ?? "");
 	const Page = PAGES[section];
 	const label = t("account.settings");
 	const { selectedMailbox } = useSelectedMailbox();
@@ -63,6 +72,12 @@ export function SettingsModal({ hideButton = false }: { hideButton?: boolean }) 
 	// Searching for the page's own name keeps the whole page.
 	const searchedPageName = needle !== "" && pageLabelKey !== undefined && t(pageLabelKey).toLocaleLowerCase().includes(needle);
 	const noMatch = useSettingsFilter(content, query, searchedPageName);
+
+	const wasOpen = useRef(false);
+	useEffect(() => {
+		if (open && !wasOpen.current) setQuery("");
+		wasOpen.current = open;
+	}, [open, wasOpen]);
 
 	useEffect(() => {
 		// A screen with no settings button (the Launcher) stays light and loads a page when it is opened.
@@ -79,13 +94,13 @@ export function SettingsModal({ hideButton = false }: { hideButton?: boolean }) 
 	return (
 		<>
 			{!hideButton && <ToolbarButton label={label} icon={<Settings className="h-5 w-5" />} className={headerButtonClass} onClick={() => router.push(getSettingsHref(pathname, search, "appearance"), { scroll: false })} aria-haspopup="dialog" aria-expanded={open} />}
-			<Dialog open={open} onOpenChange={(next) => { if (next) return; setQuery(""); router.replace(getSettingsHref(pathname, search, null), { scroll: false }); }}>
-				<DialogContent aria-describedby={undefined} className="flex h-5/6 w-11/12 max-w-5xl flex-col overflow-hidden bg-surface p-0 max-md:h-dvh max-md:max-h-none max-md:w-full max-md:max-w-none max-md:rounded-none max-md:pt-[env(safe-area-inset-top)] max-md:pb-[env(safe-area-inset-bottom)]" closeClassName="z-20 max-md:top-[calc(env(safe-area-inset-top)+1rem)]">
+			<Dialog open={open} onOpenChange={(next) => { if (next) return; router.replace(getSettingsHref(pathname, search, null), { scroll: false }); }}>
+				<DialogContent aria-describedby={undefined} className="flex h-[min(56rem,calc(100dvh-2rem))] max-h-[calc(100dvh-2rem)] w-[min(64rem,calc(100vw-2rem))] max-w-none flex-col overflow-hidden bg-surface p-0 max-md:h-dvh max-md:max-h-none max-md:w-full max-md:max-w-none max-md:rounded-none max-md:pt-[env(safe-area-inset-top)] max-md:pb-[env(safe-area-inset-bottom)]" closeClassName="z-20 max-md:top-[calc(env(safe-area-inset-top)+1rem)]">
 					<DialogTitle className="sr-only">{label}</DialogTitle>
 					<div className="flex min-h-0 flex-1 flex-col md:flex-row">
 						<SettingsNav section={pluginId ? `plugins/${pluginId}` : section} getHref={(next) => getSettingsHref(pathname, search, next)} query={query} onQueryChange={setQuery} account={<InboxSwitcher />} />
 						<div className="relative flex min-h-0 min-w-0 flex-1 flex-col">
-							<div key={`${value}:${selectedMailbox?.id}`} ref={setContent} data-settings-content="" className="min-h-0 min-w-0 flex-1 overflow-y-auto overscroll-contain px-4 pb-6 md:px-6">
+							<div key={`${shownValue}:${selectedMailbox?.id}`} ref={setContent} data-settings-content="" className="min-h-0 min-w-0 flex-1 overflow-y-auto overscroll-contain px-4 pb-10 md:px-6">
 								<div className="mx-auto w-full max-w-3xl">
 									<SettingsModalContext.Provider value={{ mailboxesBase: getSettingsHref(pathname, search, "mailboxes"), mailboxId }}>
 										<Suspense fallback={null}>{mailboxId ? <MailboxPage /> : <Page />}</Suspense>

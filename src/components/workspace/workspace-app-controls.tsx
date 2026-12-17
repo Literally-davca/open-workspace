@@ -1,29 +1,40 @@
 "use client";
 
 import Link from "next/link";
-import { usePathname } from "next/navigation";
-import { Suspense, useState } from "react";
+import { Suspense } from "react";
 import { HelpCircle } from "@/components/icons";
 import { MailboxProvider } from "@/components/mailbox-provider";
+import { MailboxSelector } from "@/components/mailbox-selector";
 import { SettingsModal } from "@/components/settings/settings-modal";
 import { AppsMenu } from "@/components/apps-menu";
 import { useLanguage } from "@/components/language-provider";
 import { useCurrentUser } from "@/hooks/use-current-user";
-import { getAvatarColorStyle } from "@/lib/avatar-colors";
+
+/**
+ * The account avatar plus its menu (profile, inboxes, add account, sign
+ * out), exactly as in the Mail/Drive header. The avatar must never link
+ * straight into settings: that is the gear button's job, and sending both
+ * to the settings modal made the profile look like a second gear.
+ * hideApps because the surrounding header renders its own apps menu.
+ */
+export function WorkspaceAccountMenu() {
+	return (
+		<MailboxProvider>
+			<MailboxSelector hideApps />
+		</MailboxProvider>
+	);
+}
 
 /**
  * The right-hand header controls for modules without a MailboxProvider:
- * settings, the apps menu, and the account avatar. Mirrors the Mail/Drive
- * header (SettingsModal + MailboxSelector) in size and look; the avatar
- * links to settings instead of opening the account menu.
+ * help, settings, the apps menu, and the account avatar. Mirrors the
+ * Mail/Drive header (SettingsModal + MailboxSelector) in size, look and
+ * behaviour, so the gear opens settings and the avatar opens the account
+ * menu everywhere, not just in Mail/Drive.
  */
 export function WorkspaceAppControls() {
 	const { t } = useLanguage();
-	const pathname = usePathname() ?? "/launch";
 	const user = useCurrentUser();
-	const [avatarFailed, setAvatarFailed] = useState(false);
-	const initials = (user?.name || user?.email || "U").trim().charAt(0).toUpperCase();
-	const showAvatar = !!user?.hasAvatar && !avatarFailed;
 
 	return (
 		<div className="flex shrink-0 items-center gap-1">
@@ -42,29 +53,7 @@ export function WorkspaceAppControls() {
 				</Suspense>
 			</MailboxProvider>
 			<AppsMenu user={user ?? null} />
-			<Link
-				href={`${pathname}?settings=account`}
-				title={user ? `${user.name} (${user.email})` : t("workspace.controls.account")}
-				aria-label={t("workspace.controls.accountSettings")}
-				className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full transition-colors hover:bg-surface-strong"
-			>
-				{showAvatar ? (
-					<img
-						src="/api/profile/avatar"
-						alt=""
-						className="h-8 w-8 rounded-full border border-line object-cover"
-						onError={() => setAvatarFailed(true)}
-					/>
-				) : (
-					<span
-						className="flex h-8 w-8 items-center justify-center rounded-full text-sm font-semibold"
-						style={getAvatarColorStyle(user?.email || user?.name || "U")}
-						aria-hidden="true"
-					>
-						{initials}
-					</span>
-				)}
-			</Link>
+			<WorkspaceAccountMenu />
 		</div>
 	);
 }

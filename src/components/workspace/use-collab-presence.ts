@@ -10,9 +10,19 @@ export type CollabCursor = {
 	/** Human label for the header tooltip, e.g. "B4", "Slide 3", "¶ 12". */
 	label: string;
 	kind?: "doc" | "sheet" | "slide";
+	/** Docs: ProseMirror selection anchor/head. */
 	from?: number;
 	to?: number;
+	/** Slides: active slide index. */
 	index?: number;
+	/** Slides: selected shape id on that slide, if any. */
+	shapeId?: string | null;
+	/** Sheets: worksheet id plus 0-based selected range (inclusive). */
+	sheetId?: string;
+	row?: number;
+	col?: number;
+	endRow?: number;
+	endCol?: number;
 };
 
 export type CollabPeer = {
@@ -117,6 +127,8 @@ export function useCollabPresence(fileId: string, options: CollabPresenceOptions
 					const handlers = optionsRef.current;
 					if (msg.type === "welcome" && Array.isArray(msg.peers)) {
 						setPeers(msg.peers);
+						const peerIds = new Set(msg.peers.map((peer) => peer.clientId));
+						setCursors((cur) => Object.fromEntries(Object.entries(cur).filter(([clientId]) => peerIds.has(clientId))));
 						if (msg.self) setSelfId(msg.self.clientId);
 						handlers.onWelcome?.({
 							epoch: msg.epoch ?? null,
@@ -129,6 +141,8 @@ export function useCollabPresence(fileId: string, options: CollabPresenceOptions
 						welcomedOnce = true;
 					} else if (msg.type === "presence" && Array.isArray(msg.peers)) {
 						setPeers(msg.peers);
+						const peerIds = new Set(msg.peers.map((peer) => peer.clientId));
+						setCursors((cur) => Object.fromEntries(Object.entries(cur).filter(([clientId]) => peerIds.has(clientId))));
 						if (msg.self) setSelfId(msg.self.clientId);
 					} else if (msg.type === "saved" && msg.from) {
 						handlers.onRemoteSaved?.(msg.from, msg.updatedAt ?? null, msg.revision ?? null, msg.seq ?? null);

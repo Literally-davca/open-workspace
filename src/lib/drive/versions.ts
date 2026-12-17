@@ -50,6 +50,13 @@ export async function recordDriveVersion(
 		contentType: string;
 		createdBy: string;
 		message?: string;
+		/**
+		 * Autosave coalescing: when the latest version is a plain save by the
+		 * same user younger than this window, update it in place instead of
+		 * inserting another row (editors autosave every couple of seconds,
+		 * which otherwise floods the history with near-identical versions).
+		 */
+		coalesceWindowMs?: number;
 	},
 ): Promise<DriveVersionDto> {
 	await ensureDriveVersionsTable(db);
@@ -93,6 +100,44 @@ export async function recordDriveVersion(
 		};
 	}
 
+	const now = Date.now();
+	const message = input.message?.trim() || "Saved version";
+	const isPlainSave = (value: string) => value === "Saved version" || value.startsWith("Renamed & saved");
+	if (
+		latest &&
+		input.coalesceWindowMs &&
+		input.coalesceWindowMs > 0 &&
+		latest.created_by === input.createdBy &&
+		isPlainSave(latest.message) &&
+		isPlainSave(message) &&
+		now - Number(latest.created_at) < input.coalesceWindowMs
+	) {
+		const head = await bucket.head(objectKey).catch(() => null);
+		if (!head) {
+			await bucket.put(objectKey, input.bytes, { httpMetadata: { contentType: input.contentType } });
+		}
+		await db
+			.prepare(
+				`UPDATE ep_drive_versions
+				 SET sha256 = ?, object_key = ?, size = ?, content_type = ?, message = ?, created_at = ?
+				 WHERE id = ?`,
+			)
+			.bind(sha256, objectKey, input.bytes.byteLength, input.contentType, message, now, latest.id)
+			.run();
+		return {
+			id: latest.id,
+			itemId: latest.item_id,
+			sha256,
+			shortHash: sha256.slice(0, 7),
+			objectKey,
+			size: input.bytes.byteLength,
+			contentType: input.contentType,
+			message,
+			createdBy: input.createdBy,
+			createdAt: now,
+		};
+	}
+
 	// Content-addressed blob storage: write only if not already stored.
 	const head = await bucket.head(objectKey).catch(() => null);
 	if (!head) {
@@ -100,8 +145,6 @@ export async function recordDriveVersion(
 	}
 
 	const id = `ver_${crypto.randomUUID().replace(/-/g, "").slice(0, 16)}`;
-	const now = Date.now();
-	const message = input.message?.trim() || "Saved version";
 
 	await db
 		.prepare(

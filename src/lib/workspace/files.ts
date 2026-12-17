@@ -1,3 +1,35 @@
+export type LinkedChartRef = {
+	id: string;
+	sourceFileId: string;
+	chartId: string;
+	title?: string;
+	sourceName?: string;
+};
+
+function cleanLinkedId(value: unknown, max: number): string | null {
+	return typeof value === "string" && value.trim() ? value.trim().slice(0, max) : null;
+}
+
+export function sanitizeLinkedChartRefs(value: unknown): LinkedChartRef[] | undefined {
+	if (!Array.isArray(value)) return undefined;
+	const refs: LinkedChartRef[] = [];
+	for (const entry of value.slice(0, 50)) {
+		if (!entry || typeof entry !== "object") continue;
+		const ref = entry as Record<string, unknown>;
+		const sourceFileId = cleanLinkedId(ref.sourceFileId, 128);
+		const chartId = cleanLinkedId(ref.chartId, 64);
+		if (!sourceFileId || !chartId) continue;
+		refs.push({
+			id: cleanLinkedId(ref.id, 64) ?? `linked-${chartId}`,
+			sourceFileId,
+			chartId,
+			title: typeof ref.title === "string" && ref.title.trim() ? ref.title.slice(0, 200) : undefined,
+			sourceName: typeof ref.sourceName === "string" && ref.sourceName.trim() ? ref.sourceName.slice(0, 200) : undefined,
+		});
+	}
+	return refs.length ? refs : undefined;
+}
+
 export type WorkspaceFileKind = "doc" | "sheet" | "slide";
 
 export const WORKSPACE_MIME = {
@@ -196,6 +228,8 @@ export type SlideItem = {
 	layout?: "standard" | "centered" | "title-only";
 	/** Shapes, transition and element animation; absent on older decks. */
 	shapes?: SlideShape[];
+	/** Live charts linked to Sheets workbooks (references only, no data). */
+	charts?: LinkedChartRef[];
 	transition?: SlideTransition;
 	animation?: SlideAnimation;
 };
@@ -217,14 +251,16 @@ export function sanitizeSlideShapes(value: unknown): SlideShape[] | undefined {
 		if (!entry || typeof entry !== "object") continue;
 		const s = entry as Record<string, unknown>;
 		if (!SLIDE_SHAPE_KINDS.includes(s.kind as SlideShapeKind)) continue;
+		const x = Math.min(99, clampPercent(s.x, 10));
+		const y = Math.min(99, clampPercent(s.y, 10));
 		shapes.push({
 			id: typeof s.id === "string" && s.id ? s.id.slice(0, 64) : `shape-${shapes.length + 1}`,
 			kind: s.kind as SlideShapeKind,
 			color: typeof s.color === "string" && /^#[0-9a-fA-F]{6}$/.test(s.color) ? s.color.toLowerCase() : "#f9ab00",
-			x: clampPercent(s.x, 10),
-			y: clampPercent(s.y, 10),
-			w: Math.max(1, clampPercent(s.w, 20)),
-			h: Math.max(1, clampPercent(s.h, 14)),
+			x,
+			y,
+			w: Math.min(100 - x, Math.max(1, clampPercent(s.w, 20))),
+			h: Math.min(100 - y, Math.max(1, clampPercent(s.h, 14))),
 		});
 	}
 	return shapes.length ? shapes : undefined;
@@ -240,6 +276,32 @@ export function sanitizeSlideAnimation(value: unknown): SlideAnimation | undefin
 	return SLIDE_ANIMATIONS.includes(value as SlideAnimation) && value !== "none"
 		? (value as SlideAnimation)
 		: undefined;
+}
+
+/** Validates a whole deck from an untrusted source (collab peer, embedded JSON). */
+export function sanitizeSlides(value: unknown): SlideItem[] | null {
+	if (!Array.isArray(value) || value.length === 0) return null;
+	const slides: SlideItem[] = [];
+	for (const [idx, entry] of value.slice(0, 500).entries()) {
+		if (!entry || typeof entry !== "object") continue;
+		const s = entry as Partial<SlideItem>;
+		slides.push({
+			id: typeof s.id === "string" && s.id ? s.id.slice(0, 128) : `slide-${idx + 1}`,
+			title: typeof s.title === "string" ? s.title.slice(0, 10_000) : "",
+			body: typeof s.body === "string" ? s.body.slice(0, 100_000) : "",
+			notes: typeof s.notes === "string" ? s.notes.slice(0, 100_000) : "",
+			bg: (["dark", "light", "blue", "emerald", "amber", "violet"].includes(s.bg ?? "") ? s.bg : "dark") as SlideBg,
+			imageUrl: typeof s.imageUrl === "string" && /^(https?:\/\/|data:image\/|\/)/i.test(s.imageUrl) ? s.imageUrl.slice(0, 2_000_000) : undefined,
+			align: s.align === "center" ? "center" : s.align === "left" ? "left" : undefined,
+			bodySize: (["s", "m", "l"].includes(s.bodySize ?? "") ? s.bodySize : undefined) as SlideItem["bodySize"],
+			layout: (["standard", "centered", "title-only"].includes(s.layout ?? "") ? s.layout : undefined) as SlideItem["layout"],
+			shapes: sanitizeSlideShapes(s.shapes),
+			charts: sanitizeLinkedChartRefs(s.charts),
+			transition: sanitizeSlideTransition(s.transition),
+			animation: sanitizeSlideAnimation(s.animation),
+		});
+	}
+	return slides.length ? slides : null;
 }
 
 function escapeXml(value: string): string {
@@ -300,6 +362,17 @@ function buildSlideXml(slide: SlideItem): string {
 		})
 		.join("");
 	const shapesXml = buildShapesXml(slide);
+	// Linked charts render live in Open Workspace; other PPTX readers get a
+	// labelled placeholder (the reference itself rides in ep-slides.json).
+	const chartsXml = (sanitizeLinkedChartRefs(slide.charts) ?? [])
+		.map((ref, idx) => {
+			const label = escapeXml(
+				`[Linked chart${ref.title ? `: ${ref.title}` : ""}${ref.sourceName ? ` — ${ref.sourceName}` : ""}]`,
+			);
+			const y = 5486400 + idx * 457200;
+			return `    <p:sp>\n      <p:nvSpPr><p:cNvPr id="${200 + idx}" name="Linked chart ${idx + 1}"/><p:cNvSpPr/><p:nvPr/></p:nvSpPr>\n      <p:spPr><a:xfrm><a:off x="685800" y="${y}"/><a:ext cx="10820400" cy="457200"/></a:xfrm></p:spPr>\n      <p:txBody><a:bodyPr/><a:lstStyle/><a:p><a:r><a:rPr lang="en-US" sz="1400" i="1"/><a:t>${label}</a:t></a:r></a:p></p:txBody>\n    </p:sp>`;
+		})
+		.join("\n");
 
 	return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <p:sld xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main">
@@ -316,7 +389,7 @@ function buildSlideXml(slide: SlideItem): string {
       <p:spPr><a:xfrm><a:off x="685800" y="2057400"/><a:ext cx="10820400" cy="4114800"/></a:xfrm></p:spPr>
       <p:txBody><a:bodyPr/><a:lstStyle/>${bodyParagraphs || "<a:p/>"}</p:txBody>
     </p:sp>
-${shapesXml ? `${shapesXml}\n` : ""}  </p:spTree></p:cSld>${buildTransitionXml(slide)}
+${shapesXml ? `${shapesXml}\n` : ""}${chartsXml ? `${chartsXml}\n` : ""}  </p:spTree></p:cSld>${buildTransitionXml(slide)}
 </p:sld>`;
 }
 
@@ -464,6 +537,7 @@ export function extractSlidesFromPptx(bytes: Uint8Array, fallbackTitle = "Untitl
 							? s.layout
 							: undefined) as SlideItem["layout"],
 						shapes: sanitizeSlideShapes(s.shapes),
+						charts: sanitizeLinkedChartRefs(s.charts),
 						transition: sanitizeSlideTransition(s.transition),
 						animation: sanitizeSlideAnimation(s.animation),
 					}));

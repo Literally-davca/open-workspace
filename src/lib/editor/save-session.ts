@@ -58,6 +58,8 @@ export type EditorSaveSessionOptions<Payload> = {
 	retryDelaysMs?: readonly number[];
 	/** When set, unsaved payloads are backed up to localStorage under this file id. */
 	backupFileId?: string;
+	/** The localStorage offline backup could not be written (too large / quota). */
+	onBackupFailed?: () => void;
 	/** Connectivity probe; while it returns false saves queue as `offline`. */
 	isOnline?: () => boolean;
 };
@@ -76,6 +78,7 @@ export class EditorSaveSession<Payload> {
 	private conflictServerToken: string | null = null;
 	private forceNextSave = false;
 	private disposed = false;
+	private backupFailed = false;
 
 	constructor(options: EditorSaveSessionOptions<Payload>) {
 		this.options = options;
@@ -220,12 +223,14 @@ export class EditorSaveSession<Payload> {
 
 	private persistBackup(payload: Payload): void {
 		if (!this.options.backupFileId) return;
-		writeOfflineBackup({
+		const ok = writeOfflineBackup({
 			fileId: this.options.backupFileId,
 			payload,
 			baseToken: this.baseToken,
 			savedAt: Date.now(),
 		});
+		if (!ok && !this.backupFailed) this.options.onBackupFailed?.();
+		this.backupFailed = !ok;
 	}
 
 	private clearBackup(): void {

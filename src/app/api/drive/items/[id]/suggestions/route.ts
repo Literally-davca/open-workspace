@@ -196,10 +196,13 @@ export async function PATCH(request: Request, { params }: Params) {
 	if (row.status !== "pending") {
 		return NextResponse.json({ error: "This suggestion was already decided" }, { status: 409 });
 	}
-	await env.DB
+	const decided = await env.DB
 		.prepare(`UPDATE ep_drive_suggestions SET status = ?, decided_by = ?, decided_at = ? WHERE id = ? AND item_id = ? AND status = 'pending'`)
 		.bind(parsed.data.decision, user.id, Date.now(), row.id, id)
 		.run();
+	if (!decided.meta.changes) {
+		return NextResponse.json({ error: "This suggestion was already decided" }, { status: 409 });
+	}
 
 	if (row.user_id !== user.id) {
 		await notifyPeople(env, item, [row.user_id], {

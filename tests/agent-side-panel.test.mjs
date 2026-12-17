@@ -56,6 +56,7 @@ test("route mapping covers every app and only names the open item", () => {
 	assert.deepEqual(assistantContextFromRoute("/meet/room-1"), { app: "meet", itemId: "room-1" });
 	assert.deepEqual(assistantContextFromRoute("/forms/frm-1"), { app: "forms", itemId: "frm-1" });
 	assert.deepEqual(assistantContextFromRoute("/contacts"), { app: "contacts" });
+	assert.deepEqual(assistantContextFromRoute("/automate"), { app: "automate" });
 	assert.equal(assistantContextFromRoute("/login"), null);
 	assert.equal(assistantContextFromRoute("/d/public-token"), null);
 	assert.equal(assistantContextFromRoute("/"), null);
@@ -72,7 +73,7 @@ test("context from the browser is sanitised to app + id + label", () => {
 	assert.deepEqual(parseAssistantContext({ app: "keep", itemName: "no id, no label" }), { app: "keep" });
 });
 
-test("every app has quick actions; item actions name the id and writes stay proposals", () => {
+test("every app has quick actions; prompts are human-readable and writes stay proposals", () => {
 	for (const app of ASSISTANT_APPS) {
 		const actions = assistantQuickActions({ app, itemId: "item-42" });
 		assert.ok(actions.length >= 1, `${app} has no quick actions`);
@@ -81,17 +82,24 @@ test("every app has quick actions; item actions name the id and writes stay prop
 			assert.ok(action.detailKey.endsWith("Detail"), action.detailKey);
 		}
 	}
+	// Prompts are displayed and stored as the user's own message: no ids, no tool names.
+	for (const app of ASSISTANT_APPS) {
+		for (const action of assistantQuickActions({ app, itemId: "item-42" })) {
+			assert.ok(!action.prompt.includes("item-42"), `${app}/${action.id} leaks the item id`);
+			assert.ok(!/\b[a-z]+(?:_[a-z]+)+\b/.test(action.prompt), `${app}/${action.id} names a tool: ${action.prompt}`);
+		}
+	}
 	const doc = assistantQuickActions({ app: "docs", itemId: "doc-1" });
-	assert.ok(doc.every((action) => action.prompt.includes("read_drive_file") && action.prompt.includes("doc-1")));
 	assert.match(doc.find((a) => a.id === "docProofread").prompt, /proposal/);
 	const mail = assistantQuickActions({ app: "mail", itemId: "msg-1" });
 	assert.deepEqual(mail.map((a) => a.id), ["mailSummarize", "mailReply", "mailEvent"]);
 	assert.match(mail[1].prompt, /Do not send/);
-	assert.match(mail[2].prompt, /extract_event_from_email/);
 	assert.ok(assistantQuickActions({ app: "calendar" }).some((a) => a.id === "dayBrief"));
-	assert.ok(assistantQuickActions({ app: "sheets", itemId: "sh-1" }).every((a) => a.prompt.includes("sh-1")));
-	// Without an open item the actions must not invent one.
-	assert.ok(assistantQuickActions({ app: "docs" }).every((a) => !a.prompt.includes("read_drive_file")));
+	// The Sheets chart action asks for real insert steps, never a text drawing.
+	const sheetChart = assistantQuickActions({ app: "sheets", itemId: "sh-1" }).find((a) => a.id === "sheetChart");
+	assert.ok(sheetChart, "sheets has a chart quick action");
+	assert.match(sheetChart.prompt, /exact steps to insert/);
+	assert.match(sheetChart.prompt, /Do not draw the chart as text/);
 });
 
 test("the context note labels the name as untrusted and points at tools", () => {
@@ -99,6 +107,13 @@ test("the context note labels the name as untrusted and points at tools", () => 
 	assert.match(note, /untrusted/);
 	assert.match(note, /read_drive_file/);
 	assert.match(note, /proposal/);
+	// The note is internal: the model must not echo ids, tool names or the note itself.
+	assert.match(note, /never show the user item ids, tool names/);
+	// Sheets guidance names the real chart controls and bans text charts.
+	const sheetsNote = assistantContextNote({ app: "sheets", itemId: "sh-1" });
+	assert.match(sheetsNote, /Insert menu as Bar chart, Line chart or Pie chart/);
+	assert.match(sheetsNote, /Generate chart with AI/);
+	assert.match(sheetsNote, /never draw an ASCII/);
 	assert.equal(assistantContextNote({ app: "workspace" }), null);
 	assert.equal(assistantContextNote(null), null);
 });

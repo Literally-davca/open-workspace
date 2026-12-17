@@ -65,7 +65,7 @@ export default function CalendarLayout({ children }: { children: React.ReactNode
                     search={<div id="calendar-header-slot" className="flex min-w-0 flex-1 items-center max-md:order-last max-md:basis-full max-md:pl-3 max-md:empty:hidden" />}
                     actions={<LicenseIndicator />}
                     controls={(
-                      <div className="flex shrink-0 items-center gap-1">
+                      <div className="relative z-10 flex shrink-0 items-center gap-1">
                         <Suspense fallback={null}><SettingsModal /></Suspense>
                         {assistantEnabled && <AssistantButton open={assistantOpen} onToggle={() => { setAssistantOpen((current) => !current); setAssistantFullSize(false); }} />}
                         <MailboxSelector />

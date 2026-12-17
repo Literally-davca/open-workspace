@@ -25,6 +25,7 @@ const {
 	mentionSlug,
 	mentionMatchesPerson,
 	htmlToPlainText,
+	decodeHtmlEntities,
 	sheetJsonToPlainText,
 	contentToPlainText,
 	diffText,
@@ -57,6 +58,7 @@ test("anchors: text/cell/slide validate, junk is rejected", () => {
 	assert.equal(sanitizeAnchor("text"), null);
 	assert.equal(anchorLabel({ kind: "cell", sheet: "Data", cell: "C7" }), "Data!C7");
 	assert.equal(anchorLabel({ kind: "document" }), null);
+	assert.equal(decodeHtmlEntities("a &#999999999; b &#x110000; c &#65;"), "a &#999999999; b &#x110000; c A");
 });
 
 test("mentions: extraction, slugs and person matching", () => {

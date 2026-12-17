@@ -1,7 +1,6 @@
 "use client";
 
 import Link from "next/link";
-import { usePathname } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import {
 	Check,
@@ -22,8 +21,7 @@ import {
 import { useLanguage } from "@/components/language-provider";
 import { Select } from "@/design-system";
 import { IconSwap, TextStateSwap } from "@/components/ui/micro-interactions";
-import { WorkspaceAppControls } from "@/components/workspace/workspace-app-controls";
-import { useCurrentUser } from "@/hooks/use-current-user";
+import { WorkspaceAccountMenu, WorkspaceAppControls } from "@/components/workspace/workspace-app-controls";
 import { getAvatarColorStyle } from "@/lib/avatar-colors";
 import { authFetch } from "@/lib/auth/client";
 import type { EditorSaveStatus } from "@/lib/editor/save-session";
@@ -55,16 +53,17 @@ const ACCENT_CLASSES: Record<EditorAccent, string> = {
 
 /**
  * The rounded light toolbar strip under the editor header (Google
- * Docs/Sheets/Slides style). Tools scroll horizontally on narrow screens
- * instead of wrapping or overlapping; separate tool groups with
- * <EditorToolbarSeparator />.
+ * Docs/Sheets/Slides style). Tools wrap onto extra rows on narrow screens
+ * instead of overflowing/clipping (a horizontal scroll strip hid tools
+ * behind a hidden scrollbar and clipped dropdowns); separate tool groups
+ * with <EditorToolbarSeparator />.
  */
 export function EditorToolbar({ label, children }: { label: string; children: ReactNode }) {
 	return (
 		<div
 			role="toolbar"
 			aria-label={label}
-			className="flex max-w-full flex-nowrap items-center gap-0.5 overflow-x-auto rounded-full bg-[#edf2fa] px-2 py-1 [scrollbar-width:none] [&>*]:shrink-0 [&::-webkit-scrollbar]:hidden"
+			className="flex max-w-full flex-wrap items-center gap-x-0.5 gap-y-1 rounded-[1.25rem] bg-[#edf2fa] px-2 py-1 [&>*]:shrink-0"
 		>
 			{children}
 		</div>
@@ -73,6 +72,12 @@ export function EditorToolbar({ label, children }: { label: string; children: Re
 
 export function EditorToolbarSeparator() {
 	return <span aria-hidden="true" className="mx-1 h-4 w-px shrink-0 bg-line" />;
+}
+
+/** Localized date+time; bare "en" would render the US format, so pin regions. */
+export function formatEditorDateTime(locale: string, timestamp: number): string {
+	const tag = locale === "en" ? "en-GB" : locale === "cs" ? "cs-CZ" : locale;
+	return new Intl.DateTimeFormat(tag, { dateStyle: "medium", timeStyle: "short" }).format(new Date(timestamp));
 }
 
 type VersionItem = { id: string; shortHash?: string; message?: string; size: number; createdAt: number; createdByName?: string | null };
@@ -211,9 +216,6 @@ export function WorkspaceEditorHeader({
 	onAnchorClick?: (anchor: CommentAnchor) => void;
 }) {
 	const { t, locale } = useLanguage();
-	const pathname = usePathname() ?? backHref;
-	const user = useCurrentUser();
-	const [avatarFailed, setAvatarFailed] = useState(false);
 	const [starred, setStarred] = useState(false);
 	const [openMenu, setOpenMenu] = useState<string | null>(null);
 	const [hamburgerOpen, setHamburgerOpen] = useState(false);
@@ -238,6 +240,7 @@ export function WorkspaceEditorHeader({
 	const [replyDrafts, setReplyDrafts] = useState<Record<string, string>>({});
 	const [replyOpenFor, setReplyOpenFor] = useState<string | null>(null);
 	const [showResolved, setShowResolved] = useState(false);
+	const [showAllVersions, setShowAllVersions] = useState(false);
 	const [versionPreview, setVersionPreview] = useState<VersionPreview | null>(null);
 	const [previewLoading, setPreviewLoading] = useState<string | null>(null);
 	const [previewCompare, setPreviewCompare] = useState<"previous" | "current">("previous");
@@ -725,17 +728,14 @@ export function WorkspaceEditorHeader({
 		</div>
 	);
 
-	const initials = (user?.name || user?.email || "U").trim().charAt(0).toUpperCase();
-	const showAvatar = Boolean(user?.hasAvatar) && !avatarFailed;
-
 	return (
 		<>
 			<header
 				ref={headerRef}
 				className={`sticky top-0 z-20 shrink-0 bg-surface px-3 pt-2 sm:px-4 lg:pr-[calc(var(--ep-right-rail-width)+0.5rem)] transition-[padding-right] duration-200 motion-reduce:transition-none ${toolbar ? "pb-2" : "border-b border-line pb-2"}`}
 			>
-				<div className="flex items-start justify-between gap-2 sm:gap-3">
-					<div className="flex min-w-0 flex-1 items-start gap-2 sm:gap-2.5">
+				<div className="flex flex-wrap items-start justify-between gap-x-2 gap-y-1 sm:gap-x-3">
+					<div className="flex min-w-[min(20rem,100%)] flex-1 items-start gap-2 sm:gap-2.5">
 						<Link href={backHref} title={backTitle} aria-label={backTitle} className="shrink-0 pt-0.5">
 							<img src={icon} alt="" className="h-8 w-8 sm:h-10 sm:w-10" />
 						</Link>
@@ -792,7 +792,7 @@ export function WorkspaceEditorHeader({
 									onBlur={onTitleBlur}
 									disabled={!canWrite}
 									aria-label={t("workspace.editor.documentTitle")}
-									className={`min-w-0 flex-1 basis-24 truncate rounded px-1.5 py-0.5 text-[15px] font-medium text-fg outline-none hover:bg-surface-muted focus:bg-surface focus:ring-2 sm:max-w-[320px] sm:text-base ${focusRingClass}`}
+									className={`w-44 min-w-44 flex-1 truncate rounded px-1.5 py-0.5 text-[15px] font-medium text-fg outline-none hover:bg-surface-muted focus:bg-surface focus:ring-2 sm:w-60 sm:min-w-60 sm:max-w-[320px] sm:text-base ${focusRingClass}`}
 								/>
 								<button
 									type="button"
@@ -891,7 +891,7 @@ export function WorkspaceEditorHeader({
 						</div>
 					</div>
 
-					<div className="flex shrink-0 items-center gap-1 pt-0.5 sm:gap-1.5">
+					<div className="ml-auto flex min-w-0 flex-wrap items-center justify-end gap-1 pt-0.5 sm:gap-1.5">
 						{presenceNode}
 						{actions}
 						<button
@@ -986,32 +986,13 @@ export function WorkspaceEditorHeader({
 						<div className="hidden lg:block">
 							<WorkspaceAppControls />
 						</div>
-						<Link
-							href={`${pathname}?settings=account`}
-							title={user ? `${user.name} (${user.email})` : t("workspace.controls.account")}
-							aria-label={t("workspace.controls.accountSettings")}
-							className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full transition-colors hover:bg-surface-muted lg:hidden"
-						>
-							{showAvatar ? (
-								<img
-									src="/api/profile/avatar"
-									alt=""
-									className="h-8 w-8 rounded-full border border-line object-cover"
-									onError={() => setAvatarFailed(true)}
-								/>
-							) : (
-								<span
-									className="flex h-8 w-8 items-center justify-center rounded-full text-sm font-semibold"
-									style={getAvatarColorStyle(user?.email || user?.name || "U")}
-									aria-hidden="true"
-								>
-									{initials}
-								</span>
-							)}
-						</Link>
+						{/* Same account menu as the wide-screen avatar, not a settings link. */}
+						<div className="shrink-0 lg:hidden">
+							<WorkspaceAccountMenu />
+						</div>
 					</div>
 				</div>
-				{toolbar && <div className="mt-2">{toolbar}</div>}
+				{toolbar && <div className="mt-2 min-w-0 max-w-full">{toolbar}</div>}
 				{saveStatus === "conflict" && (
 					<div role="alert" className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1.5 rounded-xl border border-red-300 bg-red-50 px-3 py-2 text-xs text-red-900 dark:border-red-800 dark:bg-red-950/60 dark:text-red-100">
 						<span className="min-w-0 flex-1">
@@ -1098,13 +1079,13 @@ export function WorkspaceEditorHeader({
 									<p className="text-xs text-fg-muted">{t("workspace.editor.noVersions")}</p>
 								) : (
 									<ul className="ep-stagger space-y-1.5">
-										{versions.map((v) => (
+										{(showAllVersions ? versions : versions.slice(0, 10)).map((v) => (
 											<li key={v.id} className="rounded-lg border border-line px-3 py-2 text-xs">
 												<div className="flex items-center justify-between gap-2">
 													<span className="min-w-0">
 														<strong>{v.message || t("workspace.editor.versionSaved")}</strong>
 														{v.createdByName ? <span className="text-fg-muted"> · {v.createdByName}</span> : null}
-														<span className="text-fg-muted"> · {new Date(v.createdAt).toLocaleString(locale)}</span>
+														<span className="text-fg-muted"> · {formatEditorDateTime(locale, v.createdAt)}</span>
 													</span>
 													<span className="flex shrink-0 gap-1.5">
 														<button
@@ -1189,6 +1170,15 @@ export function WorkspaceEditorHeader({
 										))}
 									</ul>
 								)}
+								{versions.length > 10 && (
+									<button
+										type="button"
+										onClick={() => setShowAllVersions((cur) => !cur)}
+										className="mt-2 whitespace-nowrap rounded-full border border-line px-3 py-1 text-[11px] font-medium transition-colors hover:bg-surface-muted"
+									>
+										{showAllVersions ? t("workspace.editor.showFewerVersions") : t("workspace.editor.showMoreVersions", { count: versions.length - 10 })}
+									</button>
+								)}
 							</div>
 						) : (
 							<div>
@@ -1266,7 +1256,7 @@ export function WorkspaceEditorHeader({
 														)}
 														<p className="flex items-baseline justify-between gap-2">
 															<span className="font-semibold text-fg">{root.authorName}</span>
-															<span className="shrink-0 text-[11px] text-fg-muted">{new Date(root.createdAt).toLocaleString(locale)}</span>
+															<span className="shrink-0 text-[11px] text-fg-muted">{formatEditorDateTime(locale, root.createdAt)}</span>
 														</p>
 														<p className="mt-0.5 whitespace-pre-wrap text-fg-body">{renderCommentBody(root.body)}</p>
 														{replies.length > 0 && (
@@ -1275,7 +1265,7 @@ export function WorkspaceEditorHeader({
 																	<li key={reply.id}>
 																		<p className="flex items-baseline justify-between gap-2">
 																			<span className="font-semibold text-fg">{reply.authorName}</span>
-																			<span className="shrink-0 text-[11px] text-fg-muted">{new Date(reply.createdAt).toLocaleString(locale)}</span>
+																			<span className="shrink-0 text-[11px] text-fg-muted">{formatEditorDateTime(locale, reply.createdAt)}</span>
 																		</p>
 																		<p className="mt-0.5 whitespace-pre-wrap text-fg-body">{renderCommentBody(reply.body)}</p>
 																		{reply.canDelete && (

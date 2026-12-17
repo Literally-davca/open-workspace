@@ -495,7 +495,9 @@ export function SuggestionsPanel({
 				if (!res.ok) throw new Error(String(res.status));
 				// The change lands in the open document and saves through the
 				// normal editor save pipeline (versioning included).
-				if (decision === "accepted") applySuggestionInEditor(editor, suggestion);
+				if (decision === "accepted" && !applySuggestionInEditor(editor, suggestion)) {
+					setError(t("docs.suggestionStale"));
+				}
 				await load();
 			} catch {
 				setError(t("workspace.editor.commentFailed"));
@@ -514,7 +516,7 @@ export function SuggestionsPanel({
 		status === "accepted" ? t("docs.suggestionAccepted") : status === "rejected" ? t("docs.suggestionRejected") : t("docs.suggestionPending");
 
 	return (
-		<aside className="ep-drawer-in ep-no-print flex w-80 shrink-0 flex-col border-l border-line bg-canvas" aria-label={t("docs.suggestions")}>
+		<aside className="ep-drawer-in ep-no-print flex w-[min(20rem,85vw)] shrink-0 flex-col border-l border-line bg-canvas" aria-label={t("docs.suggestions")}>
 			<div className="flex items-center justify-between border-b border-line px-4 py-3">
 				<h3 className="text-sm font-semibold text-fg">{t("docs.suggestions")}</h3>
 				<button type="button" onClick={onClose} aria-label={t("navigation.close")} className="rounded-full p-1 text-fg-muted transition-colors hover:bg-surface-muted hover:text-fg">
@@ -553,7 +555,7 @@ export function SuggestionsPanel({
 									<span className="flex gap-1.5">
 										<button
 											type="button"
-											disabled={deciding === suggestion.id}
+											disabled={deciding !== null}
 											onClick={() => void decide(suggestion, "rejected")}
 											className="whitespace-nowrap rounded-full border border-line px-2.5 py-0.5 text-[11px] font-medium transition-colors hover:bg-surface-muted active:scale-[0.97] motion-reduce:transition-none disabled:opacity-50"
 										>
@@ -561,7 +563,7 @@ export function SuggestionsPanel({
 										</button>
 										<button
 											type="button"
-											disabled={deciding === suggestion.id}
+											disabled={deciding !== null}
 											onClick={() => void decide(suggestion, "accepted")}
 											className="whitespace-nowrap rounded-full bg-blue-600 px-2.5 py-0.5 text-[11px] font-semibold text-white transition-colors hover:bg-blue-700 active:scale-[0.97] motion-reduce:transition-none disabled:opacity-50"
 										>

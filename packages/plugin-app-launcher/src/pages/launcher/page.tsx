@@ -77,10 +77,11 @@ export default function LauncherPage() {
 						))}
 					</ul>
 				</div>
-				{assistant && !assistantHidden && <div aria-hidden="true" className="h-[calc(40%+8rem)]" />}
+				{/* Room for the assistant box docked at the bottom, so the last app row scrolls clear of it. */}
+				{assistant && !assistantHidden && <div aria-hidden="true" className="h-36" />}
 			</div>
 			{assistant && !assistantHidden && (
-				// Always the whole screen; the panel itself moves the message box from the middle to the bottom.
+				// Always the whole screen; the panel docks its message box at the bottom, below the grid.
 				<div className="pointer-events-none absolute inset-0">
 					<div
 						className={`h-full w-full ${chat ? "pointer-events-auto" : ""}`}

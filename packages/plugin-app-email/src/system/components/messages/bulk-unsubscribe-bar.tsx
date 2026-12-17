@@ -27,6 +27,17 @@ export function unsubscribeTargets(messages: Message[]): Message[] {
 	return [...bySender.values()].slice(0, MAX_BULK_SENDERS);
 }
 
+/** How many distinct senders could be unsubscribed, before the cap above. */
+export function unsubscribeTargetCount(messages: Message[]): number {
+	const senders = new Set<string>();
+	for (const message of messages) {
+		if (!message.hasUnsubscribe || message.status === "spam") continue;
+		const sender = (message.senderAddress ?? message.fromAddr).trim().toLowerCase();
+		if (sender) senders.add(sender);
+	}
+	return senders.size;
+}
+
 /**
  * Bulk unsubscribe for the Newsletters folder: one confirmed action unsubscribes
  * every selected sender through the existing per-message route (RFC 8058
@@ -40,6 +51,7 @@ export function BulkUnsubscribeBar({ messages, onDone }: { messages: Message[]; 
 	const [confirmOpen, setConfirmOpen] = useState(false);
 	const [pending, setPending] = useState(false);
 	const targets = useMemo(() => unsubscribeTargets(messages), [messages]);
+	const totalTargets = useMemo(() => unsubscribeTargetCount(messages), [messages]);
 	if (targets.length === 0) return null;
 
 	async function onUnsubscribeAll() {
@@ -76,9 +88,12 @@ export function BulkUnsubscribeBar({ messages, onDone }: { messages: Message[]; 
 	}
 
 	return (
-		<div className="flex items-center gap-3 border-b border-neutral-100 bg-neutral-50 px-4 py-2 text-sm text-neutral-700">
-			<BellOff className="h-4 w-4 shrink-0 text-neutral-500" aria-hidden="true" />
-			<span className="min-w-0 flex-1">{t("newsletters.selectedSenders", { count: targets.length })}</span>
+		<div className="flex items-center gap-3 border-b border-neutral-100 bg-neutral-50 px-4 py-2 text-sm text-neutral-700 dark:border-neutral-800 dark:bg-neutral-900 dark:text-neutral-200">
+			<BellOff className="h-4 w-4 shrink-0 text-neutral-500 dark:text-neutral-400" aria-hidden="true" />
+			<span className="min-w-0 flex-1">
+				{t("newsletters.selectedSenders", { count: targets.length })}
+				{totalTargets > targets.length ? ` ${t("newsletters.unsubscribeTruncated", { shown: targets.length, total: totalTargets })}` : ""}
+			</span>
 			<Button type="button" variant="outline" size="sm" disabled={pending} onClick={() => setConfirmOpen(true)}>
 				{t("newsletters.unsubscribeSelected")}
 			</Button>

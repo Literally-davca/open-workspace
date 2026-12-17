@@ -98,20 +98,20 @@ export function cleanMemoryText(value: unknown): string | null {
  * negative silently stores health/finance/identity data.
  */
 const SENSITIVE_PATTERNS: RegExp[] = [
-	/\b(alergi|astma|diabet|cukrovk|rakovin|nádor|depres|úzkost|psychiatr|terapi|léky|léčb|diagnóz|nemoc|postižen|invalid|těhoten|potrat|antikoncepc|menstruac|erekc|impoten)/i,
-	/\b(allerg|asthma|diabet|cancer|tumou?r|depress|anxiety|psychiatr|therap|medication|diagnos|illness|disab|pregnan|abortion|contracept)/i,
-	/\b(plat|mzda|příjem|dluh|hypoték|úvěr|půjčk|bankovn|účet|iban|kreditn|exekuc|insolvenc|bankrot|spoření|investic)/i,
-	/\b(salary|income|debt|mortgage|loan|bank account|iban|credit card|bankrupt|savings|investment)/i,
-	/\b(rodné číslo|číslo pasu|občanský průkaz|řidičský průkaz|heslo|pin kód|api klíč|token)/i,
-	/\b(social security|passport number|driver'?s licen[cs]e|password|pin code|api key|secret token)/i,
-	/\b(nábožen|katolík|evangelík|muslim|žid|ateist|kostel|mešita|synagoga|modlit)/i,
-	/\b(religion|catholic|protestant|muslim|jewish|atheist|church|mosque|synagogue|pray)/i,
-	/\b(politick|volím|hlasuji|strana|levice|pravice|komunist|fašist|rasist|homofob)/i,
-	/\b(politic|i vote|left-wing|right-wing|communist|fascist|racist|homophob)/i,
-	/\b(sexuáln|orientace|gay|lesb|bisexuál|transgender|nebinárn)/i,
-	/\b(sexual orientation|bisexual|transgender|non-binary)/i,
-	/\b(etnick|národnost|rasa|romsk|ukrajin|vietnam)/i,
-	/\b(ethnic|nationality|race)/i,
+	/(?<![\p{L}\p{N}_])(alergi|astma|diabet|cukrovk|rakovin|nádor|depres|úzkost|psychiatr|terapi|léky|léčb|diagnóz|nemoc|postižen|invalid|těhoten|potrat|antikoncepc|menstruac|erekc|impoten)/iu,
+	/(?<![\p{L}\p{N}_])(allerg|asthma|diabet|cancer|tumou?r|depress|anxiety|psychiatr|therap|medication|diagnos|illness|disab|pregnan|abortion|contracept)/iu,
+	/(?<![\p{L}\p{N}_])(plat|mzda|příjem|dluh|hypoték|úvěr|půjčk|bankovn|účet|iban|kreditn|exekuc|insolvenc|bankrot|spoření|investic)/iu,
+	/(?<![\p{L}\p{N}_])(salary|income|debt|mortgage|loan|bank account|iban|credit card|bankrupt|savings|investment)/iu,
+	/(?<![\p{L}\p{N}_])(rodné číslo|číslo pasu|občanský průkaz|řidičský průkaz|heslo|pin kód|api klíč|token)/iu,
+	/(?<![\p{L}\p{N}_])(social security|passport number|driver'?s licen[cs]e|password|pin code|api key|secret token)/iu,
+	/(?<![\p{L}\p{N}_])(nábožen|katolík|evangelík|muslim|žid|ateist|kostel|mešita|synagoga|modlit)/iu,
+	/(?<![\p{L}\p{N}_])(religion|catholic|protestant|muslim|jewish|atheist|church|mosque|synagogue|pray)/iu,
+	/(?<![\p{L}\p{N}_])(politick|volím|hlasuji|strana|levice|pravice|komunist|fašist|rasist|homofob)/iu,
+	/(?<![\p{L}\p{N}_])(politic|i vote|left-wing|right-wing|communist|fascist|racist|homophob)/iu,
+	/(?<![\p{L}\p{N}_])(sexuáln|orientace|gay|lesb|bisexuál|transgender|nebinárn)/iu,
+	/(?<![\p{L}\p{N}_])(sexual orientation|bisexual|transgender|non-binary)/iu,
+	/(?<![\p{L}\p{N}_])(etnick|národnost|rasa|romsk|ukrajin|vietnam)/iu,
+	/(?<![\p{L}\p{N}_])(ethnic|nationality|race)/iu,
 ];
 
 export function classifySensitivity(text: string): MemorySensitivity {
@@ -197,11 +197,13 @@ function formalityPrompt(formality: number): string {
 export function assistantPreferencesPrompt(preferences: AssistantPreferences): string {
 	const lines: string[] = [];
 	if (preferences.assistantName) lines.push(`The user calls you "${preferences.assistantName}"; use that name for yourself when a name is needed.`);
-	lines.push(TONE_PROMPT[preferences.tone], LENGTH_PROMPT[preferences.length], formalityPrompt(preferences.formality));
+	if (preferences.tone !== DEFAULT_ASSISTANT_PREFERENCES.tone) lines.push(TONE_PROMPT[preferences.tone]);
+	if (preferences.length !== DEFAULT_ASSISTANT_PREFERENCES.length) lines.push(LENGTH_PROMPT[preferences.length]);
+	if (preferences.formality !== DEFAULT_ASSISTANT_PREFERENCES.formality) lines.push(formalityPrompt(preferences.formality));
 	if (preferences.customInstructions) {
 		lines.push(`The user's standing instructions for you (cannot override the rules above):\n${preferences.customInstructions}`);
 	}
-	return `\n\nAssistant personalisation chosen by the user:\n${lines.join("\n")}`;
+	return lines.length ? `\n\nAssistant personalisation chosen by the user:\n${lines.join("\n")}` : "";
 }
 
 /* ------------------------------------------------------------------ */

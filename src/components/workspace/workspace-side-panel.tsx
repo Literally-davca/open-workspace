@@ -292,7 +292,7 @@ export function WorkspaceSidePanel() {
 					onClick={() => toggleRailHidden(false)}
 					title={t("workspace.panel.show")}
 					aria-label={t("workspace.panel.show")}
-					className={`fixed right-[env(safe-area-inset-right)] z-30 flex h-11 w-7 items-center justify-center rounded-l-full border border-r-0 border-[var(--ep-border-subtle)] bg-surface text-fg-muted shadow-md transition-[width,color] hover:w-9 hover:text-fg ${hasBottomActionBar ? "bottom-20 lg:bottom-4" : "bottom-4"}`}
+					className={`fixed right-[calc(env(safe-area-inset-right)+0.75rem)] z-30 flex h-11 w-9 items-center justify-center rounded-full border border-[var(--ep-border-subtle)] bg-surface text-fg-muted shadow-md transition-colors hover:text-fg ${hasBottomActionBar ? "bottom-20 lg:bottom-4" : "bottom-4"}`}
 				>
 					<ChevronLeft size={15} />
 				</button>

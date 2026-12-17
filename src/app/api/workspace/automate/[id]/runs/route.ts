@@ -17,5 +17,5 @@ export async function GET(request: Request, { params }: Params) {
 		return NextResponse.json({ error: "Flow not found" }, { status: 404 });
 	}
 	const limit = Number(new URL(request.url).searchParams.get("limit")) || 50;
-	return NextResponse.json({ runs: await listRuns(auth.env.DB, id, limit) }, NO_STORE);
+	return NextResponse.json({ runs: await listRuns(auth.env.DB, id, limit, row.owner_id !== auth.user!.id) }, NO_STORE);
 }

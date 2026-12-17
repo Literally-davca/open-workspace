@@ -29,7 +29,7 @@ const MAX_CONTEXT = 120;
 
 function cleanString(value: unknown, max: number): string | undefined {
 	if (typeof value !== "string") return undefined;
-	const trimmed = value.replace(/\s+/g, " ").trim().slice(0, max);
+	const trimmed = Array.from(value.replace(/\s+/g, " ").trim()).slice(0, max).join("");
 	return trimmed || undefined;
 }
 
@@ -134,11 +134,11 @@ export function decodeHtmlEntities(text: string): string {
 	return text.replace(/&(#x?[0-9a-fA-F]+|[a-zA-Z]+);/g, (whole, body: string) => {
 		if (body.startsWith("#x") || body.startsWith("#X")) {
 			const code = Number.parseInt(body.slice(2), 16);
-			return Number.isFinite(code) ? String.fromCodePoint(code) : whole;
+			return code >= 0 && code <= 0x10ffff ? String.fromCodePoint(code) : whole;
 		}
 		if (body.startsWith("#")) {
 			const code = Number.parseInt(body.slice(1), 10);
-			return Number.isFinite(code) ? String.fromCodePoint(code) : whole;
+			return code >= 0 && code <= 0x10ffff ? String.fromCodePoint(code) : whole;
 		}
 		return HTML_ENTITIES[body.toLowerCase()] ?? whole;
 	});

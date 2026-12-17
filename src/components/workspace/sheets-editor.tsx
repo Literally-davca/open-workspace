@@ -7,26 +7,31 @@ import "@univerjs/preset-sheets-core/lib/index.css";
 import { useLanguage } from "@/components/language-provider";
 import { useBranding } from "@/components/branding-provider";
 import { WorkspaceEditorHeader, type EditorMenuGroup } from "@/components/workspace/editor-header";
+import { trashEditorFile } from "@/components/workspace/editor-trash";
 import { WORKSPACE_APP_ICONS } from "@/lib/apps/workspace-icons";
 import { authFetch } from "@/lib/auth/client";
 import { EditorSaveSession, makeVersionToken, parseRevisionToken, putWorkspaceFile, workspaceFilePutBody, type EditorSaveStatus } from "@/lib/editor/save-session";
 import { useRemoteVersionPoll } from "@/components/workspace/use-collab-presence";
 import { useEditorCollab } from "@/components/workspace/use-editor-collab";
+import { collectRemoteCursors, type RemotePeerCursor } from "@/components/workspace/remote-cursors";
 import { clearOfflineBackup, readOfflineBackup } from "@/lib/editor/offline-backup";
 import { diffWorkbook, type CollabOp } from "@/lib/editor/collab-ops";
 import { createUniverWorkbook, createXlsxFromWorkbookJson } from "@/lib/workspace/files";
 import { SheetChartView } from "@/components/workspace/sheet-chart-view";
+import { ChartDownloadButtons } from "@/components/workspace/linked-chart";
 import {
 	columnLabel,
 	computePivot,
 	extractGrid,
 	parseA1Range,
 	sanitizeSheetCharts,
+	type CellRange,
 	type PivotAgg,
 	type SheetChart,
 	type SheetChartType,
 } from "@/lib/workspace/sheets-charts";
 import { buildUniverTheme, currentThemeId } from "@/lib/workspace/univer-theme";
+import { decimalSeparator, regionalLocale } from "@/lib/i18n/regional-locale";
 import {
 	aiCacheKey,
 	flattenAiInputs,
@@ -62,12 +67,23 @@ type UniverRangeLike = {
 	getA1Notation: () => string;
 	setValues: (values: (string | number | null)[][]) => unknown;
 	setValue: (value: Record<string, unknown>) => unknown;
+	/** sheets-ui facade: coloured selection outline drawn by Univer itself. */
+	highlight?: (style: { stroke: string; strokeWidth: number; fill: string }) => { dispose: () => void };
+	/** sheets-ui facade: DOM popup anchored to the range's first cell. */
+	attachPopup?: (popup: {
+		componentKey: unknown;
+		direction?: string;
+		offset?: [number, number];
+		mask?: boolean;
+		hideOnInvisible?: boolean;
+	}) => { dispose: () => void } | null;
 };
 
 type UniverSheetLike = {
 	getSheetId: () => string;
 	getActiveRange: () => UniverRangeLike | null;
-	getRange: ((a1: string) => UniverRangeLike) & ((row: number, col: number) => UniverRangeLike);
+	getRange: ((a1: string) => UniverRangeLike) &
+		((row: number, col: number, numRows?: number, numCols?: number) => UniverRangeLike);
 };
 
 type UniverWorkbookLike = {
@@ -204,6 +220,45 @@ export function SheetsEditor({ fileId }: { fileId: string }) {
 	const aiCallsRef = useRef(0);
 	const aiActiveRef = useRef(0);
 	const aiWaitersRef = useRef<(() => void)[]>([]);
+	const scrollGuardTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+	/**
+	 * Univer occasionally loses the active cell on Tab/Enter/arrow moves (and
+	 * when the charts panel resizes the grid): the viewport ends up scrolled
+	 * to the far columns (Y/Z) while the selection sits near A1. Asking Univer
+	 * to scroll the active range into view is a no-op when it is already
+	 * visible, and pulls the viewport back when it is not.
+	 */
+	const scrollActiveRangeIntoView = useCallback(() => {
+		if (scrollGuardTimerRef.current) clearTimeout(scrollGuardTimerRef.current);
+		scrollGuardTimerRef.current = setTimeout(() => {
+			scrollGuardTimerRef.current = null;
+			try {
+				const notation = apiRef.current?.getActiveWorkbook()?.getActiveSheet().getActiveRange()?.getA1Notation();
+				const range = notation ? parseA1Range(notation) : null;
+				if (!range) return;
+				void apiRef.current?.executeCommand?.("sheet.operation.scroll-to-range", {
+					range: {
+						startRow: range.startRow,
+						startColumn: range.startCol,
+						endRow: range.endRow,
+						endColumn: range.endCol,
+					},
+				}).catch(() => undefined);
+			} catch {
+				// selection read is transient while Univer remounts
+			}
+		}, 60);
+	}, []);
+	const scrollActiveRangeIntoViewRef = useRef(scrollActiveRangeIntoView);
+	scrollActiveRangeIntoViewRef.current = scrollActiveRangeIntoView;
+
+	// Opening/closing the charts panel resizes the Univer container; once the
+	// resize settles, make sure the active cell is still in view.
+	useEffect(() => {
+		const timer = setTimeout(() => scrollActiveRangeIntoView(), 260);
+		return () => clearTimeout(timer);
+	}, [chartsPanelOpen, scrollActiveRangeIntoView]);
 
 	const titleRef = useRef(title);
 	titleRef.current = title;
@@ -246,6 +301,7 @@ export function SheetsEditor({ fileId }: { fileId: string }) {
 				return result;
 			},
 			onStatus: setStatus,
+			onBackupFailed: () => setError(t("workspace.editor.offlineBackupFailed")),
 			onSaved: (token) => {
 				setRemoteSavedBy(null);
 				notifySavedRef.current(parseRevisionToken(token));
@@ -310,6 +366,159 @@ export function SheetsEditor({ fileId }: { fileId: string }) {
 	notifySavedRef.current = collab.notifySaved;
 	const collabRef = useRef(collab);
 	collabRef.current = collab;
+
+	// Remote cursors: outline each peer's selected range in their colour with
+	// a name flag, drawn by Univer (highlight + cell popup) so it tracks
+	// scroll/zoom. Re-applied on an interval because Univer mounts/remounts
+	// asynchronously and the active sheet can change under us; a signature
+	// per peer avoids re-attaching (and flickering) when nothing changed.
+	const remoteSheetCursors = collectRemoteCursors(presence.peers, presence.cursors, presence.selfId, "sheet");
+	const remoteSheetCursorsRef = useRef<RemotePeerCursor[]>([]);
+	remoteSheetCursorsRef.current = remoteSheetCursors;
+	const remoteSheetMarksRef = useRef(new Map<string, { sig: string; dispose: () => void }>());
+	useEffect(() => {
+		// Univer is about to remount: old marks belong to the dead instance.
+		for (const mark of remoteSheetMarksRef.current.values()) {
+			try {
+				mark.dispose();
+			} catch {
+				// already gone with the old Univer instance
+			}
+		}
+		remoteSheetMarksRef.current.clear();
+	}, [reloadNonce]);
+	useEffect(() => {
+		const apply = () => {
+			const marks = remoteSheetMarksRef.current;
+			let sheet: UniverSheetLike | null = null;
+			try {
+				sheet = apiRef.current?.getActiveWorkbook()?.getActiveSheet() ?? null;
+			} catch {
+				sheet = null;
+			}
+			const desired = new Map<string, { sig: string; peer: RemotePeerCursor; range: CellRange }>();
+			if (sheet) {
+				for (const peer of remoteSheetCursorsRef.current) {
+					const cursor = peer.cursor;
+					if (cursor.sheetId && cursor.sheetId !== sheet.getSheetId()) continue;
+					const range: CellRange | null =
+						typeof cursor.row === "number" && typeof cursor.col === "number"
+							? {
+									startRow: cursor.row,
+									startCol: cursor.col,
+									endRow: cursor.endRow ?? cursor.row,
+									endCol: cursor.endCol ?? cursor.col,
+								}
+							: parseA1Range(cursor.label);
+					if (!range) continue;
+					desired.set(peer.clientId, {
+						sig: `${sheet.getSheetId()}:${range.startRow},${range.startCol}-${range.endRow},${range.endCol}:${peer.color}:${peer.name}`,
+						peer,
+						range,
+					});
+				}
+			}
+			for (const [clientId, mark] of marks) {
+				if (desired.get(clientId)?.sig !== mark.sig) {
+					try {
+						mark.dispose();
+					} catch {
+						// ignore
+					}
+					marks.delete(clientId);
+				}
+			}
+			if (!sheet) return;
+			for (const [clientId, want] of desired) {
+				if (marks.has(clientId)) continue;
+				try {
+					const range = sheet.getRange(
+						want.range.startRow,
+						want.range.startCol,
+						want.range.endRow - want.range.startRow + 1,
+						want.range.endCol - want.range.startCol + 1,
+					);
+					const disposables: { dispose: () => void }[] = [];
+					const outline = range.highlight?.({
+						stroke: want.peer.color,
+						strokeWidth: 2,
+						fill: `${want.peer.color}26`,
+					});
+					if (outline) disposables.push(outline);
+					const flag = range.attachPopup?.({
+						componentKey: () => (
+							<span
+								style={{
+									backgroundColor: want.peer.color,
+									color: "#fff",
+									borderRadius: "4px 4px 4px 0",
+									padding: "1px 6px",
+									fontSize: 11,
+									fontWeight: 600,
+									lineHeight: "16px",
+									whiteSpace: "nowrap",
+									pointerEvents: "none",
+								}}
+							>
+								{want.peer.name}
+							</span>
+						),
+						direction: "top-left",
+						offset: [0, -2],
+						mask: false,
+						hideOnInvisible: true,
+					});
+					if (flag) disposables.push(flag);
+					if (disposables.length) {
+						marks.set(clientId, {
+							sig: want.sig,
+							dispose: () => disposables.forEach((d) => d.dispose()),
+						});
+					}
+				} catch {
+					// Univer not ready / range invalid; interval retries.
+				}
+			}
+		};
+		apply();
+		const timer = setInterval(apply, 1_500);
+		return () => clearInterval(timer);
+	}, [remoteSheetCursors, reloadNonce]);
+	useEffect(
+		() => () => {
+			for (const mark of remoteSheetMarksRef.current.values()) {
+				try {
+					mark.dispose();
+				} catch {
+					// ignore
+				}
+			}
+			remoteSheetMarksRef.current.clear();
+		},
+		[],
+	);
+	// Re-broadcast our cell when a peer joins so they see it immediately.
+	const sheetPeerCount = presence.peers.filter((peer) => peer.clientId !== presence.selfId).length;
+	useEffect(() => {
+		if (sheetPeerCount === 0) return;
+		try {
+			const sheet = apiRef.current?.getActiveWorkbook()?.getActiveSheet();
+			const range = sheet?.getActiveRange();
+			if (!sheet || !range) return;
+			const label = range.getA1Notation();
+			const parsed = parseA1Range(label);
+			collabRef.current.sendCursor({
+				kind: "sheet",
+				label,
+				sheetId: sheet.getSheetId(),
+				...(parsed
+					? { row: parsed.startRow, col: parsed.startCol, endRow: parsed.endRow, endCol: parsed.endCol }
+					: {}),
+			});
+		} catch {
+			// Univer not mounted yet; next selection change broadcasts.
+		}
+	}, [sheetPeerCount]);
 
 	// Without the collab socket, poll for peer saves (clean editor only).
 	useRemoteVersionPoll(fileId, {
@@ -422,15 +631,16 @@ export function SheetsEditor({ fileId }: { fileId: string }) {
 	}, [t]);
 
 	const moveToTrash = useCallback(async () => {
-		if (!window.confirm(t("drive.moveToTrash") + "?")) return;
-		const res = await authFetch(`/api/drive/items/${encodeURIComponent(fileId)}`, {
-			method: "PATCH",
-			headers: { "Content-Type": "application/json" },
-			body: JSON.stringify({ trashed: true }),
-		}).catch(() => null);
-		if (res?.ok) window.location.href = "/sheets";
-		else setError(t("workspace.editor.exportFailed"));
-	}, [fileId, t]);
+		setError(null);
+		await trashEditorFile({
+			fileId,
+			backHref: "/sheets",
+			toastText: t("drive.trashed"),
+			// Drop pending autosave so leaving does not prompt or re-save.
+			onTrashed: () => session.reset(null),
+			onError: () => setError(t("drive.actionFailed")),
+		});
+	}, [fileId, session, t]);
 
 	useEffect(() => {
 		document.title = title ? `${title} – ${t("module.sheets")} – ${appName}` : `${t("module.sheets")} – ${appName}`;
@@ -515,7 +725,12 @@ export function SheetsEditor({ fileId }: { fileId: string }) {
 				// Univer has no Czech locale and LocaleType is a closed enum;
 				// the Czech catalog registers under SK_SK so number/date formats
 				// follow Central European conventions. See univer-locale-cs.ts.
-				const univerLocale = csModule ? LocaleType.SK_SK : LocaleType.EN_US;
+				// The same SK_SK slot carries the English catalog when the UI is
+				// English but the device region writes decimals with a comma, so
+				// the grid, chart axes and pivot agree on the separator instead
+				// of mixing `1.5` in cells with `1,5` in the chart.
+				const commaDecimals = decimalSeparator(regionalLocale(locale)) === ",";
+				const univerLocale = csModule || commaDecimals ? LocaleType.SK_SK : LocaleType.EN_US;
 				univerDefaultThemeRef.current = defaultTheme;
 				appliedThemeRef.current = currentThemeId();
 				const { univer, univerAPI } = createUniver({
@@ -670,11 +885,33 @@ export function SheetsEditor({ fileId }: { fileId: string }) {
 
 				if (typeof apiRef.current.onCommandExecuted === "function") {
 					commandDisposable = apiRef.current.onCommandExecuted((cmd) => {
+						if (
+							cmd?.id === "sheet.command.move-selection" ||
+							cmd?.id === "sheet.command.move-selection-enter-tab" ||
+							cmd?.id === "sheet.command.expand-selection"
+						) {
+							scrollActiveRangeIntoViewRef.current();
+						}
 						if (cmd?.id?.includes("selection")) {
 							try {
-								const range = apiRef.current?.getActiveWorkbook()?.getActiveSheet().getActiveRange();
-								if (range) {
-									collabRef.current.sendCursor({ kind: "sheet", label: range.getA1Notation() });
+								const sheet = apiRef.current?.getActiveWorkbook()?.getActiveSheet();
+								const range = sheet?.getActiveRange();
+								if (sheet && range) {
+									const label = range.getA1Notation();
+									const parsed = parseA1Range(label);
+									collabRef.current.sendCursor({
+										kind: "sheet",
+										label,
+										sheetId: sheet.getSheetId(),
+										...(parsed
+											? {
+													row: parsed.startRow,
+													col: parsed.startCol,
+													endRow: parsed.endRow,
+													endCol: parsed.endCol,
+												}
+											: {}),
+									});
 								}
 							} catch {
 								// ignore transient selection read
@@ -694,6 +931,12 @@ export function SheetsEditor({ fileId }: { fileId: string }) {
 			}
 		}
 
+		const onNavigationKey = (event: KeyboardEvent) => {
+			if (["Tab", "Enter", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"].includes(event.key)) {
+				scrollActiveRangeIntoViewRef.current();
+			}
+		};
+		containerEl?.addEventListener("keydown", onNavigationKey, true);
 		containerEl?.addEventListener("input", scheduleCheck, true);
 		containerEl?.addEventListener("keyup", scheduleCheck, true);
 		containerEl?.addEventListener("pointerup", scheduleCheck, true);
@@ -702,6 +945,7 @@ export function SheetsEditor({ fileId }: { fileId: string }) {
 		return () => {
 			disposed = true;
 			themeObserver?.disconnect();
+			containerEl?.removeEventListener("keydown", onNavigationKey, true);
 			containerEl?.removeEventListener("input", scheduleCheck, true);
 			containerEl?.removeEventListener("keyup", scheduleCheck, true);
 			containerEl?.removeEventListener("pointerup", scheduleCheck, true);
@@ -1168,15 +1412,18 @@ export function SheetsEditor({ fileId }: { fileId: string }) {
 				</div>
 			) : (
 				<div className="relative flex min-h-0 flex-1 w-full lg:pr-(--ep-right-rail-width) transition-[padding-right] duration-200 motion-reduce:transition-none">
-					<div ref={containerRef} className="ep-sheets-univer h-full min-w-0 flex-1" />
+					<div ref={containerRef} className="ep-sheets-univer relative h-full min-w-0 flex-1 overflow-hidden" />
 					{chartsPanelOpen && charts.length > 0 && (
-						<aside className="ep-drawer-in absolute inset-y-0 right-0 z-20 flex w-72 shrink-0 flex-col gap-4 overflow-y-auto border-l border-line bg-surface p-3 shadow-xl sm:static sm:w-80 sm:shadow-none">
+						<aside className="ep-drawer-in absolute inset-y-0 right-0 z-20 flex w-72 shrink-0 flex-col gap-4 overflow-y-auto border-l border-line bg-surface p-3 shadow-xl sm:relative sm:w-80 sm:shadow-none">
 							<h2 className="text-xs font-semibold uppercase tracking-wide text-fg-muted">
 								{t("sheets.chartsPanel")}
 							</h2>
 							{charts.map((chart) => (
 								<div key={chart.id} className="rounded-xl border border-line bg-surface-subtle p-2">
 									<SheetChartView chart={chart} snapshot={snapshot} compact />
+									<div className="mt-1 flex items-center justify-end px-1">
+										<ChartDownloadButtons chart={chart} snapshot={snapshot} />
+									</div>
 									{meta?.canWrite && (
 										<div className="mt-1 flex items-center justify-between gap-2 px-1">
 											<Select
@@ -1217,7 +1464,7 @@ export function SheetsEditor({ fileId }: { fileId: string }) {
 					className="fixed inset-0 z-[300] flex items-center justify-center bg-black/45 p-4 backdrop-blur-[1px]"
 					onMouseDown={(e) => { if (e.target === e.currentTarget) setTemplateModalOpen(false); }}
 				>
-					<form onSubmit={(e) => void saveAsTemplate(e)} className="ep-palette-in w-full max-w-sm space-y-4 rounded-2xl border border-line bg-surface p-5 shadow-2xl">
+					<form onSubmit={(e) => void saveAsTemplate(e)} className="ep-palette-in max-h-[calc(100dvh-2rem)] w-full max-w-sm space-y-4 overflow-y-auto rounded-2xl border border-line bg-surface p-5 shadow-2xl">
 						<h3 className="text-base font-semibold text-fg">{t("workspace.saveAsTemplate")}</h3>
 						<input
 							required
@@ -1247,7 +1494,8 @@ export function SheetsEditor({ fileId }: { fileId: string }) {
 					className="fixed inset-0 z-[300] flex items-center justify-center bg-black/45 p-4 backdrop-blur-[1px]"
 					onMouseDown={(e) => { if (e.target === e.currentTarget) setChartDialog(null); }}
 				>
-					<div className="ep-palette-in max-h-full w-full max-w-lg space-y-4 overflow-y-auto rounded-2xl border border-line bg-surface p-5 shadow-2xl">
+					<div className="ep-palette-in flex max-h-[calc(100dvh-2rem)] w-full max-w-lg flex-col overflow-hidden rounded-2xl border border-line bg-surface shadow-2xl">
+						<div className="min-h-0 flex-1 space-y-4 overflow-y-auto overscroll-contain p-5 pb-4">
 						<h3 className="text-base font-semibold text-fg">{t("sheets.insertChart")}</h3>
 						<div className="flex flex-wrap gap-1.5" role="group" aria-label={t("sheets.insertChart")}>
 							{(["bar", "line", "pie"] as SheetChartType[]).map((type) => (
@@ -1288,7 +1536,8 @@ export function SheetsEditor({ fileId }: { fileId: string }) {
 						) : (
 							<p className="text-xs font-medium text-red-600">{t("sheets.chartInvalidRange")}</p>
 						)}
-						<div className="flex justify-end gap-2">
+						</div>
+						<div className="flex shrink-0 justify-end gap-2 border-t border-line px-5 py-4">
 							<button type="button" onClick={() => setChartDialog(null)} className="whitespace-nowrap rounded-lg px-3.5 py-1.5 text-xs font-medium text-fg-muted hover:bg-surface-muted">
 								{t("common.cancel")}
 							</button>
@@ -1310,7 +1559,8 @@ export function SheetsEditor({ fileId }: { fileId: string }) {
 					className="fixed inset-0 z-[300] flex items-center justify-center bg-black/45 p-4 backdrop-blur-[1px]"
 					onMouseDown={(e) => { if (e.target === e.currentTarget) setPivotDialog(null); }}
 				>
-					<div className="ep-palette-in max-h-full w-full max-w-lg space-y-4 overflow-y-auto rounded-2xl border border-line bg-surface p-5 shadow-2xl">
+					<div className="ep-palette-in flex max-h-[calc(100dvh-2rem)] w-full max-w-lg flex-col overflow-hidden rounded-2xl border border-line bg-surface shadow-2xl">
+						<div className="min-h-0 flex-1 space-y-4 overflow-y-auto overscroll-contain p-5 pb-4">
 						<h3 className="text-base font-semibold text-fg">{t("sheets.pivot")}</h3>
 						<label className="block space-y-1 text-xs font-medium text-fg-muted">
 							{t("sheets.pivotRange")}
@@ -1376,7 +1626,7 @@ export function SheetsEditor({ fileId }: { fileId: string }) {
 												<tr key={row.key} className="border-t border-line/60">
 													<td className="px-3 py-1.5 text-fg">{row.key}</td>
 													<td className="px-3 py-1.5 text-right tabular-nums text-fg">
-														{row.value === null ? "—" : row.value.toLocaleString(locale === "cs" ? "cs-CZ" : undefined, { maximumFractionDigits: 2 })}
+														{row.value === null ? "—" : row.value.toLocaleString(regionalLocale(locale), { maximumFractionDigits: 2 })}
 													</td>
 												</tr>
 											))}
@@ -1385,7 +1635,7 @@ export function SheetsEditor({ fileId }: { fileId: string }) {
 												<td className="px-3 py-1.5 text-right tabular-nums text-fg">
 													{pivotPreview.result.total.value === null
 														? "—"
-														: pivotPreview.result.total.value.toLocaleString(locale === "cs" ? "cs-CZ" : undefined, { maximumFractionDigits: 2 })}
+														: pivotPreview.result.total.value.toLocaleString(regionalLocale(locale), { maximumFractionDigits: 2 })}
 												</td>
 											</tr>
 										</tbody>
@@ -1395,7 +1645,8 @@ export function SheetsEditor({ fileId }: { fileId: string }) {
 						) : (
 							<p className="text-xs font-medium text-red-600">{t("sheets.chartInvalidRange")}</p>
 						)}
-						<div className="flex justify-end gap-2">
+						</div>
+						<div className="flex shrink-0 justify-end gap-2 border-t border-line px-5 py-4">
 							<button type="button" onClick={() => setPivotDialog(null)} className="whitespace-nowrap rounded-lg px-3.5 py-1.5 text-xs font-medium text-fg-muted hover:bg-surface-muted">
 								{t("common.cancel")}
 							</button>

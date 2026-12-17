@@ -17,9 +17,9 @@ const AgentPanel = lazy(() => import("./agent-panel").then((module) => ({ defaul
 /**
  * Surfaces whose layout has no assistant button of its own. Mail, Drive, Calendar, Admin and the
  * launcher already place the panel in their header, so they are not listed here; every other app
- * (Docs, Sheets, Slides, Keep, Tasks, Chat, Meet, Forms, Contacts) gets this right-edge drawer.
+ * (Docs, Sheets, Slides, Keep, Tasks, Chat, Meet, Forms, Contacts, OpenAutomate) gets this right-edge drawer.
  */
-const FLOATING_PREFIXES = ["/docs", "/sheets", "/slides", "/keep", "/tasks", "/chat", "/meet", "/forms", "/contacts", "/settings", "/shared-drives"];
+const FLOATING_PREFIXES = ["/docs", "/sheets", "/slides", "/keep", "/tasks", "/chat", "/meet", "/forms", "/contacts", "/settings", "/shared-drives", "/automate"];
 
 /**
  * Floating AI assistant side panel for the surfaces without a header button. It is gated only by
@@ -67,10 +67,10 @@ function FloatingAssistantPanel({ pathname }: { pathname: string }) {
 						fullSize
 							? "inset-3 sm:inset-4"
 							: cn(
-									"inset-x-3 bottom-36 h-[min(620px,calc(100dvh-10rem))] sm:inset-x-auto sm:right-4 sm:w-[min(390px,calc(100vw-2rem))]",
+									"inset-x-3 top-20 bottom-36 sm:inset-x-auto sm:right-4 sm:w-[min(390px,calc(100vw-2rem))]",
 									lifted
-										? "lg:bottom-40 lg:top-4 lg:h-auto lg:right-[calc(var(--ep-right-rail-width)+1rem)]"
-										: "lg:bottom-24 lg:top-4 lg:h-auto lg:right-[calc(var(--ep-right-rail-width)+1rem)]",
+										? "lg:bottom-40 lg:right-[calc(var(--ep-right-rail-width)+1rem)]"
+										: "lg:bottom-24 lg:right-[calc(var(--ep-right-rail-width)+1rem)]",
 								),
 					)}
 				>

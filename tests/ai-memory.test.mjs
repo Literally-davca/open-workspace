@@ -78,6 +78,10 @@ test("sensitivity classification and secret refusal", () => {
 	assert.equal(utils.classifySensitivity("Alergie na arašídy"), "sensitive");
 	assert.equal(utils.classifySensitivity("Plat je 80 tisíc"), "sensitive");
 	assert.equal(utils.classifySensitivity("Preferuje ranní schůzky"), "normal");
+	// Words starting with a Czech diacritic: ASCII \b never matched these.
+	assert.equal(utils.classifySensitivity("Má úzkost a úvěr"), "sensitive");
+	assert.equal(utils.classifySensitivity("Jeho účet je prázdný"), "sensitive");
+	assert.equal(utils.classifySensitivity("Řidičský průkaz má doma"), "sensitive");
 	assert.equal(utils.looksLikeSecret("klíč sk-1234567890abcdefghijklmnop"), true);
 	assert.equal(utils.looksLikeSecret("karta 1234 5678 9012 3456"), true);
 	assert.equal(utils.looksLikeSecret("Bydlí v Brně"), false);
@@ -139,6 +143,7 @@ test("assistant preferences render into the system prompt", () => {
 	assert.match(prompt, /Odpovídej česky/);
 	assert.equal(utils.cleanAssistantPreferences({ formality: 999 }).formality, 100);
 	assert.equal(utils.cleanAssistantPreferences({ tone: "rude" }).tone, "neutral");
+	assert.equal(utils.assistantPreferencesPrompt(utils.cleanAssistantPreferences({})), "");
 });
 
 test("store + service: encrypted round-trip, dedupe, audit without content", async () => {

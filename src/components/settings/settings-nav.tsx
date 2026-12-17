@@ -39,13 +39,13 @@ export function SettingsNav({ section: activeSection, getHref, query, onQueryCha
 	})).filter((section) => section.items.length > 0);
 
 	return (
-		<div className="flex min-h-0 shrink-0 flex-col md:w-56 md:pt-4">
+		<div className="flex min-h-0 shrink-0 flex-col md:h-full md:w-56 md:pt-4">
 			<div className="relative pl-4 pr-14 pt-3 md:pl-7 md:pr-4 md:pt-0">
 				<Search aria-hidden="true" className="pointer-events-none absolute left-7 md:left-10 top-1/2 mt-1.5 h-4 w-4 -translate-y-1/2 text-fg-muted md:mt-0" />
 				<Input type="search" value={query} onChange={(event) => onQueryChange(event.target.value)} aria-label={t("admin.search")} placeholder={t("common.search")} className="pl-9" />
 			</div>
-			<div className="flex min-h-0 items-center md:flex-1 md:flex-col md:items-stretch">
-			<div className="flex min-h-0 min-w-0 flex-1 gap-4 overflow-x-auto py-3 pl-4 pr-2 [scrollbar-gutter:stable] md:flex-col md:gap-7 md:overflow-y-auto md:px-4 md:pb-6 md:pt-6 md:[mask-image:linear-gradient(to_bottom,black_calc(100%-20px),transparent)]">
+			<div className="flex min-h-0 items-center md:min-h-0 md:flex-1 md:flex-col md:items-stretch">
+			<div className="flex min-h-0 min-w-0 flex-1 gap-4 overflow-x-auto py-3 pl-4 pr-2 [scrollbar-gutter:stable] md:min-h-0 md:flex-1 md:flex-col md:gap-7 md:overflow-x-hidden md:overflow-y-auto md:px-4 md:pb-6 md:pt-6">
 				{sections.map((section) => (
 					<div key={section.labelKey} className="shrink-0 md:space-y-3">
 						<h2 className="hidden px-3 text-sm font-semibold text-fg-muted md:block">

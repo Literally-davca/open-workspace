@@ -29,9 +29,9 @@ export async function GET(request: Request, { params }: Params) {
 	const { id } = await params;
 	const loaded = await loadVisibleFlow(auth.env.DB, id, auth.user!.id);
 	if (!loaded) return NextResponse.json({ error: "Flow not found" }, { status: 404 });
-	const runs = await listRuns(auth.env.DB, id, 50);
+	const runs = await listRuns(auth.env.DB, id, 50, !loaded.editable);
 	return NextResponse.json(
-		{ flow: serializeFlow(loaded.row, loaded.sharedViewerIds), editable: loaded.editable, runs },
+		{ flow: serializeFlow(loaded.row, loaded.sharedViewerIds, !loaded.editable), editable: loaded.editable, runs },
 		NO_STORE,
 	);
 }

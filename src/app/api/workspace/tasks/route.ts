@@ -955,12 +955,14 @@ export async function PUT(request: Request) {
 		const order = [...new Set(parsed.data.boardOrder)];
 		if (!order.includes(parsed.data.id)) order.push(parsed.data.id);
 		const { results } = await env.DB
-			.prepare(`SELECT task_id FROM ep_task_planner WHERE plan_id = ? LIMIT 2000`)
+			.prepare(`SELECT task_id, bucket_id FROM ep_task_planner WHERE plan_id = ? LIMIT 2000`)
 			.bind(planId)
-			.all<{ task_id: string }>();
-		const inPlan = new Set((results ?? []).map((row) => row.task_id));
+			.all<{ task_id: string; bucket_id: string | null }>();
+		const bucketByTask = new Map((results ?? []).map((row) => [row.task_id, row.bucket_id]));
 		for (const [index, taskId] of order.entries()) {
-			if (!inPlan.has(taskId)) continue;
+			// Only the moved card may change bucket; boardOrder renumbers the
+			// target bucket, it must not drag cards in from other buckets.
+			if (taskId !== parsed.data.id && bucketByTask.get(taskId) !== bucketId) continue;
 			await env.DB
 				.prepare(`UPDATE ep_task_planner SET bucket_id = ?, position = ?, updated_at = ? WHERE task_id = ?`)
 				.bind(bucketId, index * 1000, now, taskId)

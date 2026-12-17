@@ -235,6 +235,11 @@ test("table proposal parsing validates shape, caps and formulas", () => {
 	assert.equal(isSafeGeneratedFormula("=SUM(B2:B3)"), true);
 	assert.equal(isSafeGeneratedFormula('=AI("x")'), false);
 	assert.equal(isSafeGeneratedFormula("=SUM(B2;B3)"), false);
+	assert.equal(isSafeGeneratedFormula("=SUM(List2!B2:B3)"), false);
+	// An empty header keeps its column instead of shifting cells left.
+	const aligned = parseTableProposal('{"columns":["Item","","Amount"],"rows":[["Rent","x",15000]]}');
+	assert.deepEqual(aligned.columns, ["Item", "", "Amount"]);
+	assert.deepEqual(aligned.rows[0], ["Rent", "x", 15000]);
 });
 
 test("chart and smart-fill AI proposals parse with fallbacks", () => {

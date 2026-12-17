@@ -111,7 +111,7 @@ export async function GET(request: Request, { params }: Params) {
 		env.DB
 			.prepare(
 				`SELECT id, user_id, author_name, body, created_at, parent_id, anchor, mentions, resolved_at
-				 FROM ep_drive_comments WHERE item_id = ? ORDER BY created_at ASC LIMIT 500`,
+				 FROM ep_drive_comments WHERE item_id = ? ORDER BY created_at DESC, id DESC LIMIT 500`,
 			)
 			.bind(id)
 			.all<CommentRow>(),
@@ -122,9 +122,28 @@ export async function GET(request: Request, { params }: Params) {
 		getItemPeople(db, item),
 	]);
 
+	// Newest 500, presented chronologically. A reply in that window may point
+	// at an older root outside it; fetch those roots so threads stay intact.
+	const newest = [...(commentRows ?? [])].reverse();
+	const presentIds = new Set(newest.map((row) => row.id));
+	const missingRootIds = [...new Set(newest.map((row) => row.parent_id).filter((parentId): parentId is string => !!parentId && !presentIds.has(parentId)))];
+	let missingRoots: CommentRow[] = [];
+	if (missingRootIds.length) {
+		const placeholders = missingRootIds.map(() => "?").join(", ");
+		const { results } = await env.DB
+			.prepare(
+				`SELECT id, user_id, author_name, body, created_at, parent_id, anchor, mentions, resolved_at
+				 FROM ep_drive_comments WHERE item_id = ? AND id IN (${placeholders})`,
+			)
+			.bind(id, ...missingRootIds)
+			.all<CommentRow>();
+		missingRoots = results ?? [];
+	}
+	const comments = [...missingRoots, ...newest].sort((a, b) => Number(a.created_at) - Number(b.created_at));
+
 	return NextResponse.json(
 		{
-			comments: (commentRows ?? []).map((row) => toCommentDto(row, user.id)),
+			comments: comments.map((row) => toCommentDto(row, user.id)),
 			activity: (activityRows ?? []).map((a) => ({
 				id: a.id,
 				userId: a.user_id,
@@ -290,17 +309,29 @@ export async function PATCH(request: Request, { params }: Params) {
 
 	await ensureActivityTables(env.DB);
 	const row = await env.DB
-		.prepare(`SELECT id, user_id, parent_id FROM ep_drive_comments WHERE id = ? AND item_id = ?`)
+		.prepare(`SELECT id, user_id, parent_id, mentions FROM ep_drive_comments WHERE id = ? AND item_id = ?`)
 		.bind(parsed.data.commentId, id)
-		.first<{ id: string; user_id: string; parent_id: string | null }>();
+		.first<{ id: string; user_id: string; parent_id: string | null; mentions: string | null }>();
 	if (!row) return NextResponse.json({ error: "Comment not found" }, { status: 404 });
 
 	if (parsed.data.body !== undefined) {
 		if (row.user_id !== user.id) return NextResponse.json({ error: "Only the author can edit this comment" }, { status: 403 });
+		const people = await getItemPeople(db, item);
+		const mentioned = resolveMentions(parsed.data.body, people, user.id);
+		const previousMentionIds = new Set(parseStoredMentions(row.mentions));
 		await env.DB
-			.prepare(`UPDATE ep_drive_comments SET body = ? WHERE id = ? AND item_id = ? AND user_id = ?`)
-			.bind(parsed.data.body, row.id, id, user.id)
+			.prepare(`UPDATE ep_drive_comments SET body = ?, mentions = ? WHERE id = ? AND item_id = ? AND user_id = ?`)
+			.bind(parsed.data.body, JSON.stringify(mentioned.map((person) => person.userId)), row.id, id, user.id)
 			.run();
+		const newlyMentioned = mentioned.filter((person) => !previousMentionIds.has(person.userId));
+		if (newlyMentioned.length) {
+			const authorName = user.name || user.email;
+			await notifyPeople(env, item, newlyMentioned.map((person) => person.userId), {
+				title: `${authorName} · ${item.name.replace(/\.(epdoc|epsheet|pptx)$/i, "")}`,
+				body: parsed.data.body.slice(0, 160),
+				tag: `comment-${row.id}`,
+			});
+		}
 	}
 	if (parsed.data.resolved !== undefined) {
 		const rootId = row.parent_id ?? row.id;
@@ -324,6 +355,14 @@ export async function DELETE(request: Request, { params }: Params) {
 	const { id } = await params;
 	const commentId = new URL(request.url).searchParams.get("commentId")?.trim();
 	if (!commentId) return NextResponse.json({ error: "commentId is required" }, { status: 400 });
+	const db = getDb(env);
+	const item = await getDriveItem(db, id);
+	if (!item) return NextResponse.json({ error: "Item not found" }, { status: 404 });
+	const role = await getDriveRole(db, user.id, item);
+	if (!role) return NextResponse.json({ error: "Item not found" }, { status: 404 });
+	if (!canCommentDrive(role)) {
+		return NextResponse.json({ error: "Viewers cannot comment on this item" }, { status: 403 });
+	}
 
 	await ensureActivityTables(env.DB);
 	// Deleting your own thread root removes its replies with it.
@@ -331,11 +370,11 @@ export async function DELETE(request: Request, { params }: Params) {
 		.prepare(`SELECT id, user_id, parent_id FROM ep_drive_comments WHERE id = ? AND item_id = ?`)
 		.bind(commentId, id)
 		.first<{ id: string; user_id: string; parent_id: string | null }>();
-	if (row && row.user_id === user.id) {
-		if (!row.parent_id) {
-			await env.DB.prepare(`DELETE FROM ep_drive_comments WHERE item_id = ? AND parent_id = ?`).bind(id, commentId).run();
-		}
-		await env.DB.prepare(`DELETE FROM ep_drive_comments WHERE id = ? AND item_id = ? AND user_id = ?`).bind(commentId, id, user.id).run();
+	if (!row) return NextResponse.json({ error: "Comment not found" }, { status: 404 });
+	if (row.user_id !== user.id) return NextResponse.json({ error: "Only the author can delete this comment" }, { status: 403 });
+	if (!row.parent_id) {
+		await env.DB.prepare(`DELETE FROM ep_drive_comments WHERE item_id = ? AND parent_id = ?`).bind(id, commentId).run();
 	}
+	await env.DB.prepare(`DELETE FROM ep_drive_comments WHERE id = ? AND item_id = ? AND user_id = ?`).bind(commentId, id, user.id).run();
 	return NextResponse.json({ ok: true });
 }

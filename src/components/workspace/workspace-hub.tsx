@@ -8,6 +8,7 @@ import { useLanguage } from "@/components/language-provider";
 import { AppHeader, HeaderPaletteSearch } from "@/components/app-header";
 import { WORKSPACE_APP_ICONS } from "@/lib/apps/workspace-icons";
 import { authFetch } from "@/lib/auth/client";
+import { consumeEditorFlash, type EditorFlash } from "@/components/workspace/editor-trash";
 import type { TranslationKey } from "@/lib/i18n/types";
 import type { WorkspaceFileKind } from "@/lib/workspace/files";
 
@@ -93,6 +94,7 @@ export function WorkspaceHub({ kind }: { kind: WorkspaceFileKind }) {
 	const [tplDesc, setTplDesc] = useState("");
 	const [tplContent, setTplContent] = useState("");
 	const [savingTpl, setSavingTpl] = useState(false);
+	const [flash, setFlash] = useState<EditorFlash | null>(null);
 
 	const reload = useCallback(async () => {
 		setLoading(true);
@@ -117,6 +119,15 @@ export function WorkspaceHub({ kind }: { kind: WorkspaceFileKind }) {
 	useEffect(() => {
 		void reload();
 	}, [reload]);
+
+	// Toast carried over from an editor's "Move to trash" (with Undo).
+	useEffect(() => {
+		const next = consumeEditorFlash();
+		if (!next) return;
+		setFlash(next);
+		const timer = setTimeout(() => setFlash(null), 8000);
+		return () => clearTimeout(timer);
+	}, []);
 
 	async function createFrom(templateId?: string) {
 		if (creating) return;
@@ -305,6 +316,38 @@ export function WorkspaceHub({ kind }: { kind: WorkspaceFileKind }) {
 					</div>
 				)}
 			</main>
+
+			{flash && (
+				<div
+					role="status"
+					className="fixed bottom-6 left-1/2 z-50 flex max-w-[calc(100vw-2rem)] -translate-x-1/2 items-center gap-4 whitespace-nowrap rounded-full bg-neutral-900 px-4 py-2.5 text-sm text-white shadow-xl dark:bg-neutral-100 dark:text-neutral-900"
+				>
+					<span className="min-w-0 truncate">{flash.text}</span>
+					<button
+						type="button"
+						onClick={() => {
+							const fileId = flash.fileId;
+							setFlash(null);
+							void authFetch(`/api/drive/items/${encodeURIComponent(fileId)}`, {
+								method: "PATCH",
+								headers: { "Content-Type": "application/json" },
+								body: JSON.stringify({ trashed: false }),
+							}).then((res) => { if (res.ok) void reload(); });
+						}}
+						className="shrink-0 font-semibold text-amber-300 transition-transform duration-150 active:scale-[0.97] motion-reduce:transition-none dark:text-amber-700"
+					>
+						{t("drive.undo")}
+					</button>
+					<button
+						type="button"
+						onClick={() => setFlash(null)}
+						aria-label={t("overview.dismiss")}
+						className="shrink-0 opacity-70 transition-opacity hover:opacity-100"
+					>
+						×
+					</button>
+				</div>
+			)}
 
 			{showTemplateModal && (
 				<div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4 backdrop-blur-[1px]">

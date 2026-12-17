@@ -5,7 +5,7 @@ import "./style.css"
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { usePathname } from "next/navigation";
 import { createPortal } from "react-dom";
-import { ArrowLeft, CalendarDays, CheckSquare2, FileText, HelpCircle, ListChecks, Maximize2, MessageCircle, Minimize2, Note, Pause, PauseCircle, Plus, Presentation, Reply, Send, Server, Settings2, Sparkles, Square, Columns2, Trash2, Users, Video, X } from "@/components/icons";
+import { ArrowLeft, Bot, CalendarDays, CheckSquare2, FileText, HelpCircle, ListChecks, Maximize2, MessageCircle, Minimize2, Note, Pause, PauseCircle, Plus, Presentation, Reply, Send, Server, Settings2, Sparkles, Square, Columns2, Trash2, Users, Video, X } from "@/components/icons";
 import { useLanguage } from "@/components/language-provider";
 import { authFetch } from "@/lib/auth/client";
 import { getUserTimeZone } from "@/lib/time/utils";
@@ -38,7 +38,7 @@ import { assistantContextFromRoute, assistantQuickActions, type AssistantApp, ty
 
 const QUICK_ACTION_ICONS: Record<AssistantApp, typeof Sparkles> = {
 	mail: Reply, drive: FileText, docs: FileText, sheets: Columns2, slides: Presentation, calendar: CalendarDays,
-	tasks: CheckSquare2, keep: Note, chat: MessageCircle, meet: Video, forms: ListChecks, contacts: Users, workspace: Sparkles,
+	tasks: CheckSquare2, keep: Note, chat: MessageCircle, meet: Video, forms: ListChecks, contacts: Users, automate: Bot, workspace: Sparkles,
 };
 
 export function AgentPanel({ open, fullSize, onClose, onToggleFullSize, variant = "panel", collapsed = false, headerSlot }: AgentPanelProps) {
@@ -274,7 +274,7 @@ export function AgentPanel({ open, fullSize, onClose, onToggleFullSize, variant 
 		setView("chat");
 		if (menuRef.current) menuRef.current.open = false;
 		try {
-			const response = await authFetch(`/api/agent/conversations/${id}${mailboxQuery}`);
+			const response = await authFetch(`/api/agent/conversations/${encodeURIComponent(id)}${mailboxQuery}`);
 			if (!response.ok) throw new Error(t("agent.panel.conversationLoadFailed"));
 			const history = await response.json() as AgentHistoryResponse;
 			if (selectedConversationRef.current === id) setMessages(normalizeAgentHistory(history.messages ?? []));
@@ -614,14 +614,15 @@ export function AgentPanel({ open, fullSize, onClose, onToggleFullSize, variant 
 					{jobs.filter((job) => job.status === "completed" && job.draftId).slice(0, 5).map((job) => <div key={job.id} className="rounded-2xl border border-neutral-200 bg-white p-3"><p>{t("agent.panel.autoDraftReady")}</p><div className="mt-2 flex gap-3 text-blue-700"><button type="button" onClick={() => openDraftComposer(job.draftId!)}>{t("agent.panel.openDraft")}</button><button type="button" disabled={busy} onClick={() => void submitMessage(`Read the thread containing email ${job.sourceMessageId} and draft another reply. Preserve the existing draft.`)}>{t("agent.panel.regenerate")}</button><button type="button" className="text-red-600" onClick={() => void discardJobDraft(job.draftId!)}>{t("agent.panel.discard")}</button></div></div>)}
 				</div>
 			</div>}
-			{/* In the panel this wrapper takes no part in the layout. On the page it floats, and slides from the middle
-			    of the screen to the bottom when the chat opens. */}
-			<div ref={dockRef} className={page ? cn("launcher-box pointer-events-auto absolute inset-x-4 transition-[bottom] duration-300 motion-reduce:transition-none", !collapsed && "bg-linear-to-b from-transparent via-surface to-surface pt-8 pb-4") : "contents"} style={page ? { bottom: collapsed ? "max(0px, calc(40% - 6rem))" : 0 } : undefined}>
+			{/* In the panel this wrapper takes no part in the layout. On the launcher page it floats docked
+			    at the bottom, below the app grid, so it never covers an app tile; only the form itself
+			    takes clicks while collapsed, the strip around it stays click-through. */}
+			<div ref={dockRef} className={page ? cn("launcher-box absolute inset-x-4 transition-[bottom] duration-300 motion-reduce:transition-none", collapsed ? "pointer-events-none" : "pointer-events-auto bg-linear-to-b from-transparent via-surface to-surface pt-8 pb-4") : "contents"} style={page ? { bottom: collapsed ? "1.25rem" : 0 } : undefined}>
 			{!collapsed && <QueuedAgentMessages messages={queuedMessages} running={busy} onRemove={(id) => { queuedMessagesRef.current = removeQueuedAgentMessage(queuedMessagesRef.current, id); setQueuedMessages(queuedMessagesRef.current); }} onEdit={(id, text) => { queuedMessagesRef.current = editQueuedAgentMessage(queuedMessagesRef.current, id, text); setQueuedMessages(queuedMessagesRef.current); }} onSteer={(id) => { queuedMessagesRef.current = steerQueuedAgentMessage(queuedMessagesRef.current, id); setQueuedMessages(queuedMessagesRef.current); if (runningRef.current) abort.current?.abort(); else { const [next, ...remaining] = queuedMessagesRef.current; if (next) { queuedMessagesRef.current = remaining; setQueuedMessages(remaining); void send(next.text, next); } } }} />}
 			<McpPendingServers servers={temporaryMcp} busy={savingMcp || busy} onSave={(server, always) => void saveTemporaryMcp(server, always)} onRemove={(server) => setTemporaryMcp(temporaryMcpRef.current.filter((item) => item.id !== server.id))} />
 			<ChatFileChips files={files} onRemove={(name) => setFiles(filesRef.current.filter((file) => file.name !== name))} />
 			{!page && !collapsed && messages.length > 0 && settings && providerConfigured && (
-				<div className="mx-auto flex w-full max-w-3xl gap-1.5 overflow-x-auto px-4 pb-2 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden" aria-label={t("agent.quick.label")}>
+				<div className="mx-auto flex w-full max-w-3xl flex-wrap gap-1.5 px-4 pb-2" aria-label={t("agent.quick.label")}>
 					{quickActions.map((item) => (
 						<button key={item.id} type="button" disabled={busy || loadingConversation} onClick={() => void submitMessage(item.prompt)} className="shrink-0 rounded-full border border-line bg-surface px-3 py-1.5 text-xs font-medium text-fg-secondary transition-[transform,background-color,color] duration-150 ease-[var(--ep-ease-out)] motion-reduce:transition-none hover:bg-surface-muted hover:text-fg active:scale-[0.97] disabled:cursor-not-allowed disabled:opacity-50">
 							{t(item.labelKey as Parameters<typeof t>[0])}
@@ -629,7 +630,7 @@ export function AgentPanel({ open, fullSize, onClose, onToggleFullSize, variant 
 					))}
 				</div>
 			)}
-			<form className="relative mx-auto w-full max-w-3xl pb-2" onSubmit={(event) => { event.preventDefault(); void submitMessage(input); }}><textarea ref={inputRef} rows={1} className={cn("block w-full resize-none rounded-4xl pr-14 outline-none focus:border-line-strong disabled:opacity-50", page ? "border border-line bg-surface dark:bg-neutral-50 py-3.5 pl-14 text-base leading-6 shadow-xl shadow-neutral-200/70 dark:shadow-black/15" : "bg-blue-100/40 py-3 pl-12 text-sm leading-5")} value={input} onChange={(event) => setInput(event.target.value)} onKeyDown={(event) => { if (!shouldSubmitAgentInput(event)) return; event.preventDefault(); if ((input.trim() || files.length) && settings && providerConfigured && !loadingConversation) event.currentTarget.form?.requestSubmit(); }} placeholder={t("agent.panel.promptPlaceholder")} name="message" disabled={!settings || !providerConfigured || loadingConversation} />
+			<form className={cn("pointer-events-auto relative mx-auto w-full max-w-3xl pb-2", !page && "px-4 pb-3")} onSubmit={(event) => { event.preventDefault(); void submitMessage(input); }}><textarea ref={inputRef} rows={1} className={cn("block w-full resize-none rounded-4xl pr-14 outline-none focus:border-line-strong disabled:opacity-50", page ? "border border-line bg-surface dark:bg-neutral-50 py-3.5 pl-14 text-base leading-6 shadow-xl shadow-neutral-200/70 dark:shadow-black/15" : "bg-blue-100/40 py-3 pl-12 text-sm leading-5")} value={input} onChange={(event) => setInput(event.target.value)} onKeyDown={(event) => { if (!shouldSubmitAgentInput(event)) return; event.preventDefault(); if ((input.trim() || files.length) && settings && providerConfigured && !loadingConversation) event.currentTarget.form?.requestSubmit(); }} placeholder={t("agent.panel.promptPlaceholder")} name="message" disabled={!settings || !providerConfigured || loadingConversation} />
 				<Input ref={fileInputRef} type="file" multiple accept={CHAT_FILE_ACCEPT} className="hidden" onChange={(event) => { const picked = Array.from(event.target.files ?? []); event.target.value = ""; if (picked.length) void attachFiles(picked); }} />
 				<div className={cn("absolute flex", page ? "bottom-4.75 left-6" : "bottom-3.5 left-5")}>
 					<Tooltip label={t("agent.files.attach")}><IconButton className="p-1.5" aria-label={t("agent.files.attach")} disabled={!settings || !providerConfigured || loadingConversation} onClick={() => fileInputRef.current?.click()}><Plus size={18} /></IconButton></Tooltip>

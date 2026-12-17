@@ -37,19 +37,22 @@ function InboxAvatar({ mailbox }: { mailbox: MailboxOption }) {
 
 function InboxLabel({ mailbox }: { mailbox: MailboxOption }) {
 	const { t } = useLanguage();
+	const name = getMailboxName(mailbox);
+	const address = getMailboxAddress(mailbox);
+	const showAddress = name.trim().toLowerCase() !== address.toLowerCase();
 	return (
 		<>
 			<InboxAvatar mailbox={mailbox} />
 			<div className="min-w-0 flex-1 text-left">
 				<div className="flex items-center gap-1.5">
-					<p className="truncate text-sm font-semibold leading-4 text-fg">{getMailboxName(mailbox)}</p>
+					<p className="truncate text-sm font-semibold leading-4 text-fg">{name}</p>
 					{mailbox.type === "shared" && (
 						<span title={t("account.sharedInbox")} aria-label={t("account.sharedInbox")} className="shrink-0 text-blue-600">
 							<UsersRound className="h-3.5 w-3.5" />
 						</span>
 					)}
 				</div>
-				<p className="truncate text-xs font-normal text-fg-muted">{getMailboxAddress(mailbox)}</p>
+				{showAddress && <p className="truncate text-xs font-normal text-fg-muted">{address}</p>}
 			</div>
 		</>
 	);

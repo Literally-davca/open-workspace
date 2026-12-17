@@ -1,4 +1,4 @@
-import { and, eq } from "drizzle-orm";
+import { and, eq, isNull } from "drizzle-orm";
 import { NextResponse } from "next/server";
 import { getDb } from "@mailflare/plugin-sdk/host/db";
 import { calendarEvents } from "@mailflare/plugin-sdk/host/db/schema";
@@ -46,38 +46,54 @@ async function postHandler(request: Request, { params }: CalendarEventRouteParam
 		.set({ responseStatus: input.response, updatedAt: new Date() })
 		.where(eq(calendarEvents.id, mirror.id));
 
-	const [organizerEvent] = await db
-		.select()
-		.from(calendarEvents)
-		.where(eq(calendarEvents.id, organizerEventId))
-		.limit(1);
-	// Only the event the marker names, and only while this guest is still on
-	// its attendee list, receives the answer.
-	if (organizerEvent && organizerEvent.userId !== user.id) {
+	let organizerEvent: typeof calendarEvents.$inferSelect | undefined;
+	let recorded = false;
+	// Conditional update + retry: two guests answering at once must not
+	// overwrite each other's entry in the shared responses map.
+	for (let attempt = 0; attempt < 3 && !recorded; attempt += 1) {
+		[organizerEvent] = await db
+			.select()
+			.from(calendarEvents)
+			.where(eq(calendarEvents.id, organizerEventId))
+			.limit(1);
+		// Only the event the marker names, and only while this guest is still on
+		// its attendee list, receives the answer.
+		if (!organizerEvent || organizerEvent.userId === user.id) break;
 		let attendees: string[] = [];
 		try {
 			attendees = JSON.parse(organizerEvent.attendees || "[]") as string[];
 		} catch {
 			attendees = [];
 		}
-		if (attendees.some((email) => email.trim().toLowerCase() === user.email.trim().toLowerCase())) {
-			await db
-				.update(calendarEvents)
-				.set({
-					attendeeResponses: mergeAttendeeResponse(organizerEvent.attendeeResponses, user.email, input.response),
-					updatedAt: new Date(),
-				})
-				.where(eq(calendarEvents.id, organizerEvent.id));
-			const guestLabel = user.name?.trim() || user.email;
-			const verb =
-				input.response === "accepted" ? "accepted" : input.response === "tentative" ? "might attend" : "declined";
-			await sendPushContent(env, [organizerEvent.userId], {
-				title: organizerEvent.title,
-				body: `${guestLabel} ${verb}`,
-				tag: `calendar-rsvp-${organizerEvent.id}`,
-				url: "/calendar",
-			}).catch(() => undefined);
-		}
+		if (!attendees.some((email) => email.trim().toLowerCase() === user.email.trim().toLowerCase())) break;
+		const previous = organizerEvent.attendeeResponses;
+		const updated = await db
+			.update(calendarEvents)
+			.set({
+				attendeeResponses: mergeAttendeeResponse(previous, user.email, input.response),
+				updatedAt: new Date(),
+			})
+			.where(
+				and(
+					eq(calendarEvents.id, organizerEvent.id),
+					previous === null
+						? isNull(calendarEvents.attendeeResponses)
+						: eq(calendarEvents.attendeeResponses, previous),
+				),
+			)
+			.returning({ id: calendarEvents.id });
+		recorded = updated.length > 0;
+	}
+	if (recorded && organizerEvent) {
+		const guestLabel = user.name?.trim() || user.email;
+		const verb =
+			input.response === "accepted" ? "accepted" : input.response === "tentative" ? "might attend" : "declined";
+		await sendPushContent(env, [organizerEvent.userId], {
+			title: organizerEvent.title,
+			body: `${guestLabel} ${verb}`,
+			tag: `calendar-rsvp-${organizerEvent.id}`,
+			url: "/calendar",
+		}).catch(() => undefined);
 	}
 	return NextResponse.json({ ok: true, response: input.response });
 }

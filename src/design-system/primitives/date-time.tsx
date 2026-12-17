@@ -3,6 +3,7 @@
 import * as React from "react";
 import { Calendar04, ChevronLeft, ChevronRight, Clock } from "@/components/icons";
 import { useLanguage } from "@/components/language-provider";
+import { regionalLocale } from "@/lib/i18n/regional-locale";
 import { cn } from "@/lib/utils";
 import type { DateFieldChangeEvent, DateFieldProps, DateTimeFieldProps, TimeFieldProps } from "./date-time-types";
 
@@ -107,7 +108,8 @@ export function DateField({
 	onKeyDown,
 }: DateFieldProps) {
 	const { t, locale: appLocale } = useLanguage();
-	const locale = localeProp ?? appLocale;
+	// Date order / month names follow the region, not bare `en` (= en-US in Intl).
+	const locale = localeProp ?? regionalLocale(appLocale);
 	const [uncontrolled, setUncontrolled] = React.useState(defaultValue ?? "");
 	const current = value === undefined ? uncontrolled : value;
 	const selected = parseDate(current);

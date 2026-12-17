@@ -50,6 +50,9 @@ test("discount codes need a keyword and a code-shaped token", () => {
 	// Plain words after the keyword are not codes.
 	assert.deepEqual(codes(null, "No discount code required for this offer."), []);
 	assert.deepEqual(codes(null, "Use code word to enter."), []);
+	// Case is preserved: a case-sensitive code must copy as printed.
+	assert.deepEqual(codes(null, "Use code Save-15x at checkout."),
+		[{ kind: "discount", code: "Save-15x" }]);
 });
 
 test("tracking numbers: keyword-anchored and S10 postal format", () => {

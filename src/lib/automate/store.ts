@@ -151,14 +151,24 @@ export type AutomateFlow = {
 	sharedViewerIds: string[];
 };
 
-export function serializeFlow(row: AutomateFlowRow, sharedViewerIds: string[] = []): AutomateFlow {
+export function serializeFlow(row: AutomateFlowRow, sharedViewerIds: string[] = [], redact = false): AutomateFlow {
+	const definition = parseDefinition(row.definition_json);
 	return {
 		id: row.id,
 		ownerId: row.owner_id,
 		name: row.name,
 		description: row.description ?? "",
 		enabled: Boolean(row.enabled),
-		definition: parseDefinition(row.definition_json),
+		// A shared read-only viewer sees the shape of the flow, not the owner's
+		// variable values or step parameters (which may hold secrets).
+		definition: redact && definition
+			? {
+					...definition,
+					trigger: { ...definition.trigger, params: {} },
+					steps: definition.steps.map((step) => ({ ...step, params: {} })),
+					variables: {},
+				}
+			: definition,
 		triggerType: row.trigger_type,
 		hasWebhookToken: Boolean(row.webhook_token_hash),
 		lastRunAt: row.last_run_at ? Number(row.last_run_at) : null,
@@ -192,7 +202,7 @@ export async function listFlowsForUser(db: Db, userId: string): Promise<Automate
 		.all<AutomateFlowRow>();
 	const flows: AutomateFlow[] = [];
 	for (const row of results ?? []) {
-		flows.push(serializeFlow(row, row.owner_id === userId ? await listSharedViewerIds(db, row.id) : []));
+		flows.push(serializeFlow(row, row.owner_id === userId ? await listSharedViewerIds(db, row.id) : [], row.owner_id !== userId));
 	}
 	return flows;
 }
@@ -298,7 +308,7 @@ function parseJson<T>(raw: string, fallback: T): T {
 	}
 }
 
-export function serializeRun(row: AutomateRunRow): AutomateRun {
+export function serializeRun(row: AutomateRunRow, redact = false): AutomateRun {
 	const startedAt = Number(row.started_at);
 	const finishedAt = row.finished_at ? Number(row.finished_at) : null;
 	return {
@@ -307,8 +317,12 @@ export function serializeRun(row: AutomateRunRow): AutomateRun {
 		ownerId: row.owner_id,
 		status: row.status,
 		triggerType: row.trigger_type,
-		trigger: parseJson<Record<string, unknown>>(row.trigger_json, {}),
-		steps: parseJson<StepResult[]>(row.steps_json, []),
+		// Shared viewers get run status/timing only, not trigger payloads or
+		// rendered step inputs/outputs.
+		trigger: redact ? {} : parseJson<Record<string, unknown>>(row.trigger_json, {}),
+		steps: redact
+			? parseJson<StepResult[]>(row.steps_json, []).map((step) => ({ ...step, input: {}, output: undefined, note: undefined }))
+			: parseJson<StepResult[]>(row.steps_json, []),
 		error: row.error,
 		startedAt,
 		finishedAt,
@@ -320,12 +334,12 @@ export async function getRunRow(db: Db, runId: string): Promise<AutomateRunRow |
 	return db.prepare(`SELECT * FROM ep_automate_runs WHERE id = ? LIMIT 1`).bind(runId).first<AutomateRunRow>();
 }
 
-export async function listRuns(db: Db, flowId: string, limit = 50): Promise<AutomateRun[]> {
+export async function listRuns(db: Db, flowId: string, limit = 50, redact = false): Promise<AutomateRun[]> {
 	const { results } = await db
 		.prepare(`SELECT * FROM ep_automate_runs WHERE flow_id = ? ORDER BY started_at DESC, id DESC LIMIT ?`)
 		.bind(flowId, Math.min(Math.max(limit, 1), 200))
 		.all<AutomateRunRow>();
-	return (results ?? []).map(serializeRun);
+	return (results ?? []).map((row) => serializeRun(row, redact));
 }
 
 /**

@@ -1193,7 +1193,7 @@ export default function TasksPage() {
 		return (
 			<div>
 				<p className="mb-3 text-xs text-fg-muted">{t("tasks.moveCardHint")}</p>
-				<div className="flex items-start gap-3 overflow-x-auto pb-2">
+				<div className="flex items-start gap-3 overflow-x-auto pb-20 pr-1">
 					{plan.buckets.map((bucket) => {
 						const cards = bucketCards(planTasks, bucket.id);
 						return (
@@ -1213,7 +1213,7 @@ export default function TasksPage() {
 									setDragTaskId(null);
 									setDropBucketId(null);
 								}}
-								className={`flex w-72 shrink-0 flex-col rounded-2xl border p-2 transition-colors duration-150 motion-reduce:transition-none ${
+								className={`flex min-w-52 max-w-80 shrink grow basis-64 flex-col rounded-2xl border p-2 transition-colors duration-150 motion-reduce:transition-none ${
 									dropBucketId === bucket.id && dragTaskId
 										? "border-accent bg-accent-tint"
 										: "border-line bg-surface-subtle"
@@ -1298,7 +1298,7 @@ export default function TasksPage() {
 						);
 					})}
 					<form
-						className="flex w-56 shrink-0 items-center gap-1 rounded-2xl border border-dashed border-line p-2"
+						className="flex min-w-40 max-w-56 shrink basis-44 items-center gap-1 rounded-2xl border border-dashed border-line p-2"
 						onSubmit={(e) => {
 							e.preventDefault();
 							void createBucket(plan);
@@ -1572,7 +1572,7 @@ export default function TasksPage() {
 				}`}
 			>
 				<aside aria-label={t("tasks.myLists")} className="lg:w-64 lg:shrink-0">
-					<nav className="-mx-4 flex gap-1 overflow-x-auto px-4 pb-1 sm:-mx-6 sm:px-6 lg:mx-0 lg:flex-col lg:overflow-visible lg:px-0 lg:pr-4">
+					<nav className="-mx-4 flex gap-1 overflow-x-auto px-4 pb-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden sm:-mx-6 sm:px-6 lg:mx-0 lg:flex-col lg:overflow-visible lg:px-0 lg:pr-4">
 						<button type="button" onClick={() => setView("myday")} className={navItem(view === "myday")}>
 							<Calendar04 size={17} className="shrink-0" />
 							<span className="whitespace-nowrap">{t("tasks.myDay")}</span>
