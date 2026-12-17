@@ -23,13 +23,11 @@ import {
 	Wrench,
 	X,
 } from "@/components/icons";
-import { AppHeader, HeaderPaletteSearch } from "@/components/app-header";
 import { useLanguage } from "@/components/language-provider";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
 import { authFetch } from "@/lib/auth/client";
-import { WORKSPACE_APP_ICONS } from "@/lib/apps/workspace-icons";
 import { uploadDriveFile } from "@/lib/drive-client/drive-upload";
 import type { TranslationKey } from "@/lib/i18n/types";
 import {
@@ -512,16 +510,11 @@ export function PdfTools() {
 	const toolLabel = (id: ToolId) => t(`pdfTools.tool.${id}` as TranslationKey);
 	const toolDesc = (id: ToolId) => t(`pdfTools.tool.${id}.desc` as TranslationKey);
 
+	// No AppHeader here: /drive/pdf-tools renders inside the Drive layout,
+	// which already provides the header (search, settings, account). A second
+	// header stacked two bars on the page.
 	return (
-		<div className="min-h-dvh bg-canvas text-fg">
-			<AppHeader
-				sticky
-				className="lg:pr-[calc(var(--ep-right-rail-width)+0.5rem)] transition-[padding-right] duration-200 motion-reduce:transition-none"
-				icon={WORKSPACE_APP_ICONS.drive}
-				title={t("pdfTools.title")}
-				href="/drive"
-				search={<HeaderPaletteSearch placeholder={t("overview.searchPlaceholder")} />}
-			/>
+		<div className="h-full min-h-0 overflow-y-auto bg-canvas text-fg">
 			<main className="mx-auto max-w-6xl px-4 py-8 sm:px-6">
 				<Link href="/drive" className="inline-flex items-center gap-1.5 text-sm text-fg-secondary hover:text-fg">
 					<ArrowLeft size={15} /> {t("pdfTools.backToDrive")}

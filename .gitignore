@@ -102,3 +102,6 @@ investigation.cany/
 
 # OCR engine + language data copied from node_modules at build time (scripts/copy-pdf-ocr-assets.mjs)
 /public/pdf-tools/
+
+# FFmpeg WASM core + worker copied from node_modules at build time (scripts/copy-ffmpeg-assets.mjs)
+/public/convert/

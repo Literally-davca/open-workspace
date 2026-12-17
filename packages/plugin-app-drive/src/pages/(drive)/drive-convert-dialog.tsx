@@ -9,13 +9,14 @@ import { authFetch } from "@mailflare/plugin-sdk/host/lib/auth/client";
 import { uploadDriveFile } from "@mailflare/plugin-sdk/host/lib/drive-client/drive-upload";
 import type { DriveItemDto } from "@mailflare/plugin-sdk/host/lib/drive/types";
 import { Checkbox, Select } from "@mailflare/plugin-sdk/host/design-system";
-import { convertDriveFile, convertedName, convertExtensionOf, convertTargetsFor } from "./drive-convert";
+import { convertDriveFile, convertedName, convertExtensionOf, convertTargetsFor, FFMPEG_MAX_INPUT_BYTES } from "./drive-convert";
 import { driveFileUrl } from "./drive-utils";
 import type { TranslationKey } from "@mailflare/plugin-sdk/host/lib/i18n/types";
 
 /**
- * Convert dialog: image/audio/text conversions run locally in the browser
- * (VERT-style, no upload); office -> PDF uses the configured server converter.
+ * Convert dialog: image/audio/video/text conversions run locally in the
+ * browser (VERT-style, no upload; audio/video via the lazily loaded FFmpeg
+ * WASM engine); office -> PDF uses the configured server converter.
  * The result can be downloaded or saved next to the original in Drive.
  */
 export function DriveConvertDialog({ item, onClose, onSaved }: { item: DriveItemDto | null; onClose: () => void; onSaved: () => void }) {
@@ -29,6 +30,7 @@ export function DriveConvertDialog({ item, onClose, onSaved }: { item: DriveItem
 	const [sampleRate, setSampleRate] = useState(0);
 	const [mono, setMono] = useState(false);
 	const [busy, setBusy] = useState<"download" | "save" | null>(null);
+	const [progress, setProgress] = useState<number | null>(null);
 
 	const [shownFor, setShownFor] = useState<string | null>(null);
 	if (item && shownFor !== item.id) {
@@ -45,13 +47,16 @@ export function DriveConvertDialog({ item, onClose, onSaved }: { item: DriveItem
 	if (!item) return null;
 	const target = targets.find((entry) => entry.ext === targetExt) ?? targets[0];
 	const ext = convertExtensionOf(item.name);
-	const isImage = item.contentType.startsWith("image/") || ["png", "jpg", "jpeg", "webp", "gif", "bmp", "avif", "svg"].includes(ext);
-	const isAudio = item.contentType.startsWith("audio/") || ["wav", "mp3", "ogg", "m4a", "aac", "flac", "opus"].includes(ext);
-	const lossy = target?.ext === "jpg" || target?.ext === "webp";
+	const isAudio = item.contentType.startsWith("audio/") || ["wav", "mp3", "ogg", "oga", "m4a", "aac", "flac", "opus", "wma", "aiff", "aif", "amr"].includes(ext);
+	const audioOptions = isAudio || (target?.ffmpeg === true && ["mp3", "wav"].includes(target.ext));
+	const tooLarge = target?.ffmpeg === true && item.size > FFMPEG_MAX_INPUT_BYTES;
+	const isImage = item.contentType.startsWith("image/") || ["png", "jpg", "jpeg", "webp", "gif", "bmp", "avif", "svg", "ico", "tif", "tiff", "ppm", "pgm", "pbm", "pnm", "tga", "heic", "heif"].includes(ext);
+	const lossy = target?.ext === "jpg" || target?.ext === "webp" || target?.ext === "avif";
 
 	async function run(mode: "download" | "save") {
-		if (!item || !target || busy) return;
+		if (!item || !target || busy || tooLarge) return;
 		setBusy(mode);
+		setProgress(null);
 		try {
 			const response = await authFetch(driveFileUrl(item));
 			if (!response.ok) throw new Error(t("drive.convert.failed"));
@@ -63,6 +68,7 @@ export function DriveConvertDialog({ item, onClose, onSaved }: { item: DriveItem
 				grayscale,
 				sampleRate: sampleRate || undefined,
 				mono,
+				onProgress: (ratio) => setProgress(Math.round(ratio * 100)),
 			});
 			const name = convertedName(item.name, target.ext);
 			if (mode === "download") {
@@ -87,6 +93,7 @@ export function DriveConvertDialog({ item, onClose, onSaved }: { item: DriveItem
 			toast.error(error instanceof Error && error.message ? error.message : t("drive.convert.failed"));
 		} finally {
 			setBusy(null);
+			setProgress(null);
 		}
 	}
 
@@ -138,7 +145,7 @@ export function DriveConvertDialog({ item, onClose, onSaved }: { item: DriveItem
 							</label>
 						</div>
 					)}
-					{isAudio && (
+					{audioOptions && (
 						<div className="grid grid-cols-2 gap-3">
 							<label className="space-y-1.5">
 								<span className="text-xs font-medium text-neutral-600">{t("drive.convert.sampleRate")}</span>
@@ -153,16 +160,30 @@ export function DriveConvertDialog({ item, onClose, onSaved }: { item: DriveItem
 							</label>
 						</div>
 					)}
+					{busy !== null && progress !== null && (
+						<div className="space-y-1.5" role="progressbar" aria-valuenow={progress} aria-valuemin={0} aria-valuemax={100} aria-label={t("drive.convert.progress", { value: progress })}>
+							<div className="h-1.5 overflow-hidden rounded-full bg-neutral-200">
+								<div className="h-full rounded-full bg-neutral-900 transition-[width] duration-200" style={{ width: `${progress}%` }} />
+							</div>
+							<p className="text-xs text-neutral-500">{t("drive.convert.progress", { value: progress })}</p>
+						</div>
+					)}
 					<p className="text-xs leading-relaxed text-neutral-500">
-						{target?.server ? t("drive.convert.serverHint") : t("drive.convert.localHint")}
+						{tooLarge
+							? t("drive.convert.tooLarge", { max: FFMPEG_MAX_INPUT_BYTES / 1024 / 1024 })
+							: target?.server
+								? t("drive.convert.serverHint")
+								: target?.ffmpeg && !(isAudio && target.ext === "wav")
+									? t("drive.convert.ffmpegHint")
+									: t("drive.convert.localHint")}
 					</p>
 					<div className="flex flex-wrap justify-end gap-2">
 						<Button type="button" variant="ghost" onClick={onClose} disabled={busy !== null}>{t("common.cancel")}</Button>
-						<Button type="button" variant="outline" onClick={() => void run("download")} disabled={busy !== null || !target}>
+						<Button type="button" variant="outline" onClick={() => void run("download")} disabled={busy !== null || !target || tooLarge}>
 							{busy === "download" ? t("drive.convert.working") : t("drive.convert.download")}
 						</Button>
 						{!item.source && (
-							<Button type="button" onClick={() => void run("save")} disabled={busy !== null || !target}>
+							<Button type="button" onClick={() => void run("save")} disabled={busy !== null || !target || tooLarge}>
 								{busy === "save" ? t("drive.convert.working") : t("drive.convert.saveToDrive")}
 							</Button>
 						)}

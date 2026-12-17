@@ -2,7 +2,15 @@ import { NextResponse } from "next/server";
 import { requireUser } from "@/lib/auth/cookies";
 import { hasValidSessionMutationOrigin } from "@/lib/auth/origin";
 import { getEnv } from "@/lib/cloudflare";
-import { checkGotenbergHealth, convertDocumentWithGotenberg, MAX_CONVERT_FILE_BYTES } from "@/lib/drive/converter";
+import {
+	allowedConvertTargets,
+	checkGotenbergHealth,
+	convertDocumentWithGotenberg,
+	getFileExtension,
+	MAX_CONVERT_FILE_BYTES,
+	parseConvertTarget,
+	type TargetConvertFormat,
+} from "@/lib/drive/converter";
 import { isFeatureEnabled } from "@/lib/features/ep-features";
 
 export async function GET(request: Request) {
@@ -39,9 +47,19 @@ export async function POST(request: Request) {
 	let filename: string;
 	let content: ArrayBuffer;
 	let mimeType: string;
+	// Target format: query ?target=, x-convert-target header, JSON body or
+	// multipart field (in that precedence); defaults to pdf for old callers.
+	let target: TargetConvertFormat | null = parseConvertTarget(
+		new URL(request.url).searchParams.get("target") ?? request.headers.get("x-convert-target"),
+	);
+	const targetRequested = new URL(request.url).searchParams.has("target") || request.headers.has("x-convert-target");
 
 	if (contentTypeHeader.includes("application/json")) {
-		const body = (await request.json().catch(() => null)) as { html?: unknown; filename?: unknown } | null;
+		const body = (await request.json().catch(() => null)) as { html?: unknown; filename?: unknown; target?: unknown } | null;
+		if (!target && body?.target !== undefined) {
+			target = parseConvertTarget(body.target);
+			if (!target) return NextResponse.json({ error: "Unsupported target format" }, { status: 400 });
+		}
 		if (!body || typeof body.html !== "string" || !body.html.trim()) {
 			return NextResponse.json({ error: "Missing 'html' content" }, { status: 400 });
 		}
@@ -75,6 +93,21 @@ export async function POST(request: Request) {
 		filename = file.name;
 		content = await file.arrayBuffer();
 		mimeType = file.type;
+		const formTarget = formData?.get("target");
+		if (!target && typeof formTarget === "string" && formTarget) {
+			target = parseConvertTarget(formTarget);
+			if (!target) return NextResponse.json({ error: "Unsupported target format" }, { status: 400 });
+		}
+	}
+
+	if (targetRequested && !target) {
+		return NextResponse.json({ error: "Unsupported target format" }, { status: 400 });
+	}
+	if (target && !allowedConvertTargets(getFileExtension(filename)).includes(target)) {
+		return NextResponse.json(
+			{ error: `Cannot convert ".${getFileExtension(filename)}" to "${target}"` },
+			{ status: 400 },
+		);
 	}
 
 	try {
@@ -82,6 +115,7 @@ export async function POST(request: Request) {
 			filename,
 			content,
 			mimeType,
+			target: target ?? undefined,
 		});
 		return new NextResponse(converted.bytes, {
 			status: 200,

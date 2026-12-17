@@ -1,6 +1,6 @@
 import type { NextConfig } from "next";
 
-import { CRAFT_BUNDLE_PREFIX, getCraftBundleHeaders, getGuestCallHeaders, getPdfToolsHeaders, getSecurityHeaders, GUEST_CALL_PREFIX, PDF_TOOLS_ASSET_PREFIX, PDF_TOOLS_PATH } from "./src/lib/security/headers";
+import { CONVERT_ASSET_PREFIX, CRAFT_BUNDLE_PREFIX, DRIVE_PATH, getCraftBundleHeaders, getDriveConvertHeaders, getGuestCallHeaders, getPdfToolsHeaders, getSecurityHeaders, GUEST_CALL_PREFIX, PDF_TOOLS_ASSET_PREFIX, PDF_TOOLS_PATH } from "./src/lib/security/headers";
 
 // This file ships in the Docker image next to headers.ts only, so it must not import anything else.
 
@@ -63,6 +63,9 @@ const nextConfig: NextConfig = {
 			// PDF tools OCR compiles WebAssembly locally; scoped relaxation (see headers.ts).
 			{ source: PDF_TOOLS_PATH, headers: getPdfToolsHeaders(isVercel ? uploadSources() : []) },
 			{ source: `${PDF_TOOLS_ASSET_PREFIX}/:path*`, headers: getPdfToolsHeaders(isVercel ? uploadSources() : []) },
+			// Drive convert dialog runs FFmpeg WASM locally; scoped relaxation (see headers.ts).
+			{ source: DRIVE_PATH, headers: getDriveConvertHeaders(isVercel ? uploadSources() : []) },
+			{ source: `${CONVERT_ASSET_PREFIX}/:path*`, headers: getDriveConvertHeaders(isVercel ? uploadSources() : []) },
 		];
 	},
 };

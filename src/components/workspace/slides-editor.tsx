@@ -2,13 +2,20 @@
 
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { ArrowDown, ArrowUp, ChevronLeft, ChevronRight, Copy, Image as ImageIcon, Plus, Trash2, X } from "@/components/icons";
+import { ArrowDown, ArrowUp, ChevronLeft, ChevronRight, Clock, Copy, Download, Image as ImageIcon, MessageCircle, Play, Plus, Presentation, Printer, Trash2, X } from "@/components/icons";
 import { useLanguage } from "@/components/language-provider";
 import { useBranding } from "@/components/branding-provider";
 import { EditorToolbar, EditorToolbarSeparator, WorkspaceEditorHeader, type EditorMenuGroup } from "@/components/workspace/editor-header";
 import { trashEditorFile } from "@/components/workspace/editor-trash";
 import { EditorPrintDialog, usePrintShortcut } from "@/components/workspace/editor-print";
 import { EditorColorPicker } from "@/components/workspace/editor-color-picker";
+import {
+	EditorRibbon,
+	EditorToolbarModeToggle,
+	RibbonButton,
+	useEditorToolbarMode,
+	type EditorRibbonTab,
+} from "@/components/workspace/editor-ribbon";
 import { buildSlidePrintPages } from "@/lib/workspace/print-content";
 import type { PrintPage } from "@/lib/workspace/print";
 import { InsertLinkedChartDialog, LinkedChartView } from "@/components/workspace/linked-chart";
@@ -23,6 +30,7 @@ import { clearOfflineBackup, readOfflineBackup } from "@/lib/editor/offline-back
 import { Select } from "@/design-system";
 import type { TranslationKey } from "@/lib/i18n/types";
 import { sanitizeSlides } from "@/lib/workspace/files";
+import type { CommentAnchor } from "@/lib/workspace/doc-review";
 import type {
 	SlideAnimation,
 	SlideBg,
@@ -203,6 +211,7 @@ export function SlidesEditor({ fileId }: { fileId: string }) {
 	]);
 	const [activeIndex, setActiveIndex] = useState(0);
 	const [mode, setMode] = useState<"native" | "collabora">("native");
+	const [toolbarMode, setToolbarMode] = useEditorToolbarMode();
 	const [presenting, setPresenting] = useState(false);
 	const [printOpen, setPrintOpen] = useState(false);
 	const [status, setStatus] = useState<SaveStatus>("loading");
@@ -218,6 +227,11 @@ export function SlidesEditor({ fileId }: { fileId: string }) {
 	const [shapeColor, setShapeColor] = useState(SHAPE_COLORS[0]!);
 	const [chartDialogOpen, setChartDialogOpen] = useState(false);
 	const [presentDir, setPresentDir] = useState<1 | -1>(1);
+	// Review tab: comment pinned to the active slide / open the header's
+	// comments or version-history dialog (same entry points as its icons).
+	const [pendingAnchor, setPendingAnchor] = useState<{ anchor: CommentAnchor; nonce: number } | null>(null);
+	const [historyRequest, setHistoryRequest] = useState<{ tab: "versions" | "comments"; nonce: number } | null>(null);
+	const notesRef = useRef<HTMLTextAreaElement | null>(null);
 	const canvasRef = useRef<HTMLDivElement | null>(null);
 	const deleteSelectedShapeRef = useRef<() => void>(() => undefined);
 
@@ -643,6 +657,41 @@ export function SlidesEditor({ fileId }: { fileId: string }) {
 		if (bg) applyTheme(bg);
 	}, [activeIndex, applyTheme]);
 
+	// PowerPoint's "Apply To All" on the Transitions/Animations tabs:
+	// copy the active slide's transition/animation onto every slide.
+	const applyTransitionToAll = useCallback(() => {
+		const transition = slidesRef.current[activeIndex]?.transition;
+		const next = slidesRef.current.map((slide) => ({ ...slide, transition }));
+		setSlides(next);
+		slidesRef.current = next;
+		scheduleSave(next);
+	}, [activeIndex, scheduleSave]);
+
+	const applyAnimationToAll = useCallback(() => {
+		const animation = slidesRef.current[activeIndex]?.animation;
+		const next = slidesRef.current.map((slide) => ({ ...slide, animation }));
+		setSlides(next);
+		slidesRef.current = next;
+		scheduleSave(next);
+	}, [activeIndex, scheduleSave]);
+
+	/** Slide Show tab: present from the first or the current slide. */
+	const presentFrom = useCallback((index: number) => {
+		setPresentDir(1);
+		setActiveIndex(Math.min(Math.max(0, index), slidesRef.current.length - 1));
+		setPresenting(true);
+	}, []);
+
+	/** Review tab: open the header comments dialog pinned to this slide. */
+	const commentOnSlide = useCallback(() => {
+		const slide = slidesRef.current[activeIndex];
+		if (!slide) return;
+		setPendingAnchor({
+			anchor: { kind: "slide", slideId: slide.id, slideIndex: activeIndex, quote: slide.title.trim() || undefined },
+			nonce: Date.now(),
+		});
+	}, [activeIndex]);
+
 	const promptImage = useCallback(() => {
 		const url = window.prompt(t("slides.imagePrompt"), activeSlide.imageUrl ?? "");
 		if (url === null) return;
@@ -805,6 +854,15 @@ export function SlidesEditor({ fileId }: { fileId: string }) {
 					label: t("workspace.menu.view"),
 					items: [
 						{ label: t("slides.presentSlideshow"), onClick: () => setPresenting(true) },
+					{
+						label: `${toolbarMode === "compact" ? "✓ " : ""}${t("workspace.toolbar.compact")}`,
+						dividerBefore: true,
+						onClick: () => setToolbarMode("compact"),
+					},
+					{
+						label: `${toolbarMode === "ribbon" ? "✓ " : ""}${t("workspace.toolbar.ribbon")}`,
+						onClick: () => setToolbarMode("ribbon"),
+					},
 						{ label: t("slides.nativeEditor"), dividerBefore: true, onClick: () => setMode("native") },
 						{ label: "Collabora Online", onClick: () => setMode("collabora"), disabled: !meta?.collaboraUrl },
 					],
@@ -850,10 +908,117 @@ export function SlidesEditor({ fileId }: { fileId: string }) {
 				},
 			];
 		},
-		[activeIndex, addShape, addSlide, applyTheme, applyThemeToAll, deleteSlide, duplicateSelectedShape, duplicateSlide, exportHandout, exportPptx, fileId, meta?.canWrite, meta?.collaboraUrl, mode, moveSelectedShapeLayer, moveSlide, moveToTrash, persistSlides, promptImage, rotateSelectedShape, selectedShapeId, slides.length, t, updateActiveSlide],
+		[activeIndex, addShape, addSlide, applyTheme, applyThemeToAll, deleteSlide, duplicateSelectedShape, duplicateSlide, exportHandout, exportPptx, fileId, meta?.canWrite, meta?.collaboraUrl, mode, moveSelectedShapeLayer, moveSlide, moveToTrash, persistSlides, promptImage, rotateSelectedShape, selectedShapeId, setToolbarMode, slides.length, t, toolbarMode, updateActiveSlide],
 	);
 
-	const slidesToolbar = mode === "native" && meta?.canWrite ? (
+	// Controls shared by the compact toolbar and the ribbon.
+	const slideLayoutButtons = (["standard", "centered", "title-only"] as const).map((layout) => (
+		<button
+			key={layout}
+			type="button"
+			onClick={() => updateActiveSlide({ layout, align: layout === "centered" ? "center" : activeSlide.align })}
+			className={`whitespace-nowrap rounded-full px-2 py-1 text-xs hover:bg-surface-muted ${(activeSlide.layout ?? "standard") === layout ? "bg-amber-500/20 font-semibold text-fg" : "text-fg-body"}`}
+		>
+			{t(layout === "standard" ? "slides.layoutStandard" : layout === "centered" ? "slides.layoutCentered" : "slides.layoutTitleOnly")}
+		</button>
+	));
+	const slideAlignButtons = (
+		<>
+			<button type="button" onClick={() => updateActiveSlide({ align: "left" })} title={t("slides.alignLeft")} className={`rounded-full px-2 py-1 text-xs hover:bg-surface-muted ${(activeSlide.align ?? "left") === "left" ? "bg-amber-500/20 font-semibold text-fg" : "text-fg-body"}`}>⇤</button>
+			<button type="button" onClick={() => updateActiveSlide({ align: "center" })} title={t("slides.alignCenter")} className={`rounded-full px-2 py-1 text-xs hover:bg-surface-muted ${activeSlide.align === "center" ? "bg-amber-500/20 font-semibold text-fg" : "text-fg-body"}`}>⇔</button>
+		</>
+	);
+	const slideBodySizeButtons = (["s", "m", "l"] as const).map((size) => (
+		<button
+			key={size}
+			type="button"
+			onClick={() => updateActiveSlide({ bodySize: size })}
+			className={`rounded-full px-1.5 py-1 text-xs uppercase hover:bg-surface-muted ${(activeSlide.bodySize ?? "m") === size ? "bg-amber-500/20 font-semibold text-fg" : "text-fg-body"}`}
+		>
+			{size}
+		</button>
+	));
+	const slideThemeSwatches = (Object.keys(SLIDE_THEMES) as SlideBg[]).map((bgKey) => (
+		<button
+			key={bgKey}
+			type="button"
+			title={t(SLIDE_THEMES[bgKey].labelKey)}
+			aria-label={t(SLIDE_THEMES[bgKey].labelKey)}
+			onClick={() => applyTheme(bgKey)}
+			className={`h-5 w-5 rounded-full border border-line transition-transform hover:scale-110 ${activeSlide.bg === bgKey ? "ring-2 ring-amber-500 ring-offset-1" : ""}`}
+			style={{ backgroundColor: SLIDE_THEMES[bgKey].swatch }}
+		/>
+	));
+	const slideShapeButtons = (Object.keys(SHAPE_LABEL_KEYS) as SlideShapeKind[]).map((kind) => (
+		<button
+			key={kind}
+			type="button"
+			title={t(SHAPE_LABEL_KEYS[kind])}
+			aria-label={t(SHAPE_LABEL_KEYS[kind])}
+			onClick={() => addShape(kind)}
+			className="inline-flex h-6 w-7 items-center justify-center rounded-full text-fg-body transition-transform hover:bg-surface-muted hover:text-fg active:scale-95"
+		>
+			<ShapeIcon kind={kind} />
+		</button>
+	));
+	const slideShapeColorPicker = (
+		<EditorColorPicker
+			label={t("slides.shapeColor")}
+			variant="shape"
+			value={shapeColor}
+			activeColor={shapeColor}
+			onPick={recolorShape}
+		/>
+	);
+	const selectedShapeButtons = selectedShapeId ? (
+		<>
+			<button type="button" onClick={deleteSelectedShape} className="inline-flex items-center gap-1 whitespace-nowrap rounded-full px-2 py-1 text-xs text-red-600 hover:bg-red-500/10">
+				<Trash2 size={13} /> {t("slides.shapeDelete")}
+			</button>
+			<button type="button" onClick={duplicateSelectedShape} className="inline-flex items-center gap-1 whitespace-nowrap rounded-full px-2 py-1 text-xs text-fg-body hover:bg-surface-muted"><Copy size={13} /> {t("slides.shapeDuplicate")}</button>
+			<button type="button" onClick={() => moveSelectedShapeLayer(1)} title={t("slides.shapeBringForward")} aria-label={t("slides.shapeBringForward")} className="rounded-full p-1 text-fg-body hover:bg-surface-muted"><ArrowUp size={14} /></button>
+			<button type="button" onClick={() => moveSelectedShapeLayer(-1)} title={t("slides.shapeSendBackward")} aria-label={t("slides.shapeSendBackward")} className="rounded-full p-1 text-fg-body hover:bg-surface-muted"><ArrowDown size={14} /></button>
+			<button type="button" onClick={rotateSelectedShape} className="inline-flex items-center gap-1 whitespace-nowrap rounded-full px-2 py-1 text-xs text-fg-body hover:bg-surface-muted">{t("slides.shapeRotate")}</button>
+		</>
+	) : null;
+	const slideTransitionSelect = (
+		<Select
+			aria-label={t("slides.transition")}
+			value={activeSlide.transition ?? "none"}
+			onChange={(e) =>
+				updateActiveSlide({
+					transition: e.target.value === "none" ? undefined : (e.target.value as SlideTransition),
+				})
+			}
+			containerClassName="border-0 px-0"
+			className="rounded-md px-1.5 py-1 text-xs font-medium text-fg-body hover:bg-surface-muted"
+		>
+			<option value="none">{t("slides.transitionNone")}</option>
+			<option value="fade">{t("slides.transitionFade")}</option>
+			<option value="slide">{t("slides.transitionSlide")}</option>
+			<option value="zoom">{t("slides.transitionZoom")}</option>
+		</Select>
+	);
+	const slideAnimationSelect = (
+		<Select
+			aria-label={t("slides.animation")}
+			value={activeSlide.animation ?? "none"}
+			onChange={(e) =>
+				updateActiveSlide({
+					animation: e.target.value === "none" ? undefined : (e.target.value as SlideAnimation),
+				})
+			}
+			containerClassName="border-0 px-0"
+			className="rounded-md px-1.5 py-1 text-xs font-medium text-fg-body hover:bg-surface-muted"
+		>
+			<option value="none">{t("slides.animationNone")}</option>
+			<option value="fade">{t("slides.animationFade")}</option>
+			<option value="rise">{t("slides.animationRise")}</option>
+			<option value="zoom">{t("slides.animationZoom")}</option>
+		</Select>
+	);
+
+	const slidesCompactToolbar = mode === "native" && meta?.canWrite ? (
 		<EditorToolbar label={t("workspace.editor.toolbar")}>
 			<button type="button" onClick={addSlide} className="inline-flex items-center gap-1 whitespace-nowrap rounded-full px-2 py-1 text-xs text-fg-body hover:bg-surface-muted">
 				<Plus size={14} /> {t("slides.addSlide")}
@@ -876,42 +1041,14 @@ export function SlidesEditor({ fileId }: { fileId: string }) {
 			</button>
 			<EditorToolbarSeparator />
 			<span className="whitespace-nowrap text-[11px] text-fg-muted">{t("slides.layout")}</span>
-			{(["standard", "centered", "title-only"] as const).map((layout) => (
-				<button
-					key={layout}
-					type="button"
-					onClick={() => updateActiveSlide({ layout, align: layout === "centered" ? "center" : activeSlide.align })}
-					className={`whitespace-nowrap rounded-full px-2 py-1 text-xs hover:bg-surface-muted ${(activeSlide.layout ?? "standard") === layout ? "bg-amber-500/20 font-semibold text-fg" : "text-fg-body"}`}
-				>
-					{t(layout === "standard" ? "slides.layoutStandard" : layout === "centered" ? "slides.layoutCentered" : "slides.layoutTitleOnly")}
-				</button>
-			))}
+			{slideLayoutButtons}
 			<EditorToolbarSeparator />
-			<button type="button" onClick={() => updateActiveSlide({ align: "left" })} title={t("slides.alignLeft")} className={`rounded-full px-2 py-1 text-xs hover:bg-surface-muted ${(activeSlide.align ?? "left") === "left" ? "bg-amber-500/20 font-semibold text-fg" : "text-fg-body"}`}>⇤</button>
-			<button type="button" onClick={() => updateActiveSlide({ align: "center" })} title={t("slides.alignCenter")} className={`rounded-full px-2 py-1 text-xs hover:bg-surface-muted ${activeSlide.align === "center" ? "bg-amber-500/20 font-semibold text-fg" : "text-fg-body"}`}>⇔</button>
+			{slideAlignButtons}
 			<span className="whitespace-nowrap text-[11px] text-fg-muted">{t("slides.bodySize")}</span>
-			{(["s", "m", "l"] as const).map((size) => (
-				<button
-					key={size}
-					type="button"
-					onClick={() => updateActiveSlide({ bodySize: size })}
-					className={`rounded-full px-1.5 py-1 text-xs uppercase hover:bg-surface-muted ${(activeSlide.bodySize ?? "m") === size ? "bg-amber-500/20 font-semibold text-fg" : "text-fg-body"}`}
-				>
-					{size}
-				</button>
-			))}
+			{slideBodySizeButtons}
 			<EditorToolbarSeparator />
 			<span className="whitespace-nowrap text-[11px] text-fg-muted">{t("forms.theme")}</span>
-			{(Object.keys(SLIDE_THEMES) as SlideBg[]).map((bgKey) => (
-				<button
-					key={bgKey}
-					type="button"
-					title={t(SLIDE_THEMES[bgKey].labelKey)}
-					onClick={() => applyTheme(bgKey)}
-					className={`h-5 w-5 rounded-full border border-line transition-transform hover:scale-110 ${activeSlide.bg === bgKey ? "ring-2 ring-amber-500 ring-offset-1" : ""}`}
-					style={{ backgroundColor: SLIDE_THEMES[bgKey].swatch }}
-				/>
-			))}
+			{slideThemeSwatches}
 			<button
 				type="button"
 				onClick={applyThemeToAll}
@@ -922,79 +1059,411 @@ export function SlidesEditor({ fileId }: { fileId: string }) {
 			</button>
 			<EditorToolbarSeparator />
 			<span className="whitespace-nowrap text-[11px] text-fg-muted">{t("slides.insertShape")}</span>
-			{(Object.keys(SHAPE_LABEL_KEYS) as SlideShapeKind[]).map((kind) => (
-				<button
-					key={kind}
-					type="button"
-					title={t(SHAPE_LABEL_KEYS[kind])}
-					aria-label={t(SHAPE_LABEL_KEYS[kind])}
-					onClick={() => addShape(kind)}
-					className="inline-flex h-6 w-7 items-center justify-center rounded-full text-fg-body transition-transform hover:bg-surface-muted hover:text-fg active:scale-95"
-				>
-					<ShapeIcon kind={kind} />
-				</button>
-			))}
-			<EditorColorPicker
-				label={t("slides.shapeColor")}
-				variant="shape"
-				value={shapeColor}
-				activeColor={shapeColor}
-				onPick={recolorShape}
-			/>
-			{selectedShapeId && (
-				<button
-					type="button"
-					onClick={deleteSelectedShape}
-					className="inline-flex items-center gap-1 whitespace-nowrap rounded-full px-2 py-1 text-xs text-red-600 hover:bg-red-500/10"
-				>
-					<Trash2 size={13} /> {t("slides.shapeDelete")}
-				</button>
-			)}
-			{selectedShapeId && (
-				<>
-					<button type="button" onClick={duplicateSelectedShape} className="inline-flex items-center gap-1 whitespace-nowrap rounded-full px-2 py-1 text-xs text-fg-body hover:bg-surface-muted"><Copy size={13} /> {t("slides.shapeDuplicate")}</button>
-					<button type="button" onClick={() => moveSelectedShapeLayer(1)} title={t("slides.shapeBringForward")} aria-label={t("slides.shapeBringForward")} className="rounded-full p-1 text-fg-body hover:bg-surface-muted"><ArrowUp size={14} /></button>
-					<button type="button" onClick={() => moveSelectedShapeLayer(-1)} title={t("slides.shapeSendBackward")} aria-label={t("slides.shapeSendBackward")} className="rounded-full p-1 text-fg-body hover:bg-surface-muted"><ArrowDown size={14} /></button>
-					<button type="button" onClick={rotateSelectedShape} className="inline-flex items-center gap-1 whitespace-nowrap rounded-full px-2 py-1 text-xs text-fg-body hover:bg-surface-muted">{t("slides.shapeRotate")}</button>
-				</>
-			)}
+			{slideShapeButtons}
+			{slideShapeColorPicker}
+			{selectedShapeButtons}
 			<EditorToolbarSeparator />
 			<span className="whitespace-nowrap text-[11px] text-fg-muted">{t("slides.transition")}</span>
-			<Select
-				aria-label={t("slides.transition")}
-				value={activeSlide.transition ?? "none"}
-				onChange={(e) =>
-					updateActiveSlide({
-						transition: e.target.value === "none" ? undefined : (e.target.value as SlideTransition),
-					})
-				}
-				containerClassName="border-0 px-0"
-				className="rounded-md px-1.5 py-1 text-xs font-medium text-fg-body hover:bg-surface-muted"
-			>
-				<option value="none">{t("slides.transitionNone")}</option>
-				<option value="fade">{t("slides.transitionFade")}</option>
-				<option value="slide">{t("slides.transitionSlide")}</option>
-				<option value="zoom">{t("slides.transitionZoom")}</option>
-			</Select>
+			{slideTransitionSelect}
 			<span className="whitespace-nowrap text-[11px] text-fg-muted">{t("slides.animation")}</span>
-			<Select
-				aria-label={t("slides.animation")}
-				value={activeSlide.animation ?? "none"}
-				onChange={(e) =>
-					updateActiveSlide({
-						animation: e.target.value === "none" ? undefined : (e.target.value as SlideAnimation),
-					})
-				}
-				containerClassName="border-0 px-0"
-				className="rounded-md px-1.5 py-1 text-xs font-medium text-fg-body hover:bg-surface-muted"
-			>
-				<option value="none">{t("slides.animationNone")}</option>
-				<option value="fade">{t("slides.animationFade")}</option>
-				<option value="rise">{t("slides.animationRise")}</option>
-				<option value="zoom">{t("slides.animationZoom")}</option>
-			</Select>
+			{slideAnimationSelect}
+			<EditorToolbarSeparator />
+			<EditorToolbarModeToggle mode={toolbarMode} onChange={setToolbarMode} />
 		</EditorToolbar>
 	) : undefined;
+
+	// PowerPoint-style ribbon over the same slide actions, in PowerPoint
+	// tab order: Home / Insert / Design / Transitions / Animations /
+	// Slide Show / Review / View. Every button calls an action the
+	// editor already has (menus, compact toolbar, header dialogs);
+	// commands it cannot do (presenter view, spellcheck, …) are not shown.
+	const slidesRibbonTabs: EditorRibbonTab[] = [
+		{
+			id: "home",
+			label: t("workspace.ribbon.home"),
+			groups: [
+				{
+					id: "slides",
+					label: t("workspace.ribbon.group.slides"),
+					content: (
+						<>
+							<RibbonButton large accent="amber" label={t("slides.addSlide")} glyph={<Plus size={18} />} onClick={addSlide} />
+							<div className="flex flex-col items-start">
+								<RibbonButton accent="amber" label={t("slides.duplicateSlide")} glyph={<Copy size={13} />} onClick={duplicateSlide} />
+								<span className="flex">
+									<RibbonButton accent="amber" label={t("slides.moveSlideUp")} glyph={<ArrowUp size={13} />} disabled={activeIndex === 0} onClick={() => moveSlide(-1)} />
+									<RibbonButton accent="amber" label={t("slides.moveSlideDown")} glyph={<ArrowDown size={13} />} disabled={activeIndex >= slides.length - 1} onClick={() => moveSlide(1)} />
+								</span>
+								<RibbonButton accent="amber" label={t("slides.deleteSlide")} glyph={<Trash2 size={13} />} disabled={slides.length <= 1} onClick={deleteSlide} />
+							</div>
+						</>
+					),
+				},
+				{
+					id: "layout",
+					label: t("slides.layout"),
+					content: (
+						<div className="flex flex-col gap-1">
+							<span className="flex flex-wrap items-center">{slideLayoutButtons}</span>
+							<span className="flex flex-wrap items-center">
+								{slideAlignButtons}
+								<span className="whitespace-nowrap px-1 text-[11px] text-fg-muted">{t("slides.bodySize")}</span>
+								{slideBodySizeButtons}
+							</span>
+						</div>
+					),
+				},
+				{
+					id: "theme",
+					label: t("forms.theme"),
+					content: (
+						<div className="flex flex-col gap-1">
+							<span className="flex flex-wrap items-center gap-1.5 px-1">{slideThemeSwatches}</span>
+							<RibbonButton accent="amber" label={t("slides.applyThemeToAll")} disabled={slides.length <= 1} onClick={applyThemeToAll} />
+						</div>
+					),
+				},
+			],
+		},
+		{
+			id: "insert",
+			label: t("workspace.ribbon.insert"),
+			groups: [
+				{
+					id: "slides",
+					label: t("workspace.ribbon.group.slides"),
+					content: (
+						<RibbonButton large accent="amber" label={t("slides.newSlide")} glyph={<Plus size={18} />} onClick={addSlide} />
+					),
+				},
+				{
+					id: "media",
+					label: t("workspace.ribbon.group.media"),
+					content: (
+						<>
+							<RibbonButton
+								large
+								accent="amber"
+								label={activeSlide.imageUrl ? t("slides.changeImage") : t("slides.addImage")}
+								glyph={<ImageIcon size={18} />}
+								onClick={promptImage}
+							/>
+							<RibbonButton large accent="amber" label={t("workspace.linkedChart.insert")} glyph="▥" onClick={() => setChartDialogOpen(true)} />
+						</>
+					),
+				},
+				{
+					id: "shapes",
+					label: t("slides.insertShape"),
+					content: (
+						<div className="flex flex-col gap-1">
+							<span className="flex flex-wrap items-center">
+								{slideShapeButtons}
+								{slideShapeColorPicker}
+							</span>
+							{selectedShapeButtons && <span className="flex flex-wrap items-center">{selectedShapeButtons}</span>}
+						</div>
+					),
+				},
+			],
+		},
+		{
+			id: "design",
+			label: t("workspace.ribbon.design"),
+			groups: [
+				{
+					id: "theme",
+					label: t("forms.theme"),
+					content: (
+						<div className="flex flex-col gap-1">
+							<span className="flex flex-wrap items-center gap-1.5 px-1">{slideThemeSwatches}</span>
+							<RibbonButton accent="amber" label={t("slides.applyThemeToAll")} disabled={slides.length <= 1} onClick={applyThemeToAll} />
+						</div>
+					),
+				},
+				{
+					id: "layout",
+					label: t("slides.layout"),
+					content: (
+						<div className="flex flex-col gap-1">
+							<span className="flex flex-wrap items-center">{slideLayoutButtons}</span>
+							<span className="flex flex-wrap items-center">
+								{slideAlignButtons}
+								<span className="whitespace-nowrap px-1 text-[11px] text-fg-muted">{t("slides.bodySize")}</span>
+								{slideBodySizeButtons}
+							</span>
+						</div>
+					),
+				},
+			],
+		},
+		{
+			id: "transitions",
+			label: t("workspace.ribbon.transitions"),
+			groups: [
+				{
+					id: "preview",
+					label: t("workspace.ribbon.group.preview"),
+					content: (
+						<RibbonButton large accent="amber" label={t("slides.preview")} glyph={<Play size={18} />} onClick={() => presentFrom(activeIndex)} />
+					),
+				},
+				{
+					id: "transition",
+					label: t("slides.transition"),
+					content: (
+						<>
+							{(
+								[
+									{ value: undefined, label: t("slides.transitionNone"), glyph: "—" },
+									{ value: "fade", label: t("slides.transitionFade"), glyph: "◐" },
+									{ value: "slide", label: t("slides.transitionSlide"), glyph: "⇥" },
+									{ value: "zoom", label: t("slides.transitionZoom"), glyph: "⤢" },
+								] as { value: SlideTransition | undefined; label: string; glyph: string }[]
+							).map((option) => (
+								<RibbonButton
+									key={option.label}
+									large
+									accent="amber"
+									label={option.label}
+									glyph={option.glyph}
+									active={(activeSlide.transition ?? undefined) === option.value}
+									onClick={() => updateActiveSlide({ transition: option.value })}
+								/>
+							))}
+						</>
+					),
+				},
+				{
+					id: "timing",
+					label: t("workspace.ribbon.group.timing"),
+					content: (
+						<RibbonButton
+							large
+							accent="amber"
+							label={t("slides.applyToAll")}
+							glyph="⧉"
+							disabled={slides.length <= 1}
+							onClick={applyTransitionToAll}
+						/>
+					),
+				},
+			],
+		},
+		{
+			id: "animations",
+			label: t("workspace.ribbon.animations"),
+			groups: [
+				{
+					id: "preview",
+					label: t("workspace.ribbon.group.preview"),
+					content: (
+						<RibbonButton large accent="amber" label={t("slides.preview")} glyph={<Play size={18} />} onClick={() => presentFrom(activeIndex)} />
+					),
+				},
+				{
+					id: "animation",
+					label: t("slides.animation"),
+					content: (
+						<>
+							{(
+								[
+									{ value: undefined, label: t("slides.animationNone"), glyph: "—" },
+									{ value: "fade", label: t("slides.animationFade"), glyph: "◐" },
+									{ value: "rise", label: t("slides.animationRise"), glyph: "⇪" },
+									{ value: "zoom", label: t("slides.animationZoom"), glyph: "⤢" },
+								] as { value: SlideAnimation | undefined; label: string; glyph: string }[]
+							).map((option) => (
+								<RibbonButton
+									key={option.label}
+									large
+									accent="amber"
+									label={option.label}
+									glyph={option.glyph}
+									active={(activeSlide.animation ?? undefined) === option.value}
+									onClick={() => updateActiveSlide({ animation: option.value })}
+								/>
+							))}
+						</>
+					),
+				},
+				{
+					id: "timing",
+					label: t("workspace.ribbon.group.timing"),
+					content: (
+						<RibbonButton
+							large
+							accent="amber"
+							label={t("slides.applyToAll")}
+							glyph="⧉"
+							disabled={slides.length <= 1}
+							onClick={applyAnimationToAll}
+						/>
+					),
+				},
+			],
+		},
+		{
+			id: "slideshow",
+			label: t("workspace.ribbon.slideshow"),
+			groups: [
+				{
+					id: "start",
+					label: t("workspace.ribbon.group.startSlideshow"),
+					content: (
+						<>
+							<RibbonButton
+								large
+								accent="amber"
+								label={t("slides.presentFromBeginning")}
+								glyph={<Presentation size={18} />}
+								onClick={() => presentFrom(0)}
+							/>
+							<RibbonButton
+								large
+								accent="amber"
+								label={t("slides.presentFromCurrent")}
+								glyph={<Play size={18} />}
+								onClick={() => presentFrom(activeIndex)}
+							/>
+						</>
+					),
+				},
+				{
+					id: "setup",
+					label: t("workspace.ribbon.group.setup"),
+					content: (
+						<>
+							<RibbonButton
+								large
+								accent="amber"
+								label={t("slides.speakerNotes")}
+								glyph="✎"
+								onClick={() => notesRef.current?.focus()}
+							/>
+							<RibbonButton
+								large
+								accent="amber"
+								label={t("workspace.print")}
+								glyph={<Printer size={18} />}
+								title={`${t("workspace.print")} (Ctrl+P)`}
+								onClick={() => setPrintOpen(true)}
+							/>
+						</>
+					),
+				},
+				{
+					id: "export",
+					label: t("workspace.ribbon.group.export"),
+					content: (
+						<div className="flex flex-col items-start">
+							<RibbonButton accent="amber" label={t("slides.downloadPptx")} glyph={<Download size={13} />} onClick={() => void exportPptx()} />
+							<RibbonButton accent="amber" label={t("slides.exportHandout")} onClick={exportHandout} />
+						</div>
+					),
+				},
+			],
+		},
+		{
+			id: "review",
+			label: t("workspace.ribbon.review"),
+			groups: [
+				{
+					id: "comments",
+					label: t("workspace.ribbon.group.comments"),
+					content: (
+						<>
+							<RibbonButton
+								large
+								accent="amber"
+								label={t("slides.commentOnSlide")}
+								glyph={<MessageCircle size={18} />}
+								disabled={meta?.role === "view"}
+								onClick={commentOnSlide}
+							/>
+							<RibbonButton
+								large
+								accent="amber"
+								label={t("workspace.editor.comments")}
+								glyph="☰"
+								onClick={() => setHistoryRequest({ tab: "comments", nonce: Date.now() })}
+							/>
+						</>
+					),
+				},
+				{
+					id: "history",
+					label: t("workspace.editor.history"),
+					content: (
+						<RibbonButton
+							large
+							accent="amber"
+							label={t("workspace.editor.versions")}
+							glyph={<Clock size={18} />}
+							onClick={() => setHistoryRequest({ tab: "versions", nonce: Date.now() })}
+						/>
+					),
+				},
+			],
+		},
+		{
+			id: "view",
+			label: t("workspace.ribbon.view"),
+			groups: [
+				{
+					id: "views",
+					label: t("workspace.ribbon.group.views"),
+					content: (
+						<>
+							<RibbonButton large accent="amber" label={t("slides.presentSlideshow")} glyph={<Play size={18} />} onClick={() => setPresenting(true)} />
+							<RibbonButton large accent="amber" label={t("workspace.print")} glyph={<Printer size={18} />} title={`${t("workspace.print")} (Ctrl+P)`} onClick={() => setPrintOpen(true)} />
+						</>
+					),
+				},
+				{
+					id: "export",
+					label: t("workspace.ribbon.group.export"),
+					content: (
+						<div className="flex flex-col items-start">
+							<RibbonButton accent="amber" label={t("slides.downloadPptx")} glyph={<Download size={13} />} onClick={() => void exportPptx()} />
+							<RibbonButton accent="amber" label={t("slides.exportHandout")} onClick={exportHandout} />
+						</div>
+					),
+				},
+				{
+					id: "mode",
+					label: t("workspace.ribbon.group.mode"),
+					content: (
+						<div className="flex flex-col items-start">
+							<RibbonButton accent="amber" label={t("slides.nativeEditor")} active={mode === "native"} onClick={() => setMode("native")} />
+							<RibbonButton
+								accent="amber"
+								label="Collabora Online"
+								active={mode === "collabora"}
+								disabled={!meta?.collaboraUrl}
+								onClick={() => setMode("collabora")}
+							/>
+						</div>
+					),
+				},
+			],
+		},
+	];
+
+	const slidesToolbar = mode === "native" && meta?.canWrite
+		? toolbarMode === "ribbon"
+			? (
+				<EditorRibbon
+					label={t("workspace.editor.toolbar")}
+					tabs={slidesRibbonTabs}
+					accent="amber"
+					mode={toolbarMode}
+					onModeChange={setToolbarMode}
+				/>
+			)
+			: slidesCompactToolbar
+		: undefined;
+
 
 	return (
 		<div className="flex h-dvh flex-col bg-canvas text-fg">
@@ -1042,6 +1511,14 @@ export function SlidesEditor({ fileId }: { fileId: string }) {
 				}}
 				onRemoteSavedDismiss={() => setRemoteSavedBy(null)}
 				canComment={meta?.role !== "view"}
+				pendingCommentAnchor={pendingAnchor}
+				onPendingAnchorConsumed={() => setPendingAnchor(null)}
+				onAnchorClick={(anchor) => {
+					if (anchor.kind !== "slide") return;
+					const byId = anchor.slideId ? slidesRef.current.findIndex((slide) => slide.id === anchor.slideId) : -1;
+					setActiveIndex(byId >= 0 ? byId : Math.min(anchor.slideIndex, slidesRef.current.length - 1));
+				}}
+				openHistoryRequest={historyRequest}
 				accent="amber"
 				toolbar={slidesToolbar}
 				actions={
@@ -1260,6 +1737,7 @@ export function SlidesEditor({ fileId }: { fileId: string }) {
 						{/* Speaker Notes */}
 						<div className="shrink-0 border-t border-line bg-surface px-4 py-2.5">
 							<textarea
+								ref={notesRef}
 								rows={2}
 								value={activeSlide.notes}
 								onChange={(e) => updateActiveSlide({ notes: e.target.value })}

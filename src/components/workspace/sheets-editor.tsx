@@ -7,6 +7,15 @@ import "@univerjs/preset-sheets-core/lib/index.css";
 import { useLanguage } from "@/components/language-provider";
 import { useBranding } from "@/components/branding-provider";
 import { WorkspaceEditorHeader, type EditorMenuGroup } from "@/components/workspace/editor-header";
+import { EditorToolbarModeToggle, useEditorToolbarMode } from "@/components/workspace/editor-ribbon";
+import {
+	registerSheetsRibbon,
+	SHEETS_RIBBON_MENU_CONFIG,
+	univerRibbonLocaleEn,
+	type SheetsRibbonActions,
+	type SheetsRibbonFacade,
+} from "@/components/workspace/sheets-ribbon";
+import type { CommentAnchor } from "@/lib/workspace/doc-review";
 import { trashEditorFile } from "@/components/workspace/editor-trash";
 import { EditorPrintDialog, usePrintShortcut } from "@/components/workspace/editor-print";
 import { buildSheetPrintPages } from "@/lib/workspace/print-content";
@@ -103,6 +112,11 @@ type UniverApiLike = {
 	getActiveWorkbook: () => UniverWorkbookLike | null;
 	onCommandExecuted?: (callback: (command: { id?: string; type?: number }) => void) => { dispose: () => void };
 	toggleDarkMode?: (isDarkMode: boolean) => void;
+	/** Univer ribbon layout: "classic" = compact tab+toolbar row, "grid" = grouped ribbon. */
+	setRibbonType?: (ribbonType: "classic" | "grid") => unknown;
+	/** Facade menu builders used to add the Excel ribbon tabs (sheets-ribbon.ts). */
+	createMenu?: SheetsRibbonFacade["createMenu"];
+	createSubmenu?: SheetsRibbonFacade["createSubmenu"];
 	setTheme?: (theme: ReturnType<typeof buildUniverTheme>) => void;
 	executeCommand?: (id: string, params?: Record<string, unknown>) => Promise<boolean>;
 	getFormula?: () => {
@@ -212,6 +226,17 @@ export function SheetsEditor({ fileId }: { fileId: string }) {
 	const [chartsPanelOpen, setChartsPanelOpen] = useState(false);
 	const [snapshot, setSnapshot] = useState<Record<string, unknown> | null>(null);
 	const [printOpen, setPrintOpen] = useState(false);
+	const [printPreset, setPrintPreset] = useState<Partial<PrintSettings> | undefined>(undefined);
+	// Revize ribbon tab: comment anchored to the active cell/range, and
+	// opening the header's comments/version-history panel.
+	const [pendingAnchor, setPendingAnchor] = useState<{ anchor: CommentAnchor; nonce: number } | null>(null);
+	const [panelRequest, setPanelRequest] = useState<{ tab: "versions" | "comments"; nonce: number } | null>(null);
+	const [toolbarMode, setToolbarMode] = useEditorToolbarMode();
+	const toolbarModeRef = useRef(toolbarMode);
+	toolbarModeRef.current = toolbarMode;
+	// Ribbon action handlers, refreshed every render below (the Univer
+	// facade registration captures only this ref).
+	const ribbonActionsRef = useRef<SheetsRibbonActions>(null as unknown as SheetsRibbonActions);
 	const [printActiveSheet, setPrintActiveSheet] = useState<{ id: string | null; label: string }>({
 		id: null,
 		label: "",
@@ -267,6 +292,22 @@ export function SheetsEditor({ fileId }: { fileId: string }) {
 		const timer = setTimeout(() => scrollActiveRangeIntoView(), 260);
 		return () => clearTimeout(timer);
 	}, [chartsPanelOpen, scrollActiveRangeIntoView]);
+
+	// Compact vs ribbon in Sheets is Univer's own ribbon layout: the
+	// compact choice keeps the classic tab + single toolbar row, the
+	// ribbon choice switches Univer to its grouped grid ribbon. Both
+	// share the Excel tabs registered in sheets-ribbon.ts (Domů, Vložení,
+	// Rozložení stránky, Vzorce, Data, Revize, Zobrazení); only the size
+	// changes. The initial layout comes from the preset config below
+	// (toolbarModeRef, so toggling never remounts Univer); this effect
+	// applies later changes to the live instance.
+	useEffect(() => {
+		try {
+			apiRef.current?.setRibbonType?.(toolbarMode === "ribbon" ? "grid" : "classic");
+		} catch {
+			// Univer not mounted yet; the preset config picks the mode up.
+		}
+	}, [toolbarMode]);
 
 	const titleRef = useRef(title);
 	titleRef.current = title;
@@ -748,17 +789,48 @@ export function SheetsEditor({ fileId }: { fileId: string }) {
 					darkMode: false,
 					locale: univerLocale,
 					locales: {
-						[univerLocale]: csModule ? mergeLocaleCatalog(enUS, csModule.univerLocaleCs) : mergeLocales(enUS),
+						// English gets the Excel tab names (Start → Home, plus
+						// the Page Layout/Review tabs we add); Czech carries
+						// the same strings in univer-locale-cs.ts.
+						[univerLocale]: csModule
+							? mergeLocaleCatalog(enUS, csModule.univerLocaleCs)
+							: (mergeLocaleCatalog(
+									mergeLocales(enUS) as Record<string, unknown>,
+									univerRibbonLocaleEn,
+								) as ReturnType<typeof mergeLocales>),
 					},
 					presets: [
 						UniverSheetsCorePreset({
 							container: containerRef.current,
+							ribbonType: toolbarModeRef.current === "ribbon" ? "grid" : "classic",
+							// Excel tab/group order; menu config cannot rename
+							// tabs, that goes through the locale catalogs.
+							menu: SHEETS_RIBBON_MENU_CONFIG,
 						}),
 					],
 				});
 
 				univerInstance = univer;
 				apiRef.current = univerAPI as unknown as UniverApiLike;
+
+				// Excel ribbon tabs/actions (Vložení grafů/AI, Rozložení
+				// stránky, Data pivot/Smart Fill, Revize komentáře/historie…)
+				// on top of Univer's own Domů/Vzorce/Zobrazení items. Write
+				// actions are not registered for read-only shares (facade
+				// items have no disabled state). A registration failure must
+				// not take the editor down with it.
+				try {
+					if (apiRef.current.createMenu && apiRef.current.createSubmenu) {
+						registerSheetsRibbon(apiRef.current as SheetsRibbonFacade, {
+							canWrite: Boolean(data.file.canWrite),
+							canComment: data.file.role !== "view",
+							t: (key) => t(key as Parameters<typeof t>[0]),
+							actionsRef: ribbonActionsRef,
+						});
+					}
+				} catch {
+					// Ribbon extras are additive; the header menus still work.
+				}
 
 				// Follow the workspace theme (global or the sheets override):
 				// theme-utils stamps it on <html data-theme>, we swap the whole
@@ -1260,15 +1332,56 @@ export function SheetsEditor({ fileId }: { fileId: string }) {
 		setTemplateModalOpen(true);
 	}, [title, t]);
 
-	const openPrint = useCallback(() => {
-		const workbook = apiRef.current?.getActiveWorkbook();
-		const activeId = workbook?.getActiveSheet().getSheetId() ?? null;
-		const fresh = workbook?.save() ?? snapshot;
-		const sheets = (fresh?.sheets ?? {}) as Record<string, { name?: string }>;
-		setPrintActiveSheet({ id: activeId, label: (activeId && sheets[activeId]?.name) || "" });
-		setPrintOpen(true);
-	}, [snapshot]);
-	usePrintShortcut(openPrint);
+	const openPrint = useCallback(
+		(preset?: Partial<PrintSettings>) => {
+			const workbook = apiRef.current?.getActiveWorkbook();
+			const activeId = workbook?.getActiveSheet().getSheetId() ?? null;
+			const fresh = workbook?.save() ?? snapshot;
+			const sheets = (fresh?.sheets ?? {}) as Record<string, { name?: string }>;
+			setPrintActiveSheet({ id: activeId, label: (activeId && sheets[activeId]?.name) || "" });
+			setPrintPreset(preset);
+			setPrintOpen(true);
+		},
+		[snapshot],
+	);
+	usePrintShortcut(() => openPrint());
+
+	// Revize → Nový komentář: anchor the thread to the active cell/range.
+	const commentOnCell = useCallback(() => {
+		const { sheetId, rangeText } = activeSelection();
+		const sheets = (snapshot?.sheets ?? {}) as Record<string, { name?: string }>;
+		const cell = /^[A-Za-z]{1,3}[0-9]{1,7}(:[A-Za-z]{1,3}[0-9]{1,7})?$/.test(rangeText) ? rangeText.toUpperCase() : "A1";
+		setPendingAnchor({
+			anchor: { kind: "cell", sheet: sheets[sheetId]?.name, cell },
+			nonce: Date.now(),
+		});
+	}, [activeSelection, snapshot]);
+
+	// Clicking an anchored comment thread jumps to that sheet/cell.
+	const revealCommentAnchor = useCallback((anchor: CommentAnchor) => {
+		if (anchor.kind !== "cell") return;
+		const wb = apiRef.current?.getActiveWorkbook();
+		if (!wb) return;
+		try {
+			if (anchor.sheet) {
+				const sheet = wb.getSheetByName(anchor.sheet);
+				if (sheet) wb.setActiveSheet(sheet);
+			}
+			const range = parseA1Range(anchor.cell);
+			if (range) {
+				void apiRef.current?.executeCommand?.("sheet.operation.scroll-to-range", {
+					range: {
+						startRow: range.startRow,
+						startColumn: range.startCol,
+						endRow: range.endRow,
+						endColumn: range.endCol,
+					},
+				}).catch(() => undefined);
+			}
+		} catch {
+			// sheet vanished since the comment was anchored
+		}
+	}, []);
 
 	const buildPrintPages = useCallback(
 		(settings: PrintSettings): PrintPage[] => {
@@ -1277,6 +1390,51 @@ export function SheetsEditor({ fileId }: { fileId: string }) {
 		},
 		[snapshot, printActiveSheet.id],
 	);
+
+	// Excel ribbon actions: the same handlers as the header menus below,
+	// refreshed every render for the facade registration in mount().
+	ribbonActionsRef.current = {
+		saveNow: () => void saveWorkbook(),
+		print: () => openPrint(),
+		printPortrait: () => openPrint({ orientation: "portrait" }),
+		printLandscape: () => openPrint({ orientation: "landscape" }),
+		printPaperA4: () => openPrint({ paper: "a4" }),
+		printPaperA5: () => openPrint({ paper: "a5" }),
+		printPaperLetter: () => openPrint({ paper: "letter" }),
+		printMarginsNone: () => openPrint({ margins: "none" }),
+		printMarginsNarrow: () => openPrint({ margins: "narrow" }),
+		printMarginsNormal: () => openPrint({ margins: "normal" }),
+		printMarginsWide: () => openPrint({ margins: "wide" }),
+		exportXlsx,
+		exportCsv,
+		saveTemplate: openTemplateModal,
+		chartBar: () => openChartDialog("bar"),
+		chartLine: () => openChartDialog("line"),
+		chartPie: () => openChartDialog("pie"),
+		aiChart: () => openAiDialog("chart"),
+		aiTable: () => openAiDialog("table"),
+		newSheet: () => runCommand("sheet.command.insert-sheet"),
+		duplicateSheet: () => runCommand("sheet.command.copy-sheet"),
+		insertRowAbove: () => runCommand("sheet.command.insert-row-before"),
+		insertRowBelow: () => runCommand("sheet.command.insert-row-after"),
+		insertColumnLeft: () => runCommand("sheet.command.insert-col-before"),
+		insertColumnRight: () => runCommand("sheet.command.insert-col-after"),
+		aiFunction: () => openAiDialog("function"),
+		aiRetry: retryAiCells,
+		pivot: openPivotDialog,
+		smartFill: () => openAiDialog("smart-fill"),
+		pasteValues: () => runCommand("sheet.command.paste-value"),
+		clearContent: () => runCommand("sheet.command.clear-selection-content"),
+		clearFormat: () => runCommand("sheet.command.clear-selection-format"),
+		deleteRow: () => runCommand("sheet.command.remove-row"),
+		deleteColumn: () => runCommand("sheet.command.remove-col"),
+		commentNew: commentOnCell,
+		commentsPanel: () => setPanelRequest({ tab: "comments", nonce: Date.now() }),
+		historyPanel: () => setPanelRequest({ tab: "versions", nonce: Date.now() }),
+		syncTheme,
+		toolbarCompact: () => setToolbarMode("compact"),
+		toolbarRibbon: () => setToolbarMode("ribbon"),
+	};
 
 	const menus = useMemo<EditorMenuGroup[]>(
 		() => [
@@ -1302,6 +1460,15 @@ export function SheetsEditor({ fileId }: { fileId: string }) {
 				label: t("workspace.menu.view"),
 				items: [
 					{ label: t("workspace.editor.toggleGridlines"), onClick: () => runCommand("sheet.command.toggle-gridlines") },
+					{
+						label: `${toolbarMode === "compact" ? "✓ " : ""}${t("workspace.toolbar.compact")}`,
+						dividerBefore: true,
+						onClick: () => setToolbarMode("compact"),
+					},
+					{
+						label: `${toolbarMode === "ribbon" ? "✓ " : ""}${t("workspace.toolbar.ribbon")}`,
+						onClick: () => setToolbarMode("ribbon"),
+					},
 					{ label: t("sheets.syncTheme"), onClick: syncTheme },
 					{ label: t("sheets.freezeFirstRow"), dividerBefore: true, onClick: () => runCommand("sheet.command.set-first-row-frozen"), disabled: !meta?.canWrite },
 					{ label: t("sheets.freezeFirstColumn"), onClick: () => runCommand("sheet.command.set-first-column-frozen"), disabled: !meta?.canWrite },
@@ -1365,7 +1532,7 @@ export function SheetsEditor({ fileId }: { fileId: string }) {
 				items: [{ label: t("workspace.editor.helpCenter"), onClick: () => window.open("/help", "_blank", "noopener") }],
 			},
 		],
-		[exportCsv, exportXlsx, meta?.canWrite, moveToTrash, openAiDialog, openChartDialog, openPivotDialog, openPrint, openTemplateModal, retryAiCells, runCommand, saveWorkbook, syncTheme, t],
+		[exportCsv, exportXlsx, meta?.canWrite, moveToTrash, openAiDialog, openChartDialog, openPivotDialog, openPrint, openTemplateModal, retryAiCells, runCommand, saveWorkbook, setToolbarMode, syncTheme, t, toolbarMode],
 	);
 
 	return (
@@ -1404,9 +1571,14 @@ export function SheetsEditor({ fileId }: { fileId: string }) {
 				}}
 				onRemoteSavedDismiss={() => setRemoteSavedBy(null)}
 				canComment={meta?.role !== "view"}
+				pendingCommentAnchor={pendingAnchor}
+				onPendingAnchorConsumed={() => setPendingAnchor(null)}
+				onAnchorClick={revealCommentAnchor}
+				panelRequest={panelRequest}
 				accent="emerald"
 				actions={
 					<>
+						<EditorToolbarModeToggle mode={toolbarMode} onChange={setToolbarMode} />
 						{templateSaved && <span className="hidden text-xs font-medium text-emerald-600 sm:inline">{t("workspace.templateSaved")}</span>}
 						{charts.length > 0 && (
 							<button
@@ -1708,6 +1880,7 @@ export function SheetsEditor({ fileId }: { fileId: string }) {
 				title={title}
 				buildPages={buildPrintPages}
 				currentLabel={printActiveSheet.label || undefined}
+				initialSettings={printPreset}
 			/>
 
 			{aiDialog && (

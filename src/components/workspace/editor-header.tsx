@@ -186,6 +186,8 @@ export function WorkspaceEditorHeader({
 	pendingCommentAnchor,
 	onPendingAnchorConsumed,
 	onAnchorClick,
+	panelRequest,
+	openHistoryRequest,
 }: {
 	fileId: string;
 	backHref: string;
@@ -227,6 +229,10 @@ export function WorkspaceEditorHeader({
 	onPendingAnchorConsumed?: () => void;
 	/** Clicking an anchored thread asks the editor to reveal that passage. */
 	onAnchorClick?: (anchor: CommentAnchor) => void;
+	/** Editor (e.g. Sheets ribbon Revize tab) asks to open history/comments. */
+	panelRequest?: { tab: "versions" | "comments"; nonce: number } | null;
+	/** Editor UI (e.g. a ribbon Review tab) asks to open history/comments. */
+	openHistoryRequest?: { tab: "versions" | "comments"; nonce: number } | null;
 }) {
 	const { t, locale } = useLanguage();
 	const [starred, setStarred] = useState(false);
@@ -415,6 +421,25 @@ export function WorkspaceEditorHeader({
 		void loadHistory();
 		// eslint-disable-next-line react-hooks/exhaustive-deps
 	}, [pendingAnchorNonce]);
+
+	const panelRequestNonce = panelRequest?.nonce;
+	const panelRequestTab = panelRequest?.tab;
+	useEffect(() => {
+		if (panelRequestNonce === undefined || !panelRequestTab) return;
+		setHistoryTab(panelRequestTab);
+		setHistoryOpen(true);
+		void loadHistory();
+		// eslint-disable-next-line react-hooks/exhaustive-deps
+	}, [panelRequestNonce]);
+	const openHistoryNonce = openHistoryRequest?.nonce;
+	const openHistoryTab = openHistoryRequest?.tab;
+	useEffect(() => {
+		if (openHistoryNonce === undefined || !openHistoryTab) return;
+		setHistoryTab(openHistoryTab);
+		setHistoryOpen(true);
+		void loadHistory();
+		// eslint-disable-next-line react-hooks/exhaustive-deps
+	}, [openHistoryNonce]);
 
 	function openHistory(tab: "versions" | "comments") {
 		closePopovers();

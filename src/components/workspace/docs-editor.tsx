@@ -14,7 +14,7 @@ import { TableRow } from "@tiptap/extension-table-row";
 import { TableCell } from "@tiptap/extension-table-cell";
 import { TableHeader } from "@tiptap/extension-table-header";
 import Placeholder from "@tiptap/extension-placeholder";
-import { ChevronLeft, Menu, MessageCircle, Search } from "@/components/icons";
+import { Bold, ChevronLeft, Copy, Italic, Link2, List, ListChecks, ListOrdered, Menu, MessageCircle, Printer, Quote, RemoveFormatting, Search, Strikethrough, Underline as UnderlineIcon, Undo2, Repeat2 } from "@/components/icons";
 import { useLanguage } from "@/components/language-provider";
 import { useBranding } from "@/components/branding-provider";
 import { Select, Checkbox } from "@/design-system";
@@ -22,6 +22,13 @@ import { EditorToolbar, EditorToolbarSeparator, WorkspaceEditorHeader, type Edit
 import { trashEditorFile } from "@/components/workspace/editor-trash";
 import { EditorPrintDialog, usePrintShortcut } from "@/components/workspace/editor-print";
 import { EditorColorPicker } from "@/components/workspace/editor-color-picker";
+import {
+	EditorRibbon,
+	EditorToolbarModeToggle,
+	RibbonButton,
+	useEditorToolbarMode,
+	type EditorRibbonTab,
+} from "@/components/workspace/editor-ribbon";
 import {
 	chunkDocHtml,
 	defaultPrintSettings,
@@ -251,6 +258,7 @@ export function DocsEditor({ fileId }: { fileId: string }) {
 	const [wordCount, setWordCount] = useState(0);
 	const [charCount, setCharCount] = useState(0);
 	const [zoom, setZoom] = useState<number>(100);
+	const [toolbarMode, setToolbarMode] = useEditorToolbarMode();
 	const [fontFamily, setFontFamily] = useState<(typeof FONT_FAMILIES)[number]["id"]>("sans");
 	const [fontSize, setFontSize] = useState<number>(15);
 	const [reloadNonce, setReloadNonce] = useState(0);
@@ -870,20 +878,39 @@ export function DocsEditor({ fileId }: { fileId: string }) {
 		editor?.chain().focus().insertContent("<ul><li>☐ </li><li>☐ </li><li>☐ </li></ul>").run();
 	}, [editor]);
 
+	const cutSelection = useCallback(() => {
+		if (!editor) return;
+		const { from, to } = editor.state.selection;
+		void navigator.clipboard?.writeText(editor.state.doc.textBetween(from, to, "\n")).catch(() => undefined);
+		editor.chain().focus().deleteSelection().run();
+	}, [editor]);
+	const copySelection = useCallback(() => {
+		if (!editor) return;
+		const { from, to } = editor.state.selection;
+		void navigator.clipboard?.writeText(editor.state.doc.textBetween(from, to, "\n")).catch(() => undefined);
+		editor.commands.focus();
+	}, [editor]);
+	const pasteClipboard = useCallback(() => {
+		void navigator.clipboard
+			?.readText()
+			.then((text) => {
+				if (text) editor?.chain().focus().insertContent(escapeHtml(text).replace(/\n/g, "<br>")).run();
+			})
+			.catch(() => undefined);
+	}, [editor]);
+	const openTemplateModal = useCallback(() => {
+		setTemplateName(title || t("docs.templateDefault"));
+		setTemplateShared(false);
+		setTemplateModalOpen(true);
+	}, [title, t]);
+
 	const menus = useMemo<EditorMenuGroup[]>(
 		() => [
 			{
 				label: t("workspace.menu.file"),
 				items: [
 					{ label: t("workspace.saveNow"), shortcut: "Ctrl+S", onClick: () => editor && void persist(editor.getHTML()), disabled: !meta?.canWrite },
-					{
-						label: t("workspace.saveAsTemplate"),
-						onClick: () => {
-							setTemplateName(title || t("docs.templateDefault"));
-							setTemplateShared(false);
-							setTemplateModalOpen(true);
-						},
-					},
+					{ label: t("workspace.saveAsTemplate"), onClick: openTemplateModal },
 					{ label: t("docs.exportPdf"), dividerBefore: true, onClick: () => void exportPdf() },
 					{ label: t("docs.exportHtml"), onClick: exportHtml },
 					{ label: t("docs.exportMarkdown"), onClick: exportMarkdown },
@@ -897,42 +924,9 @@ export function DocsEditor({ fileId }: { fileId: string }) {
 				items: [
 					{ label: t("workspace.undo"), shortcut: "Ctrl+Z", onClick: () => editor?.chain().focus().undo().run(), disabled: !meta?.canWrite },
 					{ label: t("workspace.redo"), shortcut: "Ctrl+Y", onClick: () => editor?.chain().focus().redo().run(), disabled: !meta?.canWrite },
-					{
-						label: t("workspace.editor.cut"),
-						shortcut: "Ctrl+X",
-						dividerBefore: true,
-						disabled: !meta?.canWrite,
-						onClick: () => {
-							if (!editor) return;
-							const { from, to } = editor.state.selection;
-							const text = editor.state.doc.textBetween(from, to, "\n");
-							void navigator.clipboard?.writeText(text).catch(() => undefined);
-							editor.chain().focus().deleteSelection().run();
-						},
-					},
-					{
-						label: t("common.copy"),
-						shortcut: "Ctrl+C",
-						onClick: () => {
-							if (!editor) return;
-							const { from, to } = editor.state.selection;
-							void navigator.clipboard?.writeText(editor.state.doc.textBetween(from, to, "\n")).catch(() => undefined);
-							editor.commands.focus();
-						},
-					},
-					{
-						label: t("workspace.editor.paste"),
-						shortcut: "Ctrl+V",
-						disabled: !meta?.canWrite,
-						onClick: () => {
-							void navigator.clipboard
-								?.readText()
-								.then((text) => {
-									if (text) editor?.chain().focus().insertContent(escapeHtml(text).replace(/\n/g, "<br>")).run();
-								})
-								.catch(() => undefined);
-						},
-					},
+					{ label: t("workspace.editor.cut"), shortcut: "Ctrl+X", dividerBefore: true, disabled: !meta?.canWrite, onClick: cutSelection },
+					{ label: t("common.copy"), shortcut: "Ctrl+C", onClick: copySelection },
+					{ label: t("workspace.editor.paste"), shortcut: "Ctrl+V", disabled: !meta?.canWrite, onClick: pasteClipboard },
 					{ label: t("docs.findReplace"), shortcut: "Ctrl+H", dividerBefore: true, onClick: openFind },
 					{ label: t("docs.commentOnSelection"), shortcut: "Ctrl+Alt+M", onClick: commentOnSelection, disabled: !hasSelection || meta?.role === "view" },
 					{
@@ -947,6 +941,15 @@ export function DocsEditor({ fileId }: { fileId: string }) {
 				label: t("workspace.menu.view"),
 				items: [
 					{ label: t("docs.toggleOutline"), onClick: () => setOutlineOpen((v) => !v) },
+					{
+						label: `${toolbarMode === "compact" ? "✓ " : ""}${t("workspace.toolbar.compact")}`,
+						dividerBefore: true,
+						onClick: () => setToolbarMode("compact"),
+					},
+					{
+						label: `${toolbarMode === "ribbon" ? "✓ " : ""}${t("workspace.toolbar.ribbon")}`,
+						onClick: () => setToolbarMode("ribbon"),
+					},
 					...ZOOM_LEVELS.map((z, idx) => ({
 						label: `${t("docs.zoom")} ${z} %`,
 						dividerBefore: idx === 0,
@@ -1000,14 +1003,7 @@ export function DocsEditor({ fileId }: { fileId: string }) {
 					{ label: t("docs.findReplace"), shortcut: "Ctrl+H", onClick: openFind },
 					{ label: t("docs.suggestions"), onClick: () => setSuggestionsOpen((v) => !v) },
 					{ label: t("workspace.editor.wordCount"), onClick: () => setWordCountOpen(true) },
-					{
-						label: t("workspace.saveAsTemplate"),
-						onClick: () => {
-							setTemplateName(title || t("docs.templateDefault"));
-							setTemplateShared(false);
-							setTemplateModalOpen(true);
-						},
-					},
+					{ label: t("workspace.saveAsTemplate"), onClick: openTemplateModal },
 				],
 			},
 			{
@@ -1015,16 +1011,53 @@ export function DocsEditor({ fileId }: { fileId: string }) {
 				items: [{ label: t("workspace.editor.helpCenter"), onClick: () => window.open("/help", "_blank", "noopener") }],
 			},
 		],
-		[commentOnSelection, editor, exportPdf, exportHtml, exportMarkdown, exportDocx, hasSelection, insertChecklist, insertFootnote, insertTableOfContents, meta?.canWrite, meta?.role, moveToTrash, openFind, persist, promptImage, promptLink, title, t],
+		[commentOnSelection, copySelection, cutSelection, editor, exportPdf, exportHtml, exportMarkdown, exportDocx, hasSelection, insertChecklist, insertFootnote, insertTableOfContents, meta?.canWrite, meta?.role, moveToTrash, openFind, openTemplateModal, pasteClipboard, persist, promptImage, promptLink, setToolbarMode, title, toolbarMode, t],
 	);
 
 	const activeFontCss = FONT_FAMILIES.find((f) => f.id === fontFamily)?.value ?? FONT_FAMILIES[0].value;
 	const btnClass = (active?: boolean) =>
 		`rounded-md px-2 py-1 text-xs font-medium transition-colors ${active ? "bg-blue-600/15 text-blue-700 dark:bg-blue-400/20 dark:text-blue-200" : "text-fg-body hover:bg-surface-muted hover:text-fg"}`;
 
-	const docsToolbar = editor && meta?.canWrite && mode === "editing" ? (
+	// Controls shared by the compact toolbar and the ribbon, so both
+	// layouts drive exactly the same editor actions.
+	const zoomSelect = (
+		<Select
+			aria-label={t("docs.zoom")}
+			value={zoom}
+			onChange={(e) => setZoom(Number(e.target.value))}
+			containerClassName="border-0 px-0" className="rounded-md px-1.5 py-1 text-xs font-medium text-fg-body hover:bg-surface-muted"
+		>
+			{ZOOM_LEVELS.map((z) => (
+				<option key={z} value={z}>{z}%</option>
+			))}
+		</Select>
+	);
+	const fontFamilySelect = (
+		<Select
+			aria-label={t("docs.fontFamily")}
+			value={fontFamily}
+			onChange={(e) => setFontFamily(e.target.value as (typeof FONT_FAMILIES)[number]["id"])}
+			containerClassName="border-0 px-0" className="rounded-md px-1.5 py-1 text-xs font-medium text-fg-body hover:bg-surface-muted"
+		>
+			{FONT_FAMILIES.map((f) => (
+				<option key={f.id} value={f.id}>{t(f.labelKey)}</option>
+			))}
+		</Select>
+	);
+	const fontSizeStepper = (
+		<div className="inline-flex items-center rounded-md border border-line px-1">
+			<button type="button" onClick={() => setFontSize((s) => Math.max(11, s - 1))} className="px-1 text-xs text-fg-muted hover:text-fg" title={t("docs.decreaseFontSize")}>−</button>
+			<span className="min-w-6 text-center text-[11px] font-medium text-fg">{fontSize}</span>
+			<button type="button" onClick={() => setFontSize((s) => Math.min(26, s + 1))} className="px-1 text-xs text-fg-muted hover:text-fg" title={t("docs.increaseFontSize")}>+</button>
+		</div>
+	);
+	const imageUploadInput = (
+		<input ref={imageInputRef} type="file" accept="image/*" className="hidden" aria-hidden="true" tabIndex={-1} onChange={(e) => { uploadImage(e.target.files?.[0]); e.target.value = ""; }} />
+	);
+
+	const docsCompactToolbar = editor && meta?.canWrite && mode === "editing" ? (
 		<EditorToolbar label={t("workspace.editor.toolbar")}>
-				<input ref={imageInputRef} type="file" accept="image/*" className="hidden" aria-hidden="true" tabIndex={-1} onChange={(e) => { uploadImage(e.target.files?.[0]); e.target.value = ""; }} />
+				{imageUploadInput}
 				<button type="button" onClick={() => setOutlineOpen((v) => !v)} title={t("docs.toggleOutline")} className={btnClass(outlineOpen)}>
 					<Menu size={14} />
 				</button>
@@ -1032,35 +1065,9 @@ export function DocsEditor({ fileId }: { fileId: string }) {
 				<button type="button" onClick={() => editor.chain().focus().redo().run()} title={t("workspace.redoShortcut")} className={btnClass()}>{t("workspace.redo")}</button>
 				<button type="button" onClick={() => setPrintOpen(true)} title={t("workspace.print")} className={btnClass()}>{t("workspace.print")}</button>
 				<EditorToolbarSeparator />
-
-				<Select
-					aria-label={t("docs.zoom")}
-					value={zoom}
-					onChange={(e) => setZoom(Number(e.target.value))}
-					containerClassName="border-0 px-0" className="rounded-md px-1.5 py-1 text-xs font-medium text-fg-body hover:bg-surface-muted"
-				>
-					{ZOOM_LEVELS.map((z) => (
-						<option key={z} value={z}>{z}%</option>
-					))}
-				</Select>
-
-				<Select
-					aria-label={t("docs.fontFamily")}
-					value={fontFamily}
-					onChange={(e) => setFontFamily(e.target.value as (typeof FONT_FAMILIES)[number]["id"])}
-					containerClassName="border-0 px-0" className="rounded-md px-1.5 py-1 text-xs font-medium text-fg-body hover:bg-surface-muted"
-				>
-					{FONT_FAMILIES.map((f) => (
-						<option key={f.id} value={f.id}>{t(f.labelKey)}</option>
-					))}
-				</Select>
-
-				<div className="inline-flex items-center rounded-md border border-line px-1">
-					<button type="button" onClick={() => setFontSize((s) => Math.max(11, s - 1))} className="px-1 text-xs text-fg-muted hover:text-fg" title={t("docs.decreaseFontSize")}>−</button>
-					<span className="min-w-6 text-center text-[11px] font-medium text-fg">{fontSize}</span>
-					<button type="button" onClick={() => setFontSize((s) => Math.min(26, s + 1))} className="px-1 text-xs text-fg-muted hover:text-fg" title={t("docs.increaseFontSize")}>+</button>
-				</div>
-
+				{zoomSelect}
+				{fontFamilySelect}
+				{fontSizeStepper}
 				<EditorToolbarSeparator />
 				<button type="button" onClick={() => editor.chain().focus().toggleHeading({ level: 1 }).run()} className={btnClass(editor.isActive("heading", { level: 1 }))}>H1</button>
 				<button type="button" onClick={() => editor.chain().focus().toggleHeading({ level: 2 }).run()} className={btnClass(editor.isActive("heading", { level: 2 }))}>H2</button>
@@ -1116,8 +1123,371 @@ export function DocsEditor({ fileId }: { fileId: string }) {
 				<button type="button" onClick={() => editor.chain().focus().toggleBlockquote().run()} className={btnClass(editor.isActive("blockquote"))}>{t("docs.quote")}</button>
 				<button type="button" onClick={() => editor.chain().focus().insertTable({ rows: 3, cols: 3, withHeaderRow: true }).run()} className={btnClass(editor.isActive("table"))}>{t("docs.addTable")}</button>
 				<button type="button" onClick={() => setChartDialogOpen(true)} className={btnClass(editor.isActive("linkedChart"))}>{t("workspace.linkedChart.insert")}</button>
+				<EditorToolbarSeparator />
+				<EditorToolbarModeToggle mode={toolbarMode} onChange={setToolbarMode} />
 		</EditorToolbar>
 	) : undefined;
+
+	// Word-style ribbon: same actions as the menus/compact toolbar,
+	// grouped under Home / Insert / Design / Layout / References /
+	// Review / View. Only commands the editor really has are shown.
+	const docsRibbonTabs: EditorRibbonTab[] = editor ? [
+		{
+			id: "home",
+			label: t("workspace.ribbon.home"),
+			groups: [
+				{
+					id: "clipboard",
+					label: t("workspace.ribbon.group.clipboard"),
+					content: (
+						<>
+							<RibbonButton large label={t("workspace.editor.paste")} glyph="⎘" title={`${t("workspace.editor.paste")} (Ctrl+V)`} onClick={pasteClipboard} />
+							<div className="flex flex-col items-start">
+								<RibbonButton label={t("workspace.editor.cut")} title={`${t("workspace.editor.cut")} (Ctrl+X)`} onClick={cutSelection} />
+								<RibbonButton label={t("common.copy")} glyph={<Copy size={13} />} title={`${t("common.copy")} (Ctrl+C)`} onClick={copySelection} />
+								<span className="flex">
+									<RibbonButton label={t("workspace.undo")} glyph={<Undo2 size={13} />} title={t("workspace.undoShortcut")} onClick={() => editor.chain().focus().undo().run()} />
+									<RibbonButton label={t("workspace.redo")} glyph={<Repeat2 size={13} />} title={t("workspace.redoShortcut")} onClick={() => editor.chain().focus().redo().run()} />
+								</span>
+							</div>
+						</>
+					),
+				},
+				{
+					id: "font",
+					label: t("workspace.ribbon.group.font"),
+					content: (
+						<div className="flex flex-col gap-1">
+							<span className="flex items-center gap-1">{fontFamilySelect}{fontSizeStepper}</span>
+							<span className="flex flex-wrap items-center">
+								<RibbonButton label={t("docs.bold")} glyph={<Bold size={14} />} active={editor.isActive("bold")} onClick={() => editor.chain().focus().toggleBold().run()} />
+								<RibbonButton label={t("docs.italic")} glyph={<Italic size={14} />} active={editor.isActive("italic")} onClick={() => editor.chain().focus().toggleItalic().run()} />
+								<RibbonButton label={t("docs.underline")} glyph={<UnderlineIcon size={14} />} active={editor.isActive("underline")} onClick={() => editor.chain().focus().toggleUnderline().run()} />
+								<RibbonButton label={t("docs.strikethrough")} glyph={<Strikethrough size={14} />} active={editor.isActive("strike")} onClick={() => editor.chain().focus().toggleStrike().run()} />
+								<RibbonButton label={t("docs.superscript")} glyph="x²" active={editor.isActive("superscript")} onClick={() => editor.chain().focus().toggleMark("superscript").run()} />
+								<RibbonButton label={t("docs.subscript")} glyph="x₂" active={editor.isActive("subscript")} onClick={() => editor.chain().focus().toggleMark("subscript").run()} />
+								<EditorColorPicker
+									label={t("docs.textColor")}
+									variant="text"
+									value={textColor}
+									activeColor={(editor.getAttributes("textColor").color as string | undefined) ?? null}
+									onPick={(color) => {
+										setTextColor(color);
+										editor.chain().focus().setMark("textColor", { color }).run();
+									}}
+									onClear={() => editor.chain().focus().unsetMark("textColor").run()}
+									clearLabel={t("docs.color.clearText")}
+								/>
+								<EditorColorPicker
+									label={t("docs.highlight")}
+									variant="highlight"
+									value={highlightColor}
+									activeColor={(editor.getAttributes("highlight").color as string | undefined) ?? null}
+									onPick={(color) => {
+										setHighlightColor(color);
+										editor.chain().focus().setHighlight({ color }).run();
+									}}
+									onClear={() => editor.chain().focus().unsetHighlight().run()}
+									clearLabel={t("docs.color.clearHighlight")}
+								/>
+								<RibbonButton label={t("docs.clearFormattingShort")} glyph={<RemoveFormatting size={14} />} onClick={() => editor.chain().focus().unsetAllMarks().clearNodes().run()} />
+							</span>
+						</div>
+					),
+				},
+				{
+					id: "paragraph",
+					label: t("workspace.ribbon.group.paragraph"),
+					content: (
+						<div className="flex flex-col gap-1">
+							<span className="flex flex-wrap items-center">
+								<RibbonButton label={t("docs.bullets")} glyph={<List size={14} />} active={editor.isActive("bulletList")} onClick={() => editor.chain().focus().toggleBulletList().run()} />
+								<RibbonButton label={t("docs.numbered")} glyph={<ListOrdered size={14} />} active={editor.isActive("orderedList")} onClick={() => editor.chain().focus().toggleOrderedList().run()} />
+								<RibbonButton label={t("docs.checklist")} glyph={<ListChecks size={14} />} onClick={insertChecklist} />
+								<RibbonButton label={t("docs.quote")} glyph={<Quote size={14} />} active={editor.isActive("blockquote")} onClick={() => editor.chain().focus().toggleBlockquote().run()} />
+							</span>
+							<span className="flex flex-wrap items-center">
+								<RibbonButton label={t("docs.alignLeft")} active={editor.isActive({ textAlign: "left" })} onClick={() => editor.chain().focus().setTextAlign("left").run()} />
+								<RibbonButton label={t("docs.alignCenter")} active={editor.isActive({ textAlign: "center" })} onClick={() => editor.chain().focus().setTextAlign("center").run()} />
+								<RibbonButton label={t("docs.alignRight")} active={editor.isActive({ textAlign: "right" })} onClick={() => editor.chain().focus().setTextAlign("right").run()} />
+								<RibbonButton label={t("docs.alignJustify")} active={editor.isActive({ textAlign: "justify" })} onClick={() => editor.chain().focus().setTextAlign("justify").run()} />
+							</span>
+						</div>
+					),
+				},
+				{
+					id: "styles",
+					label: t("workspace.ribbon.group.styles"),
+					content: (
+						<>
+							<RibbonButton large label={t("docs.normalText")} glyph="¶" active={editor.isActive("paragraph")} onClick={() => editor.chain().focus().setParagraph().run()} />
+							<RibbonButton large label={t("docs.heading1")} glyph="H1" active={editor.isActive("heading", { level: 1 })} onClick={() => editor.chain().focus().toggleHeading({ level: 1 }).run()} />
+							<RibbonButton large label={t("docs.heading2")} glyph="H2" active={editor.isActive("heading", { level: 2 })} onClick={() => editor.chain().focus().toggleHeading({ level: 2 }).run()} />
+							<RibbonButton large label={t("docs.heading3")} glyph="H3" active={editor.isActive("heading", { level: 3 })} onClick={() => editor.chain().focus().toggleHeading({ level: 3 }).run()} />
+						</>
+					),
+				},
+				{
+					id: "editing",
+					label: t("workspace.ribbon.group.editing"),
+					content: (
+						<div className="flex flex-col items-start">
+							<RibbonButton label={t("docs.findReplace")} glyph={<Search size={13} />} title={`${t("docs.findReplace")} (Ctrl+H)`} onClick={openFind} />
+							<RibbonButton label={t("workspace.editor.selectAll")} title={`${t("workspace.editor.selectAll")} (Ctrl+A)`} onClick={() => editor.chain().focus().selectAll().run()} />
+							<RibbonButton label={t("workspace.print")} glyph={<Printer size={13} />} title={`${t("workspace.print")} (Ctrl+P)`} onClick={() => setPrintOpen(true)} />
+						</div>
+					),
+				},
+			],
+		},
+		{
+			id: "insert",
+			label: t("workspace.ribbon.insert"),
+			groups: [
+				{
+					id: "pages",
+					label: t("workspace.ribbon.group.pages"),
+					content: (
+						<>
+							<RibbonButton large label={t("docs.pageBreak")} glyph="⤓" onClick={() => editor.chain().focus().insertContent({ type: "pageBreak" }).run()} />
+							<RibbonButton large label={t("docs.tableOfContents")} glyph="☰" onClick={insertTableOfContents} />
+							<RibbonButton large label={t("docs.divider")} glyph="―" onClick={() => editor.chain().focus().setHorizontalRule().run()} />
+						</>
+					),
+				},
+				{
+					id: "table",
+					label: t("workspace.ribbon.group.table"),
+					content: (
+						<>
+							<RibbonButton large label={t("docs.table")} glyph="▦" active={editor.isActive("table")} onClick={() => editor.chain().focus().insertTable({ rows: 3, cols: 3, withHeaderRow: true }).run()} />
+							<div className="flex flex-col items-start">
+								<RibbonButton label={t("docs.tableAddRow")} disabled={!editor.can().addRowAfter()} onClick={() => editor.chain().focus().addRowAfter().run()} />
+								<RibbonButton label={t("docs.tableAddColumn")} disabled={!editor.can().addColumnAfter()} onClick={() => editor.chain().focus().addColumnAfter().run()} />
+								<RibbonButton label={t("docs.tableDeleteRow")} disabled={!editor.can().deleteRow()} onClick={() => editor.chain().focus().deleteRow().run()} />
+								<RibbonButton label={t("docs.tableDeleteColumn")} disabled={!editor.can().deleteColumn()} onClick={() => editor.chain().focus().deleteColumn().run()} />
+								<RibbonButton label={t("docs.tableDelete")} disabled={!editor.can().deleteTable()} onClick={() => editor.chain().focus().deleteTable().run()} />
+							</div>
+						</>
+					),
+				},
+				{
+					id: "media",
+					label: t("workspace.ribbon.group.media"),
+					content: (
+						<>
+							{imageUploadInput}
+							<RibbonButton large label={t("docs.insertImage")} glyph="▧" onClick={promptImage} />
+							<RibbonButton large label={t("docs.insertImageUpload")} glyph="⬆" onClick={() => imageInputRef.current?.click()} />
+							<RibbonButton large label={t("workspace.linkedChart.insert")} glyph="▥" active={editor.isActive("linkedChart")} onClick={() => setChartDialogOpen(true)} />
+						</>
+					),
+				},
+				{
+					id: "links",
+					label: t("workspace.ribbon.group.links"),
+					content: (
+						<RibbonButton large label={t("docs.link")} glyph={<Link2 size={18} />} active={editor.isActive("link")} onClick={promptLink} />
+					),
+				},
+				{
+					id: "text",
+					label: t("workspace.ribbon.group.text"),
+					content: (
+						<>
+							<RibbonButton large label={t("docs.codeBlock")} glyph="</>" active={editor.isActive("codeBlock")} onClick={() => editor.chain().focus().toggleCodeBlock().run()} />
+							<RibbonButton large label={t("docs.checklist")} glyph={<ListChecks size={18} />} onClick={insertChecklist} />
+							<RibbonButton large label={t("docs.footnote")} glyph="¹" onClick={insertFootnote} />
+						</>
+					),
+				},
+			],
+		},
+		{
+			id: "design",
+			label: t("workspace.ribbon.design"),
+			groups: [
+				{
+					id: "font",
+					label: t("workspace.ribbon.group.font"),
+					content: (
+						<div className="flex flex-col gap-1">
+							<span className="flex items-center gap-1">{fontFamilySelect}{fontSizeStepper}</span>
+							<span className="flex flex-wrap items-center">
+								<RibbonButton label={t("docs.heading1")} active={editor.isActive("heading", { level: 1 })} onClick={() => editor.chain().focus().toggleHeading({ level: 1 }).run()} />
+								<RibbonButton label={t("docs.heading2")} active={editor.isActive("heading", { level: 2 })} onClick={() => editor.chain().focus().toggleHeading({ level: 2 }).run()} />
+								<RibbonButton label={t("docs.heading3")} active={editor.isActive("heading", { level: 3 })} onClick={() => editor.chain().focus().toggleHeading({ level: 3 }).run()} />
+								<RibbonButton label={t("docs.quote")} active={editor.isActive("blockquote")} onClick={() => editor.chain().focus().toggleBlockquote().run()} />
+							</span>
+						</div>
+					),
+				},
+				{
+					id: "template",
+					label: t("workspace.ribbon.group.template"),
+					content: (
+						<RibbonButton large label={t("workspace.saveAsTemplate")} glyph="▤" onClick={openTemplateModal} />
+					),
+				},
+			],
+		},
+		{
+			id: "layout",
+			label: t("workspace.ribbon.layout"),
+			groups: [
+				{
+					id: "pages",
+					label: t("workspace.ribbon.group.pages"),
+					content: (
+						<>
+							<RibbonButton large label={t("docs.pageBreak")} glyph="⤓" onClick={() => editor.chain().focus().insertContent({ type: "pageBreak" }).run()} />
+							<RibbonButton large label={t("workspace.print")} glyph={<Printer size={18} />} title={`${t("workspace.print")} (Ctrl+P)`} onClick={() => setPrintOpen(true)} />
+						</>
+					),
+				},
+				{
+					id: "paragraph",
+					label: t("workspace.ribbon.group.paragraph"),
+					content: (
+						<div className="flex flex-col gap-1">
+							<span className="flex flex-wrap items-center">
+								<RibbonButton label={t("docs.alignLeft")} active={editor.isActive({ textAlign: "left" })} onClick={() => editor.chain().focus().setTextAlign("left").run()} />
+								<RibbonButton label={t("docs.alignCenter")} active={editor.isActive({ textAlign: "center" })} onClick={() => editor.chain().focus().setTextAlign("center").run()} />
+								<RibbonButton label={t("docs.alignRight")} active={editor.isActive({ textAlign: "right" })} onClick={() => editor.chain().focus().setTextAlign("right").run()} />
+								<RibbonButton label={t("docs.alignJustify")} active={editor.isActive({ textAlign: "justify" })} onClick={() => editor.chain().focus().setTextAlign("justify").run()} />
+							</span>
+							<span className="flex flex-wrap items-center">
+								<RibbonButton label={t("docs.bullets")} glyph={<List size={14} />} active={editor.isActive("bulletList")} onClick={() => editor.chain().focus().toggleBulletList().run()} />
+								<RibbonButton label={t("docs.numbered")} glyph={<ListOrdered size={14} />} active={editor.isActive("orderedList")} onClick={() => editor.chain().focus().toggleOrderedList().run()} />
+							</span>
+						</div>
+					),
+				},
+				{
+					id: "views",
+					label: t("workspace.ribbon.group.views"),
+					content: (
+						<RibbonButton large label={t("docs.outline")} glyph={<Menu size={18} />} active={outlineOpen} onClick={() => setOutlineOpen((v) => !v)} />
+					),
+				},
+			],
+		},
+		{
+			id: "references",
+			label: t("workspace.ribbon.references"),
+			groups: [
+				{
+					id: "toc",
+					label: t("docs.tableOfContents"),
+					content: (
+						<RibbonButton large label={t("docs.tableOfContents")} glyph="☰" onClick={insertTableOfContents} />
+					),
+				},
+				{
+					id: "footnotes",
+					label: t("docs.footnote"),
+					content: (
+						<RibbonButton large label={t("docs.footnote")} glyph="¹" onClick={insertFootnote} />
+					),
+				},
+				{
+					id: "headings",
+					label: t("workspace.ribbon.group.headings"),
+					content: (
+						<>
+							<RibbonButton large label={t("docs.heading1")} glyph="H1" active={editor.isActive("heading", { level: 1 })} onClick={() => editor.chain().focus().toggleHeading({ level: 1 }).run()} />
+							<RibbonButton large label={t("docs.heading2")} glyph="H2" active={editor.isActive("heading", { level: 2 })} onClick={() => editor.chain().focus().toggleHeading({ level: 2 }).run()} />
+							<RibbonButton large label={t("docs.heading3")} glyph="H3" active={editor.isActive("heading", { level: 3 })} onClick={() => editor.chain().focus().toggleHeading({ level: 3 }).run()} />
+						</>
+					),
+				},
+			],
+		},
+		{
+			id: "review",
+			label: t("workspace.ribbon.review"),
+			groups: [
+				{
+					id: "comments",
+					label: t("workspace.ribbon.group.comments"),
+					content: (
+						<>
+							<RibbonButton
+								large
+								label={t("docs.commentOnSelection")}
+								glyph={<MessageCircle size={18} />}
+								disabled={!hasSelection || meta?.role === "view"}
+								onClick={commentOnSelection}
+							/>
+							<RibbonButton large label={t("docs.suggestions")} glyph="☰" active={suggestionsOpen} onClick={() => setSuggestionsOpen((v) => !v)} />
+						</>
+					),
+				},
+				{
+					id: "mode",
+					label: t("workspace.ribbon.group.mode"),
+					content: (
+						<>
+							<RibbonButton large label={t("docs.editingMode")} glyph="Aa" active={mode === "editing"} onClick={() => setMode("editing")} />
+							<RibbonButton large label={t("docs.suggestingMode")} glyph="✎" active={mode === "suggesting"} onClick={() => setMode("suggesting")} />
+						</>
+					),
+				},
+				{
+					id: "proofing",
+					label: t("workspace.ribbon.group.proofing"),
+					content: (
+						<>
+							<RibbonButton large label={t("docs.findReplace")} glyph={<Search size={18} />} onClick={openFind} />
+							<RibbonButton large label={t("workspace.editor.wordCount")} glyph="123" onClick={() => setWordCountOpen(true)} />
+						</>
+					),
+				},
+			],
+		},
+		{
+			id: "view",
+			label: t("workspace.ribbon.view"),
+			groups: [
+				{
+					id: "views",
+					label: t("workspace.ribbon.group.views"),
+					content: (
+						<RibbonButton large label={t("docs.outline")} glyph={<Menu size={18} />} active={outlineOpen} onClick={() => setOutlineOpen((v) => !v)} />
+					),
+				},
+				{
+					id: "zoom",
+					label: t("workspace.ribbon.group.zoom"),
+					content: (
+						<div className="flex flex-col gap-1">
+							{zoomSelect}
+							<span className="flex flex-wrap items-center">
+								{ZOOM_LEVELS.map((z) => (
+									<RibbonButton key={z} label={`${z}%`} active={zoom === z} onClick={() => setZoom(z)} />
+								))}
+							</span>
+						</div>
+					),
+				},
+			],
+		},
+	] : [];
+
+	const docsToolbar = editor && meta?.canWrite && mode === "editing"
+		? toolbarMode === "ribbon"
+			? (
+				<EditorRibbon
+					label={t("workspace.editor.toolbar")}
+					tabs={docsRibbonTabs}
+					accent="blue"
+					mode={toolbarMode}
+					onModeChange={setToolbarMode}
+				/>
+			)
+			: docsCompactToolbar
+		: undefined;
+
 
 	return (
 		<div className="flex h-dvh flex-col bg-canvas text-fg">

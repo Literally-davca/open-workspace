@@ -107,6 +107,7 @@ export function EditorPrintDialog({
 	currentIndex = 0,
 	currentLabel,
 	hasSelection = false,
+	initialSettings,
 }: {
 	open: boolean;
 	onClose: () => void;
@@ -116,6 +117,8 @@ export function EditorPrintDialog({
 	currentIndex?: number;
 	currentLabel?: string;
 	hasSelection?: boolean;
+	/** Preset applied over the remembered settings on open (ribbon Page Layout). */
+	initialSettings?: Partial<PrintSettings>;
 }) {
 	const { t, locale } = useLanguage();
 	const [settings, setSettings] = useState<PrintSettings>(() => defaultPrintSettings(kind));
@@ -125,8 +128,10 @@ export function EditorPrintDialog({
 	const buildRef = useRef(buildPages);
 	buildRef.current = buildPages;
 
+	const initialSettingsRef = useRef(initialSettings);
+	initialSettingsRef.current = initialSettings;
 	useEffect(() => {
-		if (open) setSettings(loadSettings(kind));
+		if (open) setSettings({ ...loadSettings(kind), ...initialSettingsRef.current });
 	}, [open, kind]);
 
 	useEffect(() => {

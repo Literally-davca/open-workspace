@@ -27,3 +27,7 @@ Third-party editor libraries:
 - File conversion in Drive is inspired by VERT (https://github.com/VERT-sh/VERT,
   AGPL-3.0, the same licence as this project). No VERT code is included; the
   converter is an original implementation on browser primitives.
+- Audio/video conversion uses FFmpeg.wasm: @ffmpeg/ffmpeg (MIT License) and
+  the single-thread @ffmpeg/core build of FFmpeg (GPL-2.0-or-later), served
+  as separate static assets from /convert/ffmpeg/ and loaded lazily in the
+  browser; no FFmpeg code is linked into the server.

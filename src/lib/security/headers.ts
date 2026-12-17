@@ -105,6 +105,42 @@ export function getPdfToolsHeaders(uploadSources: string[] = []) {
 	);
 }
 
+/**
+ * The Drive page (`/drive`, where the convert dialog lives) and the FFmpeg
+ * engine assets (`/convert/ffmpeg/…`). Audio/video conversion runs the
+ * single-thread FFmpeg WebAssembly core in a same-origin worker: compiling
+ * it needs 'wasm-unsafe-eval' and an explicit worker-src (the main policy
+ * has neither, so Chrome would refuse WebAssembly.instantiate). The worker
+ * script itself also needs this policy, hence the asset prefix. No
+ * COOP/COEP: the single-thread core uses no SharedArrayBuffer. Everything
+ * else stays as strict as on other pages; no file leaves the device.
+ */
+const driveConvertPolicy = (uploadSources: string[]) => [
+	"default-src 'self'",
+	`script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval'${scriptEval} https://challenges.cloudflare.com`,
+	"style-src 'self' 'unsafe-inline'",
+	"img-src 'self' data: blob: https:",
+	"font-src 'self' data:",
+	["connect-src 'self' ws: wss: https://challenges.cloudflare.com", ...uploadSources].join(" "),
+	"worker-src 'self' blob:",
+	"frame-src 'self' https://challenges.cloudflare.com",
+	"object-src 'none'",
+	"base-uri 'self'",
+	"form-action 'self'",
+	"frame-ancestors 'self'",
+	"upgrade-insecure-requests",
+].join("; ");
+
+/** The Drive page and the FFmpeg assets its convert dialog loads; see driveConvertPolicy. */
+export const DRIVE_PATH = "/drive";
+export const CONVERT_ASSET_PREFIX = "/convert";
+
+export function getDriveConvertHeaders(uploadSources: string[] = []) {
+	return getSecurityHeaders(uploadSources).map((header) =>
+		header.key === "Content-Security-Policy" ? { ...header, value: driveConvertPolicy(uploadSources) } : header,
+	);
+}
+
 /** Where guest pages live (`/calls/<id>`); `next.config.ts` gives them these headers and every other path, `/calls` itself included, the usual ones. */
 export const GUEST_CALL_PREFIX = "/calls";
 

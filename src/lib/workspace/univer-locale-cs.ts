@@ -1092,5 +1092,12 @@ export const univerLocaleCs: Record<string, unknown> = {
 		"global-shortcut": "Globální zkratka",
 		"row": "Řádek",
 		"column": "Sloupec"
+	},
+	// Excel ribbon tabs we add ourselves (Rozložení stránky, Revize): the
+	// tab row resolves a title-less schema node as t(tabKey), i.e.
+	// t("ribbon.pageLayout") / t("ribbon.review"). See sheets-ribbon.ts.
+	"ribbon": {
+		"pageLayout": "Rozložení stránky",
+		"review": "Revize"
 	}
 };
