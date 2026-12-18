@@ -350,10 +350,13 @@ export default function DrivePage() {
 		if (ok) setNaming(null);
 	}
 
+	// Folder navigation only changes search params and the listing is fetched
+	// client-side, so pushState updates useSearchParams (and the skeleton)
+	// immediately instead of waiting for an RSC round-trip via router.push.
 	async function open(item: DriveItemDto) {
 		if (item.trashedAt) return;
 		if (item.kind === "folder") {
-			router.push(`/drive?folder=${encodeURIComponent(item.id)}${view === "shared" ? "&view=shared" : ""}`);
+			window.history.pushState(null, "", `/drive?folder=${encodeURIComponent(item.id)}${view === "shared" ? "&view=shared" : ""}`);
 			return;
 		}
 		// Documents, spreadsheets and presentations open in their editor instead of a
@@ -544,11 +547,11 @@ export default function DrivePage() {
 								<>
 									{sharedDrive
 										? <span className="px-2 py-1 text-neutral-500">{t("drive.sharedDrives")}</span>
-										: <button type="button" onClick={() => router.push(rootHref)} {...(role === "owner" ? driveDropHandlers({ kind: "folder", id: null }, () => canDropDrive({ kind: "folder", id: null }), t, (over) => setDropCrumb(over ? "root" : null)) : {})} className={clsx("rounded-full px-2 py-1 hover:bg-neutral-100", dropCrumb === "root" && "bg-blue-100 ring-2 ring-inset ring-blue-500")}>{view === "shared" || role !== "owner" ? t("drive.sharedWithMe") : t("drive.myDrive")}</button>}
+										: <button type="button" onClick={() => window.history.pushState(null, "", rootHref)} {...(role === "owner" ? driveDropHandlers({ kind: "folder", id: null }, () => canDropDrive({ kind: "folder", id: null }), t, (over) => setDropCrumb(over ? "root" : null)) : {})} className={clsx("rounded-full px-2 py-1 hover:bg-neutral-100", dropCrumb === "root" && "bg-blue-100 ring-2 ring-inset ring-blue-500")}>{view === "shared" || role !== "owner" ? t("drive.sharedWithMe") : t("drive.myDrive")}</button>}
 									{path.map((crumb, index) => (
 										<span key={crumb.id} className="flex items-center gap-1">
 											<ChevronRight size={18} className="text-neutral-500" />
-											{index === path.length - 1 ? <h1 title={crumb.name} className="max-w-[40vw] truncate px-2 py-1 font-normal">{crumb.name}</h1> : <button type="button" onClick={() => router.push(`/drive?folder=${encodeURIComponent(crumb.id)}${view === "shared" ? "&view=shared" : ""}`)} {...(role === "owner" ? driveDropHandlers({ kind: "folder", id: crumb.id }, () => canDropDrive({ kind: "folder", id: crumb.id }), t, (over) => setDropCrumb(over ? crumb.id : null)) : {})} title={crumb.name} className={clsx("max-w-[32vw] truncate rounded-full px-2 py-1 hover:bg-neutral-100", dropCrumb === crumb.id && "bg-blue-100 ring-2 ring-inset ring-blue-500")}>{crumb.name}</button>}
+											{index === path.length - 1 ? <h1 title={crumb.name} className="max-w-[40vw] truncate px-2 py-1 font-normal">{crumb.name}</h1> : <button type="button" onClick={() => window.history.pushState(null, "", `/drive?folder=${encodeURIComponent(crumb.id)}${view === "shared" ? "&view=shared" : ""}`)} {...(role === "owner" ? driveDropHandlers({ kind: "folder", id: crumb.id }, () => canDropDrive({ kind: "folder", id: crumb.id }), t, (over) => setDropCrumb(over ? crumb.id : null)) : {})} title={crumb.name} className={clsx("max-w-[32vw] truncate rounded-full px-2 py-1 hover:bg-neutral-100", dropCrumb === crumb.id && "bg-blue-100 ring-2 ring-inset ring-blue-500")}>{crumb.name}</button>}
 										</span>
 									))}
 								</>

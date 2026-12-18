@@ -8,6 +8,7 @@ import { ArrowDown, ArrowUp, ChevronLeft, ChevronRight, Plus, Search, Trash2, X 
 import { useLanguage } from "@/components/language-provider";
 import { WORKSPACE_APP_ICONS } from "@/lib/apps/workspace-icons";
 import { authFetch } from "@/lib/auth/client";
+import { formatUserDate } from "@/lib/time/utils";
 import { useVisibleApps } from "@/plugins/use-visible-apps";
 import type { SidePanelConfig, SidePanelItem } from "@/app/api/profile/side-panel/route";
 import {
@@ -834,7 +835,7 @@ export function WorkspaceSidePanel() {
 										<Link key={ev.id} href="/calendar" className="block rounded-xl border border-line p-2.5 hover:bg-surface-muted">
 											<p className="text-xs font-semibold text-fg">{ev.title}</p>
 											<p className="mt-0.5 text-[11px] text-fg-muted">
-												{new Date(ev.startsAt).toLocaleString(locale, { weekday: "short", month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" })}
+												{formatUserDate(new Date(ev.startsAt), { weekday: "short", month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" })}
 											</p>
 											{ev.location && <p className="mt-0.5 truncate text-[11px] text-fg-subtle">{ev.location}</p>}
 										</Link>

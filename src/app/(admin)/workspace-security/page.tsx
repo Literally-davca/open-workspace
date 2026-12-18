@@ -6,6 +6,7 @@ import { HelpLink } from "@/components/help/help-link";
 import { authFetch } from "@/lib/auth/client";
 import { useLanguage } from "@/components/language-provider";
 import { Select } from "@/components/ui/select";
+import { confirmDestructive } from "@/design-system";
 
 type MfaPolicyState = {
 	enforcement: "off" | "admins" | "all";
@@ -146,7 +147,7 @@ export default function AdminWorkspaceSecurityPage() {
 	}
 
 	async function revokeSession(session: SessionItem) {
-		if (!window.confirm(`Revoke active session for ${session.name} (${session.email})?`)) return;
+		if (!(await confirmDestructive(`Revoke active session for ${session.name} (${session.email})?`))) return;
 		setError(null);
 		setNotice(null);
 		const res = await authFetch(`/api/admin/security/sessions?sessionId=${encodeURIComponent(session.id)}`, { method: "DELETE" });

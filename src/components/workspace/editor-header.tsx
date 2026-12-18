@@ -20,7 +20,7 @@ import {
 } from "@/components/icons";
 import { useLanguage } from "@/components/language-provider";
 import type { TranslationKey } from "@/lib/i18n/types";
-import { Select } from "@/design-system";
+import { confirmDestructive, Select } from "@/design-system";
 import { IconSwap, TextStateSwap } from "@/components/ui/micro-interactions";
 import { WorkspaceAccountMenu, WorkspaceAppControls } from "@/components/workspace/workspace-app-controls";
 import { getAvatarColorStyle } from "@/lib/avatar-colors";
@@ -364,6 +364,29 @@ export function WorkspaceEditorHeader({
 		}
 	}, [shareOpen, loadShareState, loadShareLinks]);
 
+	// A share link opened in another tab increments its view count on the
+	// server; without this the open dialog kept showing the stale count
+	// (typically "0 views"). Refetch on focus/visibility like the Drive
+	// share dialog, and poll slowly for links opened in a background tab
+	// while this dialog never loses focus.
+	useEffect(() => {
+		if (!shareOpen) return;
+		const reload = () => {
+			if (document.visibilityState === "visible") {
+				void loadShareLinks();
+				void loadShareState();
+			}
+		};
+		window.addEventListener("focus", reload);
+		document.addEventListener("visibilitychange", reload);
+		const timer = window.setInterval(reload, 10_000);
+		return () => {
+			window.removeEventListener("focus", reload);
+			document.removeEventListener("visibilitychange", reload);
+			window.clearInterval(timer);
+		};
+	}, [shareOpen, loadShareLinks, loadShareState]);
+
 	useEffect(() => {
 		if (!openMenu && !hamburgerOpen && !moveOpen && !shareMenuOpen) return;
 		const onDocClick = (e: MouseEvent) => {
@@ -561,7 +584,7 @@ export function WorkspaceEditorHeader({
 	}
 
 	async function restoreVersion(versionId: string) {
-		if (!window.confirm(t("workspace.editor.restoreConfirm"))) return;
+		if (!(await confirmDestructive(t("workspace.editor.restoreConfirm")))) return;
 		setHistoryError(null);
 		const res = await authFetch(`/api/drive/items/${encodeURIComponent(fileId)}/versions`, {
 			method: "POST",

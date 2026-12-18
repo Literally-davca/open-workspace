@@ -11,6 +11,7 @@ import { WORKSPACE_APP_ICONS } from "@/lib/apps/workspace-icons";
 import { authFetch } from "@/lib/auth/client";
 import type { WorkspaceForm } from "@/lib/workspace/forms";
 import { TemplateGallery } from "@/components/workspace/template-gallery";
+import { confirmDestructive } from "@/design-system";
 
 /** Display names for the built-in form templates (ids from FORM_TEMPLATES). */
 const TEMPLATE_KEYS: Record<string, { name: TranslationKey; description: TranslationKey }> = {
@@ -64,17 +65,27 @@ export default function FormsHubPage() {
 				setError(data.error || t("forms.errorCreate"));
 				return;
 			}
+			// Keep the creating state until the editor replaces this page;
+			// clearing it here made the hub look idle while navigation ran.
 			router.push(`/forms/${data.form.id}`);
-		} finally {
-			setCreating(null);
+			return;
+		} catch {
+			setError(t("forms.errorCreate"));
 		}
+		setCreating(null);
 	}
 
 	async function deleteForm(id: string, title: string) {
-		if (!window.confirm(t("forms.deleteConfirm", { title }))) return;
-		const res = await authFetch(`/api/workspace/forms/${encodeURIComponent(id)}`, { method: "DELETE" });
-		if (res.ok) {
+		// In-app confirm: a native window.confirm can be suppressed by the
+		// browser, which made Delete silently do nothing.
+		if (!(await confirmDestructive(t("forms.deleteConfirm", { title })))) return;
+		setError(null);
+		try {
+			const res = await authFetch(`/api/workspace/forms/${encodeURIComponent(id)}`, { method: "DELETE" });
+			if (!res.ok) throw new Error(`HTTP ${res.status}`);
 			setForms((prev) => prev.filter((f) => f.id !== id));
+		} catch {
+			setError(t("forms.errorDelete"));
 		}
 	}
 

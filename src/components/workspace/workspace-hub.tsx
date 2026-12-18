@@ -179,11 +179,15 @@ export function WorkspaceHub({ kind }: { kind: WorkspaceFileKind }) {
 			});
 			const data = (await res.json().catch(() => ({}))) as { file?: { url: string } };
 			if (res.ok && data.file?.url) {
+				// Keep the creating state until the editor replaces this page;
+				// clearing it here made the hub look idle while navigation ran.
 				router.push(data.file.url);
+				return;
 			}
-		} finally {
-			setCreating(null);
+		} catch {
+			// Creation failed; fall through to clear the creating state.
 		}
+		setCreating(null);
 	}
 
 	async function createCustomTemplate(e: React.FormEvent) {

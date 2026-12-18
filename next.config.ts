@@ -33,9 +33,10 @@ const nextConfig: NextConfig = {
 				: {},
 	},
 	allowedDevOrigins: ['mail.dev'],
-	// Page payloads hold no mail (pages fetch their own data), so one already fetched is reused and a click does not
-	// wait for the server again.
-	experimental: { serverActions: { bodySizeLimit: "100mb" }, staleTimes: { dynamic: 300, static: 300 } },
+	// Dynamic pages must not be reused from the client router cache: workspace pages fetch their own data on mount,
+	// so a cached payload restored stale lists (a just-created document missing for up to five minutes). Static
+	// payloads may still be reused.
+	experimental: { serverActions: { bodySizeLimit: "100mb" }, staleTimes: { dynamic: 0, static: 300 } },
 	typescript: {
     // !! WARN !!
     // Dangerously allow production builds to successfully complete

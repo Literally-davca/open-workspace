@@ -298,6 +298,7 @@
 	"lib/smart-replies/smart-reply-utils",
 	"lib/smart-replies/types",
 	"lib/spam/feedback",
+	"lib/time/client",
 	"lib/time/utils",
 	"lib/tools/errors",
 	"lib/tools/types",

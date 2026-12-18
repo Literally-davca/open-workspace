@@ -13,6 +13,7 @@ import { Button, Checkbox, Input, Radio, Select, Textarea } from "@mailflare/plu
 import { RouteLoadingBarPortal } from "@mailflare/plugin-sdk/host/components/route-loading-bar-portal";
 import { authFetch } from "@mailflare/plugin-sdk/host/lib/auth/client";
 import { formatUserDate, getUserTimeZone, parseUserDateTimeLocal } from "@mailflare/plugin-sdk/host/lib/time/utils";
+import { USER_TIME_ZONE_CHANGED_EVENT } from "@mailflare/plugin-sdk/host/lib/time/client";
 import { normalizeCalendarColor } from "@mailflare/plugin-sdk/host/lib/calendar/colors";
 import { REMINDER_MINUTE_OPTIONS } from "@mailflare/plugin-sdk/host/lib/calendar/reminder-utils";
 import { DEFAULT_REPEAT_DAYS, parseCalendarRepeatDays } from "@mailflare/plugin-sdk/host/lib/calendar/recurrence";
@@ -55,6 +56,17 @@ export default function CalendarPage() {
   const [events, setEvents] = useState<CalendarEvent[]>([]);
   const [loading, setLoading] = useState(true);
   const [eventsVersion, setEventsVersion] = useState(0);
+  const [timeZone, setTimeZone] = useState(() => getUserTimeZone());
+  // The profile zone can arrive after first render (auth guard); re-render
+  // and refetch in the new zone instead of mixing parse/display zones.
+  useEffect(() => {
+    const onZoneChange = () => {
+      setTimeZone(getUserTimeZone());
+      setEventsVersion((version) => version + 1);
+    };
+    window.addEventListener(USER_TIME_ZONE_CHANGED_EVENT, onZoneChange);
+    return () => window.removeEventListener(USER_TIME_ZONE_CHANGED_EVENT, onZoneChange);
+  }, []);
   const [currentTime, setCurrentTime] = useState(() => Date.now());
   const [visibleDate, setVisibleDate] = useState(() => new Date());
   // Only a choice made in the view switcher is remembered; jumping into a day from the month grid is not.
@@ -835,6 +847,7 @@ export default function CalendarPage() {
                     <Checkbox checked={allDay} onChange={(event) => chooseAllDay(event.target.checked)} />
                     {t("calendar.allDay")}
                   </label>
+                  {!allDay && <p className="px-2 pt-1 text-xs text-neutral-500">{t("calendar.timeZone", { timeZone })}</p>}
                   {durationOptionsOpen && !allDay && <div className="flex flex-wrap gap-1 pt-1" aria-label={t("calendar.setDuration")}>
                     {([15, 30, 60, 1440] as const).map((minutes) => ({ minutes, label: t(`calendar.dur.${minutes}`) })).map((preset) => (
                       <Button key={preset.minutes} type="button" variant="ghost" disabled={!parseUserDateTimeLocal(startsAt)} onClick={() => { setEndsAt(eventEndAfterMinutes(startsAt, preset.minutes)); setDurationOptionsOpen(false); }} className="h-7 rounded-full px-2 text-xs text-neutral-600 hover:bg-neutral-100">

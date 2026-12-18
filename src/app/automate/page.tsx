@@ -22,7 +22,7 @@ import {
 } from "@/components/icons";
 import { AppHeader, HeaderPaletteSearch } from "@/components/app-header";
 import { useLanguage } from "@/components/language-provider";
-import { Checkbox, Select, Switch } from "@/design-system";
+import { Checkbox, confirmDestructive, Select, Switch } from "@/design-system";
 import { WORKSPACE_APP_ICONS } from "@/lib/apps/workspace-icons";
 import { authFetch } from "@/lib/auth/client";
 import {
@@ -282,7 +282,7 @@ export default function AutomatePage() {
 
 	async function deleteFlow() {
 		if (!draft?.flowId || draft.readOnly) return;
-		if (!window.confirm(t("automate.deleteConfirm"))) return;
+		if (!(await confirmDestructive(t("automate.deleteConfirm")))) return;
 		const response = await authFetch(`/api/workspace/automate/${draft.flowId}`, { method: "DELETE" }).catch(() => null);
 		if (response?.ok) {
 			setDraft(null);

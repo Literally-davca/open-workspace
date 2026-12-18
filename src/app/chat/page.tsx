@@ -19,6 +19,7 @@ type ChatMsg = { id: string; roomId: string; authorName: string; body: string; a
 export default function WorkspaceChatPage() {
 	const { t } = useLanguage();
 	const [rooms, setRooms] = useState<ChatRoom[]>([]);
+	const [loadingRooms, setLoadingRooms] = useState(true);
 	const [users, setUsers] = useState<ChatUser[]>([]);
 	const [activeRoom, setActiveRoom] = useState<ChatRoom | null>(null);
 	const [messages, setMessages] = useState<ChatMsg[]>([]);
@@ -59,8 +60,9 @@ export default function WorkspaceChatPage() {
 	const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
 	const loadRooms = useCallback(async () => {
-		const res = await authFetch("/api/workspace/chat/rooms");
-		if (!res.ok) return;
+		const res = await authFetch("/api/workspace/chat/rooms").catch(() => null);
+		setLoadingRooms(false);
+		if (!res?.ok) return;
 		const data = (await res.json()) as { rooms?: ChatRoom[]; users?: ChatUser[] };
 		const list = data.rooms ?? [];
 		setRooms(list);
@@ -78,6 +80,14 @@ export default function WorkspaceChatPage() {
 
 	useEffect(() => {
 		void loadRooms();
+		// Rooms created in another tab/device appear without a reload.
+		const reload = () => { if (document.visibilityState === "visible") void loadRooms(); };
+		window.addEventListener("focus", reload);
+		document.addEventListener("visibilitychange", reload);
+		return () => {
+			window.removeEventListener("focus", reload);
+			document.removeEventListener("visibilitychange", reload);
+		};
 	}, [loadRooms]);
 
 	useEffect(() => {
@@ -94,20 +104,31 @@ export default function WorkspaceChatPage() {
 	async function sendMessage(e: React.FormEvent) {
 		e.preventDefault();
 		if (!activeRoom || (!draft.trim() && !pendingAttachmentUrl)) return;
+		const roomId = activeRoom.id;
+		const body = draft.trim() || (pendingAttachmentName ? `[${pendingAttachmentName}]` : "[attachment]");
+		const attachmentUrl = pendingAttachmentUrl;
+		// Optimistic: show the message immediately instead of after the POST
+		// plus a refetch; the refetch below replaces it with the stored row.
+		const optimisticId = `optimistic-${Date.now()}`;
+		setMessages((prev) => [...prev, {
+			id: optimisticId, roomId, authorName: t("common.you"), body,
+			attachmentUrl, canDelete: false, createdAt: Date.now(),
+		}]);
+		setDraft("");
+		setPendingAttachmentUrl(null);
+		setPendingAttachmentName(null);
 		const res = await authFetch("/api/workspace/chat/messages", {
 			method: "POST",
 			headers: { "Content-Type": "application/json" },
-			body: JSON.stringify({
-				roomId: activeRoom.id,
-				body: draft.trim() || (pendingAttachmentName ? `[${pendingAttachmentName}]` : "[attachment]"),
-				attachmentUrl: pendingAttachmentUrl,
-			}),
-		});
-		if (res.ok) {
-			setDraft("");
-			setPendingAttachmentUrl(null);
-			setPendingAttachmentName(null);
-			await loadMessages(activeRoom.id);
+			body: JSON.stringify({ roomId, body, attachmentUrl }),
+		}).catch(() => null);
+		if (res?.ok) {
+			await loadMessages(roomId);
+		} else {
+			// Send failed: drop the optimistic row and restore the draft.
+			setMessages((prev) => prev.filter((m) => m.id !== optimisticId));
+			setDraft(body);
+			setPendingAttachmentUrl(attachmentUrl);
 		}
 	}
 
@@ -236,6 +257,12 @@ export default function WorkspaceChatPage() {
 					)}
 
 					<p className="px-2 py-1 text-[11px] font-semibold uppercase tracking-wide text-neutral-400">Spaces</p>
+					{loadingRooms && rooms.length === 0 && (
+						<div className="mb-4 space-y-1.5 px-2.5" aria-busy="true">
+							<div className="h-4 w-3/4 animate-pulse rounded bg-neutral-200" />
+							<div className="h-4 w-1/2 animate-pulse rounded bg-neutral-200" />
+						</div>
+					)}
 					<div className="mb-4 space-y-0.5">
 						{spaces.map((r) => (
 							<button

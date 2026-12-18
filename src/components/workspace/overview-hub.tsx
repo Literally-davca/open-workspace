@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { confirmDestructive } from "@/design-system";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { ArrowRight, Copy, ExternalLink, Link2, List, MoreVertical, Pencil, Plus, Share2, Star, Trash2, X } from "@/components/icons";
@@ -410,7 +411,7 @@ export function OverviewHub() {
 		try {
 			if (item.kind === "form") {
 				// Forms have no trash; deleting is permanent, so it asks first.
-				if (!window.confirm(t("forms.deleteConfirm", { title: item.title }))) return;
+				if (!(await confirmDestructive(t("forms.deleteConfirm", { title: item.title })))) return;
 				const res = await authFetch(`/api/workspace/forms/${encodeURIComponent(item.id)}`, { method: "DELETE" });
 				if (!res.ok) throw new Error(`HTTP ${res.status}`);
 				setItems((prev) => prev.filter((entry) => !(entry.id === item.id && entry.kind === item.kind)));
