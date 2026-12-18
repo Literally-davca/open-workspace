@@ -79,8 +79,10 @@ test("Wave 2 Phase 6: Settings grouped into 5 categories, disabled apps hidden, 
 test("Wave 2 Phase 7: OpenMeet TURN, diagnostics, rooms/guests/lobby, stage, chat, devices, scheduling", () => {
 	const compose = read("docker-compose.yml");
 	assert.match(compose, /LIVEKIT_TURN_UDP_PORT:-3478\}:3478\/udp/);
-	assert.match(compose, /LIVEKIT_TURN_TLS_PORT:-5349\}:5349\/tcp/);
 	assert.match(compose, /turn:/);
+	// TURN/TLS without a domain + certificate makes livekit-server refuse to
+	// start ("TURN domain required"), which broke fresh-install verification.
+	assert.doesNotMatch(compose, /tls_port:/, "no TURN/TLS listener without turn.domain and a certificate");
 	assert.ok(existsSync(join(root, "src/app/api/workspace/meet/diagnostics/route.ts")));
 	assert.ok(existsSync(join(root, "src/lib/workspace/meet-rooms.ts")));
 	assert.ok(existsSync(join(root, "src/app/api/workspace/meet/rooms/route.ts")));

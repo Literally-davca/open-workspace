@@ -212,7 +212,8 @@ test("consents gate extraction and prompt use; sensitive becomes a proposal", as
 test("explicit chat commands store and forget through the service", async () => {
 	const db = fakeDb();
 	let result = await service.handleMemoryCommand(db, "u1", "Zapamatuj si, že mám rád čaj", { env });
-	assert.match(result.note, /not enabled AI memory/);
+	assert.match(result.note, /AI memory is completely off/);
+	assert.match(result.note, /settings=ai-memory/, "the note links to the AI memory settings");
 	await store.saveMemoryConsents(db, "u1", { memory: { chat: true } });
 	result = await service.handleMemoryCommand(db, "u1", "Zapamatuj si, že mám rád čaj", { env });
 	assert.match(result.note, /Stored as a memory/);

@@ -92,8 +92,12 @@ services:
   # Lightweight WebRTC SFU for Meet (~80 MB RAM).
   # Signaling goes through the app's same-origin /livekit proxy (LIVEKIT_INTERNAL_URL),
   # but WebRTC media flows directly between browsers and this service, so the RTC & TURN
-  # ports must be published on the host: 7881/TCP (RTC fallback), 7882/UDP (RTC primary),
-  # 3478/UDP (TURN) and 5349/TCP (TURN/TLS). Behind NAT/firewall, forward these ports too.
+  # ports must be published on the host: 7881/TCP (RTC fallback), 7882/UDP (RTC primary)
+  # and 3478/UDP (TURN). Behind NAT/firewall, forward these ports too.
+  # TURN/TLS (5349/TCP) is deliberately not enabled: livekit-server refuses to start
+  # with turn.tls_port set but no turn.domain + TLS certificate (or an L4 proxy doing
+  # external TLS termination). To enable it, add domain/cert_file/key_file (or
+  # external_tls with such a proxy) under turn: below and publish 5349/TCP.
   open-workspace-livekit:
     image: livekit/livekit-server:latest
     restart: unless-stopped
@@ -102,7 +106,6 @@ services:
       - "${LIVEKIT_RTC_TCP_PORT:-7881}:7881"
       - "${LIVEKIT_RTC_UDP_PORT:-7882}:7882/udp"
       - "${LIVEKIT_TURN_UDP_PORT:-3478}:3478/udp"
-      - "${LIVEKIT_TURN_TLS_PORT:-5349}:5349/tcp"
     expose:
       - "7880"
     environment:
@@ -117,8 +120,6 @@ services:
         turn:
           enabled: true
           udp_port: 3478
-          tls_port: 5349
-          external_tls: true
     mem_limit: 256m
 
   # Optional ClamAV antivirus for the scanning module (medium/thorough levels).

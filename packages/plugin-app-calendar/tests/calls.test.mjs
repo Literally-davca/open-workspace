@@ -43,7 +43,7 @@ async function fixture(t, { appOn = true, provider = "jitsi", admin = true } = {
 	database.db.exec(ENABLE_ALL_MODULES_SQL);
 	database.db.prepare("INSERT INTO users (id, email, password_hash, name, role, is_primary_admin, created_at) VALUES ('u1', 'u1@one.test', 'hash', 'U One', ?, ?, 1)").run(admin ? "admin" : "user", admin ? 1 : 0);
 	database.db.exec("INSERT INTO license_settings (id, instance_id, plan, state, features, updated_at) VALUES ('default', 'video-test', 'team', 'active', '[]', 1)");
-	if (!appOn) database.db.exec("INSERT INTO plugin_states (plugin_id, enabled, updated_at) VALUES ('app-calls', 0, 1)");
+	if (!appOn) database.db.exec("UPDATE ep_workspace_modules SET enabled = 0 WHERE module_id = 'meet'");
 	const env = { DB: database, MAILFLARE_RUNTIME: "node", CF_TOKEN: "test-only" };
 	globalThis.__mailflareNodeEnv = env;
 	t.after(() => { delete globalThis.__mailflareNodeEnv; });
@@ -58,10 +58,10 @@ async function fixture(t, { appOn = true, provider = "jitsi", admin = true } = {
 	return { env, database, headers, post, base };
 }
 
-test("a switched-off app: no status and no room, but the provider can be chosen", async (t) => {
+test("Meet switched off: not ready and no room; Calls settings are gone with the app", async (t) => {
 	const { env, headers } = await fixture(t, { appOn: false });
-	assert.equal((await m.statusRoute.GET(new Request("https://mail.test/api/calls/status", { headers }))).status, 404);
-	assert.equal((await m.settingsRoute.GET(new Request("https://mail.test/api/calls/settings", { headers }))).status, 200, "settings answer while the app is off");
+	assert.deepEqual(await (await m.statusRoute.GET(new Request("https://mail.test/api/calls/status", { headers }))).json(), { ready: false });
+	assert.equal((await m.settingsRoute.GET(new Request("https://mail.test/api/calls/settings", { headers }))).status, 404, "app-calls is not in the default build since Wave 2");
 	await assert.rejects(m.ensureMeetingLink(env, { userId: "u1", eventRef: "evt1", requestId: "request-0001", title: "x", startsAt: new Date(), endsAt: new Date() }), { code: "unavailable" });
 });
 
@@ -149,18 +149,13 @@ test("deleting the event closes its room, and repeating it is harmless", async (
 	assert.deepEqual(control.cancelled, ["room-request-0001"], "closed once");
 });
 
-test("only the primary administrator chooses the provider, and only one in the build", async (t) => {
-	const { headers } = await fixture(t);
-	const put = (provider, h = headers) => m.settingsRoute.PUT(new Request("https://mail.test/api/calls/settings", { method: "PUT", headers: { ...h, Origin: "https://mail.test" }, body: JSON.stringify({ provider }) }));
-	assert.equal((await put("nope")).status, 400);
-	const saved = await (await put("flaky")).json();
-	assert.equal(saved.chosen, "flaky");
-	assert.deepEqual(saved.providers.map((p) => p.provider), ["jitsi", "flaky"]);
-	assert.equal((await put(null)).status, 200);
-});
-
-test("a member who is not an administrator cannot change the provider", async (t) => {
-	const { headers } = await fixture(t, { admin: false });
-	const response = await m.settingsRoute.PUT(new Request("https://mail.test/api/calls/settings", { method: "PUT", headers: { ...headers, Origin: "https://mail.test" }, body: JSON.stringify({ provider: "jitsi" }) }));
-	assert.equal(response.status, 403);
+// Wave 2 removed app-calls (and its provider settings UI) from the default build;
+// OpenMeet/LiveKit is the calendar video path now. A custom build that ships
+// app-calls again gets the settings route back through the same isAppBuilt gate.
+test("Calls provider settings answer 404 while app-calls is not in the build", async (t) => {
+	for (const admin of [true, false]) {
+		const { headers } = await fixture(t, { admin });
+		const response = await m.settingsRoute.PUT(new Request("https://mail.test/api/calls/settings", { method: "PUT", headers: { ...headers, Origin: "https://mail.test" }, body: JSON.stringify({ provider: "jitsi" }) }));
+		assert.equal(response.status, 404);
+	}
 });

@@ -53,7 +53,7 @@ async function fixture(t, states = []) {
 }
 
 // Plugin apps plus the workspace module apps, in menu order, with every module enabled by the fixture.
-const ALL_APPS = ["app-overview", "app-email", "app-calendar", "app-booking", "app-drive", "app-docs", "app-sheets", "app-slides", "app-contacts", "app-meet", "app-chat", "app-forms", "app-calls", "app-keep", "app-tasks", "app-pdfcraft", "app-figcraft", "app-photocraft", "app-vectorcraft", "app-designcraft", "app-launcher"];
+const ALL_APPS = ["app-overview", "app-email", "app-calendar", "app-booking", "app-drive", "app-docs", "app-sheets", "app-slides", "app-contacts", "app-meet", "app-chat", "app-forms", "app-keep", "app-tasks", "app-pdfcraft", "app-figcraft", "app-photocraft", "app-vectorcraft", "app-designcraft", "app-launcher"];
 
 test("on a fresh installation every existing app answers as it did", async (t) => {
 	const { get } = await fixture(t);
@@ -94,7 +94,7 @@ test("the admin can turn an app off and on; only the last app and things others 
 	await assert.rejects(m.changePlugin(env, actor, "app-email", "disable"), /needs this plugin/);
 	await m.changePlugin(env, actor, "email-notes", "disable");
 	// Email is an app like the others: it can go while another app stays on, but never the last one.
-	for (const id of ["app-drive", "app-contacts", "app-calendar", "app-booking", "app-calls"]) await m.changePlugin(env, actor, id, "disable");
+	for (const id of ["app-drive", "app-contacts", "app-calendar", "app-booking"]) await m.changePlugin(env, actor, id, "disable");
 	await assert.rejects(m.changePlugin(env, actor, "app-email", "disable"), /at least one app/i);
 });
 
@@ -102,9 +102,9 @@ test("an app in the build is on until an admin switches it off", async (t) => {
 	const { env, get } = await fixture(t);
 	const actor = { userId: "u1", surface: "test" };
 	const ids = async () => (await (await get(m.pluginsRoute, "/api/plugins")).json()).enabled;
-	assert.ok((await ids()).includes("app-calls"));
-	await m.changePlugin(env, actor, "app-calls", "disable");
-	assert.ok(!(await ids()).includes("app-calls"));
+	assert.ok((await ids()).includes("app-booking"));
+	await m.changePlugin(env, actor, "app-booking", "disable");
+	assert.ok(!(await ids()).includes("app-booking"));
 });
 
 test("the system overview lists every item with its status and versions", async (t) => {
@@ -114,7 +114,8 @@ test("the system overview lists every item with its status and versions", async 
 	const email = overview.items.find((item) => item.id === "app-email");
 	assert.equal(email.kind, "app");
 	assert.equal(email.enabled, true);
-	assert.equal(overview.items.find((item) => item.id === "app-calls").enabled, true);
+	assert.equal(overview.items.find((item) => item.id === "app-calendar").enabled, true);
+	assert.equal(overview.items.find((item) => item.id === "app-calls").enabled, false, "app-calls left the default build in Wave 2 (OpenMeet replaces it)");
 	assert.ok(overview.items.every((item) => item.compatibility.ok), "the real packages work together");
 	assert.ok(overview.system.checks.some((check) => check.id === "system-mail"));
 	assert.ok(overview.system.checks.some((check) => check.id === "migrations"));
