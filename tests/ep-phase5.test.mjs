@@ -246,7 +246,7 @@ test("P2 & Branding regressions: Open Workspace rebrand, 404 routes, Chat mobile
 	assert.ok(fs.existsSync(path.join(process.cwd(), "src/app/api/email-client/refresh/route.ts")));
 
 	const chatPageSrc = fs.readFileSync(path.join(process.cwd(), "src/app/chat/page.tsx"), "utf8");
-	assert.ok(chatPageSrc.includes("mobileMenuOpen") && chatPageSrc.includes("lg:pr-11"));
+	assert.ok(chatPageSrc.includes("mobileMenuOpen") && chatPageSrc.includes("lg:pr-(--ep-right-rail-width)"));
 
 	const drivePageSrc = fs.readFileSync(path.join(process.cwd(), "packages/plugin-app-drive/src/pages/(drive)/drive/page.tsx"), "utf8");
 	const driveDrawerSrc = fs.readFileSync(path.join(process.cwd(), "packages/plugin-app-drive/src/pages/(drive)/drive-details-drawer.tsx"), "utf8");

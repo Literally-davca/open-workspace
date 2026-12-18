@@ -117,7 +117,7 @@ test("without a coalesce window every save is its own version (WebDAV/restore)",
 
 test("editor header: title cannot collapse, toolbar wraps, dates are localized", () => {
 	const header = readFileSync(join(root, "src/components/workspace/editor-header.tsx"), "utf8");
-	assert.match(header, /min-w-44/);
+	assert.match(header, /w-32 min-w-16 flex-1 truncate[^\"]*sm:w-60 sm:min-w-24/);
 	assert.match(header, /flex-wrap items-start/);
 	assert.match(header, /flex max-w-full flex-nowrap[^"]*overflow-x-auto[^"]*sm:flex-wrap sm:overflow-x-visible/);
 	assert.match(header, /locale === "en" \? "en-GB" : locale === "cs" \? "cs-CZ"/);
