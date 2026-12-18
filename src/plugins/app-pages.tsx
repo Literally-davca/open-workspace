@@ -1,7 +1,7 @@
 "use client";
 
 import dynamic from "next/dynamic";
-import { useMemo, useRef, type ComponentType, type ReactNode } from "react";
+import { useMemo, type ComponentType, type ReactNode } from "react";
 import { AppUnavailable } from "./app-page-gate";
 import { appPageLoaders, appScreenNames } from "./generated-app-pages";
 
@@ -15,8 +15,10 @@ type Screen = ComponentType<any>;
  * editor header, for example — bundled Mail, Drive, Calendar, Booking and
  * Contacts screens into Docs/Sheets/Slides and every other route
  * (~1.2 MB minified / ~340 kB gzip measured on the editor entries).
- * `next/dynamic` still server-renders the screen, so a route's own app
- * chunk arrives with the route; other apps' chunks never download.
+ * A route downloads only its own app's chunk; other apps' chunks never
+ * download. The dynamic component is created per screen at render time,
+ * so the server emits the loading skeleton and the screen itself renders
+ * once its chunk arrives on the client.
  */
 const screenCache = new Map<string, Screen>();
 
@@ -64,8 +66,6 @@ export function hasAppScreen(app: string, page: string): boolean {
 
 /** The frame an app's package provides around its screens; a build without the app shows the screens bare. */
 export function AppLayout({ app, layout, children }: { app: string; layout: string; children: ReactNode }) {
-	const childrenRef = useRef(children);
-	childrenRef.current = children;
 	const Component = useMemo<Screen | null>(() => {
 		const loader = appPageLoaders[app];
 		if (!loader) return null;
@@ -78,9 +78,16 @@ export function AppLayout({ app, layout, children }: { app: string; layout: stri
 					default: screens[layout] ?? (({ children: inner }: { children: ReactNode }) => <>{inner}</>),
 				};
 			},
-			// While the frame chunk loads, show the screen bare instead of
-			// blanking it; the frame wraps it once it arrives.
-			{ loading: () => <>{childrenRef.current}</> },
+			// Never render the children bare while the frame chunk loads:
+			// screens may require providers the frame installs (the mail
+			// layout's MailboxProvider), so a bare render throws — during
+			// prerendering that failed the production build on /drafts.
+			// Show a skeleton until the frame (and its providers) arrives.
+			{
+				loading: () => (
+					<div aria-busy="true" className="min-h-40 animate-pulse rounded-2xl bg-surface-subtle" />
+				),
+			},
 		) as Screen;
 	}, [app, layout]);
 	if (!Component) return <>{children}</>;
