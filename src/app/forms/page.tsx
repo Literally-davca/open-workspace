@@ -158,7 +158,7 @@ export default function FormsHubPage() {
 										{form.description && <p className="mt-1 line-clamp-2 text-xs text-fg-muted">{form.description}</p>}
 									</Link>
 									<div className="mt-3 flex items-center gap-2 text-[11px] text-fg-muted">
-										<span>{t("forms.questionsCount", { count: form.fields.length })}</span>
+										<span>{t("forms.questionsCount", { count: form.fieldCount ?? form.fields.length })}</span>
 										<span>·</span>
 										<span>{t("forms.responsesCount", { count: form.responseCount ?? 0 })}</span>
 										<span>·</span>

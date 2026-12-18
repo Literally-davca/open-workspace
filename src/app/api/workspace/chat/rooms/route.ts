@@ -5,8 +5,13 @@ import { getEnv } from "@/lib/cloudflare";
 import { readJsonBody } from "@/lib/http/request";
 import { newId } from "@/lib/ids";
 import { isWorkspaceModuleEnabled } from "@/lib/workspace/modules";
+import { ensureOnce } from "@/lib/ensure-once";
 
 async function ensureChatTables(db: D1Database) {
+	await ensureOnce(db, "ep_chat_tables", () => createChatTables(db));
+}
+
+async function createChatTables(db: D1Database) {
 	await db
 		.prepare(
 			`CREATE TABLE IF NOT EXISTS ep_chat_rooms (

@@ -5,6 +5,7 @@ import { hasValidSessionMutationOrigin } from "@/lib/auth/origin";
 import { getEnv } from "@/lib/cloudflare";
 import { readJsonBody } from "@/lib/http/request";
 import { newId } from "@/lib/ids";
+import { ensureOnce } from "@/lib/ensure-once";
 import { getRequestLocale } from "@/lib/i18n/server";
 import {
 	anyTemplatePreviewLines,
@@ -19,6 +20,10 @@ import {
  * installs that have not run it yet working, with the same shape.
  */
 async function ensureTemplatesTable(db: D1Database) {
+	await ensureOnce(db, "ep_workspace_templates", () => createTemplatesTable(db));
+}
+
+async function createTemplatesTable(db: D1Database) {
 	await db
 		.prepare(
 			`CREATE TABLE IF NOT EXISTS ep_workspace_templates (
@@ -72,7 +77,7 @@ export async function GET(request: Request) {
 	const { results } = kind
 		? await env.DB
 				.prepare(
-					`SELECT id, kind, name, description, content, owner_id, is_shared, updated_at
+					`SELECT id, kind, name, description, substr(content, 1, 32768) AS content, owner_id, is_shared, updated_at
 					 FROM ep_workspace_templates
 					 WHERE kind = ? AND (owner_id = ? OR is_shared = 1)
 					 ORDER BY updated_at DESC LIMIT 500`,
@@ -81,7 +86,7 @@ export async function GET(request: Request) {
 				.all<TemplateRow>()
 		: await env.DB
 				.prepare(
-					`SELECT id, kind, name, description, content, owner_id, is_shared, updated_at
+					`SELECT id, kind, name, description, substr(content, 1, 32768) AS content, owner_id, is_shared, updated_at
 					 FROM ep_workspace_templates
 					 WHERE owner_id = ? OR is_shared = 1
 					 ORDER BY updated_at DESC LIMIT 500`,

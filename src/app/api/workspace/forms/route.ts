@@ -46,7 +46,7 @@ export async function GET(request: Request) {
 			        (SELECT COUNT(*) FROM ep_form_responses r WHERE r.form_id = f.id) AS response_count
 			 FROM ep_forms f
 			 WHERE f.owner_id = ?
-			 ORDER BY f.updated_at DESC`,
+			 ORDER BY f.updated_at DESC LIMIT 500`,
 		)
 		.bind(user.id)
 		.all<{
@@ -67,7 +67,10 @@ export async function GET(request: Request) {
 		ownerId: row.owner_id,
 		title: row.title,
 		description: row.description,
-		fields: JSON.parse(row.fields_json || "[]") as FormField[],
+		// The hub only shows a question count; shipping every form's full
+		// field definitions made the listing payload grow with form size.
+		fields: [] as FormField[],
+		fieldCount: (JSON.parse(row.fields_json || "[]") as FormField[]).length,
 		acceptingResponses: Boolean(row.accepting_responses),
 		themeColor: row.theme_color || "#7c3aed",
 		responseCount: Number(row.response_count ?? 0),

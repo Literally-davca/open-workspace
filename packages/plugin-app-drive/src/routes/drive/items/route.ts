@@ -192,12 +192,19 @@ async function getHandler(request: Request) {
 	if (!query && rows.length) {
 		try {
 			const sharedDriveIds = new Set<string>();
+			const slices: string[][] = [];
 			for (let index = 0; index < rows.length; index += 50) {
-				const slice = rows.slice(index, index + 50).map((row) => row.id);
-				const { results } = await env.DB
-					.prepare(`SELECT id FROM ep_shared_drives WHERE id IN (${slice.map(() => "?").join(", ")})`)
-					.bind(...slice)
-					.all<{ id: string }>();
+				slices.push(rows.slice(index, index + 50).map((row) => row.id));
+			}
+			const chunkResults = await Promise.all(
+				slices.map((slice) =>
+					env.DB
+						.prepare(`SELECT id FROM ep_shared_drives WHERE id IN (${slice.map(() => "?").join(", ")})`)
+						.bind(...slice)
+						.all<{ id: string }>(),
+				),
+			);
+			for (const { results } of chunkResults) {
 				for (const drive of results ?? []) sharedDriveIds.add(drive.id);
 			}
 			if (sharedDriveIds.size > 0) visibleRows = rows.filter((row) => !sharedDriveIds.has(row.id));

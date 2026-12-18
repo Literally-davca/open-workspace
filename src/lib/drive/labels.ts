@@ -168,19 +168,25 @@ export async function driveLabelsForItems(
 	if (!itemIds.length) return byItem;
 	try {
 		await ensureDriveLabelsTables(db);
-		for (let index = 0; index < itemIds.length; index += 50) {
-			const slice = itemIds.slice(index, index + 50);
-			const placeholders = slice.map(() => "?").join(", ");
-			const { results } = await db
-				.prepare(
-					`SELECT i.item_id, l.id, l.name, l.color
-					 FROM ep_drive_label_items i
-					 INNER JOIN ep_drive_labels l ON l.id = i.label_id
-					 WHERE l.owner_id = ? AND i.item_id IN (${placeholders})
-					 ORDER BY l.name`,
-				)
-				.bind(ownerId, ...slice)
-				.all<{ item_id: string; id: string; name: string; color: string }>();
+		// Chunks run in parallel: sequentially they added a round trip per
+		// 50 items to every Drive listing.
+		const slices: string[][] = [];
+		for (let index = 0; index < itemIds.length; index += 50) slices.push(itemIds.slice(index, index + 50));
+		const chunkResults = await Promise.all(
+			slices.map((slice) =>
+				db
+					.prepare(
+						`SELECT i.item_id, l.id, l.name, l.color
+						 FROM ep_drive_label_items i
+						 INNER JOIN ep_drive_labels l ON l.id = i.label_id
+						 WHERE l.owner_id = ? AND i.item_id IN (${slice.map(() => "?").join(", ")})
+						 ORDER BY l.name`,
+					)
+					.bind(ownerId, ...slice)
+					.all<{ item_id: string; id: string; name: string; color: string }>(),
+			),
+		);
+		for (const { results } of chunkResults) {
 			for (const row of results ?? []) {
 				byItem.set(row.item_id, [...(byItem.get(row.item_id) ?? []), { id: row.id, name: row.name, color: normalizeLabelColor(row.color) }]);
 			}

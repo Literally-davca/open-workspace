@@ -1,3 +1,7 @@
+// The explicit extension lets the node:test suite load this file directly.
+// @ts-expect-error TS5097: allowImportingTsExtensions is off
+import { ensureOnce } from "../ensure-once.ts";
+
 export type WorkspaceModuleId =
 	| "drive"
 	| "mail"
@@ -65,20 +69,32 @@ export function defaultEnabledModulesMap(): Record<WorkspaceModuleId, boolean> {
 type ModuleDb = Pick<D1Database, "prepare">;
 
 export async function ensureWorkspaceModulesTable(db: ModuleDb): Promise<void> {
-	await db
-		.prepare(
-			`CREATE TABLE IF NOT EXISTS ep_workspace_modules (
-				module_id TEXT PRIMARY KEY,
-				enabled INTEGER NOT NULL DEFAULT 0,
-				updated_at BIGINT NOT NULL
-			)`,
-		)
-		.run();
+	// Runs on the hot path of nearly every page/API request (module gates);
+	// the DDL only needs to happen once per process.
+	await ensureOnce(db, "ep_workspace_modules", async () => {
+		await db
+			.prepare(
+				`CREATE TABLE IF NOT EXISTS ep_workspace_modules (
+					module_id TEXT PRIMARY KEY,
+					enabled INTEGER NOT NULL DEFAULT 0,
+					updated_at BIGINT NOT NULL
+				)`,
+			)
+			.run();
+	});
 }
 
+// The enabled-modules map is read by every module gate and several API
+// routes per navigation; cache it briefly per DB binding (same pattern as
+// plugin states) and invalidate on toggle below.
+const MODULES_CACHE_MS = 15_000;
+const modulesCache = new WeakMap<object, { at: number; map: Record<WorkspaceModuleId, boolean> }>();
+
 export async function getEnabledModulesMap(db: ModuleDb | undefined): Promise<Record<WorkspaceModuleId, boolean>> {
+	if (!db) return defaultEnabledModulesMap();
+	const cached = modulesCache.get(db);
+	if (cached && Date.now() - cached.at < MODULES_CACHE_MS) return { ...cached.map };
 	const map = defaultEnabledModulesMap();
-	if (!db) return map;
 	try {
 		await ensureWorkspaceModulesTable(db);
 		const { results } = await db
@@ -89,10 +105,11 @@ export async function getEnabledModulesMap(db: ModuleDb | undefined): Promise<Re
 				map[row.module_id as WorkspaceModuleId] = Boolean(row.enabled);
 			}
 		}
+		modulesCache.set(db, { at: Date.now(), map });
 	} catch {
 		// Return defaults if DB is unavailable.
 	}
-	return map;
+	return { ...map };
 }
 
 export async function isWorkspaceModuleEnabled(
@@ -125,5 +142,6 @@ export async function setWorkspaceModuleEnabled(
 			.bind(moduleId, enabled ? 1 : 0, now)
 			.run();
 	}
+	modulesCache.delete(db);
 	return getEnabledModulesMap(db);
 }

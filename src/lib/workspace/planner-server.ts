@@ -1,4 +1,5 @@
 import { schemaDialect } from "@/db/dialect";
+import { ensureOnce } from "@/lib/ensure-once";
 import { newId } from "@/lib/ids";
 import { mailTaskSourceUrl, mailTaskTitle, mailThreadKey } from "./planner-utils";
 
@@ -80,18 +81,25 @@ const PLANNER_INDEX_DDL: string[] = [
 ];
 
 export async function ensurePlannerTables(db: D1Database): Promise<void> {
-	for (const ddl of PLANNER_TABLE_DDL) {
-		await db.prepare(ddl).run();
-	}
-	// Indexes are an optimisation, not correctness: creating one that already
-	// exists errors on MySQL (no IF NOT EXISTS there), which is ignored.
-	for (const ddl of PLANNER_INDEX_DDL) {
-		await db.prepare(ddl).run().catch(() => undefined);
-	}
+	// 12 DDL statements; once per process is enough (see ensure-once.ts).
+	await ensureOnce(db, "ep_task_planner_tables", async () => {
+		for (const ddl of PLANNER_TABLE_DDL) {
+			await db.prepare(ddl).run();
+		}
+		// Indexes are an optimisation, not correctness: creating one that already
+		// exists errors on MySQL (no IF NOT EXISTS there), which is ignored.
+		for (const ddl of PLANNER_INDEX_DDL) {
+			await db.prepare(ddl).run().catch(() => undefined);
+		}
+	});
 }
 
 /** Classic OpenTasks tables plus the planner side tables. */
 export async function ensureTaskTables(db: D1Database): Promise<void> {
+	await ensureOnce(db, "ep_tasks_tables", () => createTaskTables(db));
+}
+
+async function createTaskTables(db: D1Database): Promise<void> {
 	await db
 		.prepare(
 			`CREATE TABLE IF NOT EXISTS ep_tasks (

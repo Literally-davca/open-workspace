@@ -5,6 +5,7 @@ import { getEnv } from "@/lib/cloudflare";
 import { readJsonBody } from "@/lib/http/request";
 import { newId } from "@/lib/ids";
 import { isWorkspaceModuleEnabled } from "@/lib/workspace/modules";
+import { ensureOnce } from "@/lib/ensure-once";
 
 async function canAccessChatRoom(db: D1Database, roomId: string, userId: string): Promise<boolean> {
 	const room = await db
@@ -21,6 +22,10 @@ async function canAccessChatRoom(db: D1Database, roomId: string, userId: string)
 }
 
 async function ensureChatMessagesTable(db: D1Database) {
+	await ensureOnce(db, "ep_chat_messages_table", () => createChatMessagesTable(db));
+}
+
+async function createChatMessagesTable(db: D1Database) {
 	await db
 		.prepare(
 			`CREATE TABLE IF NOT EXISTS ep_chat_messages (
@@ -35,6 +40,13 @@ async function ensureChatMessagesTable(db: D1Database) {
 			)`,
 		)
 		.run();
+	// The room poll filters by room and orders by time; without this index
+	// every poll scans and sorts the room's whole history. Already-exists
+	// errors (MySQL) are ignored.
+	await db
+		.prepare(`CREATE INDEX ep_chat_messages_room_created_idx ON ep_chat_messages (room_id, created_at)`)
+		.run()
+		.catch(() => undefined);
 }
 
 const postMessageSchema = z.object({
@@ -71,7 +83,7 @@ export async function GET(request: Request) {
 					`SELECT id, room_id, thread_id, user_id, author_name, body, attachment_url, created_at
 					 FROM ep_chat_messages
 					 WHERE room_id = ? AND thread_id = ?
-					 ORDER BY created_at ASC
+					 ORDER BY created_at DESC
 					 LIMIT 100`,
 				)
 				.bind(roomId, threadId)
@@ -81,7 +93,7 @@ export async function GET(request: Request) {
 					`SELECT id, room_id, thread_id, user_id, author_name, body, attachment_url, created_at
 					 FROM ep_chat_messages
 					 WHERE room_id = ? AND thread_id IS NULL
-					 ORDER BY created_at ASC
+					 ORDER BY created_at DESC
 					 LIMIT 100`,
 				)
 				.bind(roomId)
@@ -89,7 +101,7 @@ export async function GET(request: Request) {
 
 	return NextResponse.json(
 		{
-			messages: (results ?? []).map((m) => ({
+			messages: [...(results ?? [])].reverse().map((m) => ({
 				id: m.id,
 				roomId: m.room_id,
 				threadId: m.thread_id,

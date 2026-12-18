@@ -7,7 +7,7 @@ import { Plus, Trash2 } from "@/components/icons";
 import { useLanguage } from "@/components/language-provider";
 import { AppHeader, HeaderPaletteSearch } from "@/components/app-header";
 import { WORKSPACE_APP_ICONS, WORKSPACE_KIND_FORMAT_ICON } from "@/lib/apps/workspace-icons";
-import { authFetch } from "@/lib/auth/client";
+import { authFetch, AUTH_SESSION_CHANGED_EVENT } from "@/lib/auth/client";
 import { consumeEditorFlash, type EditorFlash } from "@/components/workspace/editor-trash";
 import type { TranslationKey } from "@/lib/i18n/types";
 import type { WorkspaceFileKind } from "@/lib/workspace/files";
@@ -42,6 +42,42 @@ type TemplateFilter = "all" | "builtin" | "mine" | "shared";
  * instead of the row popping in after the fetch.
  */
 const hubTemplateCache = new Map<WorkspaceFileKind, HubTemplate[]>();
+
+/** Same stale-while-revalidate cache for the recent-files list. */
+const hubFileCache = new Map<WorkspaceFileKind, HubFile[]>();
+
+/**
+ * Warm the editor chunk for this kind. A newly created file's URL is unknown
+ * until the POST returns, so Next cannot prefetch the editor route; without
+ * this the navigation waited for the whole editor bundle (TipTap ~0.9 MB,
+ * Univer ~5.7 MB) after the URL had already changed. Starting the import on
+ * hover/focus of a create card — and at click, in parallel with the POST —
+ * makes the editor render as soon as the route commits.
+ */
+const editorChunkWarmers: Record<WorkspaceFileKind, () => Promise<unknown>> = {
+	doc: () => import("@/components/workspace/docs-editor"),
+	sheet: () =>
+		Promise.all([
+			import("@/components/workspace/sheets-editor"),
+			import("@univerjs/presets"),
+			import("@univerjs/preset-sheets-core"),
+		]),
+	slide: () => import("@/components/workspace/slides-editor"),
+};
+const warmedKinds = new Set<WorkspaceFileKind>();
+
+// Cached lists belong to the signed-in account; drop them on account switch.
+if (typeof window !== "undefined") {
+	window.addEventListener(AUTH_SESSION_CHANGED_EVENT, () => {
+		hubFileCache.clear();
+		hubTemplateCache.clear();
+	});
+}
+function warmEditorChunk(kind: WorkspaceFileKind) {
+	if (warmedKinds.has(kind)) return;
+	warmedKinds.add(kind);
+	void editorChunkWarmers[kind]().catch(() => warmedKinds.delete(kind));
+}
 
 const CONFIG: Record<
 	WorkspaceFileKind,
@@ -115,9 +151,9 @@ export function WorkspaceHub({ kind }: { kind: WorkspaceFileKind }) {
 	const { t, locale } = useLanguage();
 	const cfg = CONFIG[kind];
 	const router = useRouter();
-	const [files, setFiles] = useState<HubFile[]>([]);
+	const [files, setFiles] = useState<HubFile[]>(() => hubFileCache.get(kind) ?? []);
 	const [templates, setTemplates] = useState<HubTemplate[]>(() => hubTemplateCache.get(kind) ?? []);
-	const [loading, setLoading] = useState(true);
+	const [loading, setLoading] = useState(() => !hubFileCache.has(kind));
 	const [creating, setCreating] = useState<string | null>(null);
 	const [showTemplateModal, setShowTemplateModal] = useState(false);
 	const [tplName, setTplName] = useState("");
@@ -135,24 +171,27 @@ export function WorkspaceHub({ kind }: { kind: WorkspaceFileKind }) {
 	const [flash, setFlash] = useState<EditorFlash | null>(null);
 
 	const reload = useCallback(async () => {
-		setLoading(true);
-		try {
-			const [filesRes, tplRes] = await Promise.all([
-				authFetch(`/api/workspace/files?kind=${kind}`),
-				authFetch(`/api/workspace/templates?kind=${kind}`),
-			]);
-			if (filesRes.ok) {
-				const d = (await filesRes.json()) as { files?: HubFile[] };
+		// Files and templates load independently: the recent list used to wait
+		// for the (heavier) templates endpoint before rendering anything.
+		if (!hubFileCache.has(kind)) setLoading(true);
+		const filesDone = authFetch(`/api/workspace/files?kind=${kind}`)
+			.then(async (res) => {
+				if (!res.ok) return;
+				const d = (await res.json()) as { files?: HubFile[] };
+				hubFileCache.set(kind, d.files ?? []);
 				setFiles(d.files ?? []);
-			}
-			if (tplRes.ok) {
-				const d = (await tplRes.json()) as { templates?: HubTemplate[] };
+			})
+			.catch(() => undefined)
+			.finally(() => setLoading(false));
+		const templatesDone = authFetch(`/api/workspace/templates?kind=${kind}`)
+			.then(async (res) => {
+				if (!res.ok) return;
+				const d = (await res.json()) as { templates?: HubTemplate[] };
 				hubTemplateCache.set(kind, d.templates ?? []);
 				setTemplates(d.templates ?? []);
-			}
-		} finally {
-			setLoading(false);
-		}
+			})
+			.catch(() => undefined);
+		await Promise.all([filesDone, templatesDone]);
 	}, [kind]);
 
 	useEffect(() => {
@@ -170,6 +209,7 @@ export function WorkspaceHub({ kind }: { kind: WorkspaceFileKind }) {
 
 	async function createFrom(templateId?: string) {
 		if (creating) return;
+		warmEditorChunk(kind);
 		setCreating(templateId ?? "blank");
 		try {
 			const res = await authFetch("/api/workspace/files", {
@@ -331,6 +371,8 @@ export function WorkspaceHub({ kind }: { kind: WorkspaceFileKind }) {
 						<button
 							type="button"
 							disabled={!!creating}
+							onPointerEnter={() => warmEditorChunk(kind)}
+							onFocus={() => warmEditorChunk(kind)}
 							onClick={() => void createFrom(undefined)}
 							className="group flex flex-col text-left active:scale-[0.98] transition-transform duration-150 ease-[var(--ep-ease-out)]"
 						>
@@ -357,6 +399,8 @@ export function WorkspaceHub({ kind }: { kind: WorkspaceFileKind }) {
 								<button
 									type="button"
 									disabled={!!creating}
+									onPointerEnter={() => warmEditorChunk(kind)}
+									onFocus={() => warmEditorChunk(kind)}
 									onClick={() => void createFrom(tpl.id)}
 									className="flex flex-col text-left active:scale-[0.98] transition-transform duration-150 ease-[var(--ep-ease-out)]"
 								>

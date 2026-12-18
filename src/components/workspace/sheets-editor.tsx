@@ -789,6 +789,15 @@ export function SheetsEditor({ fileId }: { fileId: string }) {
 
 		async function mount() {
 			try {
+				// Start the (multi-MB) Univer chunk download in parallel with the
+				// file fetch instead of after it; the two are independent.
+				const univerModules = Promise.all([
+					import("@univerjs/presets"),
+					import("@univerjs/preset-sheets-core"),
+					import("@univerjs/preset-sheets-core/locales/en-US"),
+					// Czech catalog only loads for Czech users.
+					locale === "cs" ? import("@/lib/workspace/univer-locale-cs") : Promise.resolve(null),
+				]);
 				const res = await authFetch(`/api/workspace/files/${encodeURIComponent(fileId)}`);
 				if (!res.ok) throw new Error(`HTTP ${res.status}`);
 				const data = (await res.json()) as { file: SheetMeta; content: string };
@@ -813,13 +822,8 @@ export function SheetsEditor({ fileId }: { fileId: string }) {
 					setTitle(backup.payload.name.replace(/\.(opensheets|epsheet)$/i, ""));
 				}
 
-				const [{ createUniver, LocaleType, mergeLocales, defaultTheme }, { UniverSheetsCorePreset }, enUSModule, csModule] = await Promise.all([
-					import("@univerjs/presets"),
-					import("@univerjs/preset-sheets-core"),
-					import("@univerjs/preset-sheets-core/locales/en-US"),
-					// Czech catalog only loads for Czech users.
-					locale === "cs" ? import("@/lib/workspace/univer-locale-cs") : Promise.resolve(null),
-				]);
+				const [{ createUniver, LocaleType, mergeLocales, defaultTheme }, { UniverSheetsCorePreset }, enUSModule, csModule] =
+					await univerModules;
 				if (disposed || !containerRef.current) return;
 
 				const enUS = (enUSModule as { default?: Record<string, unknown> }).default ?? (enUSModule as Record<string, unknown>);

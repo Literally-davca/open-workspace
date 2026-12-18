@@ -307,16 +307,29 @@ export function WorkspaceEditorHeader({
 		setShareMenuOpen(false);
 	}, []);
 
+	// Star/share state is header decoration, not needed to show the document:
+	// defer it past first paint so editor mount does not compete with the
+	// file-content request (the share dialog reloads on open anyway).
 	useEffect(() => {
 		let active = true;
-		void authFetch("/api/drive/starred", { redirectOnUnauthorized: false })
-			.then(async (res) => {
-				if (!res.ok) return;
-				const data = (await res.json()) as { itemIds?: string[] };
-				if (active) setStarred((data.itemIds ?? []).includes(fileId));
-			})
-			.catch(() => undefined);
-		return () => { active = false; };
+		const idle = typeof window.requestIdleCallback === "function" ? window.requestIdleCallback.bind(window) : null;
+		const handle = idle
+			? idle(() => void loadStarred(), { timeout: 1500 })
+			: window.setTimeout(() => void loadStarred(), 300);
+		async function loadStarred() {
+			await authFetch("/api/drive/starred", { redirectOnUnauthorized: false })
+				.then(async (res) => {
+					if (!res.ok) return;
+					const data = (await res.json()) as { itemIds?: string[] };
+					if (active) setStarred((data.itemIds ?? []).includes(fileId));
+				})
+				.catch(() => undefined);
+		}
+		return () => {
+			active = false;
+			if (idle) window.cancelIdleCallback?.(handle as number);
+			else window.clearTimeout(handle as number);
+		};
 	}, [fileId]);
 
 	const loadShareState = useCallback(async () => {
@@ -341,7 +354,14 @@ export function WorkspaceEditorHeader({
 	}, [fileId, t]);
 
 	useEffect(() => {
-		void loadShareState();
+		const idle = typeof window.requestIdleCallback === "function" ? window.requestIdleCallback.bind(window) : null;
+		const handle = idle
+			? idle(() => void loadShareState(), { timeout: 1500 })
+			: window.setTimeout(() => void loadShareState(), 300);
+		return () => {
+			if (idle) window.cancelIdleCallback?.(handle as number);
+			else window.clearTimeout(handle as number);
+		};
 	}, [loadShareState]);
 
 	const loadShareLinks = useCallback(async () => {

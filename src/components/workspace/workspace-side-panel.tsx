@@ -260,15 +260,17 @@ export function WorkspaceSidePanel() {
 	useEffect(() => {
 		if (hidden || !enabledIds?.has(RAIL_META.tasks.appId)) return;
 		let cancelled = false;
-		void authFetch("/api/workspace/tasks", { redirectOnUnauthorized: false })
+		// Lightweight count endpoint: this refetches on every navigation, and
+		// the full tasks payload cost ~25 sequential queries for one number.
+		void authFetch("/api/workspace/tasks/count", { redirectOnUnauthorized: false })
 			.then(async (res) => {
 				if (cancelled) return;
 				if (!res.ok) {
 					setActiveTaskCount(null);
 					return;
 				}
-				const list = ((await res.json()) as { tasks?: WorkspaceTask[] }).tasks ?? [];
-				if (!cancelled) setActiveTaskCount(list.filter((task) => !task.completed).length);
+				const data = (await res.json()) as { active?: number };
+				if (!cancelled) setActiveTaskCount(typeof data.active === "number" ? data.active : null);
 			})
 			.catch(() => undefined);
 		return () => {

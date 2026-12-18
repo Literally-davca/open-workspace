@@ -1,4 +1,7 @@
 import type { TemplateCategory } from "./files";
+// The explicit extension lets the node:test suite load this file directly.
+// @ts-expect-error TS5097: allowImportingTsExtensions is off
+import { ensureOnce } from "../ensure-once.ts";
 
 export type FormFieldType =
 	| "short_text"
@@ -28,6 +31,8 @@ export type WorkspaceForm = {
 	title: string;
 	description: string;
 	fields: FormField[];
+	/** Listings omit `fields` and send only the count. */
+	fieldCount?: number;
 	acceptingResponses: boolean;
 	themeColor: string;
 	responseCount?: number;
@@ -229,6 +234,10 @@ export const FORM_TEMPLATES: FormTemplate[] = [
 ];
 
 export async function ensureFormsTables(db: CloudflareEnv["DB"]): Promise<void> {
+	await ensureOnce(db, "ep_forms_tables", () => createFormsTables(db));
+}
+
+async function createFormsTables(db: CloudflareEnv["DB"]): Promise<void> {
 	await db
 		.prepare(
 			`CREATE TABLE IF NOT EXISTS ep_forms (
@@ -255,6 +264,15 @@ export async function ensureFormsTables(db: CloudflareEnv["DB"]): Promise<void> 
 			)`,
 		)
 		.run();
+	// Listings filter by owner and count responses per form; without these
+	// indexes both degrade to scans as forms/responses accumulate. Index
+	// creation errors (already exists on MySQL) are ignored.
+	for (const ddl of [
+		`CREATE INDEX ep_forms_owner_updated_idx ON ep_forms (owner_id, updated_at)`,
+		`CREATE INDEX ep_form_responses_form_idx ON ep_form_responses (form_id)`,
+	]) {
+		await db.prepare(ddl).run().catch(() => undefined);
+	}
 }
 
 /** Longest answer accepted per field type, so one public submission cannot store unbounded text. */

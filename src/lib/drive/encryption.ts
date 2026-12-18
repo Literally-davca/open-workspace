@@ -1,4 +1,7 @@
 import crypto from "node:crypto";
+// The explicit extension lets the node:test suite load this file directly.
+// @ts-expect-error TS5097: allowImportingTsExtensions is off
+import { ensureOnce } from "../ensure-once.ts";
 
 const MAGIC = Buffer.from("EPENC1", "ascii");
 const IV_LENGTH = 12;
@@ -179,16 +182,18 @@ export function decryptDriveBytes(
 }
 
 export async function ensureDriveEncryptionTable(db: EncDb): Promise<void> {
-	await db
-		.prepare(
-			`CREATE TABLE IF NOT EXISTS ep_drive_encryption_settings (
-				id TEXT PRIMARY KEY,
-				mode TEXT NOT NULL DEFAULT 'off',
-				user_ids TEXT NOT NULL DEFAULT '[]',
-				updated_at BIGINT NOT NULL
-			)`,
-		)
-		.run();
+	await ensureOnce(db, "ep_drive_encryption_settings", async () => {
+		await db
+			.prepare(
+				`CREATE TABLE IF NOT EXISTS ep_drive_encryption_settings (
+					id TEXT PRIMARY KEY,
+					mode TEXT NOT NULL DEFAULT 'off',
+					user_ids TEXT NOT NULL DEFAULT '[]',
+					updated_at BIGINT NOT NULL
+				)`,
+			)
+			.run();
+	});
 }
 
 /**

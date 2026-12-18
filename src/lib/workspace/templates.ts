@@ -46,8 +46,10 @@ export type AnyBuiltinTemplate = {
  * card, exactly like Docs/Sheets/Slides.
  */
 export function builtinTemplates(kind: TemplateKind | null, locale: string): AnyBuiltinTemplate[] {
+	// Filter before localizing: a hub asks for one kind, and localizing every
+	// builtin of every kind on each listing was pure waste.
 	const all: AnyBuiltinTemplate[] = [
-		...BUILTIN_TEMPLATES.map((raw) => {
+		...BUILTIN_TEMPLATES.filter((raw) => !kind || raw.kind === kind).map((raw) => {
 			const tpl = localizeBuiltinTemplate(raw, locale);
 			return {
 				id: tpl.id,
@@ -59,7 +61,7 @@ export function builtinTemplates(kind: TemplateKind | null, locale: string): Any
 				content: tpl.content,
 			};
 		}),
-		...FORM_TEMPLATES.filter((tpl) => tpl.id !== "blank").map((raw) => {
+		...(kind && kind !== "form" ? [] : FORM_TEMPLATES).filter((tpl) => tpl.id !== "blank").map((raw) => {
 			const tpl = localizeFormTemplate(raw, locale);
 			return {
 				id: tpl.id,
@@ -71,7 +73,7 @@ export function builtinTemplates(kind: TemplateKind | null, locale: string): Any
 				content: formTemplateContent(tpl),
 			};
 		}),
-		...TASK_TEMPLATES.map((raw) => {
+		...(kind && kind !== "task" ? [] : TASK_TEMPLATES).map((raw) => {
 			const tpl = localizeTaskTemplate(raw, locale);
 			return {
 				id: tpl.id,
