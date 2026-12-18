@@ -18,6 +18,8 @@ export type FormField = {
 	/** Optional end labels for rating fields (shown next to 1 and 5). Absent on older forms. */
 	scaleMinLabel?: string;
 	scaleMaxLabel?: string;
+	/** Optional image attached to the question. */
+	imageUrl?: string;
 };
 
 export type WorkspaceForm = {

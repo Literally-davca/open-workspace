@@ -9,16 +9,27 @@ import { useLanguage } from "@/components/language-provider";
 import { WORKSPACE_APP_ICONS } from "@/lib/apps/workspace-icons";
 import { authFetch } from "@/lib/auth/client";
 import { useVisibleApps } from "@/plugins/use-visible-apps";
+import type { SidePanelConfig, SidePanelItem } from "@/app/api/profile/side-panel/route";
+import {
+	AddCustomLinkForm,
+	ChatMiniView,
+	CustomLinkIframeView,
+	DriveMiniView,
+	MailMiniView,
+} from "@/components/workspace/side-panel-extra-views";
 
-type RailAppId = "calendar" | "keep" | "tasks" | "contacts";
-type RailTab = RailAppId | null;
+type RailAppId = "calendar" | "keep" | "tasks" | "contacts" | "drive" | "chat" | "mail";
+type CustomLinkItem = Extract<SidePanelItem, { kind: "custom-link" }>;
+type RailTab = RailAppId | `clink:${string}` | null;
 
 type RailPrefs = {
 	order: RailAppId[];
 	hiddenApps: RailAppId[];
+	customLinks?: CustomLinkItem[];
+	drawerWidthPx?: number;
 };
 
-const DEFAULT_ORDER: RailAppId[] = ["calendar", "keep", "tasks", "contacts"];
+const DEFAULT_ORDER: RailAppId[] = ["calendar", "keep", "tasks", "contacts", "drive", "chat", "mail"];
 const RAIL_HIDDEN_KEY = "ep-workspace:right-rail-hidden";
 const RAIL_PREFS_KEY = "ep-workspace:right-rail-prefs";
 
@@ -27,6 +38,9 @@ const RAIL_META: Record<RailAppId, { appId: string; label: string; icon: string;
 	keep: { appId: "app-keep", label: "OpenKeep", icon: WORKSPACE_APP_ICONS.keep, href: "/keep", activeRing: "bg-amber-100 ring-2 ring-amber-500/40" },
 	tasks: { appId: "app-tasks", label: "OpenTasks", icon: WORKSPACE_APP_ICONS.tasks, href: "/tasks", activeRing: "bg-blue-100 ring-2 ring-blue-500/40" },
 	contacts: { appId: "app-contacts", label: "OpenContacts", icon: WORKSPACE_APP_ICONS.contacts, href: "/contacts", activeRing: "bg-blue-100 ring-2 ring-blue-500/40" },
+	drive: { appId: "app-drive", label: "OpenDrive", icon: WORKSPACE_APP_ICONS.drive, href: "/drive", activeRing: "bg-emerald-100 ring-2 ring-emerald-500/40" },
+	chat: { appId: "app-chat", label: "OpenChat", icon: WORKSPACE_APP_ICONS.chat, href: "/chat", activeRing: "bg-emerald-100 ring-2 ring-emerald-500/40" },
+	mail: { appId: "app-email", label: "OpenMail", icon: WORKSPACE_APP_ICONS.mail, href: "/inbox", activeRing: "bg-blue-100 ring-2 ring-blue-500/40" },
 };
 
 type KeepNote = { id: string; title: string; content: string; color: string; pinned: boolean; updatedAt: number };
@@ -51,7 +65,9 @@ function loadRailPrefs(): RailPrefs {
 		const hiddenApps = Array.isArray(parsed.hiddenApps)
 			? parsed.hiddenApps.filter((id): id is RailAppId => DEFAULT_ORDER.includes(id as RailAppId))
 			: [];
-		return { order: validOrder, hiddenApps };
+		const customLinks = Array.isArray(parsed.customLinks) ? parsed.customLinks : [];
+		const drawerWidthPx = typeof parsed.drawerWidthPx === "number" ? Math.max(280, Math.min(560, parsed.drawerWidthPx)) : 320;
+		return { order: validOrder, hiddenApps, customLinks, drawerWidthPx };
 	} catch {
 		return { order: DEFAULT_ORDER, hiddenApps: [] };
 	}
@@ -89,6 +105,62 @@ export function WorkspaceSidePanel() {
 		} catch {
 			// storage optional
 		}
+		// Sync server-stored side panel configuration across browsers/devices
+		void authFetch("/api/profile/side-panel", { redirectOnUnauthorized: false })
+			.then((r) => (r.ok ? r.json() : null))
+			.then((raw) => {
+				const data = raw as { config?: SidePanelConfig | null } | null;
+				const cfg = data?.config;
+				if (!cfg) return;
+				const order: RailAppId[] = [];
+				const hiddenApps: RailAppId[] = [];
+				const customLinks: CustomLinkItem[] = [];
+				for (const item of cfg.items) {
+					if (item.kind === "app" && DEFAULT_ORDER.includes(item.appId as RailAppId)) {
+						const appKey = item.appId as RailAppId;
+						if (!order.includes(appKey)) order.push(appKey);
+						if (item.hidden) hiddenApps.push(appKey);
+					} else if (item.kind === "custom-link") {
+						customLinks.push(item);
+					}
+				}
+				for (const id of DEFAULT_ORDER) if (!order.includes(id)) order.push(id);
+				const merged: RailPrefs = { order, hiddenApps, customLinks, drawerWidthPx: cfg.drawerWidthPx };
+				setRailHidden(cfg.hidden);
+				setPrefs(merged);
+				try {
+					localStorage.setItem(RAIL_PREFS_KEY, JSON.stringify(merged));
+					localStorage.setItem(RAIL_HIDDEN_KEY, String(cfg.hidden));
+				} catch {
+					// ignore
+				}
+			})
+			.catch(() => undefined);
+	}, []);
+
+	const syncToServer = useCallback((nextPrefs: RailPrefs, hiddenFlag: boolean) => {
+		const items: SidePanelItem[] = [
+			...nextPrefs.order.map((appId) => ({
+				kind: "app" as const,
+				id: `app-${appId}`,
+				appId,
+				mode: "drawer" as const,
+				hidden: nextPrefs.hiddenApps.includes(appId),
+			})),
+			...(nextPrefs.customLinks ?? []),
+		];
+		const payload: SidePanelConfig = {
+			hidden: hiddenFlag,
+			drawerWidthPx: nextPrefs.drawerWidthPx ?? 320,
+			items,
+			updatedAt: Date.now(),
+		};
+		void authFetch("/api/profile/side-panel", {
+			method: "PUT",
+			headers: { "Content-Type": "application/json" },
+			body: JSON.stringify(payload),
+			redirectOnUnauthorized: false,
+		}).catch(() => undefined);
 	}, []);
 
 	const updatePrefs = useCallback((next: RailPrefs) => {
@@ -98,7 +170,8 @@ export function WorkspaceSidePanel() {
 		} catch {
 			// ignore
 		}
-	}, []);
+		syncToServer(next, railHidden);
+	}, [railHidden, syncToServer]);
 
 	const toggleRailHidden = useCallback((hide: boolean) => {
 		setRailHidden(hide);
@@ -337,11 +410,49 @@ export function WorkspaceSidePanel() {
 							);
 						})}
 
+						{(prefs.customLinks ?? []).filter((l) => !l.hidden).length > 0 && <div className="my-1 h-px w-5 bg-line" />}
+						{(prefs.customLinks ?? [])
+							.filter((l) => !l.hidden)
+							.map((link) => {
+								const tabKey = `clink:${link.id}` as const;
+								if (link.openMode === "new-tab") {
+									return (
+										<a
+											key={link.id}
+											href={link.url}
+											target="_blank"
+											rel="noreferrer"
+											title={link.label}
+											className="flex h-9 w-9 items-center justify-center rounded-full text-sm transition hover:bg-surface-muted"
+										>
+											{link.iconValue || "🔗"}
+										</a>
+									);
+								}
+								return (
+									<button
+										key={link.id}
+										type="button"
+										onClick={() => {
+											setCustomizing(false);
+											setTab((cur) => (cur === tabKey ? null : tabKey));
+										}}
+										title={link.label}
+										className={`flex h-9 w-9 items-center justify-center rounded-full text-sm transition ${
+											tab === tabKey ? "bg-accent/15 ring-2 ring-accent/40" : "hover:bg-surface-muted"
+										}`}
+									>
+										{link.iconValue || "🔗"}
+									</button>
+								);
+							})}
+
 						{adminEnabledRailApps.length > 0 && (
 							<>
 								<div className="my-1 h-px w-5 bg-line" />
 								<button
 									type="button"
+									data-ow-highlight="side-panel-customize"
 									onClick={() => {
 										setTab(null);
 										setCustomizing((v) => !v);
@@ -461,6 +572,45 @@ export function WorkspaceSidePanel() {
 							);
 						})}
 					</div>
+
+					{(prefs.customLinks ?? []).length > 0 && (
+						<div className="mt-3 space-y-1.5 border-t border-line pt-3">
+							<p className="text-[10px] font-semibold uppercase tracking-wide text-fg-muted">
+								{locale === "cs" ? "Vlastní odkazy" : "Custom links"}
+							</p>
+							{(prefs.customLinks ?? []).map((link) => (
+								<div key={link.id} className="flex items-center justify-between gap-2 rounded-lg px-2 py-1 text-xs hover:bg-surface-muted">
+									<span className="truncate text-fg">
+										{link.iconValue} {link.label}
+									</span>
+									<button
+										type="button"
+										onClick={() =>
+											updatePrefs({
+												...prefs,
+												customLinks: (prefs.customLinks ?? []).filter((x) => x.id !== link.id),
+											})
+										}
+										className="rounded p-1 text-fg-muted hover:text-red-600"
+										title="Delete"
+									>
+										<Trash2 size={12} />
+									</button>
+								</div>
+							))}
+						</div>
+					)}
+
+					<div className="mt-3">
+						<AddCustomLinkForm
+							onAdd={(item) =>
+								updatePrefs({
+									...prefs,
+									customLinks: [...(prefs.customLinks ?? []), item],
+								})
+							}
+						/>
+					</div>
 				</section>
 			)}
 
@@ -468,20 +618,58 @@ export function WorkspaceSidePanel() {
 			    below the 4rem app header on desktop too, so it never covers the header
 			    controls (settings / apps / avatar) it would otherwise sit on. */}
 			{tab && !railHidden && (
-			<section className="ep-drawer-in fixed inset-x-3 top-16 bottom-18 z-30 flex flex-col rounded-2xl border border-[var(--ep-border-subtle)] bg-surface shadow-xl lg:inset-x-auto lg:right-12 lg:top-16 lg:bottom-0 lg:w-80 lg:rounded-none lg:border-b-0 lg:border-r-0">
+			<section
+				style={{ width: typeof window !== "undefined" && window.innerWidth >= 1024 ? `${prefs.drawerWidthPx ?? 320}px` : undefined }}
+				className="ep-drawer-in fixed inset-x-3 top-16 bottom-18 z-30 flex flex-col rounded-2xl border border-[var(--ep-border-subtle)] bg-surface shadow-xl lg:inset-x-auto lg:right-12 lg:top-16 lg:bottom-0 lg:rounded-none lg:border-b-0 lg:border-r-0"
+			>
+					{/* Resizable left edge handle on desktop */}
+					<div
+						onPointerDown={(e) => {
+							e.preventDefault();
+							const startX = e.clientX;
+							const startWidth = prefs.drawerWidthPx ?? 320;
+							const onMove = (ev: PointerEvent) => {
+								const nextWidth = Math.max(280, Math.min(560, startWidth + (startX - ev.clientX)));
+								setPrefs((p) => ({ ...p, drawerWidthPx: nextWidth }));
+							};
+							const onUp = (ev: PointerEvent) => {
+								window.removeEventListener("pointermove", onMove);
+								window.removeEventListener("pointerup", onUp);
+								const finalWidth = Math.max(280, Math.min(560, startWidth + (startX - ev.clientX)));
+								updatePrefs({ ...prefs, drawerWidthPx: finalWidth });
+							};
+							window.addEventListener("pointermove", onMove);
+							window.addEventListener("pointerup", onUp);
+						}}
+						className="absolute inset-y-0 left-0 hidden w-1.5 cursor-col-resize hover:bg-accent/30 lg:block"
+					/>
 					<header className="flex h-16 shrink-0 items-center justify-between border-b border-line px-4">
+						{tab.startsWith("clink:") ? (
+							(() => {
+								const link = (prefs.customLinks ?? []).find((l) => `clink:${l.id}` === tab);
+								return (
+									<div className="flex items-center gap-2">
+										<span>{link?.iconValue || "🔗"}</span>
+										<span className="truncate text-sm font-semibold text-fg">{link?.label || "Link"}</span>
+									</div>
+								);
+							})()
+						) : (
+							<div className="flex items-center gap-2">
+								<img src={RAIL_META[tab as RailAppId].icon} alt="" className="h-5 w-5" />
+								<span className="text-sm font-semibold text-fg">{RAIL_META[tab as RailAppId].label}</span>
+							</div>
+						)}
 						<div className="flex items-center gap-2">
-							<img src={RAIL_META[tab].icon} alt="" className="h-5 w-5" />
-							<span className="text-sm font-semibold text-fg">{RAIL_META[tab].label}</span>
-						</div>
-						<div className="flex items-center gap-2">
-							<Link
-								href={RAIL_META[tab].href}
-								onClick={() => setTab(null)}
-								className="text-xs font-medium text-blue-600 hover:underline"
-							>
-								{t("drive.open")}
-							</Link>
+							{!tab.startsWith("clink:") && (
+								<Link
+									href={RAIL_META[tab as RailAppId].href}
+									onClick={() => setTab(null)}
+									className="text-xs font-medium text-blue-600 hover:underline"
+								>
+									{t("drive.open")}
+								</Link>
+							)}
 							<button
 								type="button"
 								onClick={() => setTab(null)}
@@ -494,6 +682,13 @@ export function WorkspaceSidePanel() {
 					</header>
 
 					<div className="min-h-0 flex-1 overflow-y-auto p-3">
+						{tab === "drive" && <DriveMiniView />}
+						{tab === "chat" && <ChatMiniView />}
+						{tab === "mail" && <MailMiniView />}
+						{tab.startsWith("clink:") && (() => {
+							const link = (prefs.customLinks ?? []).find((l) => `clink:${l.id}` === tab);
+							return link ? <CustomLinkIframeView item={link} /> : null;
+						})()}
 						{tab === "keep" && (
 							<div className="space-y-3">
 								<form onSubmit={(e) => void addNote(e)} className="space-y-2 rounded-xl border border-line bg-surface-subtle p-2.5">

@@ -81,7 +81,7 @@ function scheduleResolve(ids: string[]) {
 	}, 30);
 }
 
-function useResolvedFiles(ids: string[]): Map<string, ResolvedFileMention> {
+export function useResolvedFiles(ids: string[]): Map<string, ResolvedFileMention> {
 	const [, setTick] = useState(0);
 	const key = ids.join("\n");
 	useEffect(() => {

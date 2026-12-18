@@ -17,6 +17,7 @@ const fieldSchema = z.object({
 	options: z.array(z.string().trim().min(1).max(200)).max(50).optional(),
 	scaleMinLabel: z.string().trim().max(100).optional(),
 	scaleMaxLabel: z.string().trim().max(100).optional(),
+	imageUrl: z.string().trim().max(500).optional(),
 });
 
 const updateFormSchema = z.object({

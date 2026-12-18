@@ -20,6 +20,9 @@ import { buildSlidePrintPages } from "@/lib/workspace/print-content";
 import type { PrintPage } from "@/lib/workspace/print";
 import { InsertLinkedChartDialog, LinkedChartView } from "@/components/workspace/linked-chart";
 import type { LinkedChartRef } from "@/lib/workspace/linked-chart";
+import { WorkspaceImagePicker, uploadImageFileToWorkspaceMedia } from "@/components/workspace/workspace-image-picker";
+import { FontPicker } from "@/components/workspace/font-picker";
+import { WorkspaceLinkDialog } from "@/components/workspace/workspace-link-dialog";
 import { WORKSPACE_APP_ICONS } from "@/lib/apps/workspace-icons";
 import { authFetch } from "@/lib/auth/client";
 import { EditorSaveSession, makeVersionToken, parseRevisionToken, putWorkspaceFile, workspaceFilePutBody, type EditorSaveStatus } from "@/lib/editor/save-session";
@@ -722,11 +725,58 @@ export function SlidesEditor({ fileId }: { fileId: string }) {
 		});
 	}, [activeIndex]);
 
+	const [imagePickerOpen, setImagePickerOpen] = useState(false);
+	const [linkDialogOpen, setLinkDialogOpen] = useState(false);
+	const [deckFontCss, setDeckFontCss] = useState<string>("var(--font-geist-sans), system-ui, sans-serif");
+
+	// Jump to #slide=<slideId> when opened via an OW document link anchor
+	useEffect(() => {
+		const hash = window.location.hash;
+		const match = hash.match(/slide=([^&]+)/);
+		if (!match || slides.length === 0) return;
+		const targetId = decodeURIComponent(match[1]);
+		const idx = slides.findIndex((s) => s.id === targetId);
+		if (idx >= 0) setActiveIndex(idx);
+	}, [slides]);
 	const promptImage = useCallback(() => {
-		const url = window.prompt(t("slides.imagePrompt"), activeSlide.imageUrl ?? "");
-		if (url === null) return;
-		updateActiveSlide({ imageUrl: url.trim() || undefined });
-	}, [activeSlide.imageUrl, updateActiveSlide, t]);
+		setImagePickerOpen(true);
+	}, []);
+
+	useEffect(() => {
+		if (!meta?.canWrite || mode !== "native") return;
+		const handleFile = (file: File) => {
+			void uploadImageFileToWorkspaceMedia(file, { contextType: "slide", contextId: fileId, alt: file.name })
+				.then((picked) => updateActiveSlide({ imageUrl: picked.url }))
+				.catch(() => undefined);
+		};
+		const onPaste = (e: ClipboardEvent) => {
+			const items = e.clipboardData?.items;
+			if (!items) return;
+			for (const item of Array.from(items)) {
+				if (item.type.startsWith("image/")) {
+					const file = item.getAsFile();
+					if (file) {
+						e.preventDefault();
+						handleFile(file);
+						return;
+					}
+				}
+			}
+		};
+		const onDrop = (e: DragEvent) => {
+			const file = Array.from(e.dataTransfer?.files ?? []).find((f) => f.type.startsWith("image/"));
+			if (file) {
+				e.preventDefault();
+				handleFile(file);
+			}
+		};
+		window.addEventListener("paste", onPaste);
+		window.addEventListener("drop", onDrop);
+		return () => {
+			window.removeEventListener("paste", onPaste);
+			window.removeEventListener("drop", onDrop);
+		};
+	}, [fileId, meta?.canWrite, mode, updateActiveSlide]);
 
 	const insertLinkedChart = useCallback(
 		(ref: LinkedChartRef) => {
@@ -1083,6 +1133,7 @@ export function SlidesEditor({ fileId }: { fileId: string }) {
 			{slideAlignButtons}
 			<span className="whitespace-nowrap text-[11px] text-fg-muted">{t("slides.bodySize")}</span>
 			{slideBodySizeButtons}
+			<FontPicker value={deckFontCss} onChange={setDeckFontCss} docId={fileId} />
 			<EditorToolbarSeparator />
 			<span className="whitespace-nowrap text-[11px] text-fg-muted">{t("forms.theme")}</span>
 			{slideThemeSwatches}
@@ -1488,7 +1539,7 @@ export function SlidesEditor({ fileId }: { fileId: string }) {
 	];
 
 	const slidesToolbar = mode === "native" && meta?.canWrite
-		? toolbarMode === "ribbon"
+		? toolbarMode !== "compact"
 			? (
 				<EditorRibbon
 					label={t("workspace.editor.toolbar")}
@@ -1899,6 +1950,25 @@ export function SlidesEditor({ fileId }: { fileId: string }) {
 					</div>
 				</div>
 			)}
+
+			<WorkspaceLinkDialog
+				open={linkDialogOpen}
+				onClose={() => setLinkDialogOpen(false)}
+				onInsert={(link) => {
+					const label = link.kind === "web" ? link.label : link.targetLabel ? `${link.name} · ${link.targetLabel}` : link.name;
+					const url = link.kind === "web" ? link.url : link.href;
+					const nextBody = activeSlide.body ? `${activeSlide.body}\n${label} (${url})` : `${label} (${url})`;
+					updateActiveSlide({ body: nextBody });
+				}}
+			/>
+
+			<WorkspaceImagePicker
+				open={imagePickerOpen}
+				onClose={() => setImagePickerOpen(false)}
+				contextType="slide"
+				contextId={fileId}
+				onPick={(img) => updateActiveSlide({ imageUrl: img.url })}
+			/>
 
 			{templateSaved && (
 				<div role="status" className="fixed bottom-6 left-1/2 z-[300] -translate-x-1/2 rounded-full bg-neutral-900 px-4 py-2.5 text-sm text-white shadow-xl dark:bg-neutral-100 dark:text-neutral-900">

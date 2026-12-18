@@ -177,7 +177,8 @@ export default function PluginsPage() {
 						<h2 className="text-sm font-semibold uppercase tracking-wide text-fg-muted">Workspace Modules</h2>
 						<List>
 							{modules.map((mod) => (
-								<ListRow key={mod.id} className="items-center justify-between gap-4">
+								<div key={mod.id} data-ow-highlight={`plugin-${mod.id}`}>
+									<ListRow className="items-center justify-between gap-4">
 									<img src={MODULE_ID_TO_WORKSPACE_ICON[mod.id] ?? WORKSPACE_APP_ICONS.overview} alt="" className="h-10 w-10 shrink-0" />
 									<div className="min-w-0 flex-1">
 										<div className="flex items-center gap-2">
@@ -193,11 +194,12 @@ export default function PluginsPage() {
 										aria-label={`Toggle ${mod.name}`}
 									/>
 								</ListRow>
+								</div>
 							))}
 						</List>
 					</section>
 
-					<section className="space-y-4 rounded-2xl border border-line bg-surface p-5">
+					<section data-ow-highlight="drive-encryption" className="space-y-4 rounded-2xl border border-line bg-surface p-5">
 						<div className="flex flex-wrap items-start justify-between gap-3">
 							<div>
 								<div className="flex items-center gap-2">
@@ -263,7 +265,7 @@ export default function PluginsPage() {
 						)}
 					</section>
 
-					<section className="space-y-4 rounded-2xl border border-line bg-surface p-5">
+					<section data-ow-highlight="drive-encryption" className="space-y-4 rounded-2xl border border-line bg-surface p-5">
 						<div className="flex flex-wrap items-start justify-between gap-3">
 							<div>
 								<h2 className="text-base font-semibold text-fg">{t("admin.driveVersionLimit")}</h2>

@@ -3,7 +3,8 @@
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
-import { ArrowDown, ArrowUp, Check, Copy, Download, Plus, Trash2 } from "@/components/icons";
+import { ArrowDown, ArrowUp, Check, Copy, Download, Image as ImageIcon, Plus, Trash2 } from "@/components/icons";
+import { WorkspaceImagePicker } from "@/components/workspace/workspace-image-picker";
 import { useLanguage } from "@/components/language-provider";
 import { Select, Checkbox } from "@/design-system";
 import { WorkspaceAppControls } from "@/components/workspace/workspace-app-controls";
@@ -38,6 +39,7 @@ export default function FormBuilderPage() {
 	const [savedNotice, setSavedNotice] = useState<string | null>(null);
 	const [copied, setCopied] = useState(false);
 	const [error, setError] = useState<string | null>(null);
+	const [imagePickerFieldIdx, setImagePickerFieldIdx] = useState<number | null>(null);
 
 	const load = useCallback(async () => {
 		setLoading(true);
@@ -329,7 +331,29 @@ export default function FormBuilderPage() {
 											<option key={ft.value} value={ft.value}>{t(ft.labelKey)}</option>
 										))}
 									</Select>
+									<button
+										type="button"
+										onClick={() => setImagePickerFieldIdx(idx)}
+										title="Add image"
+										className="rounded-lg border border-line p-2 text-fg-muted hover:bg-surface-subtle hover:text-fg"
+									>
+										<ImageIcon size={14} />
+									</button>
 								</div>
+
+								{field.imageUrl && (
+									<div className="relative mt-3 inline-block max-w-md overflow-hidden rounded-xl border border-line">
+										{/* eslint-disable-next-line @next/next/no-img-element */}
+										<img src={field.imageUrl} alt="" className="max-h-52 w-full object-contain" />
+										<button
+											type="button"
+											onClick={() => updateField(idx, { imageUrl: undefined })}
+											className="absolute top-1.5 right-1.5 rounded-full bg-black/65 px-2 py-0.5 text-xs text-white"
+										>
+											×
+										</button>
+									</div>
+								)}
 
 								{(field.type === "multiple_choice" || field.type === "checkboxes" || field.type === "dropdown") && (
 									<div className="mt-3 space-y-2 pl-1">
@@ -558,6 +582,17 @@ export default function FormBuilderPage() {
 					</div>
 				)}
 			</main>
+			<WorkspaceImagePicker
+				open={imagePickerFieldIdx !== null}
+				onClose={() => setImagePickerFieldIdx(null)}
+				contextType="form"
+				contextId={formId}
+				onPick={(img) => {
+					if (imagePickerFieldIdx !== null) {
+						updateField(imagePickerFieldIdx, { imageUrl: img.url });
+					}
+				}}
+			/>
 		</div>
 	);
 }

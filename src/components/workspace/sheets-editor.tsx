@@ -30,6 +30,40 @@ import { clearOfflineBackup, readOfflineBackup } from "@/lib/editor/offline-back
 import { diffWorkbook, type CollabOp } from "@/lib/editor/collab-ops";
 import { createUniverWorkbook, createXlsxFromWorkbookJson } from "@/lib/workspace/files";
 import { SheetChartView } from "@/components/workspace/sheet-chart-view";
+import { WorkspaceImagePicker, uploadImageFileToWorkspaceMedia, type PickedWorkspaceImage } from "@/components/workspace/workspace-image-picker";
+import { registerActiveEditor, unregisterActiveEditor, type EditorClientAction } from "@/lib/agent/editor-bridge";
+
+type SheetImageItem = {
+	id: string;
+	url: string;
+	alt: string;
+	placement: "floating" | "in-cell";
+	sheetId: string;
+	cellRef?: string;
+	x: number;
+	y: number;
+	width: number;
+	height: number;
+};
+
+function sanitizeSheetImages(raw: unknown): SheetImageItem[] {
+	if (!Array.isArray(raw)) return [];
+	return raw
+		.filter((item): item is Record<string, unknown> => Boolean(item && typeof item === "object"))
+		.map((item, idx) => ({
+			id: typeof item.id === "string" && item.id ? item.id : `simg-${idx}`,
+			url: typeof item.url === "string" ? item.url : "",
+			alt: typeof item.alt === "string" ? item.alt : "",
+			placement: item.placement === "in-cell" ? ("in-cell" as const) : ("floating" as const),
+			sheetId: typeof item.sheetId === "string" ? item.sheetId : "",
+			cellRef: typeof item.cellRef === "string" ? item.cellRef : undefined,
+			x: typeof item.x === "number" ? item.x : 48 + idx * 24,
+			y: typeof item.y === "number" ? item.y : 64 + idx * 24,
+			width: typeof item.width === "number" ? Math.max(80, Math.min(900, item.width)) : 280,
+			height: typeof item.height === "number" ? Math.max(60, Math.min(700, item.height)) : 200,
+		}))
+		.filter((item) => Boolean(item.url));
+}
 import { ChartDownloadButtons } from "@/components/workspace/linked-chart";
 import {
 	columnLabel,
@@ -157,6 +191,7 @@ function stripEpCharts(json: string): string {
 	try {
 		const parsed = JSON.parse(json) as Record<string, unknown>;
 		delete parsed.epCharts;
+		delete parsed.epImages;
 		delete parsed.epAiCache;
 		return JSON.stringify(parsed);
 	} catch {
@@ -306,7 +341,7 @@ export function SheetsEditor({ fileId }: { fileId: string }) {
 	// applies later changes to the live instance.
 	useEffect(() => {
 		try {
-			apiRef.current?.setRibbonType?.(toolbarMode === "ribbon" ? "grid" : "classic");
+			apiRef.current?.setRibbonType?.(toolbarMode === "ribbon" || toolbarMode === "tabs-only" ? "grid" : "classic");
 		} catch {
 			// Univer not mounted yet; the preset config picks the mode up.
 		}
@@ -317,6 +352,10 @@ export function SheetsEditor({ fileId }: { fileId: string }) {
 	const canWriteRef = useRef(false);
 	const lastSavedJsonRef = useRef<string>("");
 	const checkTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+	const [sheetImages, setSheetImages] = useState<SheetImageItem[]>([]);
+	const sheetImagesRef = useRef<SheetImageItem[]>([]);
+	const [imagePickerOpen, setImagePickerOpen] = useState(false);
+
 	// Co-editing state: serialized workbook (without epCharts), locally
 	// normalized through Univer's own snapshot after every remote apply.
 	const collabStateRef = useRef<string | null>(null);
@@ -331,12 +370,20 @@ export function SheetsEditor({ fileId }: { fileId: string }) {
 		const content = JSON.stringify({
 			...snapshot,
 			...(chartsRef.current.length ? { epCharts: chartsRef.current } : {}),
+			...(sheetImagesRef.current.length ? { epImages: sheetImagesRef.current } : {}),
 			...(Object.keys(aiCacheRef.current).length ? { epAiCache: aiCacheRef.current } : {}),
 		});
 		const rawName = (nextTitle ?? titleRef.current).trim() || t("sheets.untitled");
 		const finalName = /\.(opensheets|epsheet)$/i.test(rawName) ? rawName.replace(/\.epsheet$/i, ".opensheets") : rawName.includes(".") ? rawName : `${rawName}.opensheets`;
 		return { name: finalName, content };
 	}, [t]);
+
+	const applySheetImages = useCallback((next: SheetImageItem[]) => {
+		sheetImagesRef.current = next;
+		setSheetImages(next);
+		const payload = buildPayload();
+		if (payload) sessionRef.current?.markDirty(payload);
+	}, [buildPayload]);
 
 	const notifySavedRef = useRef<(revision: number | null) => void>(() => undefined);
 	const sessionRef = useRef<EditorSaveSession<{ name: string; content: string }> | null>(null);
@@ -865,6 +912,10 @@ export function SheetsEditor({ fileId }: { fileId: string }) {
 				}
 				const loadedCharts = sanitizeSheetCharts(workbookData.epCharts);
 				delete workbookData.epCharts;
+				const loadedImages = sanitizeSheetImages(workbookData.epImages);
+				delete workbookData.epImages;
+				sheetImagesRef.current = loadedImages;
+				setSheetImages(loadedImages);
 				chartsRef.current = loadedCharts;
 				setCharts(loadedCharts);
 				setChartsPanelOpen(loadedCharts.length > 0);
@@ -1095,6 +1146,39 @@ export function SheetsEditor({ fileId }: { fileId: string }) {
 		return { sheetId: order[0] ?? "sheet-01", rangeText: "A1:B5" };
 	}, [snapshot]);
 
+	const handlePickedSheetImage = useCallback(
+		(img: PickedWorkspaceImage) => {
+			const sel = activeSelection();
+			const placement = img.placement ?? "floating";
+			if (placement === "in-cell") {
+				try {
+					const sheet = apiRef.current?.getActiveWorkbook()?.getActiveSheet();
+					const range = sheet?.getActiveRange() as { setValue?: (v: unknown) => void } | null | undefined;
+					if (range && typeof range.setValue === "function") {
+						const safeUrl = img.url.replace(/"/g, '""');
+						range.setValue(`=IMAGE("${safeUrl}")`);
+					}
+				} catch {
+					// Fallback to recording in epImages list
+				}
+			}
+			const next: SheetImageItem = {
+				id: img.id || `simg-${Date.now()}`,
+				url: img.url,
+				alt: img.alt,
+				placement,
+				sheetId: sel.sheetId,
+				cellRef: sel.rangeText.split(":")[0],
+				x: 64 + (sheetImagesRef.current.length % 5) * 28,
+				y: 80 + (sheetImagesRef.current.length % 5) * 28,
+				width: 280,
+				height: 200,
+			};
+			applySheetImages([...sheetImagesRef.current, next]);
+		},
+		[activeSelection, applySheetImages],
+	);
+
 	const applyCharts = useCallback(
 		(next: SheetChart[]) => {
 			chartsRef.current = next;
@@ -1103,6 +1187,87 @@ export function SheetsEditor({ fileId }: { fileId: string }) {
 		},
 		[scheduleAutosave],
 	);
+
+	// Publish live Sheets selection (highlighted cells) & charts to the AI assistant bridge
+	useEffect(() => {
+		const publish = () => {
+			try {
+				const sheet = apiRef.current?.getActiveWorkbook()?.getActiveSheet() as { getSheetName?: () => string; getActiveRange?: () => { getValues?: () => unknown } | null } | null | undefined;
+				const sel = activeSelection();
+				const range = sheet?.getActiveRange?.();
+				const rawValues = typeof range?.getValues === "function" ? (range.getValues() as (string | number | boolean | null)[][]) : [];
+				const trimmedValues = rawValues.slice(0, 30).map((row) => (Array.isArray(row) ? row.slice(0, 12) : []));
+				registerActiveEditor(
+					{
+						kind: "sheet",
+						fileId,
+						title,
+						sheetName: typeof sheet?.getSheetName === "function" ? sheet.getSheetName() : sel.sheetId,
+						sheetId: sel.sheetId,
+						selectionRange: sel.rangeText,
+						selectionValues: trimmedValues,
+						existingCharts: chartsRef.current.map((c) => ({
+							id: c.id,
+							title: c.title,
+							type: c.type,
+							range: `${c.range.startRow}:${c.range.endRow}`,
+						})),
+					},
+					(action: EditorClientAction) => {
+						if (!meta?.canWrite) return { ok: false, message: "Read-only spreadsheet" };
+						if (action.type === "create_chart") {
+							const parsedRange = parseA1Range(action.range);
+							if (!parsedRange) return { ok: false, message: "Invalid A1 range" };
+							const prevCharts = [...chartsRef.current];
+							const nextChart: SheetChart = {
+								id: `cht-${Date.now()}`,
+								title: action.title,
+								type: action.chartType,
+								sheetId: action.sheetId || activeSelection().sheetId,
+								range: parsedRange,
+							};
+							applyCharts([...prevCharts, nextChart]);
+							setChartsPanelOpen(true);
+							return { ok: true, undo: () => applyCharts(prevCharts) };
+						}
+						if (action.type === "insert_image") {
+							const prevImages = [...sheetImagesRef.current];
+							handlePickedSheetImage({
+								id: `aiimg-${Date.now()}`,
+								url: action.url,
+								alt: action.alt,
+								placement: action.placement ?? "floating",
+							});
+							return { ok: true, undo: () => applySheetImages(prevImages) };
+						}
+						if (action.type === "insert_link") {
+							try {
+								const s = apiRef.current?.getActiveWorkbook()?.getActiveSheet();
+								const r = s?.getActiveRange() as { setValue?: (v: unknown) => void } | null | undefined;
+								if (r && typeof r.setValue === "function") {
+									const safeUrl = action.url.replace(/"/g, '""');
+									const safeLabel = action.label.replace(/"/g, '""');
+									r.setValue(`=HYPERLINK("${safeUrl}", "${safeLabel}")`);
+									return { ok: true };
+								}
+							} catch {
+								// ignore
+							}
+						}
+						return { ok: false, message: "Unsupported action for Sheets" };
+					},
+				);
+			} catch {
+				// ignore until Univer finishes mounting
+			}
+		};
+		publish();
+		const timer = setInterval(publish, 1500);
+		return () => {
+			clearInterval(timer);
+			unregisterActiveEditor(fileId);
+		};
+	}, [activeSelection, applyCharts, applySheetImages, fileId, handlePickedSheetImage, meta?.canWrite, title]);
 
 	const openChartDialog = useCallback(
 		(type: SheetChartType) => {
@@ -1418,6 +1583,7 @@ export function SheetsEditor({ fileId }: { fileId: string }) {
 		chartPie: () => openChartDialog("pie"),
 		aiChart: () => openAiDialog("chart"),
 		aiTable: () => openAiDialog("table"),
+		insertImage: () => setImagePickerOpen(true),
 		newSheet: () => runCommand("sheet.command.insert-sheet"),
 		duplicateSheet: () => runCommand("sheet.command.copy-sheet"),
 		insertRowAbove: () => runCommand("sheet.command.insert-row-before"),
@@ -1627,7 +1793,45 @@ export function SheetsEditor({ fileId }: { fileId: string }) {
 				</div>
 			) : (
 				<div className="relative flex min-h-0 w-full min-w-0 flex-1 lg:pr-(--ep-right-rail-width) transition-[padding-right] duration-200 motion-reduce:transition-none">
-					<div ref={containerRef} data-toolbar-mode={toolbarMode} className="ep-sheets-univer relative h-full min-w-0 flex-1 overflow-hidden" />
+					<div
+						ref={containerRef}
+						data-toolbar-mode={toolbarMode}
+						onDragOver={(e) => {
+							if (meta?.canWrite && e.dataTransfer.types.includes("Files")) e.preventDefault();
+						}}
+						onDrop={(e) => {
+							if (!meta?.canWrite) return;
+							const file = Array.from(e.dataTransfer.files ?? []).find((f) => f.type.startsWith("image/"));
+							if (!file) return;
+							e.preventDefault();
+							void uploadImageFileToWorkspaceMedia(file, { contextType: "sheet", contextId: fileId, alt: file.name })
+								.then((picked) => handlePickedSheetImage({ ...picked, placement: "floating" }))
+								.catch(() => undefined);
+						}}
+						className="ep-sheets-univer relative h-full min-w-0 flex-1 overflow-hidden"
+					/>
+					{/* Floating images over grid */}
+					{sheetImages
+						.filter((img) => img.placement === "floating")
+						.map((img) => (
+							<div
+								key={img.id}
+								style={{ left: img.x, top: img.y, width: img.width, height: img.height }}
+								className="group absolute z-10 overflow-hidden rounded-xl border border-line bg-surface shadow-lg"
+							>
+								{/* eslint-disable-next-line @next/next/no-img-element */}
+								<img src={img.url} alt={img.alt} className="h-full w-full object-contain" />
+								{meta?.canWrite && (
+									<button
+										type="button"
+										onClick={() => applySheetImages(sheetImagesRef.current.filter((i) => i.id !== img.id))}
+										className="absolute top-1.5 right-1.5 rounded-full bg-black/65 px-2 py-0.5 text-[11px] font-medium text-white opacity-0 transition group-hover:opacity-100"
+									>
+										×
+									</button>
+								)}
+							</div>
+						))}
 					{chartsPanelOpen && charts.length > 0 && (
 						<aside className="ep-drawer-in absolute inset-y-0 right-0 z-20 flex w-[min(20rem,100vw)] shrink-0 flex-col gap-4 overflow-y-auto border-l border-line bg-surface p-3 shadow-xl sm:relative sm:w-80 sm:shadow-none">
 							<h2 className="text-xs font-semibold uppercase tracking-wide text-fg-muted">
@@ -1877,6 +2081,15 @@ export function SheetsEditor({ fileId }: { fileId: string }) {
 					</div>
 				</div>
 			)}
+
+			<WorkspaceImagePicker
+				open={imagePickerOpen}
+				onClose={() => setImagePickerOpen(false)}
+				contextType="sheet"
+				contextId={fileId}
+				allowPlacement
+				onPick={handlePickedSheetImage}
+			/>
 
 			<EditorPrintDialog
 				open={printOpen}

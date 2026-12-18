@@ -9,20 +9,23 @@ import { test } from "node:test"
 
 const read = (path) => readFile(path, "utf8")
 
-test("workflow: channels change only via dispatch choice or version tag", async () => {
+test("workflow: push auto-bumps into beta and promote-beta-to-stable promotes to stable", async () => {
 	const wf = await read(".github/workflows/build-desktop.yml")
-	// Manual dispatch offers the channel choice, defaulting to none.
 	assert.match(wf, /workflow_dispatch:/)
-	assert.match(wf, /options: \[none, stable, beta\]/)
-	assert.match(wf, /default: none/)
+	assert.match(wf, /options: \[beta, stable, promote-beta-to-stable, none\]/)
+	assert.match(wf, /default: beta/)
+	// Auto-bump job runs on main push and commits with [skip ci].
+	assert.match(wf, /bump-version:/)
+	assert.match(wf, /\[skip ci\]/)
 	// Tag convention: desktop-vX.Y.Z -> stable, desktop-beta-vX.Y.Z -> beta.
 	assert.match(wf, /tags: \["desktop-v\*", "desktop-beta-v\*"\]/)
 	assert.match(wf, /TARGETS="desktop-beta-v\$\{VERSION\} desktop-beta"/)
 	assert.match(wf, /TARGETS="desktop-v\$\{VERSION\} desktop-stable"/)
 	assert.match(wf, /TARGETS="desktop-stable"/)
 	assert.match(wf, /TARGETS="desktop-beta"/)
-	// Plain push / dispatch none: only the rolling desktop-latest build.
-	assert.match(wf, /CHANNEL="latest"\s*\n\s*TARGETS="desktop-latest"/)
+	// Promote beta -> stable job exists and updates desktop-stable without rebuilding.
+	assert.match(wf, /promote:/)
+	assert.match(wf, /promote-beta-to-stable/)
 	// Per-channel rolling releases + manifests, beta is a prerelease,
 	// only stable gets GitHub's Latest badge.
 	assert.match(wf, /desktop-stable\.json/)

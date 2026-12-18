@@ -180,3 +180,81 @@ pub async fn run_browser_login(server_url: &str) -> Result<BrowserAuthResult, St
         return Ok(BrowserAuthResult { token, email, name });
     }
 }
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ConnectDeepLink {
+    pub server_url: String,
+    pub code: String,
+}
+
+/// Parses an `openworkspace://connect?server=...&code=...` quick-connect URI.
+pub fn parse_connect_deep_link(uri: &str) -> Option<ConnectDeepLink> {
+    let trimmed = uri.trim();
+    let rest = trimmed
+        .strip_prefix("openworkspace://connect?")
+        .or_else(|| trimmed.strip_prefix("openworkspace://connect/?"))?;
+    let params = parse_query(rest);
+    let server = params.get("server")?.trim().trim_end_matches('/').to_string();
+    let code = params.get("code")?.trim().to_string();
+    if (!server.starts_with("https://") && !server.starts_with("http://")) || code.is_empty() {
+        return None;
+    }
+    Some(ConnectDeepLink {
+        server_url: server,
+        code,
+    })
+}
+
+/// Exchanges a single-use pairing token or 8-char short code from Settings > Desktop app
+/// for a revocable desktop session token.
+pub async fn exchange_pairing_code(server_url: &str, code: &str) -> Result<BrowserAuthResult, String> {
+    let base = server_url.trim().trim_end_matches('/');
+    if !base.starts_with("http://") && !base.starts_with("https://") {
+        return Err("Adresa serveru musí začínat https:// (nebo http://).".to_string());
+    }
+    let client = reqwest::Client::builder()
+        .timeout(Duration::from_secs(20))
+        .build()
+        .map_err(|e| format!("HTTP klient se nepodařilo inicializovat: {e}"))?;
+    let res = client
+        .post(format!("{base}/api/auth/app-pairing/exchange"))
+        .json(&serde_json::json!({ "code": code.trim() }))
+        .send()
+        .await
+        .map_err(|e| format!("Nepodařilo se spojit se serverem: {e}"))?;
+    if !res.status().is_success() {
+        return Err("Párovací kód je neplatný nebo vypršel. Vygenerujte prosím nový v nastavení.".to_string());
+    }
+    let body: serde_json::Value = res
+        .json()
+        .await
+        .map_err(|e| format!("Neplatná odpověď serveru: {e}"))?;
+    let token = body["token"]
+        .as_str()
+        .filter(|s| !s.is_empty())
+        .ok_or_else(|| "Server nevrátil platný token.".to_string())?
+        .to_string();
+    let email = body["user"]["email"].as_str().unwrap_or("user").to_string();
+    let name = body["user"]["name"].as_str().unwrap_or(&email).to_string();
+    Ok(BrowserAuthResult { token, email, name })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parses_valid_openworkspace_connect_uri() {
+        let uri = "openworkspace://connect?server=https%3A%2F%2Fow.example.com&code=abc123XYZ";
+        let parsed = parse_connect_deep_link(uri).expect("should parse valid connect URI");
+        assert_eq!(parsed.server_url, "https://ow.example.com");
+        assert_eq!(parsed.code, "abc123XYZ");
+    }
+
+    #[test]
+    fn rejects_invalid_scheme_or_missing_code() {
+        assert!(parse_connect_deep_link("https://ow.example.com").is_none());
+        assert!(parse_connect_deep_link("openworkspace://connect?server=javascript:alert(1)&code=x").is_none());
+        assert!(parse_connect_deep_link("openworkspace://connect?server=https://ow.example.com&code=").is_none());
+    }
+}

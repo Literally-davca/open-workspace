@@ -138,7 +138,7 @@ type ShareState = {
 type EditorShareLink = {
 	id: string;
 	label: string;
-	permission: "view" | "download" | "edit";
+	permission: "view" | "suggest" | "download" | "edit";
 	hasPassword: boolean;
 	expiresAt: string | null;
 	maxViews: number | null;
@@ -1729,6 +1729,7 @@ export function WorkspaceEditorHeader({
 									<label className="text-xs text-fg-muted">{t("drive.linkPermission")}
 										<Select value={linkPermission} onChange={(e) => setLinkPermission(e.target.value as EditorShareLink["permission"])} className="mt-1 h-8 w-full text-xs" aria-label={t("drive.linkPermission")}>
 											<option value="view">{t("drive.linkPermissionView")}</option>
+											<option value="suggest">{locale === "cs" ? "Zobrazit + návrhy (Suggestions)" : "View + Suggestions"}</option>
 											<option value="download">{t("drive.linkPermissionDownload")}</option>
 											<option value="edit">{t("drive.linkPermissionEdit")}</option>
 										</Select>

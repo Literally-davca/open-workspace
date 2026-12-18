@@ -83,7 +83,7 @@ const updateFileSchema = z.object({
 
 type FileActor =
 	| { user: NonNullable<Awaited<ReturnType<typeof getCurrentUser>>>; share: null; item: NonNullable<Awaited<ReturnType<typeof getDriveItem>>>; role: NonNullable<Awaited<ReturnType<typeof getDriveRole>>> }
-	| { user: null; share: ShareEditorSession; item: ShareEditorSession["item"]; role: "view" | "edit" };
+	| { user: null; share: ShareEditorSession; item: ShareEditorSession["item"]; role: "view" | "comment" | "edit" };
 
 /**
  * Who may open this file in the editor: a signed-in user with a Drive role,
@@ -107,7 +107,7 @@ async function resolveFileActor(env: CloudflareEnv, request: Request, id: string
 		if (role) return { user, share: null, item, role };
 	}
 	const share = await resolveShareEditorSession(db, request, id);
-	if (share) return { user: null, share, item: share.item, role: share.permission === "edit" ? "edit" : "view" };
+	if (share) return { user: null, share, item: share.item, role: share.permission === "edit" ? "edit" : share.permission === "suggest" ? "comment" : "view" };
 	return {
 		error: user
 			? NextResponse.json({ error: "Forbidden" }, { status: 403 })

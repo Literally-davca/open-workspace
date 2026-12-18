@@ -104,11 +104,11 @@ test("slides ribbon reuses slide actions and sheets maps to Univer ribbon types"
 	]) {
 		assert.ok(slides.includes(action), action);
 	}
-	assert.match(slides, /toolbarMode === "ribbon"/);
-	// Sheets: compact = Univer classic, ribbon = Univer grouped grid,
+	assert.match(slides, /toolbarMode !== "compact"/);
+	// Sheets: compact = Univer classic, ribbon / tabs-only = Univer grouped grid,
 	// applied both at preset creation and live without a remount.
 	assert.match(sheets, /ribbonType: toolbarModeRef\.current === "ribbon" \? "grid" : "classic"/);
-	assert.match(sheets, /setRibbonType\?\.\(toolbarMode === "ribbon" \? "grid" : "classic"\)/);
+	assert.match(sheets, /setRibbonType\?\.\(toolbarMode === "ribbon" \|\| toolbarMode === "tabs-only" \? "grid" : "classic"\)/);
 });
 
 test("ribbon labels exist in English and Czech", () => {

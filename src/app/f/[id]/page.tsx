@@ -124,6 +124,12 @@ export default function PublicFormResponderPage() {
 									{field.label}
 									{field.required && <span className="ml-1 text-red-500">*</span>}
 								</label>
+								{field.imageUrl && (
+									<div className="mt-3 overflow-hidden rounded-xl border border-line">
+										{/* eslint-disable-next-line @next/next/no-img-element */}
+										<img src={field.imageUrl} alt="" className="max-h-72 w-full object-contain bg-surface-subtle" />
+									</div>
+								)}
 
 								<div className="mt-3">
 									{field.type === "short_text" || field.type === "email" ? (

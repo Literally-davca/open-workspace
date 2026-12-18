@@ -407,6 +407,7 @@ export type Suggestion = {
 	status: SuggestionStatus;
 	createdAt: number;
 	canDecide?: boolean;
+	canEditOwn?: boolean;
 };
 
 /**

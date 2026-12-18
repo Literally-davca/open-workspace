@@ -1,19 +1,15 @@
 name: Build Desktop App
 
-# Release model (channels are assigned BY HAND only; see
-# docs/desktop-release.md):
-# - Push to main touching desktop/** publishes ONLY the rolling
-#   "desktop-latest" build. It never changes the stable/beta channels,
-#   and the in-app self-updater does not read desktop-latest.
-# - Manual dispatch with channel=stable|beta publishes the build from
-#   the dispatched ref (run it on main) into that channel's rolling
-#   release ("desktop-stable" / "desktop-beta"). channel=none (default)
-#   publishes only desktop-latest, like a push.
-# - A "desktop-vX.Y.Z" tag publishes a versioned release AND assigns
-#   the same build to the stable channel. A "desktop-beta-vX.Y.Z" tag
-#   publishes a versioned prerelease AND assigns it to beta. The tag
-#   version must match desktop/Cargo.toml or the build fails before
-#   publishing. There is no automatic beta -> stable promotion.
+# Release model:
+# - Push to main touching desktop/** automatically bumps the patch version
+#   in desktop/Cargo.toml (+ Cargo.lock), commits back with [skip ci], and
+#   publishes the rolling "desktop-beta" build (with desktop-beta.json for
+#   the in-app beta updater).
+# - Manual dispatch with channel=promote-beta-to-stable promotes the already
+#   built binaries from desktop-beta to desktop-stable (+ versioned tag
+#   desktop-vX.Y.Z) without rebuilding.
+# - Manual dispatch with channel=stable|beta|none or pushing desktop-vX.Y.Z /
+#   desktop-beta-vX.Y.Z tags continues to work as before.
 # - The publish job needs every platform build, so a failed platform can
 #   never produce a half-populated release.
 
@@ -21,10 +17,10 @@ on:
   workflow_dispatch:
     inputs:
       channel:
-        description: "Manually assign this build to a channel (none = only desktop-latest)"
+        description: "Channel action (beta, stable, promote-beta-to-stable, or none)"
         type: choice
-        options: [none, stable, beta]
-        default: none
+        options: [beta, stable, promote-beta-to-stable, none]
+        default: beta
         required: true
       changelog:
         description: "Optional release notes for the manifest/UI (empty = generated from desktop commits)"
@@ -46,8 +42,63 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  bump-version:
+    name: Auto-bump desktop version
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && !contains(github.event.head_commit.message, '[skip ci]')
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    outputs:
+      ref: ${{ steps.bump.outputs.ref }}
+      version: ${{ steps.bump.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+
+      - name: Bump patch version if not already bumped
+        id: bump
+        shell: bash
+        run: |
+          CURRENT=$(grep -m1 '^version' desktop/Cargo.toml | sed -E 's/.*"([^"]+)".*/\1/')
+          if git diff HEAD~1 HEAD -- desktop/Cargo.toml | grep -qE '^\+version\s*='; then
+            echo "Version was already changed in this commit ($CURRENT); skipping auto-bump."
+            echo "version=$CURRENT" >> "$GITHUB_OUTPUT"
+            echo "ref=${{ github.sha }}" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          IFS='.' read -r MAJOR MINOR PATCH <<< "$CURRENT"
+          NEXT="${MAJOR}.${MINOR}.$((PATCH + 1))"
+          echo "Bumping desktop version: $CURRENT -> $NEXT"
+          python3 - "$CURRENT" "$NEXT" <<'PYEOF'
+          import pathlib, re, sys
+          old, new = sys.argv[1], sys.argv[2]
+          cargo = pathlib.Path("desktop/Cargo.toml")
+          cargo.write_text(re.sub(r'^version\s*=\s*"[^"]+"', f'version = "{new}"', cargo.read_text(), count=1, flags=re.M))
+          lock = pathlib.Path("desktop/Cargo.lock")
+          if lock.exists():
+              text = lock.read_text()
+              text = re.sub(
+                  r'(name = "open-workspace-desktop"\nversion = ")[^"]+(")',
+                  rf'\g<1>{new}\g<2>',
+                  text,
+                  count=1,
+              )
+              lock.write_text(text)
+          PYEOF
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add desktop/Cargo.toml desktop/Cargo.lock
+          git commit -m "chore(desktop): bump version to v${NEXT} [skip ci]"
+          git push origin HEAD:main
+          NEW_SHA=$(git rev-parse HEAD)
+          echo "version=$NEXT" >> "$GITHUB_OUTPUT"
+          echo "ref=$NEW_SHA" >> "$GITHUB_OUTPUT"
+
   build:
     name: Build (${{ matrix.os }})
+    needs: [bump-version]
+    if: always() && (needs.bump-version.result == 'success' || needs.bump-version.result == 'skipped') && !(github.event_name == 'workflow_dispatch' && inputs.channel == 'promote-beta-to-stable')
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
@@ -65,6 +116,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
+          ref: ${{ needs.bump-version.outputs.ref || github.sha }}
           fetch-depth: 0
 
       - name: Resolve version
@@ -288,6 +340,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
+          ref: ${{ needs.bump-version.outputs.ref || github.sha }}
           fetch-depth: 0
 
       - name: Download all platform installers
@@ -332,8 +385,8 @@ jobs:
           INPUT_CHANGELOG: ${{ inputs.changelog }}
         run: |
           VERSION=$(grep -m1 '^version' desktop/Cargo.toml | sed -E 's/.*"([^"]+)".*/\1/')
-          CHANNEL="latest"
-          TARGETS="desktop-latest"
+          CHANNEL="beta"
+          TARGETS="desktop-beta"
           if [[ "$GITHUB_REF" == refs/tags/desktop-beta-v* ]]; then
             CHANNEL="beta"
             TARGETS="desktop-beta-v${VERSION} desktop-beta"
@@ -346,8 +399,11 @@ jobs:
           elif [[ "$GITHUB_EVENT_NAME" == "workflow_dispatch" && "$INPUT_CHANNEL" == "beta" ]]; then
             CHANNEL="beta"
             TARGETS="desktop-beta"
-          elif [[ "$GITHUB_EVENT_NAME" == "workflow_dispatch" && "$INPUT_CHANNEL" != "none" && -n "$INPUT_CHANNEL" ]]; then
-            echo "::error::Unknown channel input '$INPUT_CHANNEL' (expected none, stable or beta)."
+          elif [[ "$GITHUB_EVENT_NAME" == "workflow_dispatch" && "$INPUT_CHANNEL" == "none" ]]; then
+            CHANNEL="latest"
+            TARGETS="desktop-latest"
+          elif [[ "$GITHUB_EVENT_NAME" == "workflow_dispatch" && -n "$INPUT_CHANNEL" ]]; then
+            echo "::error::Unknown channel input '$INPUT_CHANNEL'."
             exit 1
           fi
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
@@ -475,3 +531,51 @@ jobs:
               gh release edit "$TAG" --latest --repo "${{ github.repository }}"
             fi
           done
+
+  promote:
+    name: Promote current beta to stable
+    if: github.event_name == 'workflow_dispatch' && inputs.channel == 'promote-beta-to-stable'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - name: Download current desktop-beta release assets
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        shell: bash
+        run: |
+          mkdir -p promote-stage
+          gh release download desktop-beta --repo "${{ github.repository }}" --dir promote-stage
+          (cd promote-stage && sha256sum -c SHA256SUMS.txt)
+
+      - name: Rewrite manifest for stable channel and publish
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        shell: bash
+        run: |
+          VERSION=$(python3 -c 'import json; print(json.load(open("promote-stage/desktop-beta.json"))["version"])')
+          COMMIT=$(python3 -c 'import json; print(json.load(open("promote-stage/desktop-beta.json"))["commit"])')
+          python3 - <<'PYEOF'
+          import json, pathlib
+          stage = pathlib.Path("promote-stage")
+          manifest = json.loads((stage / "desktop-beta.json").read_text(encoding="utf-8"))
+          manifest["channel"] = "stable"
+          manifest["windows_exe_url"] = manifest["windows_exe_url"].replace("/desktop-beta/", "/desktop-stable/")
+          manifest["release_url"] = manifest["release_url"].replace("/desktop-beta", "/desktop-stable")
+          (stage / "desktop-stable.json").write_text(json.dumps(manifest, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+          (stage / "desktop-beta.json").unlink()
+          (stage / "SHA256SUMS.txt").unlink(missing_ok=True)
+          PYEOF
+          (cd promote-stage && sha256sum -- * > SHA256SUMS.txt)
+          NOTES="Promoted Open Workspace Desktop v${VERSION} (${COMMIT:0:7}) from beta to stable."
+          for TAG in "desktop-v${VERSION}" "desktop-stable"; do
+            TITLE="Open Workspace Desktop v${VERSION}"
+            if [[ "$TAG" == "desktop-stable" ]]; then TITLE="Open Workspace Desktop (stable)"; fi
+            if gh release view "$TAG" --repo "${{ github.repository }}" >/dev/null 2>&1; then
+              gh release upload "$TAG" promote-stage/* --clobber --repo "${{ github.repository }}"
+              gh release edit "$TAG" --title "$TITLE" --notes "$NOTES" --prerelease=false --repo "${{ github.repository }}"
+            else
+              gh release create "$TAG" promote-stage/* --repo "${{ github.repository }}" --target "$COMMIT" --title "$TITLE" --notes "$NOTES"
+            fi
+          done
+          gh release edit desktop-stable --latest --repo "${{ github.repository }}"

@@ -35,6 +35,14 @@ import type { McpApprovalChoice, AgentConversation, AgentConversationsResponse, 
 import { agentActionProposal, appendAgentReasoning, consumeAgentStream, editQueuedAgentMessage, enqueueAgentMessage, groupAgentMessages, isAgentScrollAtBottom, markAgentDraftSent, moveAgentTextToNote, normalizeAgentHistory, readAgentConversationId, removeQueuedAgentMessage, resizeAgentInput, saveAgentConversationId, shouldSubmitAgentInput, steerQueuedAgentMessage, uniqueAgentDraftActions } from "./utils";
 import { Select } from "@/components/ui/select";
 import { assistantContextFromRoute, assistantQuickActions, type AssistantApp, type AssistantContext } from "@/lib/agent/assistant-context";
+import {
+	dispatchEditorAction,
+	getActiveEditorSnapshot,
+	subscribeActiveEditor,
+	undoEditorAction,
+	type ActiveEditorSnapshot,
+	type EditorClientAction,
+} from "@/lib/agent/editor-bridge";
 
 const QUICK_ACTION_ICONS: Record<AssistantApp, typeof Sparkles> = {
 	mail: Reply, drive: FileText, docs: FileText, sheets: Columns2, slides: Presentation, calendar: CalendarDays,
@@ -107,6 +115,22 @@ export function AgentPanel({ open, fullSize, onClose, onToggleFullSize, variant 
 		return () => { observer?.disconnect(); if (timer) window.clearInterval(timer); };
 	}, [pathname, open]);
 	const routeContext = assistantContextFromRoute(pathname ?? "", routeSearch) ?? { app: "workspace" as const };
+	const [editorSnapshot, setEditorSnapshot] = useState<ActiveEditorSnapshot | null>(() => getActiveEditorSnapshot());
+	const [editorContextDetached, setEditorContextDetached] = useState(false);
+	const [lastUndoAction, setLastUndoAction] = useState<{ id: string; summary: string } | null>(null);
+	const [pendingClientConfirm, setPendingClientConfirm] = useState<{
+		id: string;
+		summary: string;
+		previewImageUrl?: string;
+		action: EditorClientAction;
+	} | null>(null);
+
+	useEffect(() => {
+		setEditorSnapshot(getActiveEditorSnapshot());
+		return subscribeActiveEditor(() => {
+			setEditorSnapshot(getActiveEditorSnapshot());
+		});
+	}, []);
 	// Editors title the tab "<name> – <module> – <app>"; only that shape carries a file name.
 	const titleParts = routeTitle.split(" \u2013 ");
 	const itemName = routeContext.itemId && ["docs", "sheets", "slides"].includes(routeContext.app) && titleParts.length >= 3
@@ -354,7 +378,7 @@ export function AgentPanel({ open, fullSize, onClose, onToggleFullSize, variant 
 		setError(null);
 		setMessages((current) => [...current, ...(resume ? [] : [{ id: userMessageId, role: "user" as const, content: text, createdAt: new Date(startedAt).toISOString() }]), { id: assistantMessageId, role: "assistant", content: "", pending: true }]);
 		try {
-			const response = await authFetch("/api/agent/chat", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ...(mailboxId ? { mailboxId } : {}), ...(selectedConversationRef.current ? { conversationId: selectedConversationRef.current } : {}), ...(openEmailIdRef.current ? { currentMessageId: openEmailIdRef.current } : {}), context: assistantContextRef.current, ...(resume ? { resume: true } : { text }), timeZone: getUserTimeZone(), ...(temporaryMcpRef.current.length ? { mcpServers: temporaryMcpRef.current } : {}), ...(filesRef.current.length ? { files: filesRef.current } : {}) }), signal: controller.signal });
+			const response = await authFetch("/api/agent/chat", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ...(mailboxId ? { mailboxId } : {}), ...(selectedConversationRef.current ? { conversationId: selectedConversationRef.current } : {}), ...(openEmailIdRef.current ? { currentMessageId: openEmailIdRef.current } : {}), context: assistantContextRef.current, ...(!editorContextDetached && editorSnapshot ? { editorContext: editorSnapshot } : {}), ...(resume ? { resume: true } : { text }), timeZone: getUserTimeZone(), ...(temporaryMcpRef.current.length ? { mcpServers: temporaryMcpRef.current } : {}), ...(filesRef.current.length ? { files: filesRef.current } : {}) }), signal: controller.signal });
 			if (!response.ok) throw new Error(((await response.json()) as AgentErrorResponse).error || t("agent.panel.unavailable"));
 			accepted = true;
 			const responseConversationId = response.headers.get("X-Conversation-Id");
@@ -370,6 +394,27 @@ export function AgentPanel({ open, fullSize, onClose, onToggleFullSize, variant 
 					const content = event.state === "running" ? "" : typeof event.result === "string" ? event.result : JSON.stringify(event.result) ?? "";
 					const toolState = event.state === "running" ? "running" : event.state === "failed" ? "failed" : "used";
 					setMessages((current) => current.some((item) => item.id === toolId) ? current.map((item) => item.id === toolId ? { ...item, toolState, content, recordId: event.recordId } : item) : [...current, { id: toolId, role: "tool", toolName: event.name, toolState, content, recordId: event.recordId, detail: event.detail }]);
+					if (event.state === "complete" && event.result && typeof event.result === "object") {
+						const resObj = event.result as {
+							status?: string;
+							action?: EditorClientAction;
+							summary?: string;
+							previewImageUrl?: string;
+						};
+						if (resObj.status === "client_action" && resObj.action) {
+							const outcome = dispatchEditorAction(toolId, resObj.action);
+							if (outcome.ok && outcome.canUndo) {
+								setLastUndoAction({ id: toolId, summary: resObj.summary || "Provedeno v editoru" });
+							}
+						} else if (resObj.status === "pending_client_confirmation" && resObj.action) {
+							setPendingClientConfirm({
+								id: toolId,
+								summary: resObj.summary || "Potvrďte akci v editoru",
+								previewImageUrl: resObj.previewImageUrl,
+								action: resObj.action,
+							});
+						}
+					}
 				}
 				if (event.type === "error") { streamErrored = true; setMessages((current) => current.map((item) => item.id === assistantMessageId ? { ...item, error: event.message } : item)); }
 			});
@@ -620,6 +665,88 @@ export function AgentPanel({ open, fullSize, onClose, onToggleFullSize, variant 
 			<div ref={dockRef} className={page ? cn("launcher-box absolute inset-x-4 transition-[bottom] duration-300 motion-reduce:transition-none", collapsed ? "pointer-events-none" : "pointer-events-auto bg-linear-to-b from-transparent via-surface to-surface pt-8 pb-4") : "contents"} style={page ? { bottom: collapsed ? "1.25rem" : 0 } : undefined}>
 			{!collapsed && <QueuedAgentMessages messages={queuedMessages} running={busy} onRemove={(id) => { queuedMessagesRef.current = removeQueuedAgentMessage(queuedMessagesRef.current, id); setQueuedMessages(queuedMessagesRef.current); }} onEdit={(id, text) => { queuedMessagesRef.current = editQueuedAgentMessage(queuedMessagesRef.current, id, text); setQueuedMessages(queuedMessagesRef.current); }} onSteer={(id) => { queuedMessagesRef.current = steerQueuedAgentMessage(queuedMessagesRef.current, id); setQueuedMessages(queuedMessagesRef.current); if (runningRef.current) abort.current?.abort(); else { const [next, ...remaining] = queuedMessagesRef.current; if (next) { queuedMessagesRef.current = remaining; setQueuedMessages(remaining); void send(next.text, next); } } }} />}
 			<McpPendingServers servers={temporaryMcp} busy={savingMcp || busy} onSave={(server, always) => void saveTemporaryMcp(server, always)} onRemove={(server) => setTemporaryMcp(temporaryMcpRef.current.filter((item) => item.id !== server.id))} />
+			{!collapsed && editorSnapshot && !editorContextDetached && (
+				<div className="mx-auto mb-1.5 flex w-full max-w-3xl items-center justify-between gap-2 px-4">
+					<span className="inline-flex max-w-full items-center gap-1.5 rounded-full border border-blue-500/30 bg-blue-500/10 px-2.5 py-1 text-[11px] font-medium text-blue-700 dark:text-blue-300">
+						<span className="truncate">
+							{editorSnapshot.kind === "sheet"
+								? `Sheets: ${editorSnapshot.sheetName}!${editorSnapshot.selectionRange}`
+								: editorSnapshot.kind === "doc"
+									? editorSnapshot.selectedText
+										? `Docs: „${editorSnapshot.selectedText.slice(0, 36)}“`
+										: `Docs: ${editorSnapshot.title || "Dokument"}`
+									: `Slides: #${editorSnapshot.activeSlideIndex + 1}`}
+						</span>
+						<button
+							type="button"
+							onClick={() => setEditorContextDetached(true)}
+							title="Odebrat kontext výběru"
+							className="ml-0.5 rounded-full px-1 hover:bg-blue-500/20"
+						>
+							×
+						</button>
+					</span>
+				</div>
+			)}
+			{!collapsed && lastUndoAction && (
+				<div className="mx-auto mb-2 flex w-full max-w-3xl items-center justify-between gap-2 px-4">
+					<div className="flex w-full items-center justify-between gap-2 rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-3 py-1.5 text-xs text-emerald-800 dark:text-emerald-200">
+						<span className="truncate">{lastUndoAction.summary}</span>
+						<div className="flex shrink-0 items-center gap-1.5">
+							<button
+								type="button"
+								onClick={() => {
+									undoEditorAction(lastUndoAction.id);
+									setLastUndoAction(null);
+								}}
+								className="rounded-lg bg-emerald-600 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-emerald-700"
+							>
+								Vrátit (Undo)
+							</button>
+							<button type="button" onClick={() => setLastUndoAction(null)} className="px-1 text-xs opacity-70 hover:opacity-100">
+								×
+							</button>
+						</div>
+					</div>
+				</div>
+			)}
+			{!collapsed && pendingClientConfirm && (
+				<div className="mx-auto mb-2 w-full max-w-3xl px-4">
+					<div className="space-y-2 rounded-2xl border border-line bg-surface p-3 shadow-md">
+						<p className="text-xs font-medium text-fg">{pendingClientConfirm.summary}</p>
+						{pendingClientConfirm.previewImageUrl && (
+							/* eslint-disable-next-line @next/next/no-img-element */
+							<img
+								src={pendingClientConfirm.previewImageUrl}
+								alt=""
+								className="max-h-52 w-full rounded-xl border border-line object-contain bg-surface-subtle"
+							/>
+						)}
+						<div className="flex justify-end gap-2">
+							<button
+								type="button"
+								onClick={() => setPendingClientConfirm(null)}
+								className="rounded-lg border border-line px-3 py-1 text-xs text-fg-muted hover:bg-surface-muted"
+							>
+								Zrušit
+							</button>
+							<button
+								type="button"
+								onClick={() => {
+									const out = dispatchEditorAction(pendingClientConfirm.id, pendingClientConfirm.action);
+									if (out.ok && out.canUndo) {
+										setLastUndoAction({ id: pendingClientConfirm.id, summary: pendingClientConfirm.summary });
+									}
+									setPendingClientConfirm(null);
+								}}
+								className="rounded-lg bg-blue-600 px-3 py-1 text-xs font-semibold text-white hover:bg-blue-700"
+							>
+								Vložit do dokumentu
+							</button>
+						</div>
+					</div>
+				</div>
+			)}
 			<ChatFileChips files={files} onRemove={(name) => setFiles(filesRef.current.filter((file) => file.name !== name))} />
 			{!page && !collapsed && messages.length > 0 && settings && providerConfigured && (
 				<div className="mx-auto flex w-full max-w-3xl flex-wrap gap-1.5 px-4 pb-2" aria-label={t("agent.quick.label")}>

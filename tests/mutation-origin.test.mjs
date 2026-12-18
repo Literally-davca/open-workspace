@@ -89,6 +89,7 @@ const EXEMPT = {
 	"v1/": "API-key bearer surface (authenticateApiKey / authenticateAdminApiKey); browsers never attach the key",
 	"accounts/[id]/mailbox-access/route.ts": "stub that answers 410 and does nothing",
 	"auth/device/route.ts": "mobile sign-in by credentials in the body; DELETE authenticates with a device key",
+	"auth/app-pairing/exchange/route.ts": "single-use pairing code exchange from desktop/mobile app; never uses the session cookie",
 	"mobile/push/route.ts": "device key bearer token",
 	"jmap/route.ts": "JMAP API: API-key bearer or app password with the jmap scope; never the session cookie",
 	"well-known/jmap/route.ts": "JMAP discovery: same bearer authentication as /jmap",

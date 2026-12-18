@@ -38,6 +38,17 @@ import {
 } from "@/lib/workspace/print";
 import { InsertLinkedChartDialog, LinkedChartNode } from "@/components/workspace/linked-chart";
 import type { LinkedChartRef } from "@/lib/workspace/linked-chart";
+import { WorkspaceImagePicker, uploadImageFileToWorkspaceMedia } from "@/components/workspace/workspace-image-picker";
+import { FontPicker } from "@/components/workspace/font-picker";
+import { HeadingsConfiguratorModal } from "@/components/workspace/headings-configurator";
+import { OwDocumentLinkNode } from "@/components/workspace/doc-ow-link-extension";
+import { WorkspaceLinkDialog, type PickedWorkspaceLink } from "@/components/workspace/workspace-link-dialog";
+import { registerActiveEditor, unregisterActiveEditor, type EditorClientAction } from "@/lib/agent/editor-bridge";
+import {
+	buildDocumentTypographyCss,
+	DEFAULT_DOCUMENT_TYPOGRAPHY_STYLES,
+	type DocumentTypographyStyles,
+} from "@/lib/workspace/fonts";
 import { WORKSPACE_APP_ICONS } from "@/lib/apps/workspace-icons";
 import { authFetch } from "@/lib/auth/client";
 import { EditorSaveSession, makeVersionToken, parseRevisionToken, putWorkspaceFile, workspaceFilePutBody, type EditorSaveStatus } from "@/lib/editor/save-session";
@@ -237,6 +248,25 @@ const PageBreak = TiptapNode.create({
 	},
 });
 
+const FontFamilyMark = Mark.create({
+	name: "fontFamily",
+	addAttributes() {
+		return {
+			family: {
+				default: null,
+				parseHTML: (el) => (el as HTMLElement).style.fontFamily || null,
+				renderHTML: (attrs) => (attrs.family ? { style: `font-family:${attrs.family}` } : {}),
+			},
+		};
+	},
+	parseHTML() {
+		return [{ tag: "span[style*=font-family]" }];
+	},
+	renderHTML({ HTMLAttributes }) {
+		return ["span", HTMLAttributes, 0];
+	},
+});
+
 export function DocsEditor({ fileId }: { fileId: string }) {
 	const { t } = useLanguage();
 	const { appName } = useBranding();
@@ -261,8 +291,10 @@ export function DocsEditor({ fileId }: { fileId: string }) {
 	const [charCount, setCharCount] = useState(0);
 	const [zoom, setZoom] = useState<number>(100);
 	const [toolbarMode, setToolbarMode] = useEditorToolbarMode();
-	const [fontFamily, setFontFamily] = useState<(typeof FONT_FAMILIES)[number]["id"]>("sans");
+	const [fontFamily, setFontFamily] = useState<string>(FONT_FAMILIES[0].value);
 	const [fontSize, setFontSize] = useState<number>(15);
+	const [docTypographyStyles, setDocTypographyStyles] = useState<DocumentTypographyStyles>(DEFAULT_DOCUMENT_TYPOGRAPHY_STYLES);
+	const [headingsModalOpen, setHeadingsModalOpen] = useState(false);
 	const [reloadNonce, setReloadNonce] = useState(0);
 
 	// Review: anchored comments, find/replace, suggesting mode.
@@ -443,6 +475,8 @@ export function DocsEditor({ fileId }: { fileId: string }) {
 			Subscript,
 			DocImage,
 			PageBreak,
+			FontFamilyMark,
+			OwDocumentLinkNode,
 			SearchHighlight,
 			RemoteCursors,
 			LinkedChartNode,
@@ -611,12 +645,24 @@ export function DocsEditor({ fileId }: { fileId: string }) {
 		setFindOpen(true);
 	}, [editor]);
 
+	// Auto-enter suggesting mode for comment/suggest-only viewers (including public suggest links)
+	useEffect(() => {
+		if (meta && !meta.canWrite && meta.role === "comment") {
+			setMode("suggesting");
+		}
+	}, [meta]);
+
 	const submitSuggestion = useCallback(
-		async (original: string, replacement: string): Promise<boolean> => {
+		async (original: string, replacement: string, authorName?: string): Promise<boolean> => {
 			const res = await authFetch(`/api/drive/items/${encodeURIComponent(fileId)}/suggestions`, {
 				method: "POST",
 				headers: { "Content-Type": "application/json" },
-				body: JSON.stringify({ original, replacement, ...(composer?.anchor ? { anchor: composer.anchor } : {}) }),
+				body: JSON.stringify({
+					original,
+					replacement,
+					...(composer?.anchor ? { anchor: composer.anchor } : {}),
+					...(authorName ? { authorName } : {}),
+				}),
 			}).catch(() => null);
 			if (!res?.ok) {
 				setError(t("workspace.editor.commentFailed"));
@@ -759,18 +805,80 @@ export function DocsEditor({ fileId }: { fileId: string }) {
 		return () => window.removeEventListener(INSERT_KEEP_NOTE_EVENT, onInsertNote);
 	}, [editor]);
 
+	const [linkDialogOpen, setLinkDialogOpen] = useState(false);
+
 	const promptLink = useCallback(() => {
 		if (!editor) return;
-		const previous = (editor.getAttributes("link").href as string | undefined) ?? "";
-		const url = window.prompt(t("docs.linkPrompt"), previous);
-		if (url === null) return;
-		if (!url.trim()) {
-			editor.chain().focus().unsetLink().run();
-		} else {
-			const normalized = /^https?:\/\//i.test(url.trim()) || url.trim().startsWith("mailto:") ? url.trim() : `https://${url.trim()}`;
-			editor.chain().focus().extendMarkRange("link").setLink({ href: normalized }).run();
+		setLinkDialogOpen(true);
+	}, [editor]);
+
+	const handleInsertPickedLink = useCallback(
+		(link: PickedWorkspaceLink) => {
+			if (!editor) return;
+			if (link.kind === "web") {
+				if (editor.state.selection.empty) {
+					editor.chain().focus().insertContent(`<a href="${escapeHtml(link.url)}">${escapeHtml(link.label)}</a> `).run();
+				} else {
+					editor.chain().focus().extendMarkRange("link").setLink({ href: link.url }).run();
+				}
+				return;
+			}
+			if (link.displayMode === "chip") {
+				editor
+					.chain()
+					.focus()
+					.insertContent({
+						type: "owDocumentLink",
+						attrs: {
+							fileId: link.fileId,
+							name: link.name,
+							href: link.href,
+							targetFragment: link.targetFragment ?? null,
+							targetLabel: link.targetLabel ?? null,
+						},
+					})
+					.insertContent(" ")
+					.run();
+			} else {
+				const text = link.targetLabel ? `${link.name} · ${link.targetLabel}` : link.name;
+				editor.chain().focus().insertContent(`<a href="${escapeHtml(link.href)}">${escapeHtml(text)}</a> `).run();
+			}
+		},
+		[editor],
+	);
+
+	// Navigate to #heading=<slug> anchor on load
+	useEffect(() => {
+		if (!editor || headings.length === 0) return;
+		const hash = window.location.hash;
+		const match = hash.match(/heading=([^&]+)/);
+		if (!match) return;
+		const slug = decodeURIComponent(match[1]).toLowerCase();
+		const target = headings.find((h) =>
+			h.text
+				.toLowerCase()
+				.normalize("NFD")
+				.replace(/[\u0300-\u036f]/g, "")
+				.replace(/[^a-z0-9]+/g, "-")
+				.replace(/^-+|-+$/g, "") === slug,
+		);
+		if (target) {
+			editor.chain().focus().setTextSelection(target.pos + 1).scrollIntoView().run();
 		}
-	}, [editor, t]);
+	}, [editor, headings]);
+
+	// Ctrl+K shortcut for Insert Link dialog
+	useEffect(() => {
+		if (!meta?.canWrite || mode !== "editing") return;
+		const onKey = (e: KeyboardEvent) => {
+			if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k" && !e.shiftKey) {
+				e.preventDefault();
+				setLinkDialogOpen(true);
+			}
+		};
+		window.addEventListener("keydown", onKey);
+		return () => window.removeEventListener("keydown", onKey);
+	}, [meta?.canWrite, mode]);
 
 	const insertLinkedChart = useCallback(
 		(ref: LinkedChartRef) => {
@@ -853,20 +961,121 @@ export function DocsEditor({ fileId }: { fileId: string }) {
 	})();
 
 	const imageInputRef = useRef<HTMLInputElement | null>(null);
+	const [imagePickerOpen, setImagePickerOpen] = useState(false);
 	const insertImage = useCallback((src: string, alt = "") => {
 		if (!/^(https?:\/\/|data:image\/|\/)/i.test(src)) return;
 		editor?.chain().focus().insertContent({ type: "docImage", attrs: { src, alt } }).run();
 	}, [editor]);
 	const promptImage = useCallback(() => {
-		const url = window.prompt(t("docs.insertImagePrompt"), "");
-		if (url?.trim()) insertImage(url.trim());
-	}, [insertImage, t]);
+		setImagePickerOpen(true);
+	}, []);
 	const uploadImage = useCallback((file: File | undefined) => {
-		if (!file || !file.type.startsWith("image/") || file.size > 2_000_000) return;
-		const reader = new FileReader();
-		reader.onload = () => insertImage(String(reader.result), file.name);
-		reader.readAsDataURL(file);
-	}, [insertImage]);
+		if (!file || !file.type.startsWith("image/")) return;
+		void uploadImageFileToWorkspaceMedia(file, { contextType: "doc", contextId: fileId, alt: file.name })
+			.then((picked) => insertImage(picked.url, picked.alt))
+			.catch((err) => setError(err instanceof Error ? err.message : "Upload failed"));
+	}, [fileId, insertImage]);
+
+	useEffect(() => {
+		if (!editor || !meta?.canWrite || mode !== "editing") return;
+		const dom = editor.view.dom;
+		const onPaste = (e: ClipboardEvent) => {
+			const items = e.clipboardData?.items;
+			if (!items) return;
+			for (const item of Array.from(items)) {
+				if (item.type.startsWith("image/")) {
+					const file = item.getAsFile();
+					if (file) {
+						e.preventDefault();
+						uploadImage(file);
+						return;
+					}
+				}
+			}
+		};
+		const onDrop = (e: DragEvent) => {
+			const file = Array.from(e.dataTransfer?.files ?? []).find((f) => f.type.startsWith("image/"));
+			if (file) {
+				e.preventDefault();
+				uploadImage(file);
+			}
+		};
+		dom.addEventListener("paste", onPaste);
+		dom.addEventListener("drop", onDrop);
+		return () => {
+			dom.removeEventListener("paste", onPaste);
+			dom.removeEventListener("drop", onDrop);
+		};
+	}, [editor, meta?.canWrite, mode, uploadImage]);
+
+	// Publish live Docs selection + headings to the AI assistant bridge
+	useEffect(() => {
+		if (!editor) return;
+		const publish = () => {
+			const { from, to } = editor.state.selection;
+			const selectedText = from < to ? editor.state.doc.textBetween(from, to, "\n").slice(0, 3000) : "";
+			registerActiveEditor(
+				{
+					kind: "doc",
+					fileId,
+					title,
+					selectedText,
+					headings: headings.slice(0, 40).map((h) => ({ level: h.level, text: h.text })),
+				},
+				(action: EditorClientAction) => {
+					if (!meta?.canWrite) return { ok: false, message: "Read-only document" };
+					if (action.type === "insert_link") {
+						if (action.fileId) {
+							editor
+								.chain()
+								.focus()
+								.insertContent({
+									type: "owDocumentLink",
+									attrs: {
+										fileId: action.fileId,
+										name: action.label,
+										href: action.url,
+										targetFragment: action.targetFragment ?? null,
+										targetLabel: action.targetLabel ?? null,
+									},
+								})
+								.insertContent(" ")
+								.run();
+						} else {
+							editor.chain().focus().insertContent(`<a href="${escapeHtml(action.url)}">${escapeHtml(action.label)}</a> `).run();
+						}
+						return { ok: true, undo: () => { editor.chain().focus().undo().run(); } };
+					}
+					if (action.type === "insert_image") {
+						insertImage(action.url, action.alt);
+						return { ok: true, undo: () => { editor.chain().focus().undo().run(); } };
+					}
+					if (action.type === "format_selection") {
+						const chain = editor.chain().focus();
+						if (action.bold) chain.toggleBold();
+						if (action.italic) chain.toggleItalic();
+						if (action.color) chain.setMark("textColor", { color: action.color });
+						if (action.headingLevel && action.headingLevel >= 1 && action.headingLevel <= 6) {
+							chain.toggleHeading({ level: action.headingLevel as 1 | 2 | 3 | 4 | 5 | 6 });
+						}
+						chain.run();
+						return { ok: true, undo: () => { editor.chain().focus().undo().run(); } };
+					}
+					if (action.type === "replace_content" && action.text) {
+						editor.chain().focus().insertContent(action.text).run();
+						return { ok: true, undo: () => { editor.chain().focus().undo().run(); } };
+					}
+					return { ok: false, message: "Unsupported action for Docs" };
+				},
+			);
+		};
+		publish();
+		editor.on("selectionUpdate", publish);
+		return () => {
+			editor.off("selectionUpdate", publish);
+			unregisterActiveEditor(fileId);
+		};
+	}, [editor, fileId, headings, insertImage, meta?.canWrite, title]);
 	const insertTableOfContents = useCallback(() => {
 		if (!editor) return;
 		if (headings.length === 0) { setError(t("docs.tocEmpty")); return; }
@@ -1023,7 +1232,30 @@ export function DocsEditor({ fileId }: { fileId: string }) {
 		[commentOnSelection, copySelection, cutSelection, editor, exportPdf, exportHtml, exportMarkdown, exportDocx, hasSelection, insertChecklist, insertFootnote, insertTableOfContents, meta?.canWrite, meta?.role, moveToTrash, openFind, openTemplateModal, pasteClipboard, persist, promptImage, promptLink, setToolbarMode, title, toolbarMode, t],
 	);
 
-	const activeFontCss = FONT_FAMILIES.find((f) => f.id === fontFamily)?.value ?? FONT_FAMILIES[0].value;
+	const activeFontCss = FONT_FAMILIES.find((f) => f.id === fontFamily)?.value ?? fontFamily;
+
+	const updateHeadingStyleFromSelection = useCallback(
+		(key: "normal" | "h1" | "h2" | "h3" | "h4" | "h5" | "h6") => {
+			if (!editor) return;
+			const colorAttr = editor.getAttributes("textColor").color as string | undefined;
+			const famAttr = editor.getAttributes("fontFamily").family as string | undefined;
+			const isBold = editor.isActive("bold");
+			const isItalic = editor.isActive("italic");
+			const isUnderline = editor.isActive("underline");
+			setDocTypographyStyles((prev) => ({
+				...prev,
+				[key]: {
+					...prev[key],
+					fontFamily: famAttr || activeFontCss,
+					fontWeight: isBold ? 700 : prev[key].fontWeight,
+					italic: isItalic,
+					underline: isUnderline,
+					color: colorAttr || prev[key].color,
+				},
+			}));
+		},
+		[activeFontCss, editor],
+	);
 	const btnClass = (active?: boolean) =>
 		`rounded-md px-2 py-1 text-xs font-medium transition-colors ${active ? "bg-blue-600/15 text-blue-700 dark:bg-blue-400/20 dark:text-blue-200" : "text-fg-body hover:bg-surface-muted hover:text-fg"}`;
 
@@ -1042,16 +1274,17 @@ export function DocsEditor({ fileId }: { fileId: string }) {
 		</Select>
 	);
 	const fontFamilySelect = (
-		<Select
-			aria-label={t("docs.fontFamily")}
-			value={fontFamily}
-			onChange={(e) => setFontFamily(e.target.value as (typeof FONT_FAMILIES)[number]["id"])}
-			containerClassName="border-0 px-0" className="rounded-md px-1.5 py-1 text-xs font-medium text-fg-body hover:bg-surface-muted"
-		>
-			{FONT_FAMILIES.map((f) => (
-				<option key={f.id} value={f.id}>{t(f.labelKey)}</option>
-			))}
-		</Select>
+		<FontPicker
+			value={activeFontCss}
+			docId={fileId}
+			onChange={(css) => {
+				if (editor && !editor.state.selection.empty) {
+					editor.chain().focus().setMark("fontFamily", { family: css }).run();
+				} else {
+					setFontFamily(css);
+				}
+			}}
+		/>
 	);
 	const fontSizeStepper = (
 		<div className="inline-flex items-center rounded-md border border-line px-1">
@@ -1233,6 +1466,7 @@ export function DocsEditor({ fileId }: { fileId: string }) {
 							<RibbonButton large label={t("docs.heading1")} glyph="H1" active={editor.isActive("heading", { level: 1 })} onClick={() => editor.chain().focus().toggleHeading({ level: 1 }).run()} />
 							<RibbonButton large label={t("docs.heading2")} glyph="H2" active={editor.isActive("heading", { level: 2 })} onClick={() => editor.chain().focus().toggleHeading({ level: 2 }).run()} />
 							<RibbonButton large label={t("docs.heading3")} glyph="H3" active={editor.isActive("heading", { level: 3 })} onClick={() => editor.chain().focus().toggleHeading({ level: 3 }).run()} />
+							<RibbonButton large label="Styly…" glyph="Aa" onClick={() => setHeadingsModalOpen(true)} />
 						</>
 					),
 				},
@@ -1407,6 +1641,7 @@ export function DocsEditor({ fileId }: { fileId: string }) {
 							<RibbonButton large label={t("docs.heading1")} glyph="H1" active={editor.isActive("heading", { level: 1 })} onClick={() => editor.chain().focus().toggleHeading({ level: 1 }).run()} />
 							<RibbonButton large label={t("docs.heading2")} glyph="H2" active={editor.isActive("heading", { level: 2 })} onClick={() => editor.chain().focus().toggleHeading({ level: 2 }).run()} />
 							<RibbonButton large label={t("docs.heading3")} glyph="H3" active={editor.isActive("heading", { level: 3 })} onClick={() => editor.chain().focus().toggleHeading({ level: 3 }).run()} />
+							<RibbonButton large label="Styly…" glyph="Aa" onClick={() => setHeadingsModalOpen(true)} />
 						</>
 					),
 				},
@@ -1484,7 +1719,7 @@ export function DocsEditor({ fileId }: { fileId: string }) {
 	] : [];
 
 	const docsToolbar = editor && meta?.canWrite && mode === "editing"
-		? toolbarMode === "ribbon"
+		? toolbarMode !== "compact"
 			? (
 				<EditorRibbon
 					label={t("workspace.editor.toolbar")}
@@ -1746,6 +1981,7 @@ export function DocsEditor({ fileId }: { fileId: string }) {
 				<SuggestionComposer
 					initialOriginal={composer.original}
 					anchor={composer.anchor}
+					requireAuthorName={Boolean(meta?.publicShare)}
 					onSubmit={submitSuggestion}
 					onClose={() => setComposer(null)}
 				/>
@@ -1786,6 +2022,32 @@ export function DocsEditor({ fileId }: { fileId: string }) {
 			{chartDialogOpen && (
 				<InsertLinkedChartDialog onClose={() => setChartDialogOpen(false)} onInsert={insertLinkedChart} />
 			)}
+
+			<style>{buildDocumentTypographyCss(docTypographyStyles)}</style>
+
+			<HeadingsConfiguratorModal
+				open={headingsModalOpen}
+				onClose={() => setHeadingsModalOpen(false)}
+				styles={docTypographyStyles}
+				onChange={setDocTypographyStyles}
+				onUpdateFromSelection={updateHeadingStyleFromSelection}
+				docId={fileId}
+			/>
+
+			<WorkspaceLinkDialog
+				open={linkDialogOpen}
+				onClose={() => setLinkDialogOpen(false)}
+				initialUrl={(editor?.getAttributes("link").href as string | undefined) ?? ""}
+				onInsert={handleInsertPickedLink}
+			/>
+
+			<WorkspaceImagePicker
+				open={imagePickerOpen}
+				onClose={() => setImagePickerOpen(false)}
+				contextType="doc"
+				contextId={fileId}
+				onPick={(img) => insertImage(img.url, img.alt)}
+			/>
 
 			<EditorPrintDialog
 				open={printOpen}

@@ -575,6 +575,75 @@ impl App {
         });
     }
 
+    fn start_pairing_connect(&self, server: String, code: String) {
+        let banner = Arc::clone(&self.banner);
+        let pending = Arc::clone(&self.pending_account);
+        let registry = Arc::clone(&self.registry);
+        let dnd_c = Arc::clone(&self.dnd_shared);
+        let notif_c = Arc::clone(&self.notifications);
+        let wake = self.wake.clone();
+        let rt_handle = self.rt.handle().clone();
+
+        set_banner_shared(
+            &banner,
+            "primary",
+            "Připojuji aplikaci k účtu…",
+            Some(server.clone()),
+        );
+        self.rt.spawn(async move {
+            match auth::exchange_pairing_code(&server, &code).await {
+                Ok(res) => {
+                    let id = format!("acc_{}", res.email.replace('@', "_"));
+                    if let Err(e) = store_token(&id, &res.token) {
+                        set_banner_shared(
+                            &banner,
+                            "danger",
+                            "Přihlašovací údaje se nepodařilo uložit",
+                            Some(format!("Zabezpečené úložiště Windows hlásí: {e}")),
+                        );
+                    } else {
+                        let account = AccountConfig {
+                            id,
+                            server_url: server.clone(),
+                            email: res.email.clone(),
+                            name: res.name,
+                            sync_mode: SyncMode::WebDavStream,
+                            local_dir: default_sync_dir(&res.email),
+                            drive_letter: default_drive_letter(),
+                            selected_folders: Vec::new(),
+                            notifications: NotificationPrefs::default(),
+                            enabled: true,
+                        };
+                        if let Ok(mut map) = registry.lock() {
+                            map.insert(account.id.clone(), account.notifications.clone());
+                        }
+                        spawn_listener(
+                            &rt_handle,
+                            account.clone(),
+                            &registry,
+                            &dnd_c,
+                            &notif_c,
+                            wake.clone(),
+                        );
+                        if let Ok(mut p) = pending.lock() {
+                            *p = Some(account);
+                        }
+                        set_banner_shared(
+                            &banner,
+                            "success",
+                            "Aplikace úspěšně připojena",
+                            Some(res.email),
+                        );
+                    }
+                }
+                Err(err) => {
+                    set_banner_shared(&banner, "danger", "Rychlé připojení se nezdařilo", Some(err));
+                }
+            }
+            wake();
+        });
+    }
+
     fn start_browser_login(&self) {
         let server = self.new_server_url.trim().trim_end_matches('/').to_string();
         {
@@ -1696,7 +1765,13 @@ fn main() {
     // starts hidden (tray permitting) so a clean deep-link open
     // goes straight to the browser; the fallback path shows it.
     let initial_open = filetypes::file_argument(std::env::args());
+    let initial_connect = std::env::args()
+        .skip(1)
+        .find_map(|arg| auth::parse_connect_deep_link(&arg));
     let mut app = App::new(wake, initial_open.clone());
+    if let Some(link) = initial_connect {
+        app.start_pairing_connect(link.server_url, link.code);
+    }
     app.refresh_token_presence();
     window.set_theme(Some(if app.resolved_dark {
         tao::window::Theme::Dark

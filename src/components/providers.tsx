@@ -3,7 +3,8 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { ConfirmDialogHost } from "@/components/ui/confirm-dialog";
 import { ContextMenuHost } from "@/components/context-menu";
-import { useEffect, useState } from "react";
+import { Suspense, useEffect, useState } from "react";
+import { SpotlightHighlightController } from "@/components/ui/spotlight-highlight";
 import { clearMailboxClientState } from "@/components/mailbox-provider-utils";
 import { BrandingProvider } from "@/components/branding-provider";
 import type { Branding } from "@/lib/branding/types";
@@ -59,6 +60,9 @@ export function Providers({ children, initialBranding }: { children: React.React
 				<RouteTitle />
 				{children}
 				<ThemeSync />
+				<Suspense fallback={null}>
+					<SpotlightHighlightController />
+				</Suspense>
 				<ConfirmDialogHost />
 				<ContextMenuHost />
 				<div role="status" aria-live="polite">

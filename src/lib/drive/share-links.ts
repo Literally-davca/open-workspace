@@ -27,7 +27,7 @@ import { isWorkspaceModuleEnabled, type WorkspaceModuleId } from "@/lib/workspac
 
 type Db = ReturnType<typeof getDb>;
 export type ShareLinkRow = typeof driveShareLinks.$inferSelect;
-export type ShareLinkPermission = "view" | "download" | "edit";
+export type ShareLinkPermission = "view" | "suggest" | "download" | "edit";
 
 export type ShareLinkDto = {
 	id: string;
@@ -125,7 +125,7 @@ export function parseShareLinkInput(
 	}
 	if (!options.partial || present("permission")) {
 		const permission = body.permission ?? "download";
-		if (permission !== "view" && permission !== "download" && permission !== "edit") return { ok: false, error: "Unknown permission" };
+		if (permission !== "view" && permission !== "suggest" && permission !== "download" && permission !== "edit") return { ok: false, error: "Unknown permission" };
 		value.permission = permission;
 	}
 	if (present("password")) {

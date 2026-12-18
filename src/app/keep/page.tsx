@@ -9,6 +9,13 @@ import { HeaderSearch } from "@/components/header-search";
 import type { TranslationKey } from "@/lib/i18n/types";
 import { WORKSPACE_APP_ICONS } from "@/lib/apps/workspace-icons";
 import { authFetch } from "@/lib/auth/client";
+import { WorkspaceImagePicker } from "@/components/workspace/workspace-image-picker";
+
+function resolveKeepImageSrc(key: string): string {
+	return key.startsWith("/") || key.startsWith("http://") || key.startsWith("https://")
+		? key
+		: `/api/workspace/keep/image?key=${encodeURIComponent(key)}`;
+}
 
 type KeepView = "notes" | "reminders" | "archive" | "trash";
 
@@ -264,6 +271,7 @@ export default function KeepPage() {
 	const [createLabels, setCreateLabels] = useState<string[]>([]);
 	const [createReminder, setCreateReminder] = useState("");
 	const [createImageKey, setCreateImageKey] = useState<string | null>(null);
+	const [imagePickerTarget, setImagePickerTarget] = useState<"create" | "edit" | null>(null);
 	const [uploadingImage, setUploadingImage] = useState(false);
 	const createTextareaRef = useRef<HTMLTextAreaElement | null>(null);
 	const createFileInputRef = useRef<HTMLInputElement | null>(null);
@@ -482,7 +490,7 @@ export default function KeepPage() {
 		>
 			{n.imageKey && (
 				<img
-					src={`/api/workspace/keep/image?key=${encodeURIComponent(n.imageKey)}`}
+					src={resolveKeepImageSrc(n.imageKey)}
 					alt=""
 					className="max-h-48 w-full object-cover"
 				/>
@@ -710,7 +718,7 @@ export default function KeepPage() {
 											type="button"
 											title={t("keep.newNoteWithImage")}
 											aria-label={t("keep.newNoteWithImage")}
-											onClick={() => createFileInputRef.current?.click()}
+											onClick={() => { setComposerOpen(true); setImagePickerTarget("create"); }}
 											className="flex h-9 w-9 items-center justify-center rounded-full text-fg-muted hover:bg-surface-muted hover:text-fg"
 										>
 											<Image size={18} />
@@ -724,7 +732,7 @@ export default function KeepPage() {
 								>
 									{createImageKey && (
 										<div className="relative">
-											<img src={`/api/workspace/keep/image?key=${encodeURIComponent(createImageKey)}`} alt="" className="max-h-56 w-full object-cover" />
+											<img src={resolveKeepImageSrc(createImageKey)} alt="" className="max-h-56 w-full object-cover" />
 											<button
 												type="button"
 												onClick={() => setCreateImageKey(null)}
@@ -809,7 +817,7 @@ export default function KeepPage() {
 												<button
 													type="button"
 													disabled={uploadingImage}
-													onClick={() => createFileInputRef.current?.click()}
+													onClick={() => { setComposerOpen(true); setImagePickerTarget("create"); }}
 													title={t("keep.attachImage")}
 													className="ml-1 rounded-full p-1 text-fg-muted hover:bg-black/5 hover:text-fg"
 												>
@@ -950,7 +958,7 @@ export default function KeepPage() {
 					<div className={`ep-palette-in max-h-[85dvh] w-full max-w-xl overflow-y-auto rounded-2xl border shadow-2xl ${COLOR_STYLES[editColor] ?? COLOR_STYLES.default}`}>
 						{editImageKey && (
 							<div className="relative">
-								<img src={`/api/workspace/keep/image?key=${encodeURIComponent(editImageKey)}`} alt="" className="max-h-60 w-full object-cover" />
+								<img src={resolveKeepImageSrc(editImageKey)} alt="" className="max-h-60 w-full object-cover" />
 								<button
 									type="button"
 									onClick={() => setEditImageKey(null)}
@@ -1050,7 +1058,7 @@ export default function KeepPage() {
 									<button
 										type="button"
 										disabled={uploadingImage}
-										onClick={() => editFileInputRef.current?.click()}
+										onClick={() => setImagePickerTarget("edit")}
 										title={t("keep.attachImage")}
 										className="ml-1 rounded-full p-1 text-fg-muted hover:bg-black/5 hover:text-fg"
 									>
@@ -1086,6 +1094,20 @@ export default function KeepPage() {
 					</div>
 				</div>
 			)}
+			<WorkspaceImagePicker
+				open={imagePickerTarget !== null}
+				onClose={() => setImagePickerTarget(null)}
+				contextType="keep"
+				contextId={imagePickerTarget === "edit" ? editing?.id : undefined}
+				onPick={(img) => {
+					if (imagePickerTarget === "edit") {
+						setEditImageKey(img.url);
+					} else {
+						setComposerOpen(true);
+						setCreateImageKey(img.url);
+					}
+				}}
+			/>
 		</div>
 	);
 }

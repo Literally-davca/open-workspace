@@ -2027,7 +2027,7 @@ export const driveShareLinks = sqliteTable("ep_drive_share_links", {
 	ownerId: text("owner_id").notNull().references(() => users.id, { onDelete: "cascade" }),
 	tokenHash: text("token_hash").notNull(),
 	label: text("label").notNull().default(""),
-	permission: text("permission", { enum: ["view", "download", "edit"] }).notNull().default("download"),
+	permission: text("permission", { enum: ["view", "suggest", "download", "edit"] }).notNull().default("download"),
 	passwordHash: text("password_hash"),
 	expiresAt: timestamp("expires_at"),
 	maxViews: integer("max_views"),

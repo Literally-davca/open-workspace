@@ -9,6 +9,7 @@ import {
 	ChevronDown,
 	ChevronRight,
 	Columns2,
+	Image as ImageIcon,
 	ListChecks,
 	Mail,
 	Pencil,
@@ -23,6 +24,7 @@ import {
 import { useLanguage } from "@/components/language-provider";
 import { Select, Checkbox, DateField } from "@/design-system";
 import { AppHeader, HeaderPaletteSearch } from "@/components/app-header";
+import { WorkspaceImagePicker } from "@/components/workspace/workspace-image-picker";
 import { WORKSPACE_APP_ICONS } from "@/lib/apps/workspace-icons";
 import { authFetch } from "@/lib/auth/client";
 import { memberInitials, memberLabel, type WorkspaceMember } from "@/lib/workspace/member-utils";
@@ -113,6 +115,7 @@ export default function TasksPage() {
 
 	const [title, setTitle] = useState("");
 	const [notes, setNotes] = useState("");
+	const [taskImagePickerTarget, setTaskImagePickerTarget] = useState<"create" | "edit" | null>(null);
 	const [dueDate, setDueDate] = useState("");
 	const [newPriority, setNewPriority] = useState<TaskPriority>("normal");
 	const [newListOpen, setNewListOpen] = useState(false);
@@ -858,13 +861,23 @@ export default function TasksPage() {
 					aria-label={t("tasks.titleLabel")}
 					className="w-full rounded-lg border border-line bg-surface px-3 py-1.5 text-sm text-fg outline-none focus:border-accent"
 				/>
-				<input
-					value={editDraft.notes}
-					onChange={(e) => setEditDraft((d) => ({ ...d, notes: e.target.value }))}
-					placeholder={t("tasks.detailsPlaceholder")}
-					aria-label={t("tasks.notesLabel")}
-					className="w-full rounded-lg border border-line bg-surface px-3 py-1.5 text-sm text-fg outline-none focus:border-accent"
-				/>
+				<div className="flex items-center gap-2">
+					<input
+						value={editDraft.notes}
+						onChange={(e) => setEditDraft((d) => ({ ...d, notes: e.target.value }))}
+						placeholder={t("tasks.detailsPlaceholder")}
+						aria-label={t("tasks.notesLabel")}
+						className="min-w-0 flex-1 rounded-lg border border-line bg-surface px-3 py-1.5 text-sm text-fg outline-none focus:border-accent"
+					/>
+					<button
+						type="button"
+						onClick={() => setTaskImagePickerTarget("edit")}
+						title="Attach image"
+						className="shrink-0 rounded-lg border border-line bg-surface p-2 text-fg-muted hover:bg-surface-muted hover:text-fg"
+					>
+						<ImageIcon size={14} />
+					</button>
+				</div>
 				<div className="flex flex-wrap items-center gap-2">
 					<DateField
 						value={editDraft.dueDate}
@@ -2031,6 +2044,19 @@ export default function TasksPage() {
 					)}
 				</main>
 			</div>
+			<WorkspaceImagePicker
+				open={taskImagePickerTarget !== null}
+				onClose={() => setTaskImagePickerTarget(null)}
+				contextType="task"
+				onPick={(img) => {
+					const token = `![${img.alt || "image"}](${img.url})`;
+					if (taskImagePickerTarget === "edit") {
+						setEditDraft((d) => ({ ...d, notes: d.notes ? `${d.notes}\n${token}` : token }));
+					} else {
+						setNotes((prev) => (prev ? `${prev}\n${token}` : token));
+					}
+				}}
+			/>
 		</div>
 	);
 }

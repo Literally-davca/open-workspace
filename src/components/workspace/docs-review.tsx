@@ -361,19 +361,29 @@ export function FindReplaceBar({
 export function SuggestionComposer({
 	initialOriginal,
 	anchor,
+	requireAuthorName = false,
 	onSubmit,
 	onClose,
 }: {
 	initialOriginal: string;
 	anchor: CommentAnchor | null;
-	onSubmit: (original: string, replacement: string) => Promise<boolean>;
+	requireAuthorName?: boolean;
+	onSubmit: (original: string, replacement: string, authorName?: string) => Promise<boolean>;
 	onClose: () => void;
 }) {
-	const { t } = useLanguage();
+	const { t, locale } = useLanguage();
 	const [original, setOriginal] = useState(initialOriginal);
 	const [replacement, setReplacement] = useState(initialOriginal);
+	const [authorName, setAuthorName] = useState(() => {
+		try {
+			return localStorage.getItem("ow-anon-suggest-name") ?? "";
+		} catch {
+			return "";
+		}
+	});
 	const [busy, setBusy] = useState(false);
 	const label = anchorLabel(anchor);
+	const canSubmit = !busy && original !== replacement && (!requireAuthorName || authorName.trim().length >= 2);
 
 	return (
 		<div
@@ -386,9 +396,16 @@ export function SuggestionComposer({
 				className="ep-palette-in w-full max-w-md space-y-3 rounded-2xl border border-line bg-surface p-5 shadow-2xl"
 				onSubmit={(e) => {
 					e.preventDefault();
-					if (busy || original === replacement) return;
+					if (!canSubmit) return;
+					if (requireAuthorName) {
+						try {
+							localStorage.setItem("ow-anon-suggest-name", authorName.trim());
+						} catch {
+							// ignore
+						}
+					}
 					setBusy(true);
-					void onSubmit(original, replacement).then((ok) => {
+					void onSubmit(original, replacement, requireAuthorName ? authorName.trim() : undefined).then((ok) => {
 						setBusy(false);
 						if (ok) onClose();
 					});
@@ -399,6 +416,21 @@ export function SuggestionComposer({
 					<p className="truncate rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-900 dark:bg-amber-950/50 dark:text-amber-200">
 						„{label}“
 					</p>
+				)}
+				{requireAuthorName && (
+					<label className="block text-xs font-medium text-fg-muted">
+						{locale === "cs" ? "Vaše jméno" : "Your name"}
+						<input
+							type="text"
+							required
+							minLength={2}
+							maxLength={60}
+							value={authorName}
+							onChange={(e) => setAuthorName(e.target.value)}
+							placeholder={locale === "cs" ? "Např. Jana Nováková" : "e.g. Jane Doe"}
+							className="mt-1 w-full rounded-lg border border-line bg-surface-subtle px-3 py-2 text-sm text-fg outline-none transition-colors focus:border-blue-500"
+						/>
+					</label>
 				)}
 				<label className="block text-xs font-medium text-fg-muted">
 					{t("docs.suggestionOriginal")}
@@ -426,7 +458,7 @@ export function SuggestionComposer({
 					</button>
 					<button
 						type="submit"
-						disabled={busy || original === replacement}
+						disabled={!canSubmit}
 						className="whitespace-nowrap rounded-lg bg-blue-600 px-3.5 py-1.5 text-xs font-semibold text-white transition-colors hover:bg-blue-700 active:scale-[0.97] motion-reduce:transition-none disabled:opacity-50"
 					>
 						{t("docs.suggestChange")}
@@ -508,6 +540,22 @@ export function SuggestionsPanel({
 		[deciding, editor, fileId, load, t],
 	);
 
+	const removeOwn = useCallback(
+		async (suggestionId: string) => {
+			if (deciding) return;
+			setDeciding(suggestionId);
+			try {
+				const res = await authFetch(`/api/drive/items/${encodeURIComponent(fileId)}/suggestions?suggestionId=${encodeURIComponent(suggestionId)}`, {
+					method: "DELETE",
+				});
+				if (res.ok) await load();
+			} finally {
+				setDeciding(null);
+			}
+		},
+		[deciding, fileId, load],
+	);
+
 	const sorted = useMemo(
 		() => [...suggestions].sort((a, b) => Number(a.status !== "pending") - Number(b.status !== "pending") || b.createdAt - a.createdAt),
 		[suggestions],
@@ -570,6 +618,16 @@ export function SuggestionsPanel({
 											{t("docs.acceptSuggestion")}
 										</button>
 									</span>
+								)}
+								{suggestion.status === "pending" && !canWrite && suggestion.canEditOwn && (
+									<button
+										type="button"
+										disabled={deciding !== null}
+										onClick={() => void removeOwn(suggestion.id)}
+										className="whitespace-nowrap rounded-full border border-line px-2.5 py-0.5 text-[11px] font-medium text-red-600 hover:bg-red-500/10 disabled:opacity-50"
+									>
+										{locale === "cs" ? "Stáhnout návrh" : "Withdraw"}
+									</button>
 								)}
 							</p>
 						</article>

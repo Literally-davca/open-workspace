@@ -59,6 +59,7 @@ export type SheetsRibbonActionId =
 	| "chartPie"
 	| "aiChart"
 	| "aiTable"
+	| "insertImage"
 	| "newSheet"
 	| "duplicateSheet"
 	| "insertRowAbove"
@@ -184,6 +185,15 @@ export const SHEETS_RIBBON_ITEMS: RibbonItem[] = [
 		order: 0,
 		gridLayout: large(1),
 		action: "newSheet",
+		write: true,
+	},
+	{
+		id: "ep.sheets.ribbon.insert-image",
+		titleKey: "slides.addImage",
+		path: ["ribbon.insert", "ribbon.insert.media"],
+		order: 0,
+		gridLayout: large(1),
+		action: "insertImage",
 		write: true,
 	},
 	{

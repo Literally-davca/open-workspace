@@ -4,6 +4,8 @@ import { useCallback, useEffect, useState } from "react";
 import { Copy, Plus, Trash2 } from "@/components/icons";
 import { openContextMenu } from "@/components/context-menu";
 import { FileMentionText, MentionInput } from "@/components/workspace/file-mentions";
+import { WorkspaceImagePicker, uploadImageFileToWorkspaceMedia } from "@/components/workspace/workspace-image-picker";
+import { Image as ImageIcon } from "@/components/icons";
 import { Select } from "@/design-system";
 import { AppHeader, HeaderPaletteSearch } from "@/components/app-header";
 import { useLanguage } from "@/components/language-provider";
@@ -21,6 +23,8 @@ export default function WorkspaceChatPage() {
 	const [activeRoom, setActiveRoom] = useState<ChatRoom | null>(null);
 	const [messages, setMessages] = useState<ChatMsg[]>([]);
 	const [draft, setDraft] = useState("");
+	const [pendingAttachmentUrl, setPendingAttachmentUrl] = useState<string | null>(null);
+	const [imagePickerOpen, setImagePickerOpen] = useState(false);
 	const [newRoomName, setNewRoomName] = useState("");
 	const [newRoomKind, setNewRoomKind] = useState<"space" | "dm">("space");
 	const [recipientUserId, setRecipientUserId] = useState("");
@@ -63,14 +67,19 @@ export default function WorkspaceChatPage() {
 
 	async function sendMessage(e: React.FormEvent) {
 		e.preventDefault();
-		if (!activeRoom || !draft.trim()) return;
+		if (!activeRoom || (!draft.trim() && !pendingAttachmentUrl)) return;
 		const res = await authFetch("/api/workspace/chat/messages", {
 			method: "POST",
 			headers: { "Content-Type": "application/json" },
-			body: JSON.stringify({ roomId: activeRoom.id, body: draft.trim() }),
+			body: JSON.stringify({
+				roomId: activeRoom.id,
+				body: draft.trim() || (pendingAttachmentUrl ? "[image]" : ""),
+				attachmentUrl: pendingAttachmentUrl,
+			}),
 		});
 		if (res.ok) {
 			setDraft("");
+			setPendingAttachmentUrl(null);
 			await loadMessages(activeRoom.id);
 		}
 	}
@@ -286,9 +295,16 @@ export default function WorkspaceChatPage() {
 										</div>
 										<p className="mt-0.5 whitespace-pre-wrap text-sm text-neutral-800"><FileMentionText text={m.body} /></p>
 										{m.attachmentUrl && (
-											<a href={m.attachmentUrl} className="mt-1 inline-block text-xs font-medium text-blue-600 hover:underline">
-												Attached file
-											</a>
+											m.attachmentUrl.startsWith("/api/workspace/media/") || /\.(png|jpe?g|webp|gif|avif|svg)(\?|$)/i.test(m.attachmentUrl) ? (
+												<a href={m.attachmentUrl} target="_blank" rel="noreferrer" className="mt-1.5 block max-w-xs overflow-hidden rounded-xl border border-neutral-200">
+													{/* eslint-disable-next-line @next/next/no-img-element */}
+													<img src={m.attachmentUrl} alt="" className="max-h-60 w-full object-contain bg-neutral-50" />
+												</a>
+											) : (
+												<a href={m.attachmentUrl} className="mt-1 inline-block text-xs font-medium text-blue-600 hover:underline">
+													Attached file
+												</a>
+											)
 										)}
 									</div>
 									{m.canDelete && (
@@ -305,23 +321,80 @@ export default function WorkspaceChatPage() {
 						)}
 					</div>
 
-					<form onSubmit={(e) => void sendMessage(e)} className="flex shrink-0 items-start gap-2 border-t border-neutral-200 p-3">
-						<MentionInput
-							value={draft}
-							onChange={setDraft}
-							pickerPlacement="above"
-							placeholder={activeRoom ? `Message ${activeRoom.kind === "space" ? "#" : ""}${activeRoom.name}… (@ mentions a file)` : "Select a room"}
-							disabled={!activeRoom}
-							className="w-full rounded-full border border-neutral-300 px-4 py-2 text-sm outline-none focus:border-emerald-600 disabled:opacity-50"
-						/>
-						<button
-							type="submit"
-							disabled={!activeRoom || !draft.trim()}
-							className="shrink-0 rounded-full bg-emerald-600 px-5 py-2 text-xs font-semibold text-white hover:bg-emerald-700 disabled:opacity-40"
-						>
-							Send
-						</button>
+					<form
+						onSubmit={(e) => void sendMessage(e)}
+						onPaste={(e) => {
+							if (!activeRoom) return;
+							const item = Array.from(e.clipboardData?.items ?? []).find((i) => i.type.startsWith("image/"));
+							const file = item?.getAsFile();
+							if (!file) return;
+							e.preventDefault();
+							void uploadImageFileToWorkspaceMedia(file, { contextType: "chat", contextId: activeRoom.id, alt: file.name })
+								.then((picked) => setPendingAttachmentUrl(picked.url))
+								.catch(() => undefined);
+						}}
+						onDragOver={(e) => {
+							if (activeRoom && e.dataTransfer.types.includes("Files")) e.preventDefault();
+						}}
+						onDrop={(e) => {
+							if (!activeRoom) return;
+							const file = Array.from(e.dataTransfer.files ?? []).find((f) => f.type.startsWith("image/"));
+							if (!file) return;
+							e.preventDefault();
+							void uploadImageFileToWorkspaceMedia(file, { contextType: "chat", contextId: activeRoom.id, alt: file.name })
+								.then((picked) => setPendingAttachmentUrl(picked.url))
+								.catch(() => undefined);
+						}}
+						className="flex shrink-0 flex-col gap-2 border-t border-neutral-200 p-3"
+					>
+						{pendingAttachmentUrl && (
+							<div className="flex items-center gap-2 rounded-xl border border-neutral-200 bg-neutral-50 p-1.5">
+								{/* eslint-disable-next-line @next/next/no-img-element */}
+								<img src={pendingAttachmentUrl} alt="" className="h-12 w-12 rounded-lg object-cover" />
+								<span className="flex-1 truncate text-xs text-neutral-600">Image attached</span>
+								<button
+									type="button"
+									onClick={() => setPendingAttachmentUrl(null)}
+									className="rounded-full px-2 py-0.5 text-xs text-neutral-500 hover:bg-neutral-200"
+								>
+									×
+								</button>
+							</div>
+						)}
+						<div className="flex items-start gap-2">
+							<button
+								type="button"
+								disabled={!activeRoom}
+								onClick={() => setImagePickerOpen(true)}
+								title="Insert image"
+								className="shrink-0 rounded-full border border-neutral-300 p-2 text-neutral-600 hover:bg-neutral-100 disabled:opacity-40"
+							>
+								<ImageIcon size={16} />
+							</button>
+							<MentionInput
+								value={draft}
+								onChange={setDraft}
+								pickerPlacement="above"
+								placeholder={activeRoom ? `Message ${activeRoom.kind === "space" ? "#" : ""}${activeRoom.name}… (@ mentions a file)` : "Select a room"}
+								disabled={!activeRoom}
+								className="w-full rounded-full border border-neutral-300 px-4 py-2 text-sm outline-none focus:border-emerald-600 disabled:opacity-50"
+							/>
+							<button
+								type="submit"
+								disabled={!activeRoom || (!draft.trim() && !pendingAttachmentUrl)}
+								className="shrink-0 rounded-full bg-emerald-600 px-5 py-2 text-xs font-semibold text-white hover:bg-emerald-700 disabled:opacity-40"
+							>
+								Send
+							</button>
+						</div>
 					</form>
+					<WorkspaceImagePicker
+						open={imagePickerOpen}
+						onClose={() => setImagePickerOpen(false)}
+						contextType="chat"
+						contextId={activeRoom?.id}
+						onPick={(img) => setPendingAttachmentUrl(img.url)}
+					/>
 				</main>
 			</div>
 		</div>
