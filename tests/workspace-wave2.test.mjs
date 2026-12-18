@@ -1,0 +1,98 @@
+import assert from "node:assert/strict";
+import { existsSync, readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import test from "node:test";
+import { fileURLToPath } from "node:url";
+
+const root = join(dirname(fileURLToPath(import.meta.url)), "..");
+const read = (rel) => readFileSync(join(root, rel), "utf8");
+
+test("Wave 2 Phase 1: inline + linked charts and Word-style media wrapping", () => {
+	assert.ok(existsSync(join(root, "src/components/workspace/resizable-media-frame.tsx")));
+	assert.ok(existsSync(join(root, "src/components/workspace/inline-chart-node.tsx")));
+	const frame = read("src/components/workspace/resizable-media-frame.tsx");
+	for (const mode of ["inline", "float-left", "float-right", "break-text", "behind-text", "in-front"]) {
+		assert.match(frame, new RegExp(`"${mode}"`), `missing wrap mode ${mode}`);
+	}
+	const linked = read("src/components/workspace/linked-chart.tsx");
+	assert.match(linked, /onInsertInline/, "InsertLinkedChartDialog must support inline chart creation");
+	assert.match(linked, /ResizableMediaFrame/, "LinkedChartNodeView must be wrapped in ResizableMediaFrame");
+});
+
+test("Wave 2 Phase 2: OpenChat unified @mention picker and 25 MB file attachments", () => {
+	assert.ok(existsSync(join(root, "src/app/api/workspace/chat/attachments/route.ts")));
+	assert.ok(existsSync(join(root, "src/app/api/workspace/chat/attachments/[id]/route.ts")));
+	assert.ok(existsSync(join(root, "src/components/workspace/chat-mention-input.tsx")));
+	const upload = read("src/app/api/workspace/chat/attachments/route.ts");
+	assert.match(upload, /25 \* 1024 \* 1024/);
+	assert.match(upload, /scanAndRecord/);
+	const chatPage = read("src/app/chat/page.tsx");
+	assert.match(chatPage, /ChatMentionInput/);
+	assert.match(chatPage, /\/api\/workspace\/chat\/attachments/);
+});
+
+test("Wave 2 Phase 3: AI Memory chat consent fix and save_memory/forget_memory tools", () => {
+	const tools = read("src/lib/agent/editor-tools.ts");
+	assert.match(tools, /save_memory:/);
+	assert.match(tools, /forget_memory:/);
+	const settings = read("src/components/settings/ai-memory-settings.tsx");
+	assert.match(settings, /memory:\s*\{[^}]*chat:\s*true/);
+	const service = read("src/lib/agent/memory/service.ts");
+	assert.match(service, /highlight=ai-memory/);
+});
+
+test("Wave 2 Phase 4: Assistant New Chat button, mandatory UI links, and batch approval card", () => {
+	assert.ok(existsSync(join(root, "src/components/agent/batch-approval-card.tsx")));
+	const panel = read("src/components/agent/agent-panel.tsx");
+	assert.match(panel, /newChat|startNewConversation/i);
+	const turn = read("src/components/agent/agent-turn.tsx");
+	assert.match(turn, /AgentBatchApprovalCard/);
+	assert.match(turn, /AgentMemorySavedBadge/);
+	const chat = read("src/lib/agent/chat.ts");
+	assert.match(chat, /link_ow_ui_target/);
+});
+
+test("Wave 2 Phase 5: Per-app dynamic favicons and icon caching", () => {
+	assert.ok(existsSync(join(root, "src/lib/ui/route-favicon.ts")));
+	const fav = read("src/lib/ui/route-favicon.ts");
+	assert.match(fav, /screenSharingBadge/);
+	assert.match(fav, /\/slides/);
+	const rt = read("src/components/route-title.tsx");
+	assert.match(rt, /applyDocumentFavicon/);
+	const nextCfg = read("next.config.ts");
+	assert.match(nextCfg, /\/icons\/:path\*/);
+	const sw = read("public/sw.js");
+	assert.match(sw, /ICONS_CACHE/);
+});
+
+test("Wave 2 Phase 6: Settings grouped into 5 categories, disabled apps hidden, app-calls removed", () => {
+	const navUtils = read("src/components/settings/settings-nav-utils.ts");
+	assert.match(navUtils, /requiredAppId:\s*"app-email"/);
+	const nav = read("src/components/settings/settings-nav.tsx");
+	assert.match(nav, /useVisibleApps/);
+	const cfg = JSON.parse(read("mailflare.config.json"));
+	assert.equal("app-calls" in cfg.plugins, false, "app-calls must be removed from mailflare.config.json");
+	const callsPage = read("src/app/calls/(app)/page.tsx");
+	assert.match(callsPage, /redirect\("\/meet"\)/);
+});
+
+test("Wave 2 Phase 7: OpenMeet TURN, diagnostics, rooms/guests/lobby, stage, chat, devices, scheduling", () => {
+	const compose = read("docker-compose.yml");
+	assert.match(compose, /LIVEKIT_TURN_UDP_PORT:-3478\}:3478\/udp/);
+	assert.match(compose, /LIVEKIT_TURN_TLS_PORT:-5349\}:5349\/tcp/);
+	assert.match(compose, /turn:/);
+	assert.ok(existsSync(join(root, "src/app/api/workspace/meet/diagnostics/route.ts")));
+	assert.ok(existsSync(join(root, "src/lib/workspace/meet-rooms.ts")));
+	assert.ok(existsSync(join(root, "src/app/api/workspace/meet/rooms/route.ts")));
+	assert.ok(existsSync(join(root, "src/app/api/workspace/meet/rooms/[code]/route.ts")));
+	assert.ok(existsSync(join(root, "src/app/api/workspace/meet/rooms/[code]/lobby/route.ts")));
+	assert.ok(existsSync(join(root, "src/app/api/workspace/meet/rooms/[code]/moderate/route.ts")));
+	assert.ok(existsSync(join(root, "src/components/meet/device-settings-panel.tsx")));
+	assert.ok(existsSync(join(root, "src/components/meet/meet-chat-panel.tsx")));
+	const roomPage = read("src/app/meet/[room]/page.tsx");
+	assert.match(roomPage, /screenSharingBadge:\s*true/);
+	assert.match(roomPage, /iceTransportPolicy:\s*"relay"/);
+	assert.match(roomPage, /MeetChatPanel/);
+	assert.match(roomPage, /DeviceSettingsPanel/);
+	assert.match(roomPage, /Kopírovat kód/);
+});

@@ -1,6 +1,7 @@
 // Bump OFFLINE_CACHE whenever public/offline.html changes: installed clients keep the cached copy until the cache name changes.
 const OFFLINE_CACHE_PREFIX = "mailflare-offline-";
 const OFFLINE_CACHE = `${OFFLINE_CACHE_PREFIX}v3`;
+const ICONS_CACHE = "ow-icons-v1";
 const OFFLINE_URL = "/offline.html";
 
 self.addEventListener("install", (event) => {
@@ -17,9 +18,24 @@ function plain(response) {
 	return new Response(response.body, { status: 200, statusText: "OK", headers: response.headers });
 }
 
-// Only top-level page loads fall back to the offline page, and only when the network request throws.
-// Responses are never written to the cache, so authenticated HTML and API data stay out of it.
+// Cache-First for static app/plugin icons; offline fallback for navigations.
 self.addEventListener("fetch", (event) => {
+	const url = new URL(event.request.url);
+	if (event.request.method === "GET" && (url.pathname.startsWith("/icons/") || url.pathname.startsWith("/app-icons/"))) {
+		event.respondWith(
+			(async () => {
+				const cache = await caches.open(ICONS_CACHE);
+				const cached = await cache.match(event.request);
+				if (cached) return cached;
+				const response = await fetch(event.request);
+				if (response.ok) {
+					cache.put(event.request, response.clone()).catch(() => {});
+				}
+				return response;
+			})(),
+		);
+		return;
+	}
 	if (event.request.mode !== "navigate") return;
 	event.respondWith(
 		(async () => {

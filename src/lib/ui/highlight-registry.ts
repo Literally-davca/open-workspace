@@ -22,7 +22,9 @@ export const HIGHLIGHT_TARGETS: HighlightTargetDef[] = [
 	{ id: "ai-image-model", route: "/agent", labelCs: "Model pro generování obrázků", labelEn: "AI image generation model", adminOnly: true, description: "Configure optional dedicated AI image generation model" },
 	{ id: "drive-encryption", route: "/plugins", labelCs: "Šifrování OW Drive", labelEn: "Drive encryption", adminOnly: true, description: "At-rest encryption policy for OW Drive" },
 	{ id: "appearance", route: "/settings/appearance", labelCs: "Vzhled a motivy", labelEn: "Appearance & themes", description: "Global and per-module theme preferences" },
-	{ id: "security-2fa", route: "/settings/security", labelCs: "Dvoufázové ověření a passkeys", labelEn: "2FA & Passkeys", description: "Two-step verification and passkey login" },
+	{ id: "security-2fa", route: "/inbox?settings=security", labelCs: "Zabezpečení, Passkeys a 2FA", labelEn: "Security, Passkeys & 2FA", description: "Add passkey, two-step verification, password, and security settings" },
+	{ id: "ai-memory", route: "/inbox?settings=ai-memory", labelCs: "AI paměť", labelEn: "AI Memory", description: "Configure AI memory consents, view and edit saved memories" },
+	{ id: "meet-diagnostics", route: "/meet", labelCs: "Diagnostika OpenMeet / LiveKit", labelEn: "OpenMeet / LiveKit diagnostics", description: "Test LiveKit WebRTC connectivity, TURN and media ports" },
 	{ id: "devices", route: "/settings/devices", labelCs: "Připojená zařízení", labelEn: "Connected devices", description: "View and revoke connected desktop and mobile devices" },
 	{ id: "dav-sync", route: "/settings/app-passwords", labelCs: "CalDAV / CardDAV / WebDAV synchronizace", labelEn: "DAV sync & app passwords", description: "App passwords and external mail/calendar client setup" },
 ];

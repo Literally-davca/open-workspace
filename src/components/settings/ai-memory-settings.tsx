@@ -98,10 +98,19 @@ export function AiMemorySettings() {
 			await request("/api/agent/memory", { method: "PUT", body: JSON.stringify({ type: "preferences", value: next }) });
 			setNotice(t("aiMemory.saved"));
 		});
-	const saveConsents = (next: MemoryConsents) =>
-		run(async () => {
-			await request("/api/agent/memory", { method: "PUT", body: JSON.stringify({ type: "consents", value: next }) });
+	const saveConsents = (next: MemoryConsents) => {
+		const anyMemoryOn = next.memory.chat || next.memory.mail || next.memory.document;
+		const normalized: MemoryConsents = anyMemoryOn
+			? {
+					...next,
+					memory: { ...next.memory, chat: true },
+					promptUse: { ...next.promptUse, chat: true },
+				}
+			: next;
+		return run(async () => {
+			await request("/api/agent/memory", { method: "PUT", body: JSON.stringify({ type: "consents", value: normalized }) });
 		});
+	};
 	const runExtraction = (action: "extract-now" | "backfill", source: "mail" | "document") =>
 		run(async () => {
 			const data = await request("/api/agent/memory", {

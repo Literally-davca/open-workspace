@@ -9,6 +9,9 @@ import { generateAiImageBytes, resolveImageGenerationCapability } from "@/lib/wo
 import { stripNativeFileMetadata } from "@/lib/workspace/files";
 import { storeWorkspaceMedia } from "@/lib/workspace/media";
 import { isWorkspaceModuleEnabled, WORKSPACE_MODULES } from "@/lib/workspace/modules";
+import { forgetMemory, memoryAvailability, rememberMemory } from "@/lib/agent/memory/service";
+import { getMemoryConsents, listMemories } from "@/lib/agent/memory/store";
+import { matchMemoriesForForget } from "@/lib/agent/memory/memory-utils";
 
 type WorkspaceAgentToolContext = {
 	env: CloudflareEnv;
@@ -275,6 +278,64 @@ export function workspaceAssistantTools(ctx: WorkspaceAgentToolContext) {
 					},
 					summary: `Vygenerován obrázek podle zadání „${prompt.slice(0, 80)}“. Potvrďte vložení do dokumentu.`,
 				};
+			},
+		},
+
+		save_memory: {
+			description:
+				"Store a concise personal fact or preference into the user's AI Memory when they ask you to remember something or share a lasting preference.",
+			inputSchema: z.object({
+				fact: z.string().min(2).max(500).describe("The concise fact or preference to remember"),
+				kind: z.enum(["fact", "preference"]).optional(),
+			}),
+			execute: async ({ fact, kind }: { fact: string; kind?: "fact" | "preference" }) => {
+				const avail = await memoryAvailability(ctx.env.DB, ctx.env);
+				if (!avail.available) {
+					return { stored: false, reason: avail.reason };
+				}
+				const consents = await getMemoryConsents(ctx.env.DB, ctx.userId);
+				const anyEnabled = Boolean(consents.memory.chat || consents.memory.mail || consents.memory.document);
+				if (!anyEnabled) {
+					return {
+						stored: false,
+						reason: "AI paměť je vypnutá.",
+						settingsUrl: "/inbox?settings=ai-memory&highlight=ai-memory",
+					};
+				}
+				const res = await rememberMemory(
+					ctx.env.DB,
+					ctx.userId,
+					{
+						text: fact.trim(),
+						kind: kind ?? "fact",
+						scope: "global",
+						app: null,
+						source: "chat",
+					},
+					ctx.env,
+				);
+				if (!res) return { stored: false, reason: "Úložiště paměti je plné." };
+				return {
+					stored: true,
+					memoryId: res.memory.id,
+					text: res.memory.text,
+					settingsUrl: "/inbox?settings=ai-memory&highlight=ai-memory",
+				};
+			},
+		},
+
+		forget_memory: {
+			description: "Delete stored memories matching a user's request to forget something.",
+			inputSchema: z.object({
+				query: z.string().min(1).max(200),
+			}),
+			execute: async ({ query }: { query: string }) => {
+				const all = await listMemories(ctx.env.DB, ctx.userId, ctx.env);
+				const matches = matchMemoriesForForget(all, query);
+				for (const m of matches) {
+					await forgetMemory(ctx.env.DB, ctx.userId, m.id);
+				}
+				return { deleted: matches.length };
 			},
 		},
 	};

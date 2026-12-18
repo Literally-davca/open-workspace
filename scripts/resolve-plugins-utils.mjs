@@ -58,7 +58,7 @@ export const COMMUNITY_REPOSITORY_PREFIX = "coworkinc-";
  * this Mailflare should ship.
  */
 export const DEFAULT_PLUGINS = Object.fromEntries([
-	"app-booking", "app-calendar", "app-calls", "app-contacts", "app-drive", "app-email", "app-launcher", "calls-cloudflare", "calls-jitsi",
+	"app-booking", "app-calendar", "app-contacts", "app-drive", "app-email", "app-launcher",
 	"db-d1", "db-libsql", "db-mysql", "db-neon", "db-pglite", "db-planetscale", "db-postgres", "db-postgres-js",
 	"email-cloudflare", "email-imap", "email-notes", "email-resend", "email-ses", "email-smtp", "email-unified-inbox", "storage-r2", "tracking",
 ].map((id) => [id, "1.0.0"]));

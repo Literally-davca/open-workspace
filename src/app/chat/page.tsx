@@ -3,9 +3,9 @@
 import { useCallback, useEffect, useState } from "react";
 import { Copy, Plus, Trash2 } from "@/components/icons";
 import { openContextMenu } from "@/components/context-menu";
-import { FileMentionText, MentionInput } from "@/components/workspace/file-mentions";
+import { ChatMentionInput, ChatRichMessageText } from "@/components/workspace/chat-mention-input";
 import { WorkspaceImagePicker, uploadImageFileToWorkspaceMedia } from "@/components/workspace/workspace-image-picker";
-import { Image as ImageIcon } from "@/components/icons";
+import { Download, File, Image as ImageIcon, Paperclip } from "@/components/icons";
 import { Select } from "@/design-system";
 import { AppHeader, HeaderPaletteSearch } from "@/components/app-header";
 import { useLanguage } from "@/components/language-provider";
@@ -24,7 +24,33 @@ export default function WorkspaceChatPage() {
 	const [messages, setMessages] = useState<ChatMsg[]>([]);
 	const [draft, setDraft] = useState("");
 	const [pendingAttachmentUrl, setPendingAttachmentUrl] = useState<string | null>(null);
+	const [pendingAttachmentName, setPendingAttachmentName] = useState<string | null>(null);
+	const [uploadingFile, setUploadingFile] = useState(false);
 	const [imagePickerOpen, setImagePickerOpen] = useState(false);
+
+	async function uploadAnyChatFile(file: File) {
+		if (!activeRoom) return;
+		if (file.type.startsWith("image/")) {
+			const picked = await uploadImageFileToWorkspaceMedia(file, { contextType: "chat", contextId: activeRoom.id, alt: file.name });
+			setPendingAttachmentUrl(picked.url);
+			setPendingAttachmentName(file.name);
+			return;
+		}
+		setUploadingFile(true);
+		try {
+			const fd = new FormData();
+			fd.append("file", file);
+			fd.append("roomId", activeRoom.id);
+			const res = await authFetch("/api/workspace/chat/attachments", { method: "POST", body: fd });
+			const data = (await res.json().catch(() => ({}))) as { url?: string; filename?: string };
+			if (res.ok && data.url) {
+				setPendingAttachmentUrl(data.url);
+				setPendingAttachmentName(data.filename || file.name);
+			}
+		} finally {
+			setUploadingFile(false);
+		}
+	}
 	const [newRoomName, setNewRoomName] = useState("");
 	const [newRoomKind, setNewRoomKind] = useState<"space" | "dm">("space");
 	const [recipientUserId, setRecipientUserId] = useState("");
@@ -73,13 +99,14 @@ export default function WorkspaceChatPage() {
 			headers: { "Content-Type": "application/json" },
 			body: JSON.stringify({
 				roomId: activeRoom.id,
-				body: draft.trim() || (pendingAttachmentUrl ? "[image]" : ""),
+				body: draft.trim() || (pendingAttachmentName ? `[${pendingAttachmentName}]` : "[attachment]"),
 				attachmentUrl: pendingAttachmentUrl,
 			}),
 		});
 		if (res.ok) {
 			setDraft("");
 			setPendingAttachmentUrl(null);
+			setPendingAttachmentName(null);
 			await loadMessages(activeRoom.id);
 		}
 	}
@@ -293,7 +320,7 @@ export default function WorkspaceChatPage() {
 												{new Date(m.createdAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}
 											</span>
 										</div>
-										<p className="mt-0.5 whitespace-pre-wrap text-sm text-neutral-800"><FileMentionText text={m.body} /></p>
+										<p className="mt-0.5 whitespace-pre-wrap text-sm text-neutral-800"><ChatRichMessageText text={m.body} /></p>
 										{m.attachmentUrl && (
 											m.attachmentUrl.startsWith("/api/workspace/media/") || /\.(png|jpe?g|webp|gif|avif|svg)(\?|$)/i.test(m.attachmentUrl) ? (
 												<a href={m.attachmentUrl} target="_blank" rel="noreferrer" className="mt-1.5 block max-w-xs overflow-hidden rounded-xl border border-neutral-200">
@@ -301,8 +328,22 @@ export default function WorkspaceChatPage() {
 													<img src={m.attachmentUrl} alt="" className="max-h-60 w-full object-contain bg-neutral-50" />
 												</a>
 											) : (
-												<a href={m.attachmentUrl} className="mt-1 inline-block text-xs font-medium text-blue-600 hover:underline">
-													Attached file
+												<a
+													href={m.attachmentUrl}
+													download
+													className="mt-1.5 inline-flex items-center gap-2 rounded-xl border border-neutral-200 bg-neutral-50 px-3 py-2 text-xs font-medium text-neutral-800 hover:bg-neutral-100"
+												>
+													<File size={14} className="shrink-0 text-blue-600" />
+													<span className="max-w-[220px] truncate">
+														{(() => {
+															try {
+																return new URL(m.attachmentUrl, "https://x").searchParams.get("name") || "Attached file";
+															} catch {
+																return "Attached file";
+															}
+														})()}
+													</span>
+													<Download size={13} className="shrink-0 text-neutral-500" />
 												</a>
 											)
 										)}
@@ -338,23 +379,27 @@ export default function WorkspaceChatPage() {
 						}}
 						onDrop={(e) => {
 							if (!activeRoom) return;
-							const file = Array.from(e.dataTransfer.files ?? []).find((f) => f.type.startsWith("image/"));
+							const file = e.dataTransfer.files?.[0];
 							if (!file) return;
 							e.preventDefault();
-							void uploadImageFileToWorkspaceMedia(file, { contextType: "chat", contextId: activeRoom.id, alt: file.name })
-								.then((picked) => setPendingAttachmentUrl(picked.url))
-								.catch(() => undefined);
+							void uploadAnyChatFile(file);
 						}}
 						className="flex shrink-0 flex-col gap-2 border-t border-neutral-200 p-3"
 					>
 						{pendingAttachmentUrl && (
 							<div className="flex items-center gap-2 rounded-xl border border-neutral-200 bg-neutral-50 p-1.5">
-								{/* eslint-disable-next-line @next/next/no-img-element */}
-								<img src={pendingAttachmentUrl} alt="" className="h-12 w-12 rounded-lg object-cover" />
-								<span className="flex-1 truncate text-xs text-neutral-600">Image attached</span>
+								{pendingAttachmentUrl.startsWith("/api/workspace/media/") ? (
+									/* eslint-disable-next-line @next/next/no-img-element */
+									<img src={pendingAttachmentUrl} alt="" className="h-12 w-12 rounded-lg object-cover" />
+								) : (
+									<span className="flex h-10 w-10 items-center justify-center rounded-lg bg-blue-50 text-blue-600">
+										<File size={18} />
+									</span>
+								)}
+								<span className="flex-1 truncate text-xs text-neutral-700">{pendingAttachmentName || "Attachment"}</span>
 								<button
 									type="button"
-									onClick={() => setPendingAttachmentUrl(null)}
+									onClick={() => { setPendingAttachmentUrl(null); setPendingAttachmentName(null); }}
 									className="rounded-full px-2 py-0.5 text-xs text-neutral-500 hover:bg-neutral-200"
 								>
 									×
@@ -362,6 +407,22 @@ export default function WorkspaceChatPage() {
 							</div>
 						)}
 						<div className="flex items-start gap-2">
+							<label
+								title="Attach file (max 25 MB)"
+								className={`shrink-0 cursor-pointer rounded-full border border-neutral-300 p-2 text-neutral-600 hover:bg-neutral-100 ${!activeRoom || uploadingFile ? "pointer-events-none opacity-40" : ""}`}
+							>
+								<Paperclip size={16} />
+								<input
+									type="file"
+									className="hidden"
+									disabled={!activeRoom || uploadingFile}
+									onChange={(e) => {
+										const file = e.target.files?.[0];
+										e.target.value = "";
+										if (file) void uploadAnyChatFile(file);
+									}}
+								/>
+							</label>
 							<button
 								type="button"
 								disabled={!activeRoom}
@@ -371,11 +432,13 @@ export default function WorkspaceChatPage() {
 							>
 								<ImageIcon size={16} />
 							</button>
-							<MentionInput
+							<ChatMentionInput
 								value={draft}
 								onChange={setDraft}
-								pickerPlacement="above"
-								placeholder={activeRoom ? `Message ${activeRoom.kind === "space" ? "#" : ""}${activeRoom.name}… (@ mentions a file)` : "Select a room"}
+								users={users}
+								allowBroadcast={activeRoom?.kind === "space"}
+								allowDriveFiles
+								placeholder={activeRoom ? `Message ${activeRoom.kind === "space" ? "#" : ""}${activeRoom.name}… (@ uživatel nebo soubor)` : "Select a room"}
 								disabled={!activeRoom}
 								className="w-full rounded-full border border-neutral-300 px-4 py-2 text-sm outline-none focus:border-emerald-600 disabled:opacity-50"
 							/>

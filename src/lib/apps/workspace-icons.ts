@@ -65,7 +65,6 @@ export const APP_ID_TO_WORKSPACE_ICON: Record<string, string> = {
 	"app-calendar": WORKSPACE_APP_ICONS.calendar,
 	"app-contacts": WORKSPACE_APP_ICONS.contacts,
 	"app-booking": WORKSPACE_APP_ICONS.booking,
-	"app-calls": WORKSPACE_APP_ICONS.calls,
 	"app-pdfcraft": WORKSPACE_APP_ICONS.pdfcraft,
 	"app-figcraft": WORKSPACE_APP_ICONS.figcraft,
 	"app-photocraft": WORKSPACE_APP_ICONS.photocraft,

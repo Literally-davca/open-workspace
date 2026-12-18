@@ -66,6 +66,15 @@ const nextConfig: NextConfig = {
 			// Drive convert dialog runs FFmpeg WASM locally; scoped relaxation (see headers.ts).
 			{ source: DRIVE_PATH, headers: getDriveConvertHeaders(isVercel ? uploadSources() : []) },
 			{ source: `${CONVERT_ASSET_PREFIX}/:path*`, headers: getDriveConvertHeaders(isVercel ? uploadSources() : []) },
+			// Aggressive immutable caching for static app & plugin icons
+			{
+				source: "/icons/:path*",
+				headers: [{ key: "Cache-Control", value: "public, max-age=31536000, immutable" }],
+			},
+			{
+				source: "/app-icons/:path*",
+				headers: [{ key: "Cache-Control", value: "public, max-age=31536000, immutable" }],
+			},
 		];
 	},
 };

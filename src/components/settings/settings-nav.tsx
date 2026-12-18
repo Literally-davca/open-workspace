@@ -10,6 +10,7 @@ import { useCurrentUser } from "@/hooks/use-current-user";
 import { cn } from "@/lib/utils";
 import { isActiveSettingsPath, settingsNavSections } from "./settings-nav-utils";
 import { usePluginSettingsPages } from "@/plugins/plugin-slot";
+import { useVisibleApps } from "@/plugins/use-visible-apps";
 
 const ICONS: Record<string, typeof Search> = {
 	"/settings/appearance": Palette,
@@ -29,14 +30,41 @@ const ICONS: Record<string, typeof Search> = {
 };
 
 export function SettingsNav({ section: activeSection, getHref, query, onQueryChange, account }: { section: string; getHref: (section: string) => string; query: string; onQueryChange: (query: string) => void; account?: ReactNode }) {
-	const { t } = useLanguage();
+	const { t, locale } = useLanguage();
 	const user = useCurrentUser();
 	const canManageMailboxes = user?.canManageMailboxes === true;
-	const pluginPages = usePluginSettingsPages().filter((page) => page.title.toLocaleLowerCase().includes(query.trim().toLocaleLowerCase()));
-	const sections = settingsNavSections.map((section) => ({
-		...section,
-		items: section.items.filter((item) => (!item.requiresMailboxAccess || canManageMailboxes) && matchesPageSearch(query, item.searchPrefixes, [t(item.labelKey), t(section.labelKey)], t)),
-	})).filter((section) => section.items.length > 0);
+	const visibleApps = useVisibleApps();
+	const enabledAppIds = visibleApps ? new Set(visibleApps.map((a) => a.id)) : null;
+	const mailEnabled = enabledAppIds ? enabledAppIds.has("app-email") : true;
+
+	const isAppAllowed = (requiredAppId?: string) => {
+		if (!requiredAppId || !enabledAppIds) return true;
+		return enabledAppIds.has(requiredAppId);
+	};
+
+	const pluginPages = usePluginSettingsPages().filter((page) => {
+		// Hide email-related plugins when Mail module is disabled
+		if (page.id.startsWith("email-") && !mailEnabled) return false;
+		if (page.id === "app-calls") return false;
+		return page.title.toLocaleLowerCase().includes(query.trim().toLocaleLowerCase());
+	});
+
+	const sectionLabel = (section: (typeof settingsNavSections)[number]) =>
+		section.labelKey ? t(section.labelKey) : locale === "cs" ? section.labelFallback?.cs ?? section.id : section.labelFallback?.en ?? section.id;
+
+	const sections = settingsNavSections
+		.filter((section) => isAppAllowed(section.requiredAppId))
+		.map((section) => ({
+			...section,
+			label: sectionLabel(section),
+			items: section.items.filter(
+				(item) =>
+					isAppAllowed(item.requiredAppId) &&
+					(!item.requiresMailboxAccess || canManageMailboxes) &&
+					matchesPageSearch(query, item.searchPrefixes, [t(item.labelKey), sectionLabel(section)], t),
+			),
+		}))
+		.filter((section) => section.items.length > 0);
 
 	return (
 		<div className="flex min-h-0 shrink-0 flex-col md:h-full md:w-56 md:pt-4">
@@ -47,11 +75,11 @@ export function SettingsNav({ section: activeSection, getHref, query, onQueryCha
 			<div className="flex min-h-0 items-center md:min-h-0 md:flex-1 md:flex-col md:items-stretch">
 			<div className="flex min-h-0 min-w-0 flex-1 gap-4 overflow-x-auto py-3 pl-4 pr-2 [scrollbar-gutter:stable] md:min-h-0 md:flex-1 md:flex-col md:gap-7 md:overflow-x-hidden md:overflow-y-auto md:px-4 md:pb-6 md:pt-6">
 				{sections.map((section) => (
-					<div key={section.labelKey} className="shrink-0 md:space-y-3">
-						<h2 className="hidden px-3 text-sm font-semibold text-fg-muted md:block">
-							{t(section.labelKey)}
+					<div key={section.id} className="shrink-0 md:space-y-3">
+						<h2 className="hidden px-3 text-xs font-semibold uppercase tracking-wide text-fg-muted md:block">
+							{section.label}
 						</h2>
-						<nav aria-label={t(section.labelKey)} className="flex gap-px md:flex-col">
+						<nav aria-label={section.label} className="flex gap-px md:flex-col">
 							{section.items.map((item) => {
 								const active = isActiveSettingsPath(`/settings/${activeSection}`, item.href);
 								const Icon = ICONS[item.href];

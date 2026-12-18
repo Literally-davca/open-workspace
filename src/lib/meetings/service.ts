@@ -2,7 +2,8 @@ import type { VideoHost, VideoProvider } from "@mailflare/plugin-sdk/video";
 import { and, eq, like, lt, ne } from "drizzle-orm";
 import { getDb } from "@/db";
 import { meetingLinks } from "@/db/schema";
-import { isAppAvailable } from "@/lib/apps/availability";
+import { getLiveKitConfig, generateRoomCode } from "@/lib/workspace/livekit";
+import { isWorkspaceModuleEnabled } from "@/lib/workspace/modules";
 import { newId } from "@/lib/ids";
 import { findPlugin } from "@/lib/plugins/host";
 import { videoProviders } from "@/plugins/generated-video";
@@ -34,9 +35,10 @@ function hostFor(env: CloudflareEnv, provider: VideoProvider): VideoHost {
 	};
 }
 
-/** Whether Calendar may offer "Add video call": the app is on and a provider in this build was chosen. */
+/** Whether Calendar may offer "Add video call": OpenMeet is enabled and LiveKit is configured (or a legacy video provider is chosen). */
 export async function videoCallsReady(env: CloudflareEnv): Promise<boolean> {
-	if (!(await isAppAvailable(env, "app-calls"))) return false;
+	if (!(await isWorkspaceModuleEnabled(env.DB, "meet"))) return false;
+	if (getLiveKitConfig(env).enabled) return true;
 	return !!chosenProvider(videoProviders, await getChosenVideoProvider(env));
 }
 
@@ -47,19 +49,28 @@ export async function videoCallsReady(env: CloudflareEnv): Promise<boolean> {
  */
 export async function ensureMeetingLink(env: CloudflareEnv, input: EnsureLinkInput): Promise<MeetingLink> {
 	if (!MEETING_REQUEST_ID.test(input.requestId)) throw new MeetingError("requestId must be 8 to 100 letters, digits, - or _", "bad_request");
-	if (!(await isAppAvailable(env, "app-calls"))) throw new MeetingError("Calls are not available", "unavailable");
+	if (!(await isWorkspaceModuleEnabled(env.DB, "meet"))) throw new MeetingError("OpenMeet is not enabled", "unavailable");
 	const provider = chosenProvider(videoProviders, await getChosenVideoProvider(env));
-	if (!provider) throw new MeetingError("No video provider is chosen. An administrator chooses one in Admin → System → Calls.", "no_provider");
+	const useOpenMeet = !provider && getLiveKitConfig(env).enabled;
+	if (!provider && !useOpenMeet) throw new MeetingError("No video provider is configured. Enable OpenMeet (LiveKit) in your deployment.", "no_provider");
 
 	const db = getDb(env);
 	const now = new Date();
+	const providerName = provider ? provider.provider : "openmeet";
 	// The unique (user, request) key makes the claim atomic: concurrent retries all read the one winner.
-	await db.insert(meetingLinks).values({ id: newId("mtg"), userId: input.userId, eventId: input.eventRef, requestId: input.requestId, provider: provider.provider, startsAt: input.startsAt, endsAt: input.endsAt, createdAt: now, updatedAt: now }).onConflictDoNothing();
+	await db.insert(meetingLinks).values({ id: newId("mtg"), userId: input.userId, eventId: input.eventRef, requestId: input.requestId, provider: providerName, startsAt: input.startsAt, endsAt: input.endsAt, createdAt: now, updatedAt: now }).onConflictDoNothing();
 	const [row] = await db.select().from(meetingLinks).where(and(eq(meetingLinks.userId, input.userId), eq(meetingLinks.requestId, input.requestId))).limit(1);
 	if (!row) throw new MeetingError("The meeting could not be saved", "provider_failed");
 	if (row.status === "ready" && row.joinUrl) return { meetingId: row.id, eventId: row.eventId, joinUrl: row.joinUrl, provider: row.provider };
+	if (row.provider === "openmeet" || useOpenMeet) {
+		const code = generateRoomCode();
+		const baseUrl = (env.APP_URL || "").replace(/\/+$/, "");
+		const joinUrl = baseUrl ? `${baseUrl}/meet/${code}` : `/meet/${code}`;
+		await db.update(meetingLinks).set({ providerRoomId: code, joinUrl, status: "ready", error: null, updatedAt: new Date() }).where(eq(meetingLinks.id, row.id));
+		return { meetingId: row.id, eventId: row.eventId, joinUrl, provider: "openmeet" };
+	}
 	// A request keeps its provider: a room made by one provider is never remade by another after a settings change.
-	const owner = videoProviders.find((candidate) => candidate.provider === row.provider) ?? provider;
+	const owner = videoProviders.find((candidate) => candidate.provider === row.provider) ?? provider!;
 	try {
 		await owner.validate?.(hostFor(env, owner));
 		const room = await owner.ensureRoom(hostFor(env, owner), { requestId: input.requestId, title: input.title, startsAt: input.startsAt, endsAt: input.endsAt, video: input.video !== false });

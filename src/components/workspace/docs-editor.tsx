@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { EditorContent, Mark, Node as TiptapNode, useEditor } from "@tiptap/react";
+import { EditorContent, Mark, Node as TiptapNode, NodeViewWrapper, ReactNodeViewRenderer, useEditor, type NodeViewProps } from "@tiptap/react";
 import { DOMSerializer } from "@tiptap/pm/model";
 import StarterKit from "@tiptap/starter-kit";
 import Underline from "@tiptap/extension-underline";
@@ -37,6 +37,8 @@ import {
 	type PrintSettings,
 } from "@/lib/workspace/print";
 import { InsertLinkedChartDialog, LinkedChartNode } from "@/components/workspace/linked-chart";
+import { InlineChartNode, type InlineChartSpec } from "@/components/workspace/inline-chart-node";
+import { parseWrapMode, ResizableMediaFrame } from "@/components/workspace/resizable-media-frame";
 import type { LinkedChartRef } from "@/lib/workspace/linked-chart";
 import { WorkspaceImagePicker, uploadImageFileToWorkspaceMedia } from "@/components/workspace/workspace-image-picker";
 import { FontPicker } from "@/components/workspace/font-picker";
@@ -219,7 +221,31 @@ const Subscript = Mark.create({
 	renderHTML({ HTMLAttributes }: { HTMLAttributes: Record<string, unknown> }) { return ["sub", HTMLAttributes, 0]; },
 });
 
-/** Inline image (URL or uploaded data URL), stored in the document HTML. */
+function DocImageNodeView({ node, editor, selected, updateAttributes, deleteNode }: NodeViewProps) {
+	return (
+		<NodeViewWrapper>
+			<ResizableMediaFrame
+				editable={editor.isEditable}
+				selected={selected}
+				widthPx={node.attrs.widthPx ? Number(node.attrs.widthPx) : null}
+				wrapMode={parseWrapMode(node.attrs.wrapMode)}
+				offsetX={Number(node.attrs.offsetX ?? 0)}
+				offsetY={Number(node.attrs.offsetY ?? 0)}
+				onChange={(patch) => updateAttributes(patch)}
+				onDelete={editor.isEditable ? deleteNode : undefined}
+			>
+				{/* eslint-disable-next-line @next/next/no-img-element */}
+				<img
+					src={String(node.attrs.src ?? "")}
+					alt={String(node.attrs.alt ?? "")}
+					className="block h-auto w-full rounded-lg"
+				/>
+			</ResizableMediaFrame>
+		</NodeViewWrapper>
+	);
+}
+
+/** Resizable & Word-wrappable image stored in document HTML. */
 const DocImage = TiptapNode.create({
 	name: "docImage",
 	group: "block",
@@ -229,11 +255,47 @@ const DocImage = TiptapNode.create({
 		return {
 			src: { default: null },
 			alt: { default: "" },
+			widthPx: { default: null },
+			wrapMode: { default: "inline" },
+			offsetX: { default: 0 },
+			offsetY: { default: 0 },
 		};
 	},
-	parseHTML() { return [{ tag: "img[src]" }]; },
+	parseHTML() {
+		return [
+			{
+				tag: "img[src]",
+				getAttrs: (el) => {
+					const e = el as HTMLElement;
+					return {
+						src: e.getAttribute("src"),
+						alt: e.getAttribute("alt") ?? "",
+						widthPx: e.getAttribute("data-ow-width") ? Number(e.getAttribute("data-ow-width")) : null,
+						wrapMode: e.getAttribute("data-ow-wrap") ?? "inline",
+						offsetX: Number(e.getAttribute("data-ow-x") ?? 0),
+						offsetY: Number(e.getAttribute("data-ow-y") ?? 0),
+					};
+				},
+			},
+		];
+	},
 	renderHTML({ HTMLAttributes }: { HTMLAttributes: Record<string, unknown> }) {
-		return ["img", { ...HTMLAttributes, style: "max-width:100%;height:auto;border-radius:8px" }];
+		const w = HTMLAttributes.widthPx ? `width:${Number(HTMLAttributes.widthPx)}px;` : "";
+		return [
+			"img",
+			{
+				src: HTMLAttributes.src,
+				alt: HTMLAttributes.alt ?? "",
+				"data-ow-width": HTMLAttributes.widthPx ?? "",
+				"data-ow-wrap": HTMLAttributes.wrapMode ?? "inline",
+				"data-ow-x": HTMLAttributes.offsetX ?? 0,
+				"data-ow-y": HTMLAttributes.offsetY ?? 0,
+				style: `${w}max-width:100%;height:auto;border-radius:8px`,
+			},
+		];
+	},
+	addNodeView() {
+		return ReactNodeViewRenderer(DocImageNodeView);
 	},
 });
 
@@ -480,6 +542,7 @@ export function DocsEditor({ fileId }: { fileId: string }) {
 			SearchHighlight,
 			RemoteCursors,
 			LinkedChartNode,
+			InlineChartNode,
 		],
 		content: "<p></p>",
 		editorProps: {
@@ -2020,7 +2083,28 @@ export function DocsEditor({ fileId }: { fileId: string }) {
 			)}
 
 			{chartDialogOpen && (
-				<InsertLinkedChartDialog onClose={() => setChartDialogOpen(false)} onInsert={insertLinkedChart} />
+				<InsertLinkedChartDialog
+					onClose={() => setChartDialogOpen(false)}
+					onInsert={insertLinkedChart}
+					onInsertInline={(spec: InlineChartSpec) => {
+						editor
+							?.chain()
+							.focus()
+							.insertContent({
+								type: "inlineChart",
+								attrs: {
+									chartId: spec.id,
+									title: spec.title,
+									chartType: spec.chartType,
+									seriesName: spec.seriesName ?? "Hodnota",
+									labelsJson: JSON.stringify(spec.labels),
+									valuesJson: JSON.stringify(spec.values),
+								},
+							})
+							.run();
+						setChartDialogOpen(false);
+					}}
+				/>
 			)}
 
 			<style>{buildDocumentTypographyCss(docTypographyStyles)}</style>

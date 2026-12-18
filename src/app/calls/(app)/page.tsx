@@ -1,7 +1,5 @@
-"use client";
+import { redirect } from "next/navigation";
 
-import { AppPage } from "@/plugins/app-pages";
-
-export default function Page(props: Record<string, unknown>) {
-	return <AppPage app="app-calls" page="calls" {...props} />;
+export default function LegacyCallsRedirectPage() {
+	redirect("/meet");
 }

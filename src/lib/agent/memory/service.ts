@@ -271,8 +271,9 @@ export async function handleMemoryCommand(
 		}
 		if (command.type === "remember") {
 			const consents = await getMemoryConsents(db, userId);
-			if (!consents.memory.chat) {
-				return { note: "(The user asked you to remember something, but they have not enabled AI memory for chat in Settings > AI memory. Nothing was stored; tell them where to enable it.)" };
+			const anyMemoryEnabled = Boolean(consents.memory.chat || consents.memory.mail || consents.memory.document);
+			if (!anyMemoryEnabled) {
+				return { note: "(The user asked you to remember something, but AI memory is completely off. Nothing was stored; tell them briefly and include this direct link: [Nastavení → AI paměť](/inbox?settings=ai-memory&highlight=ai-memory).)" };
 			}
 			const app = options?.app && options.app !== "workspace" ? options.app : null;
 			const result = await rememberMemory(db, userId, {

@@ -20,6 +20,8 @@ import { Node, NodeViewWrapper, ReactNodeViewRenderer, type NodeViewProps } from
 import { Download, LockKeyhole, Trash2 } from "@/components/icons";
 import { useLanguage } from "@/components/language-provider";
 import { SheetChartView } from "@/components/workspace/sheet-chart-view";
+import { parseWrapMode, ResizableMediaFrame } from "@/components/workspace/resizable-media-frame";
+import { buildSnapshotFromInlineChart, type InlineChartSpec } from "@/components/workspace/inline-chart-node";
 import { authFetch } from "@/lib/auth/client";
 import {
 	buildChartSvg,
@@ -309,11 +311,23 @@ type SourceChart = { chart: SheetChart; data: ChartData };
 export function InsertLinkedChartDialog({
 	onClose,
 	onInsert,
+	onInsertInline,
 }: {
 	onClose: () => void;
 	onInsert: (ref: LinkedChartRef) => void;
+	onInsertInline?: (spec: InlineChartSpec) => void;
 }) {
-	const { t } = useLanguage();
+	const { t, locale } = useLanguage();
+	const cs = locale === "cs";
+	const [dialogTab, setDialogTab] = useState<"create" | "link">(onInsertInline ? "create" : "link");
+	const [inlineTitle, setInlineTitle] = useState(cs ? "Můj graf" : "My chart");
+	const [inlineType, setInlineType] = useState<"bar" | "line" | "pie">("bar");
+	const [inlineRows, setInlineRows] = useState<Array<{ label: string; value: string }>>([
+		{ label: "Q1", value: "12" },
+		{ label: "Q2", value: "19" },
+		{ label: "Q3", value: "15" },
+		{ label: "Q4", value: "26" },
+	]);
 	const [files, setFiles] = useState<SourceFile[] | null>(null);
 	const [search, setSearch] = useState("");
 	const [selected, setSelected] = useState<SourceFile | null>(null);
@@ -366,6 +380,120 @@ export function InsertLinkedChartDialog({
 			<div className="ep-palette-in flex max-h-[calc(100dvh-2rem)] w-full max-w-lg flex-col overflow-hidden rounded-2xl border border-line bg-surface shadow-2xl">
 				<div className="min-h-0 flex-1 space-y-4 overflow-y-auto overscroll-contain p-5 pb-4">
 					<h3 className="text-base font-semibold text-fg">{t("workspace.linkedChart.insertTitle")}</h3>
+					{onInsertInline && (
+						<div className="flex rounded-xl border border-line bg-surface-subtle p-0.5 text-xs font-medium">
+							<button
+								type="button"
+								onClick={() => setDialogTab("create")}
+								className={`flex-1 rounded-lg py-1.5 transition ${dialogTab === "create" ? "bg-surface text-fg shadow-2xs" : "text-fg-muted"}`}
+							>
+								{cs ? "Vytvořit nový graf" : "Create new chart"}
+							</button>
+							<button
+								type="button"
+								onClick={() => setDialogTab("link")}
+								className={`flex-1 rounded-lg py-1.5 transition ${dialogTab === "link" ? "bg-surface text-fg shadow-2xs" : "text-fg-muted"}`}
+							>
+								{cs ? "Propojit z existujícího Sheets" : "Link from Sheets"}
+							</button>
+						</div>
+					)}
+					{dialogTab === "create" && onInsertInline ? (
+						<div className="space-y-3">
+							<div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+								<input
+									value={inlineTitle}
+									onChange={(e) => setInlineTitle(e.target.value)}
+									placeholder={cs ? "Název grafu" : "Chart title"}
+									className="rounded-lg border border-line bg-surface-subtle px-3 py-1.5 text-sm text-fg outline-none focus:border-accent"
+								/>
+								<select
+									value={inlineType}
+									onChange={(e) => setInlineType(e.target.value as "bar" | "line" | "pie")}
+									className="rounded-lg border border-line bg-surface-subtle px-3 py-1.5 text-sm text-fg"
+								>
+									<option value="bar">{cs ? "Sloupcový graf" : "Bar chart"}</option>
+									<option value="line">{cs ? "Čárový graf" : "Line chart"}</option>
+									<option value="pie">{cs ? "Koláčový graf" : "Pie chart"}</option>
+								</select>
+							</div>
+							<div className="space-y-1.5 rounded-xl border border-line bg-surface-subtle p-2.5">
+								<div className="grid grid-cols-[1fr_90px_28px] gap-1.5 text-[11px] font-semibold text-fg-muted">
+									<span>{cs ? "Kategorie" : "Label"}</span>
+									<span>{cs ? "Hodnota" : "Value"}</span>
+									<span />
+								</div>
+								{inlineRows.map((row, idx) => (
+									<div key={idx} className="grid grid-cols-[1fr_90px_28px] gap-1.5">
+										<input
+											value={row.label}
+											onChange={(e) =>
+												setInlineRows((prev) => prev.map((r, i) => (i === idx ? { ...r, label: e.target.value } : r)))
+											}
+											className="rounded-md border border-line bg-surface px-2 py-1 text-xs text-fg"
+										/>
+										<input
+											type="number"
+											value={row.value}
+											onChange={(e) =>
+												setInlineRows((prev) => prev.map((r, i) => (i === idx ? { ...r, value: e.target.value } : r)))
+											}
+											className="rounded-md border border-line bg-surface px-2 py-1 text-xs text-fg"
+										/>
+										<button
+											type="button"
+											disabled={inlineRows.length <= 2}
+											onClick={() => setInlineRows((prev) => prev.filter((_, i) => i !== idx))}
+											className="rounded-md text-xs text-fg-muted hover:bg-red-500/10 hover:text-red-600 disabled:opacity-30"
+										>
+											×
+										</button>
+									</div>
+								))}
+								<button
+									type="button"
+									onClick={() => setInlineRows((prev) => [...prev, { label: `Bod ${prev.length + 1}`, value: "10" }])}
+									className="text-xs font-medium text-accent hover:underline"
+								>
+									+ {cs ? "Přidat řádek" : "Add row"}
+								</button>
+							</div>
+							{(() => {
+								const previewSpec: InlineChartSpec = {
+									id: "preview",
+									title: inlineTitle.trim() || (cs ? "Graf" : "Chart"),
+									chartType: inlineType,
+									labels: inlineRows.map((r) => r.label.trim() || "—"),
+									values: inlineRows.map((r) => Number(r.value) || 0),
+								};
+								const built = buildSnapshotFromInlineChart(previewSpec);
+								return (
+									<div className="rounded-xl border border-line bg-surface p-2">
+										<SheetChartView chart={built.chart} snapshot={built.snapshot} compact />
+									</div>
+								);
+							})()}
+							<div className="flex justify-end">
+								<button
+									type="button"
+									onClick={() => {
+										onInsertInline({
+											id: `ichart-${Date.now()}`,
+											title: inlineTitle.trim() || (cs ? "Graf" : "Chart"),
+											chartType: inlineType,
+											labels: inlineRows.map((r) => r.label.trim() || "—"),
+											values: inlineRows.map((r) => Number(r.value) || 0),
+										});
+										onClose();
+									}}
+									className="rounded-full bg-accent px-4 py-1.5 text-xs font-semibold text-white hover:opacity-90"
+								>
+									{cs ? "Vložit graf" : "Insert chart"}
+								</button>
+							</div>
+						</div>
+					) : (
+					<>
 					<p className="text-xs text-fg-muted">{t("workspace.linkedChart.insertHint")}</p>
 					{error && <p className="text-xs font-medium text-red-600">{t("workspace.linkedChart.error")}</p>}
 					{!selected ? (
@@ -440,6 +568,8 @@ export function InsertLinkedChartDialog({
 							)}
 						</>
 					)}
+					</>
+					)}
 				</div>
 				<div className="flex shrink-0 justify-end gap-2 border-t border-line px-5 py-4">
 					<button
@@ -455,7 +585,7 @@ export function InsertLinkedChartDialog({
 	);
 }
 
-function LinkedChartNodeView({ node, deleteNode, editor }: NodeViewProps) {
+function LinkedChartNodeView({ node, deleteNode, editor, selected, updateAttributes }: NodeViewProps) {
 	const chartRef = sanitizeLinkedChartRef({
 		id: node.attrs.refId,
 		sourceFileId: node.attrs.sourceFileId,
@@ -464,9 +594,20 @@ function LinkedChartNodeView({ node, deleteNode, editor }: NodeViewProps) {
 		sourceName: node.attrs.sourceName,
 	});
 	return (
-		<NodeViewWrapper className="my-4" contentEditable={false}>
+		<NodeViewWrapper contentEditable={false}>
 			{chartRef ? (
-				<LinkedChartView chartRef={chartRef} onRemove={editor.isEditable ? () => deleteNode() : undefined} />
+				<ResizableMediaFrame
+					editable={editor.isEditable}
+					selected={selected}
+					widthPx={node.attrs.widthPx ? Number(node.attrs.widthPx) : 520}
+					wrapMode={parseWrapMode(node.attrs.wrapMode)}
+					offsetX={Number(node.attrs.offsetX ?? 0)}
+					offsetY={Number(node.attrs.offsetY ?? 0)}
+					onChange={(patch) => updateAttributes(patch)}
+					onDelete={editor.isEditable ? () => deleteNode() : undefined}
+				>
+					<LinkedChartView chartRef={chartRef} />
+				</ResizableMediaFrame>
 			) : null}
 		</NodeViewWrapper>
 	);
@@ -490,6 +631,10 @@ export const LinkedChartNode = Node.create({
 			chartId: { default: null },
 			title: { default: null },
 			sourceName: { default: null },
+			widthPx: { default: 520 },
+			wrapMode: { default: "inline" },
+			offsetX: { default: 0 },
+			offsetY: { default: 0 },
 		};
 	},
 	parseHTML() {
