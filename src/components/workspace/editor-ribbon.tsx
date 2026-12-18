@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
-import { Check, ChevronDown, ChevronUp } from "@/components/icons";
+import { Check, ChevronDown, ChevronLeft, ChevronRight, ChevronUp } from "@/components/icons";
 import { useLanguage } from "@/components/language-provider";
 
 /**
@@ -253,12 +253,12 @@ export function RibbonButton({
 			title={title ?? label}
 			className={
 				large
-					? `flex min-w-14 shrink-0 flex-col items-center justify-center gap-1 rounded-xl px-2.5 py-1.5 text-[11px] font-medium leading-tight transition-all duration-150 disabled:opacity-40 ${
+					? `flex min-w-12 shrink-0 flex-col items-center justify-center gap-1 rounded-xl px-2 py-1.5 text-[11px] font-medium leading-tight transition-all duration-150 disabled:opacity-40 ${
 							active
 								? `${ACCENT_ACTIVE[accent]} shadow-2xs`
 								: "text-fg-body hover:bg-surface hover:text-fg hover:shadow-2xs"
 						}`
-					: `inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-lg px-2 py-1 text-xs font-medium transition-colors disabled:opacity-40 ${
+					: `inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-lg px-1.5 py-1 text-xs font-medium transition-colors disabled:opacity-40 ${
 							active ? ACCENT_ACTIVE[accent] : "text-fg-body hover:bg-surface hover:text-fg"
 						}`
 			}
@@ -268,7 +268,7 @@ export function RibbonButton({
 					{glyph}
 				</span>
 			)}
-			<span className={large ? "max-w-20 text-center" : undefined}>{label}</span>
+			<span className={large ? "max-w-16 text-center" : undefined}>{label}</span>
 		</button>
 	);
 }
@@ -304,13 +304,64 @@ export function EditorRibbon({
 	mode: EditorToolbarMode;
 	onModeChange: (mode: EditorToolbarMode) => void;
 }) {
+	const { locale } = useLanguage();
+	const cs = locale === "cs";
 	const [activeTabId, setActiveTabId] = useState<string | null>(null);
 	const [slideDir, setSlideDir] = useState<"left" | "right" | "none">("none");
 	const [tabsOnlyExpanded, setTabsOnlyExpanded] = useState(false);
 	const rootRef = useRef<HTMLDivElement | null>(null);
+	const panelRef = useRef<HTMLDivElement | null>(null);
+	// Which panel edges still hide groups off-screen. The thin scrollbar
+	// alone read as the ribbon being cut off, so overflowing edges also
+	// get a fade + a chevron button that scrolls the panel.
+	const [scrollEdges, setScrollEdges] = useState({ left: false, right: false });
 
 	const activeIndex = Math.max(0, tabs.findIndex((tab) => tab.id === activeTabId));
 	const activeTab = tabs[activeIndex] ?? tabs[0];
+	const showPanel = mode === "ribbon" || (mode === "tabs-only" && tabsOnlyExpanded);
+
+	const updateScrollEdges = useCallback(() => {
+		const el = panelRef.current;
+		if (!el) return;
+		const max = el.scrollWidth - el.clientWidth;
+		const next = { left: el.scrollLeft > 4, right: el.scrollLeft < max - 4 };
+		setScrollEdges((prev) => (prev.left === next.left && prev.right === next.right ? prev : next));
+	}, []);
+
+	useEffect(() => {
+		const el = panelRef.current;
+		if (!el || !showPanel) return;
+		el.scrollLeft = 0;
+		updateScrollEdges();
+		const observer = new ResizeObserver(updateScrollEdges);
+		observer.observe(el);
+		if (el.firstElementChild) observer.observe(el.firstElementChild);
+		el.addEventListener("scroll", updateScrollEdges, { passive: true });
+		// Vertical wheel over the panel scrolls the groups sideways
+		// (Office behaviour); at either end the page scroll takes over.
+		const onWheel = (e: WheelEvent) => {
+			if (e.ctrlKey || Math.abs(e.deltaY) <= Math.abs(e.deltaX)) return;
+			const max = el.scrollWidth - el.clientWidth;
+			const next = Math.min(max, Math.max(0, el.scrollLeft + e.deltaY));
+			if (next !== el.scrollLeft) {
+				e.preventDefault();
+				el.scrollLeft = next;
+			}
+		};
+		el.addEventListener("wheel", onWheel, { passive: false });
+		return () => {
+			observer.disconnect();
+			el.removeEventListener("scroll", updateScrollEdges);
+			el.removeEventListener("wheel", onWheel);
+		};
+	}, [activeTab?.id, showPanel, updateScrollEdges]);
+
+	const scrollPanel = (dir: -1 | 1) => {
+		const el = panelRef.current;
+		if (!el) return;
+		const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+		el.scrollBy({ left: dir * el.clientWidth * 0.6, behavior: reduced ? "auto" : "smooth" });
+	};
 
 	useEffect(() => {
 		if (mode !== "tabs-only" || !tabsOnlyExpanded) return;
@@ -349,8 +400,6 @@ export function EditorRibbon({
 			setTabsOnlyExpanded((prev) => (tabId === activeTab.id ? !prev : true));
 		}
 	};
-
-	const showPanel = mode === "ribbon" || (mode === "tabs-only" && tabsOnlyExpanded);
 
 	return (
 		<div
@@ -402,31 +451,69 @@ export function EditorRibbon({
 
 			{showPanel && (
 				<div
-					key={activeTab.id}
-					role="tabpanel"
-					aria-label={activeTab.label}
-					className={`ep-ribbon-scroll overflow-x-auto rounded-b-2xl bg-surface-subtle/60 ${
+					className={`relative rounded-b-2xl ${
 						mode === "tabs-only" ? "absolute inset-x-0 top-full z-40 border border-t-0 border-line bg-surface shadow-xl" : ""
-					} ${slideDir === "left" ? "ow-ribbon-anim-left" : slideDir === "right" ? "ow-ribbon-anim-right" : ""}`}
+					}`}
 				>
-					<div className="flex min-h-[92px] w-max min-w-full items-stretch py-1">
-						{activeTab.groups.map((group) => (
-							<div
-								key={group.id}
-								role="group"
-								aria-label={group.label}
-								data-ow-highlight={`editor-ribbon-${group.id}`}
-								className="flex shrink-0 flex-col border-r border-line/70 px-2 last:border-r-0"
-							>
-								<div className="flex flex-1 flex-wrap content-center items-center gap-x-1 gap-y-1 px-1 py-1">
-									{group.content}
+					<div
+						key={activeTab.id}
+						ref={panelRef}
+						role="tabpanel"
+						aria-label={activeTab.label}
+						className={`ep-ribbon-scroll overflow-x-auto rounded-b-2xl bg-surface-subtle/60 ${
+							slideDir === "left" ? "ow-ribbon-anim-left" : slideDir === "right" ? "ow-ribbon-anim-right" : ""
+						}`}
+					>
+						<div className="flex min-h-[92px] w-max min-w-full items-stretch py-1">
+							{activeTab.groups.map((group) => (
+								<div
+									key={group.id}
+									role="group"
+									aria-label={group.label}
+									data-ow-highlight={`editor-ribbon-${group.id}`}
+									className="flex shrink-0 flex-col border-r border-line/70 px-1.5 last:border-r-0"
+								>
+									<div className="flex flex-1 flex-wrap content-center items-center gap-x-0.5 gap-y-1 px-0.5 py-1">
+										{group.content}
+									</div>
+									<p className="pb-0.5 text-center text-[10px] font-medium tracking-wide text-fg-muted">
+										{group.label}
+									</p>
 								</div>
-								<p className="pb-0.5 text-center text-[10px] font-medium tracking-wide text-fg-muted">
-									{group.label}
-								</p>
-							</div>
-						))}
+							))}
+						</div>
 					</div>
+					{/* Overflow affordance: groups wider than the panel scroll
+					    sideways; the fade + chevron on the cut edge say so
+					    instead of the last group just looking truncated. */}
+					{scrollEdges.left && (
+						<>
+							<div aria-hidden="true" className="pointer-events-none absolute inset-y-0 left-0 w-10 rounded-bl-2xl bg-gradient-to-r from-surface-subtle to-transparent" />
+							<button
+								type="button"
+								onClick={() => scrollPanel(-1)}
+								aria-label={cs ? "Posunout pás nástrojů doleva" : "Scroll ribbon left"}
+								title={cs ? "Další nástroje vlevo" : "More tools to the left"}
+								className="absolute left-1 top-1/2 z-10 flex h-7 w-7 -translate-y-1/2 items-center justify-center rounded-full border border-line bg-surface text-fg-muted shadow-md transition-all duration-150 hover:scale-105 hover:text-fg motion-reduce:transition-none motion-reduce:hover:scale-100"
+							>
+								<ChevronLeft size={14} />
+							</button>
+						</>
+					)}
+					{scrollEdges.right && (
+						<>
+							<div aria-hidden="true" className="pointer-events-none absolute inset-y-0 right-0 w-10 rounded-br-2xl bg-gradient-to-l from-surface-subtle to-transparent" />
+							<button
+								type="button"
+								onClick={() => scrollPanel(1)}
+								aria-label={cs ? "Posunout pás nástrojů doprava" : "Scroll ribbon right"}
+								title={cs ? "Další nástroje vpravo" : "More tools to the right"}
+								className="absolute right-1 top-1/2 z-10 flex h-7 w-7 -translate-y-1/2 items-center justify-center rounded-full border border-line bg-surface text-fg-muted shadow-md transition-all duration-150 hover:scale-105 hover:text-fg motion-reduce:transition-none motion-reduce:hover:scale-100"
+							>
+								<ChevronRight size={14} />
+							</button>
+						</>
+					)}
 				</div>
 			)}
 		</div>

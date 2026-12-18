@@ -149,17 +149,26 @@ export function EditorColorPicker({
 		const initial = normalizeHexColor(activeColor ?? "") ?? normalizeHexColor(value) ?? "#2563eb";
 		setCustomHex(initial);
 		setHsv(hexToHsv(initial));
-		const rect = rootRef.current?.getBoundingClientRect();
-		if (rect) {
-			const width = 300;
-			const estimatedHeight = 430;
-			const left = Math.min(Math.max(8, rect.left), window.innerWidth - width - 8);
+		// Keep the whole popover inside the viewport: on a narrow window the
+		// 300px width itself shrinks (see the max-w on the popover) and the
+		// left edge clamps to an 8px margin instead of going negative, which
+		// used to push the RGB inputs off-screen. Recompute on resize so an
+		// open picker never ends up half outside after rotating/resizing.
+		const place = () => {
+			const rect = rootRef.current?.getBoundingClientRect();
+			if (!rect) return;
+			const width = Math.min(300, window.innerWidth - 16);
+			const estimatedHeight = 470;
+			const left = Math.max(8, Math.min(rect.left, window.innerWidth - width - 8));
+			const below = rect.bottom + 6;
 			const top =
-				rect.bottom + estimatedHeight > window.innerHeight && rect.top > estimatedHeight
+				below + estimatedHeight > window.innerHeight && rect.top > estimatedHeight + 14
 					? rect.top - estimatedHeight - 6
-					: rect.bottom + 6;
+					: Math.min(below, Math.max(8, window.innerHeight - estimatedHeight - 8));
 			setPosition({ left, top: Math.max(8, top) });
-		}
+		};
+		place();
+		window.addEventListener("resize", place);
 		const onDocClick = (e: MouseEvent) => {
 			const target = e.target as Node;
 			if (!rootRef.current?.contains(target) && !popoverRef.current?.contains(target)) {
@@ -172,6 +181,7 @@ export function EditorColorPicker({
 		document.addEventListener("mousedown", onDocClick);
 		document.addEventListener("keydown", onKey);
 		return () => {
+			window.removeEventListener("resize", place);
 			document.removeEventListener("mousedown", onDocClick);
 			document.removeEventListener("keydown", onKey);
 		};
@@ -305,7 +315,7 @@ export function EditorColorPicker({
 					ref={popoverRef}
 					role="dialog"
 					aria-label={label}
-					className="ep-popover-in fixed z-[340] w-[300px] max-w-[calc(100vw-1rem)] rounded-2xl border border-line bg-surface p-3 shadow-2xl"
+					className="ep-popover-in fixed z-[340] max-h-[calc(100dvh-1rem)] w-[300px] max-w-[calc(100vw-1rem)] overflow-y-auto overscroll-contain rounded-2xl border border-line bg-surface p-3 shadow-2xl"
 					style={{ left: position.left, top: position.top }}
 				>
 					<div className="mb-2.5 flex items-center justify-between gap-2">
@@ -454,43 +464,60 @@ export function EditorColorPicker({
 								className="h-3 w-full cursor-pointer appearance-none rounded-full"
 							/>
 
-							{/* HEX + RGB inputs */}
-							<div className="grid grid-cols-[1fr_44px_44px_44px] gap-1.5">
-								<input
-									value={customHex}
-									onChange={(e) => {
-										setCustomHex(e.target.value);
-										const norm = normalizeHexColor(e.target.value);
-										if (norm) setHsv(hexToHsv(norm));
-									}}
-									onKeyDown={(e) => {
-										if (e.key === "Enter" && customValid) pick(customHex);
-									}}
-									placeholder="#rrggbb"
-									spellCheck={false}
-									className="rounded-lg border border-line bg-surface-subtle px-2 py-1 font-mono text-xs text-fg outline-none focus:border-blue-500"
-								/>
-								{(["r", "g", "b"] as const).map((ch) => (
+							{/* HEX + RGB inputs. The RGB columns are wide enough for a
+							    full 0-255 value and the native number spinners are hidden:
+							    at 44px with spinners the third digit was clipped
+							    ("25x"). min-w-0/w-full keep every input inside the
+							    popover even when it shrinks to a narrow viewport. */}
+							<div>
+								<div
+									aria-hidden="true"
+									className="mb-1 grid grid-cols-[minmax(0,1fr)_3.25rem_3.25rem_3.25rem] gap-1.5 text-[10px] font-semibold uppercase tracking-wide text-fg-muted"
+								>
+									<span className="px-1">Hex</span>
+									<span className="text-center">R</span>
+									<span className="text-center">G</span>
+									<span className="text-center">B</span>
+								</div>
+								<div className="grid grid-cols-[minmax(0,1fr)_3.25rem_3.25rem_3.25rem] gap-1.5">
 									<input
-										key={ch}
-										type="number"
-										min={0}
-										max={255}
-										value={rgb[ch]}
+										value={customHex}
 										onChange={(e) => {
-											const v = Number(e.target.value) || 0;
-											const nextHex = rgbToHex(
-												ch === "r" ? v : rgb.r,
-												ch === "g" ? v : rgb.g,
-												ch === "b" ? v : rgb.b,
-											);
-											setCustomHex(nextHex);
-											setHsv(hexToHsv(nextHex));
+											setCustomHex(e.target.value);
+											const norm = normalizeHexColor(e.target.value);
+											if (norm) setHsv(hexToHsv(norm));
 										}}
-										aria-label={ch.toUpperCase()}
-										className="rounded-lg border border-line bg-surface-subtle px-1 py-1 text-center font-mono text-[11px] text-fg"
+										onKeyDown={(e) => {
+											if (e.key === "Enter" && customValid) pick(customHex);
+										}}
+										placeholder="#rrggbb"
+										spellCheck={false}
+										aria-label="Hex"
+										className="w-full min-w-0 rounded-lg border border-line bg-surface-subtle px-2 py-1.5 font-mono text-xs text-fg outline-none transition-colors focus:border-blue-500"
 									/>
-								))}
+									{(["r", "g", "b"] as const).map((ch) => (
+										<input
+											key={ch}
+											type="number"
+											inputMode="numeric"
+											min={0}
+											max={255}
+											value={rgb[ch]}
+											onChange={(e) => {
+												const v = Number(e.target.value) || 0;
+												const nextHex = rgbToHex(
+													ch === "r" ? v : rgb.r,
+													ch === "g" ? v : rgb.g,
+													ch === "b" ? v : rgb.b,
+												);
+												setCustomHex(nextHex);
+												setHsv(hexToHsv(nextHex));
+											}}
+											aria-label={ch.toUpperCase()}
+											className="w-full min-w-0 rounded-lg border border-line bg-surface-subtle px-1 py-1.5 text-center font-mono text-xs tabular-nums text-fg outline-none transition-colors [appearance:textfield] focus:border-blue-500 [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
+										/>
+									))}
+								</div>
 							</div>
 
 							<div className="flex items-center justify-between gap-2">
@@ -530,18 +557,18 @@ export function EditorColorPicker({
 									/>
 								))}
 							</div>
-							<div className="flex items-center gap-2">
-								<input type="color" value={gradFrom} onChange={(e) => setGradFrom(e.target.value)} className="h-8 w-10 rounded border border-line" />
-								<input type="color" value={gradTo} onChange={(e) => setGradTo(e.target.value)} className="h-8 w-10 rounded border border-line" />
+							<div className="flex min-w-0 items-center gap-2">
+								<input type="color" value={gradFrom} onChange={(e) => setGradFrom(e.target.value)} className="h-8 w-10 shrink-0 rounded border border-line" />
+								<input type="color" value={gradTo} onChange={(e) => setGradTo(e.target.value)} className="h-8 w-10 shrink-0 rounded border border-line" />
 								<input
 									type="range"
 									min={0}
 									max={360}
 									value={gradAngle}
 									onChange={(e) => setGradAngle(Number(e.target.value))}
-									className="flex-1"
+									className="min-w-0 flex-1"
 								/>
-								<span className="w-8 text-right font-mono text-[10px] text-fg-muted">{gradAngle}°</span>
+								<span className="w-8 shrink-0 text-right font-mono text-[10px] tabular-nums text-fg-muted">{gradAngle}°</span>
 							</div>
 							<div
 								style={{ background: `linear-gradient(${gradAngle}deg, ${gradFrom} 0%, ${gradTo} 100%)` }}

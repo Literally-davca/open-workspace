@@ -92,7 +92,7 @@ export const Select = React.forwardRef<HTMLButtonElement, SelectProps>(
     }
 
     return (
-      <span className={cn("relative inline-flex rounded-lg border border-neutral-200 px-2", containerClassName)}>
+      <span className={cn("relative inline-flex rounded-lg border border-line bg-surface px-2 text-fg transition-colors hover:bg-surface-muted", containerClassName)}>
         <SelectPrimitive.Root
           value={toInternal(current)}
           onValueChange={handleValueChange}
@@ -106,7 +106,7 @@ export const Select = React.forwardRef<HTMLButtonElement, SelectProps>(
             aria-labelledby={ariaLabelledBy}
             aria-describedby={ariaDescribedBy}
             className={cn(
-              "flex w-full min-w-0 items-center justify-between gap-2 rounded-md bg-transparent text-left outline-none focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-blue-600 disabled:cursor-not-allowed disabled:opacity-50 data-[placeholder]:text-neutral-500",
+              "flex w-full min-w-0 cursor-pointer items-center justify-between gap-2 rounded-md bg-transparent text-left outline-none focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-blue-600 disabled:cursor-not-allowed disabled:opacity-50 data-[placeholder]:text-fg-muted",
               className,
             )}
           >
@@ -115,7 +115,7 @@ export const Select = React.forwardRef<HTMLButtonElement, SelectProps>(
               <SelectPrimitive.Value placeholder={placeholder} />
             </span>
             <SelectPrimitive.Icon asChild>
-              <ChevronDown aria-hidden="true" size={16} className="ep-chevron shrink-0 text-neutral-500" />
+              <ChevronDown aria-hidden="true" size={16} className="ep-chevron shrink-0 text-fg-muted" />
             </SelectPrimitive.Icon>
           </SelectPrimitive.Trigger>
           <SelectPrimitive.Portal>
@@ -124,7 +124,7 @@ export const Select = React.forwardRef<HTMLButtonElement, SelectProps>(
               align="end"
               sideOffset={4}
               collisionPadding={8}
-              className="ep-popper z-[300] max-h-(--radix-select-content-available-height) min-w-(--radix-select-trigger-width) overflow-hidden rounded-lg border border-neutral-200 bg-white text-sm text-neutral-900 shadow-lg"
+              className="ep-popper z-[300] max-h-(--radix-select-content-available-height) min-w-(--radix-select-trigger-width) overflow-hidden rounded-xl border border-line bg-surface text-sm text-fg shadow-xl"
             >
               <SelectPrimitive.Viewport className="max-h-[inherit] overflow-y-auto p-1">
                 {options.map((option) => (
@@ -133,7 +133,7 @@ export const Select = React.forwardRef<HTMLButtonElement, SelectProps>(
                     value={toInternal(option.value)}
                     disabled={option.disabled}
                     lang={option.lang}
-                    className="relative flex cursor-pointer select-none items-center rounded-md py-1.5 pr-8 pl-3 outline-none data-[disabled]:pointer-events-none data-[disabled]:opacity-50 data-[highlighted]:bg-neutral-100"
+                    className="relative flex cursor-pointer select-none items-center rounded-lg py-1.5 pr-8 pl-3 outline-none transition-colors data-[disabled]:pointer-events-none data-[disabled]:opacity-50 data-[highlighted]:bg-surface-muted data-[state=checked]:font-medium"
                   >
                     <SelectPrimitive.ItemText>{option.label}</SelectPrimitive.ItemText>
                     <SelectPrimitive.ItemIndicator className="absolute right-2 inline-flex">

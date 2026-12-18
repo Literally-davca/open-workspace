@@ -191,6 +191,16 @@ const PRINT_CSS = `
 	.ep-print-slide .ep-slide-body { font-size: 14pt; line-height: 1.5; white-space: pre-wrap; }
 	.ep-print-slide img.ep-slide-image { max-width: 45%; max-height: 55%; object-fit: contain; margin-top: 10pt; border-radius: 4pt; }
 	.ep-print-shape { position: absolute; }
+	.ep-print-linked-chart { margin: 8pt 0; }
+	.ep-print-linked-chart svg { display: block; width: 100%; height: auto; border: 1px solid #dadce0; border-radius: 6pt; }
+	.ep-print-linked-chart-loading {
+		border: 1px dashed #dadce0; border-radius: 6pt; padding: 18pt 12pt;
+		text-align: center; color: #5f6368; font-size: 10pt;
+	}
+	.ep-print-linked-chart-loading p { margin: 0 0 4pt; }
+	.ep-print-slide-charts { display: grid; grid-template-columns: 1fr 1fr; gap: 10pt; margin-top: 10pt; min-height: 0; }
+	.ep-print-slide-charts .ep-print-linked-chart { margin: 0; }
+	.ep-print-slide-charts .ep-print-linked-chart:only-child { grid-column: 1 / -1; max-width: 72%; }
 	@media print {
 		html, body { background: #fff; }
 		.ep-page { margin: 0; box-shadow: none; page-break-after: always; break-after: page; }
@@ -295,6 +305,8 @@ function blockWeight(block: string): number {
 	else if (/^<h[3-6][\s>]/i.test(block)) weight += 140;
 	if (/^<table[\s>]/i.test(block)) weight += (block.match(/<tr[\s>]/gi)?.length ?? 0) * 90;
 	if (/<img[\s>]/i.test(block)) weight += 700;
+	// A linked chart prints as a full-width SVG, not its placeholder text.
+	if (/data-ep-linked-chart/i.test(block)) weight += 900;
 	if (/^<pre[\s>]/i.test(block)) weight += text.length * 0.6;
 	return Math.max(weight, 40);
 }

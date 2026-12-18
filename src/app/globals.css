@@ -59,6 +59,34 @@
 	   sets this to 0px on <html> when hidden (or on routes without a rail), so page
 	   content expands into the freed strip instead of keeping a phantom gutter. */
 	--ep-right-rail-width: 3rem;
+	/* Lowest bottom offset the floating AI button may use. The side panel owns
+	   the bottom-right corner (show-panel tab when the rail is hidden, the
+	   companion pill on small screens) and publishes what sits there via
+	   data-ep-corner on <html>; the assistant button/drawer then stack above
+	   that occupant instead of overlapping it. 0px = corner is free (desktop
+	   rail visible: the button already sits left of the rail). */
+	--ep-fab-min-bottom: 0px;
+}
+
+/* Show-panel tab: h-11 at bottom-4 (top edge 3.75rem) or, above a bottom
+   action bar (chat/meet/compose), at bottom-20 (top edge 7.75rem). Keep a
+   0.75rem gap above it. */
+html[data-ep-corner="tab"] {
+	--ep-fab-min-bottom: 4.5rem;
+}
+html[data-ep-corner="tab-bottom-bar"] {
+	--ep-fab-min-bottom: 8.5rem;
+}
+/* Companion pill only exists below lg. It is ~3rem tall at bottom-4, or at
+   bottom-20 above a bottom action bar; same 0.75rem gap. On lg the rail is
+   a vertical strip and the button clears it horizontally, so no lift. */
+@media (max-width: 1023.98px) {
+	html[data-ep-corner="pill"] {
+		--ep-fab-min-bottom: 4.75rem;
+	}
+	html[data-ep-corner="pill-bottom-bar"] {
+		--ep-fab-min-bottom: 8.75rem;
+	}
 }
 
 .dark {
@@ -1167,6 +1195,62 @@ html[data-theme="contrast"] :is(.bg-blue-600, .bg-blue-700, .hover\:bg-blue-700:
 .ep-sheets-univer[data-toolbar-mode="compact"] [data-u-comp="ribbon-header-menu"] {
 	display: none;
 }
+/* Sheets ribbon = the Docs/Slides ribbon card: Univer renders its tab row
+   and grouped panel full-bleed, which read as a different app next to the
+   inset rounded card (border-line on surface, panel on surface-subtle,
+   92px tall, group labels underneath) the other editors use. Inset both
+   Univer rows by the header padding and paint them with the same tokens
+   (--color-white = surface, --color-neutral-50 = surface-subtle,
+   --color-neutral-200 = line; the palette remaps carry the dark themes).
+   The panel scrolls sideways with the same thin visible bar as
+   .ep-ribbon-scroll instead of clipping groups at the right edge, and
+   its min-height keeps group content from spilling over the formula bar. */
+.ep-sheets-univer [data-u-comp="ribbon-header-menu"] {
+	box-sizing: border-box;
+	width: auto;
+	margin: 0.5rem 0.75rem 0;
+	padding-inline: 0.625rem;
+	border: 1px solid var(--color-neutral-200);
+	border-bottom-color: var(--color-neutral-100);
+	border-radius: 1rem 1rem 0 0;
+	background-color: var(--color-white);
+	font-size: 13px;
+}
+.ep-sheets-univer [data-u-comp="ribbon-toolbar"] {
+	box-sizing: border-box;
+	width: auto;
+	margin-inline: 0.75rem;
+	border: 1px solid var(--color-neutral-200);
+	border-top: 0;
+	border-radius: 0 0 1rem 1rem;
+	background-color: var(--color-neutral-50);
+	min-height: 92px;
+	overflow-x: auto;
+	overflow-y: hidden;
+	scrollbar-width: thin;
+	-webkit-overflow-scrolling: touch;
+}
+.ep-sheets-univer [data-u-comp="ribbon-toolbar"]::-webkit-scrollbar {
+	height: 6px;
+}
+.ep-sheets-univer [data-u-comp="ribbon-toolbar"]::-webkit-scrollbar-thumb {
+	border-radius: 999px;
+	background: var(--ep-border-strong, rgb(0 0 0 / 0.25));
+}
+@media (min-width: 640px) {
+	.ep-sheets-univer [data-u-comp="ribbon-header-menu"],
+	.ep-sheets-univer [data-u-comp="ribbon-toolbar"] {
+		margin-inline: 1rem;
+	}
+}
+/* Compact: no tab row (hidden above), so the single toolbar row is the
+   whole card. */
+.ep-sheets-univer[data-toolbar-mode="compact"] [data-u-comp="ribbon-toolbar"] {
+	margin-top: 0.5rem;
+	border-top: 1px solid var(--color-neutral-200);
+	border-radius: 1rem;
+	min-height: 0;
+}
 html:is([data-theme="dark"], [data-theme="midnight"], [data-theme="forest"], [data-theme="contrast"]) .univer-bg-white {
 	background-color: var(--ep-sheet-toolbar-bg);
 }
@@ -1519,8 +1603,10 @@ html:is([data-theme="dark"], [data-theme="midnight"], [data-theme="forest"], [da
 	to { transform: translateX(100%); }
 }
 
-/* Checkbox/radio check pop (native input, accent-color kept). */
-.ep-check { transition: transform var(--ep-duration-fast) var(--ep-ease-out); }
+/* Checkbox/radio check pop. The checkbox is custom-drawn (appearance-none
+   in the design-system primitive); the check/dash marks are painted here
+   so every surface gets the same glyph without an extra DOM node. */
+.ep-check { transition: transform var(--ep-duration-fast) var(--ep-ease-out), background-color 150ms var(--ep-ease-out), border-color 150ms var(--ep-ease-out); }
 .ep-check:active { transform: scale(0.9); }
 @keyframes ep-check-pop {
 	0% { transform: scale(0.8); }
@@ -1528,6 +1614,18 @@ html:is([data-theme="dark"], [data-theme="midnight"], [data-theme="forest"], [da
 	100% { transform: scale(1); }
 }
 .ep-check:checked { animation: ep-check-pop 180ms var(--ep-ease-out); }
+input[type="checkbox"].ep-check:checked {
+	background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%23fff' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3.5 8.5 6.5 11.5 12.5 4.5'/%3E%3C/svg%3E");
+	background-position: center;
+	background-repeat: no-repeat;
+	background-size: 11px 11px;
+}
+input[type="checkbox"].ep-check:indeterminate {
+	background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%23fff' stroke-width='2.4' stroke-linecap='round'%3E%3Cpath d='M3.5 8h9'/%3E%3C/svg%3E");
+	background-position: center;
+	background-repeat: no-repeat;
+	background-size: 11px 11px;
+}
 
 /* Tab / segmented-control content crossfade. */
 @keyframes ep-tab-in {

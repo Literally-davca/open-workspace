@@ -69,16 +69,20 @@ function FloatingAssistantPanel({ pathname }: { pathname: string }) {
 			{open && (
 				<div
 					className={cn(
-						"ep-drawer-in fixed z-40 motion-reduce:animate-none",
+						"ep-drawer-in fixed z-40 transition-[bottom] duration-200 ease-[var(--ep-ease-out)] motion-reduce:animate-none motion-reduce:transition-none",
 						fullSize
 							? "inset-3 sm:inset-4"
 							: cn(
-									"inset-x-3 top-20 bottom-36 sm:inset-x-auto sm:right-4 sm:w-[min(390px,calc(100vw-2rem))]",
+									// Bottom clears the toggle below it; when the side panel
+									// owns the corner (--ep-fab-min-bottom, globals.css) the
+									// toggle lifts above that occupant and the drawer lifts
+									// by the same amount, keeping the gap between them.
+									"inset-x-3 top-20 bottom-[max(9rem,calc(var(--ep-fab-min-bottom,0px)+3.75rem))] sm:inset-x-auto sm:right-4 sm:w-[min(390px,calc(100vw-2rem))]",
 									lifted
-										? "lg:bottom-40 lg:right-[calc(var(--ep-right-rail-width)+1rem)]"
+										? "lg:bottom-[max(10rem,calc(var(--ep-fab-min-bottom,0px)+3.75rem))] lg:right-[calc(var(--ep-right-rail-width)+1rem)]"
 										: editorSurface
-											? "lg:bottom-32 lg:right-[calc(var(--ep-right-rail-width)+1rem)]"
-											: "lg:bottom-24 lg:right-[calc(var(--ep-right-rail-width)+1rem)]",
+											? "lg:bottom-[max(8rem,calc(var(--ep-fab-min-bottom,0px)+3.75rem))] lg:right-[calc(var(--ep-right-rail-width)+1rem)]"
+											: "lg:bottom-[max(6rem,calc(var(--ep-fab-min-bottom,0px)+3.75rem))] lg:right-[calc(var(--ep-right-rail-width)+1rem)]",
 								),
 					)}
 				>
@@ -105,8 +109,17 @@ function FloatingAssistantPanel({ pathname }: { pathname: string }) {
 				aria-label={open ? t("agent.assistant.close") : t("agent.assistant.open")}
 				title={open ? t("agent.assistant.close") : t("agent.assistant.open")}
 				className={cn(
-					"fixed bottom-20 right-4 z-40 flex h-12 w-12 items-center justify-center rounded-full border border-[var(--ep-border-subtle)] bg-surface/95 shadow-lg backdrop-blur-xs transition-[right,background-color,color,transform] duration-200 ease-[var(--ep-ease-out)] motion-reduce:transition-none hover:bg-surface-muted active:scale-[0.97] lg:right-[calc(var(--ep-right-rail-width)+1rem)]",
-					lifted ? "lg:bottom-24" : editorSurface ? "lg:bottom-14" : "lg:bottom-6",
+					// --ep-fab-min-bottom is the shared corner slot: the side panel
+					// raises it when its show-panel tab (rail hidden) or mobile
+					// companion pill occupies this corner, so the two round buttons
+					// stack with a gap instead of overlapping. With the desktop
+					// rail visible it stays 0 and the button sits left of the rail.
+					"fixed bottom-[max(5rem,var(--ep-fab-min-bottom,0px))] right-4 z-40 flex h-12 w-12 items-center justify-center rounded-full border border-[var(--ep-border-subtle)] bg-surface/95 shadow-lg backdrop-blur-xs transition-[bottom,right,background-color,color,transform] duration-200 ease-[var(--ep-ease-out)] motion-reduce:transition-none hover:bg-surface-muted active:scale-[0.97] lg:right-[calc(var(--ep-right-rail-width)+1rem)]",
+					lifted
+						? "lg:bottom-[max(6rem,var(--ep-fab-min-bottom,0px))]"
+						: editorSurface
+							? "lg:bottom-[max(3.5rem,var(--ep-fab-min-bottom,0px))]"
+							: "lg:bottom-[max(1.5rem,var(--ep-fab-min-bottom,0px))]",
 					open ? "text-blue-700" : "text-fg-muted hover:text-fg",
 				)}
 			>

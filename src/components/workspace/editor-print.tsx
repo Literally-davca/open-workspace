@@ -4,9 +4,18 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { Printer, X } from "@/components/icons";
 import { useLanguage } from "@/components/language-provider";
 import { Checkbox, Select } from "@/design-system";
+import { authFetch } from "@/lib/auth/client";
+import { regionalLocale } from "@/lib/i18n/regional-locale";
+import {
+	buildChartSvg,
+	extractLinkedChartRefs,
+	replaceLinkedChartPlaceholders,
+	type LinkedChartRef,
+} from "@/lib/workspace/linked-chart";
 import {
 	buildPrintDocument,
 	defaultPrintSettings,
+	escapePrintHtml,
 	pageSizeMm,
 	resolvePrintPages,
 	type PrintMargins,
@@ -15,6 +24,7 @@ import {
 	type PrintRangeMode,
 	type PrintSettings,
 } from "@/lib/workspace/print";
+import type { ChartData, SheetChart } from "@/lib/workspace/sheets-charts";
 
 export type PrintKind = "docs" | "sheets" | "slides";
 
@@ -23,6 +33,16 @@ const ACCENT_BUTTON: Record<PrintKind, string> = {
 	sheets: "bg-emerald-600 text-white hover:bg-emerald-700",
 	slides: "bg-amber-400 text-amber-950 hover:bg-amber-300",
 };
+
+const ACCENT_CHECKBOX: Record<PrintKind, string> = {
+	docs: "checked:bg-blue-600 focus-visible:ring-blue-600",
+	sheets: "checked:bg-emerald-600 focus-visible:ring-emerald-600",
+	slides: "checked:bg-amber-500 focus-visible:ring-amber-500",
+};
+
+function chartKey(ref: LinkedChartRef, locale: string): string {
+	return `${locale}:${ref.sourceFileId}/${ref.chartId}`;
+}
 
 /** Ctrl/Cmd+P opens the in-app print dialog instead of the raw page print. */
 export function usePrintShortcut(onOpen: () => void) {
@@ -173,6 +193,50 @@ export function EditorPrintDialog({
 		[open, orientation, paper, margins, marginMm],
 	);
 
+	// Linked charts arrive in the page HTML as placeholders carrying only
+	// the reference; resolve each one through the same chart API the live
+	// view uses and swap in the rendered SVG, so the preview (and the
+	// printout, which is the same document) shows the actual chart.
+	// A failed/forbidden fetch keeps the placeholder, like the live view.
+	const chartRefs = useMemo(
+		() => extractLinkedChartRefs(pages.map((page) => page.html).join("\n")),
+		[pages],
+	);
+	const [chartSvgs, setChartSvgs] = useState<Record<string, string | null>>({});
+	const requestedChartsRef = useRef(new Set<string>());
+	useEffect(() => {
+		if (!open) return;
+		for (const ref of chartRefs) {
+			const key = chartKey(ref, locale);
+			if (requestedChartsRef.current.has(key)) continue;
+			requestedChartsRef.current.add(key);
+			void (async () => {
+				let svg: string | null = null;
+				try {
+					const res = await authFetch(
+						`/api/workspace/files/${encodeURIComponent(ref.sourceFileId)}/chart?chartId=${encodeURIComponent(ref.chartId)}`,
+					);
+					if (res.ok) {
+						const body = (await res.json().catch(() => null)) as
+							| { chart: SheetChart; data: ChartData }
+							| null;
+						if (body?.chart && body?.data) {
+							svg = buildChartSvg(body.chart, body.data, {
+								locale: regionalLocale(locale),
+								untitledLabel: t("sheets.chartUntitled"),
+								noDataLabel: t("sheets.chartNoData"),
+							});
+						}
+					}
+				} catch {
+					svg = null;
+				}
+				setChartSvgs((current) => ({ ...current, [key]: svg }));
+			})();
+		}
+	}, [open, chartRefs, locale, t]);
+	const chartsPending = chartRefs.some((ref) => !(chartKey(ref, locale) in chartSvgs));
+
 	const regularTotal = hasSelection ? Math.max(pages.length - 1, 0) : pages.length;
 	const markedCurrent = pages.findIndex((page) => page.current);
 	const selectedIndexes = useMemo(
@@ -191,10 +255,27 @@ export function EditorPrintDialog({
 		dateStyle: "medium",
 	}).format(new Date());
 	const printHtml = useMemo(
-		() => (open ? buildPrintDocument({ title, pages: selectedPages, settings, dateLabel }) : ""),
+		() => {
+			if (!open) return "";
+			const resolvedPages = selectedPages.map((page) => ({
+				...page,
+				html: replaceLinkedChartPlaceholders(page.html, (ref) => {
+					const key = chartKey(ref, locale);
+					if (!(key in chartSvgs)) {
+						// Still resolving: a quiet placeholder box, and the
+						// Print button stays disabled until the chart lands.
+						const label = ref.title || t("sheets.chartUntitled");
+						return `<div class="ep-print-linked-chart ep-print-linked-chart-loading"><p><strong>${escapePrintHtml(label)}</strong></p><p>${escapePrintHtml(t("workspace.linkedChart.loading"))}</p></div>`;
+					}
+					const svg = chartSvgs[key];
+					return svg ? `<figure class="ep-print-linked-chart">${svg}</figure>` : null;
+				}),
+			}));
+			return buildPrintDocument({ title, pages: resolvedPages, settings, dateLabel });
+		},
 		// selectedPages is derived from pages+settings; dateLabel is stable per render day.
 		// eslint-disable-next-line react-hooks/exhaustive-deps
-		[open, title, pages, settings],
+		[open, title, pages, settings, chartSvgs, locale, t],
 	);
 
 	if (!open) return null;
@@ -311,7 +392,8 @@ export function EditorPrintDialog({
 									aria-label={t("workspace.print.paper")}
 									value={settings.paper}
 									onChange={(e) => update({ paper: e.target.value as PrintPaper })}
-									className="w-full rounded-lg border border-line bg-surface-subtle px-2 py-1.5 text-xs text-fg"
+									containerClassName="w-full border-line bg-surface-subtle transition-colors hover:bg-surface-muted focus-within:border-blue-500"
+									className="py-1.5 text-xs font-medium text-fg"
 								>
 									<option value="a4">A4</option>
 									<option value="a5">A5</option>
@@ -326,7 +408,8 @@ export function EditorPrintDialog({
 									aria-label={t("workspace.print.margins")}
 									value={settings.margins}
 									onChange={(e) => update({ margins: e.target.value as PrintMargins })}
-									className="w-full rounded-lg border border-line bg-surface-subtle px-2 py-1.5 text-xs text-fg"
+									containerClassName="w-full border-line bg-surface-subtle transition-colors hover:bg-surface-muted focus-within:border-blue-500"
+									className="py-1.5 text-xs font-medium text-fg"
 								>
 									<option value="none">{t("workspace.print.marginsNone")}</option>
 									<option value="narrow">{t("workspace.print.marginsNarrow")}</option>
@@ -353,8 +436,9 @@ export function EditorPrintDialog({
 						)}
 
 						<div className="space-y-2">
-							<label className="flex items-center gap-2 text-xs font-medium text-fg-body">
+							<label className="flex cursor-pointer items-center gap-2 text-xs font-medium text-fg-body">
 								<Checkbox
+									className={ACCENT_CHECKBOX[kind]}
 									checked={settings.headerEnabled}
 									onChange={(e) => update({ headerEnabled: e.target.checked })}
 								/>
@@ -367,8 +451,9 @@ export function EditorPrintDialog({
 								aria-label={t("workspace.print.header")}
 								className={inputClass}
 							/>
-							<label className="flex items-center gap-2 text-xs font-medium text-fg-body">
+							<label className="flex cursor-pointer items-center gap-2 text-xs font-medium text-fg-body">
 								<Checkbox
+									className={ACCENT_CHECKBOX[kind]}
 									checked={settings.footerEnabled}
 									onChange={(e) => update({ footerEnabled: e.target.checked })}
 								/>
@@ -397,7 +482,8 @@ export function EditorPrintDialog({
 						</button>
 						<button
 							type="button"
-							disabled={selectedPages.length === 0}
+							disabled={selectedPages.length === 0 || chartsPending}
+							title={chartsPending ? t("workspace.linkedChart.loading") : undefined}
 							onClick={() => {
 								frameRef.current?.contentWindow?.focus();
 								frameRef.current?.contentWindow?.print();

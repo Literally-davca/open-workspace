@@ -188,11 +188,14 @@ export const SHEETS_RIBBON_ITEMS: RibbonItem[] = [
 		write: true,
 	},
 	{
+		// Column 4, after chart/AI chart/AI table: sharing column 1 with
+		// the chart button stacked the two large buttons on top of each
+		// other, so both read as cut off.
 		id: "ep.sheets.ribbon.insert-image",
 		titleKey: "slides.addImage",
 		path: ["ribbon.insert", "ribbon.insert.media"],
-		order: 0,
-		gridLayout: large(1),
+		order: 3,
+		gridLayout: large(4),
 		action: "insertImage",
 		write: true,
 	},

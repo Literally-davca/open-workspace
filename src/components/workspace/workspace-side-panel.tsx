@@ -198,13 +198,31 @@ export function WorkspaceSidePanel() {
 
 	const hidden = pathname === "/" || HIDDEN_PREFIXES.some((p) => pathname.startsWith(p));
 
+	const hasBottomActionBar = pathname.startsWith("/chat") || pathname.startsWith("/meet") || pathname.startsWith("/compose");
+	const shownRailCount = shownRailApps.length;
+
 	// Layouts reserve right padding via --ep-right-rail-width; when the rail is
 	// hidden (or absent on this route) the reservation must go too, otherwise a
-	// 3rem empty strip stays and the content never expands into it.
+	// 3rem empty strip stays and the content never expands into it. The same
+	// effect publishes who owns the bottom-right corner (data-ep-corner, see
+	// --ep-fab-min-bottom in globals.css) so the floating AI button stacks
+	// above the show-panel tab / companion pill instead of covering it: with
+	// the rail hidden the button's right offset collapses to the same corner
+	// the tab sits in, and on small screens the pill lifts into its spot
+	// above a bottom action bar.
 	useEffect(() => {
-		document.documentElement.style.setProperty("--ep-right-rail-width", hidden || railHidden ? "0px" : "3rem");
-	}, [hidden, railHidden]);
-	const hasBottomActionBar = pathname.startsWith("/chat") || pathname.startsWith("/meet") || pathname.startsWith("/compose");
+		const root = document.documentElement;
+		root.style.setProperty("--ep-right-rail-width", hidden || railHidden ? "0px" : "3rem");
+		if (hidden) {
+			delete root.dataset.epCorner;
+		} else if (railHidden) {
+			root.dataset.epCorner = hasBottomActionBar ? "tab-bottom-bar" : "tab";
+		} else if (shownRailCount > 0) {
+			root.dataset.epCorner = hasBottomActionBar ? "pill-bottom-bar" : "pill";
+		} else {
+			delete root.dataset.epCorner;
+		}
+	}, [hidden, railHidden, hasBottomActionBar, shownRailCount]);
 
 	const loadTab = useCallback(async (active: RailTab, q = "") => {
 		if (!active) return;
@@ -367,7 +385,7 @@ export function WorkspaceSidePanel() {
 					aria-label={t("workspace.panel.show")}
 					// Above bottom input bars at every width: at lg:bottom-4 this
 					// tab sat on top of the chat Send button when the rail was hidden.
-					className={`fixed right-[calc(env(safe-area-inset-right)+0.75rem)] z-30 flex h-11 w-9 items-center justify-center rounded-full border border-[var(--ep-border-subtle)] bg-surface text-fg-muted shadow-md transition-colors hover:text-fg ${hasBottomActionBar ? "bottom-20" : "bottom-4"}`}
+					className={`fixed right-[calc(env(safe-area-inset-right)+0.75rem)] z-30 flex h-11 w-9 items-center justify-center rounded-full border border-[var(--ep-border-subtle)] bg-surface text-fg-muted shadow-md transition-[bottom,color,transform] duration-200 ease-[var(--ep-ease-out)] motion-reduce:transition-none hover:text-fg active:scale-[0.95] ${hasBottomActionBar ? "bottom-20" : "bottom-4"}`}
 				>
 					<ChevronLeft size={15} />
 				</button>
@@ -486,7 +504,7 @@ export function WorkspaceSidePanel() {
 			{!railHidden && shownRailApps.length > 0 && (
 				<div
 					aria-label={t("workspace.panel.companionMobile")}
-					className={`fixed right-3 z-20 flex items-center gap-1 rounded-full border border-[var(--ep-border-subtle)] bg-surface/95 px-2 py-1.5 shadow-lg backdrop-blur-xs lg:hidden ${hasBottomActionBar ? "bottom-20" : "bottom-4"}`}
+					className={`fixed right-3 z-20 flex max-w-[calc(100vw-1.5rem)] items-center gap-1 overflow-x-auto rounded-full border border-[var(--ep-border-subtle)] bg-surface/95 px-2 py-1.5 shadow-lg backdrop-blur-xs transition-[bottom] duration-200 ease-[var(--ep-ease-out)] motion-reduce:transition-none [scrollbar-width:none] [&::-webkit-scrollbar]:hidden lg:hidden ${hasBottomActionBar ? "bottom-20" : "bottom-4"}`}
 				>
 					{shownRailApps.map((id) => {
 						const meta = RAIL_META[id];
@@ -497,7 +515,7 @@ export function WorkspaceSidePanel() {
 								onClick={() => setTab((cur) => (cur === id ? null : id))}
 								aria-label={railAriaLabel(id)}
 								aria-pressed={tab === id}
-								className={`relative flex h-9 w-9 items-center justify-center rounded-full transition-colors ${
+								className={`relative flex h-9 w-9 shrink-0 items-center justify-center rounded-full transition-colors ${
 									tab === id ? meta.activeRing : "hover:bg-surface-muted"
 								}`}
 							>
@@ -510,7 +528,7 @@ export function WorkspaceSidePanel() {
 						type="button"
 						onClick={() => toggleRailHidden(true)}
 						aria-label={t("workspace.panel.hide")}
-						className="flex h-8 w-8 items-center justify-center rounded-full text-fg-muted hover:bg-surface-muted"
+						className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-fg-muted hover:bg-surface-muted"
 					>
 						<ChevronRight size={15} />
 					</button>

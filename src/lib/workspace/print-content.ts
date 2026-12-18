@@ -6,6 +6,7 @@
 
 import { escapePrintHtml, type PrintPage, type PrintSettings } from "@/lib/workspace/print";
 import { normalizeHexColor } from "@/lib/workspace/color-palette";
+import { linkedChartPlaceholderHtml, type LinkedChartRef } from "@/lib/workspace/linked-chart";
 
 /* ------------------------------------------------------------------ */
 /* Sheets                                                              */
@@ -213,6 +214,8 @@ export type PrintSlide = {
 	align?: "left" | "center";
 	layout?: "standard" | "centered" | "title-only";
 	shapes?: PrintSlideShape[];
+	/** Linked charts on the slide; the print dialog resolves them to SVG. */
+	charts?: LinkedChartRef[];
 	/** CSS background for the slide canvas (colour or gradient). */
 	backgroundCss: string;
 	titleColor: string;
@@ -250,13 +253,16 @@ export function buildSlidePrintPages(slides: PrintSlide[]): PrintPage[] {
 			slide.layout === "title-only"
 				? ""
 				: `<div class="ep-slide-body" style="color:${slide.bodyColor}">${escapePrintHtml(slide.body)}</div>${image}`;
+		const charts = slide.charts?.length
+			? `<div class="ep-print-slide-charts">${slide.charts.map(linkedChartPlaceholderHtml).join("")}</div>`
+			: "";
 		return {
 			label: `${index + 1} · ${slide.title.trim() || "—"}`,
 			html:
 				`<div class="ep-print-slide" style="background:${slide.backgroundCss}">` +
 				(slide.shapes ?? []).map(shapeHtml).join("") +
 				`<div class="ep-print-slide-inner" style="${justify}text-align:${centered ? "center" : "left"}">` +
-				`<h1 style="color:${slide.titleColor}">${escapePrintHtml(slide.title)}</h1>${body}</div></div>`,
+				`<h1 style="color:${slide.titleColor}">${escapePrintHtml(slide.title)}</h1>${body}${charts}</div></div>`,
 		};
 	});
 }

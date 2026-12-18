@@ -59,6 +59,93 @@ export function sanitizeLinkedChartRefs(value: unknown): LinkedChartRef[] | unde
 	return refs.length ? refs : undefined;
 }
 
+function escapeAttr(value: string): string {
+	return value
+		.replace(/&/g, "&amp;")
+		.replace(/</g, "&lt;")
+		.replace(/>/g, "&gt;")
+		.replace(/"/g, "&quot;");
+}
+
+function decodeAttr(value: string): string {
+	return value
+		.replace(/&quot;/g, '"')
+		.replace(/&#0?39;|&apos;/g, "'")
+		.replace(/&lt;/g, "<")
+		.replace(/&gt;/g, ">")
+		.replace(/&amp;/g, "&");
+}
+
+/**
+ * Placeholder markup for a linked chart in HTML that cannot run the live
+ * view (print pages, exports). Carries the full reference in data
+ * attributes so a later pass can swap in the rendered chart; the visible
+ * text is the fallback for readers that never resolve it. Mirrors the
+ * Docs node serialization in linked-chart.tsx.
+ */
+export function linkedChartPlaceholderHtml(ref: LinkedChartRef): string {
+	const label = [ref.title, ref.sourceName].filter(Boolean).join(" — ");
+	const attrs = [
+		"data-ep-linked-chart",
+		`data-ref-id="${escapeAttr(ref.id)}"`,
+		`data-source-file-id="${escapeAttr(ref.sourceFileId)}"`,
+		`data-chart-id="${escapeAttr(ref.chartId)}"`,
+		...(ref.title ? [`data-title="${escapeAttr(ref.title)}"`] : []),
+		...(ref.sourceName ? [`data-source-name="${escapeAttr(ref.sourceName)}"`] : []),
+	].join(" ");
+	return `<div ${attrs}><p>${escapeAttr(label ? `[Linked chart: ${label}]` : "[Linked chart]")}</p></div>`;
+}
+
+// The placeholder's only child is a <p>, so a non-greedy match to the
+// first </div> is exact for markup we (or the Docs node) produced.
+const PLACEHOLDER_PATTERN = /<div\b([^>]*\bdata-ep-linked-chart\b[^>]*)>[\s\S]*?<\/div>/g;
+
+function refFromPlaceholderAttrs(attrs: string): LinkedChartRef | null {
+	const values = new Map<string, string>();
+	for (const match of attrs.matchAll(/([\w-]+)(?:\s*=\s*"([^"]*)")?/g)) {
+		if (match[2] !== undefined) values.set(match[1]!.toLowerCase(), decodeAttr(match[2]));
+	}
+	return sanitizeLinkedChartRef({
+		id: values.get("data-ref-id"),
+		sourceFileId: values.get("data-source-file-id"),
+		chartId: values.get("data-chart-id"),
+		title: values.get("data-title"),
+		sourceName: values.get("data-source-name"),
+	});
+}
+
+/** Every linked-chart reference embedded in `html` (deduplicated by source + chart). */
+export function extractLinkedChartRefs(html: string): LinkedChartRef[] {
+	const refs: LinkedChartRef[] = [];
+	const seen = new Set<string>();
+	for (const match of html.matchAll(PLACEHOLDER_PATTERN)) {
+		const ref = refFromPlaceholderAttrs(match[1]!);
+		if (!ref) continue;
+		const key = `${ref.sourceFileId}/${ref.chartId}`;
+		if (seen.has(key)) continue;
+		seen.add(key);
+		refs.push(ref);
+	}
+	return refs;
+}
+
+/**
+ * Swaps each linked-chart placeholder in `html` for whatever `resolve`
+ * returns for its reference (typically the rendered SVG). Returning
+ * null/undefined keeps the placeholder — the no-access / missing-source
+ * fallback, matching the live view.
+ */
+export function replaceLinkedChartPlaceholders(
+	html: string,
+	resolve: (ref: LinkedChartRef) => string | null | undefined,
+): string {
+	return html.replace(PLACEHOLDER_PATTERN, (whole, attrs: string) => {
+		const ref = refFromPlaceholderAttrs(attrs);
+		if (!ref) return whole;
+		return resolve(ref) ?? whole;
+	});
+}
+
 export function newLinkedChartRef(sourceFileId: string, chart: SheetChart, sourceName: string): LinkedChartRef {
 	return {
 		id: `linked-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,

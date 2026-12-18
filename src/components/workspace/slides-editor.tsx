@@ -887,6 +887,7 @@ export function SlidesEditor({ fileId }: { fileId: string }) {
 					align: slide.align,
 					layout: slide.layout,
 					shapes: slide.shapes,
+					charts: slide.charts,
 					backgroundCss: slideTheme.backgroundCss,
 					titleColor: slideTheme.titleColor,
 					bodyColor: slideTheme.bodyColor,

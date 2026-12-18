@@ -34,6 +34,9 @@ await build({
 const {
 	sanitizeLinkedChartRef,
 	sanitizeLinkedChartRefs,
+	linkedChartPlaceholderHtml,
+	extractLinkedChartRefs,
+	replaceLinkedChartPlaceholders,
 	buildChartSvg,
 	chartDownloadName,
 	chartDataFromGrid,
@@ -116,4 +119,31 @@ test("linked charts survive the PPTX round-trip and slide sanitizing", () => {
 		{ ...slides[0], charts: [...slides[0].charts, { sourceFileId: "", chartId: "x" }, "junk"] },
 	]);
 	assert.deepEqual(clean[0].charts, slides[0].charts);
+});
+
+test("print placeholders round-trip and swap in the rendered chart", () => {
+	const ref = {
+		id: "l1",
+		sourceFileId: "sheet-1",
+		chartId: "chart-1",
+		title: "Monthly budget: Planned vs Actual",
+		sourceName: "Monthly budget",
+	};
+	const html = `<p>Intro</p>${linkedChartPlaceholderHtml(ref)}<p>Outro</p>`;
+	assert.match(html, /\[Linked chart: Monthly budget: Planned vs Actual — Monthly budget\]/);
+	assert.deepEqual(extractLinkedChartRefs(html), [ref]);
+	// Resolved: placeholder becomes the chart markup, text around it stays.
+	const resolved = replaceLinkedChartPlaceholders(html, (found) =>
+		found.chartId === "chart-1" ? '<figure class="ep-print-linked-chart"><svg></svg></figure>' : null,
+	);
+	assert.match(resolved, /<figure class="ep-print-linked-chart"><svg><\/svg><\/figure>/);
+	assert.doesNotMatch(resolved, /Linked chart:/);
+	// Unresolved (no access / missing): placeholder survives untouched.
+	assert.equal(replaceLinkedChartPlaceholders(html, () => null), html);
+	// The Docs node serialization (attributes in its own order) parses too.
+	const docsHtml =
+		'<div data-ep-linked-chart="" data-ref-id="l2" data-source-file-id="sheet-2" data-chart-id="c2" data-title="A &amp; B"><p>[Linked chart: A &amp; B]</p></div>';
+	assert.deepEqual(extractLinkedChartRefs(docsHtml), [
+		{ id: "l2", sourceFileId: "sheet-2", chartId: "c2", title: "A & B", sourceName: undefined },
+	]);
 });

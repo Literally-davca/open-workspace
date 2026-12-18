@@ -729,10 +729,10 @@ export default function TasksPage() {
 	}
 
 	const navItem = (active: boolean) =>
-		`flex shrink-0 items-center gap-2 rounded-full px-3 py-2 text-sm transition-colors lg:w-full lg:rounded-r-full lg:rounded-l-none lg:py-2.5 lg:pl-5 lg:pr-3 ${
+		`flex min-w-0 shrink-0 items-center gap-2 rounded-full px-3 py-2 text-sm transition-colors lg:w-full lg:max-w-full lg:rounded-r-full lg:rounded-l-none lg:py-2.5 lg:pl-5 lg:pr-3 ${
 			active ? "bg-accent-selected font-medium text-accent-strong" : "text-fg-body hover:bg-canvas-hover"
 		}`;
-	const navBadge = "ml-auto rounded-full bg-surface-muted px-1.5 text-xs text-fg-muted";
+	const navBadge = "ml-auto shrink-0 rounded-full bg-surface-muted px-1.5 text-xs text-fg-muted";
 
 	const assigneeOptions = (currentId: string, pool: WorkspaceMember[] = members) => (
 		<>
@@ -1620,12 +1620,15 @@ export default function TasksPage() {
 			/>
 
 			<div
-				className={`mx-auto flex flex-col gap-4 px-4 py-4 sm:px-6 lg:flex-row lg:gap-6 lg:py-6 ${
+				className={`mx-auto flex flex-col gap-4 px-4 py-4 sm:px-6 lg:flex-row lg:gap-6 lg:py-6 lg:pr-[calc(var(--ep-right-rail-width)+1.5rem)] lg:transition-[padding-right] lg:duration-200 lg:motion-reduce:transition-none ${
 					activePlan ? "max-w-none" : "max-w-6xl"
 				}`}
 			>
-				<aside aria-label={t("tasks.myLists")} className="lg:w-64 lg:shrink-0">
-					<nav className="-mx-4 flex gap-1 overflow-x-auto px-4 pb-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden sm:-mx-6 sm:px-6 lg:mx-0 lg:flex-col lg:overflow-visible lg:px-0 lg:pr-4">
+				{/* w-72, not w-64: at 16rem the assignment segmented control below
+				    ("Created by me" / "Assigned to me" + counts) was wider than the
+				    sidebar and its right end was clipped by the main card. */}
+				<aside aria-label={t("tasks.myLists")} className="min-w-0 lg:w-72 lg:shrink-0">
+					<nav className="-mx-4 flex min-w-0 max-w-full gap-1 overflow-x-auto px-4 pb-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden sm:-mx-6 sm:px-6 lg:mx-0 lg:flex-col lg:overflow-visible lg:px-0 lg:pr-4">
 						<button type="button" onClick={() => setView("myday")} className={navItem(view === "myday")}>
 							<Calendar04 size={17} className="shrink-0" />
 							<span className="whitespace-nowrap">{t("tasks.myDay")}</span>
@@ -1645,14 +1648,19 @@ export default function TasksPage() {
 						{/* Assignment is a filter on top of the view above, not another
 						    view: a segmented control, so only one nav item is ever
 						    highlighted as the current view. */}
-						<div className="flex shrink-0 items-center gap-0.5 self-center rounded-full bg-surface-muted p-0.5 lg:mx-3 lg:mt-1 lg:self-stretch" role="group" aria-label={t("tasks.assignee")}>
+						{/* min-w-0 + wrap on lg: the three labels must never push past the
+						    sidebar's right edge; if a locale's labels are longer they
+						    wrap to a second row instead of being clipped. On small
+						    screens the control keeps its natural width and scrolls
+						    with the nav strip. */}
+						<div className="flex shrink-0 items-center gap-0.5 self-center rounded-full bg-surface-muted p-0.5 lg:mx-3 lg:mt-1 lg:min-w-0 lg:max-w-full lg:shrink lg:flex-wrap lg:self-stretch lg:rounded-2xl" role="group" aria-label={t("tasks.assignee")}>
 							{(["all", "mine", "assigned"] as const).map((filter) => (
 								<button
 									key={filter}
 									type="button"
 									onClick={() => setAssignment(filter)}
 									aria-pressed={assignment === filter}
-									className={`flex-1 whitespace-nowrap rounded-full px-2.5 py-1 text-xs transition-colors ${
+									className={`flex-1 whitespace-nowrap rounded-full px-2 py-1 text-[11px] leading-4 transition-[background-color,color,transform] duration-150 ease-[var(--ep-ease-out)] motion-reduce:transition-none active:scale-[0.97] lg:min-w-0 ${
 										assignment === filter ? "bg-surface font-medium text-fg shadow-2xs" : "text-fg-muted hover:text-fg"
 									}`}
 								>
@@ -1673,7 +1681,7 @@ export default function TasksPage() {
 								<div key={name} className="group relative flex shrink-0 items-center lg:w-full">
 									<button type="button" onClick={() => setView(listView(name))} className={navItem(view === listView(name))}>
 										<CheckCircle2 size={16} className="shrink-0" />
-										<span className="max-w-40 truncate">{listLabel(name)}</span>
+										<span className="min-w-0 max-w-40 truncate">{listLabel(name)}</span>
 										<span className={navBadge}>{count}</span>
 									</button>
 									{name !== DEFAULT_LIST && total === 0 && (
@@ -1752,7 +1760,7 @@ export default function TasksPage() {
 								>
 									<PlanGlyph icon={plan.icon} size={14} />
 								</span>
-								<span className="max-w-36 truncate">{plan.name}</span>
+								<span className="min-w-0 max-w-36 truncate">{plan.name}</span>
 								<span className={navBadge}>{openCount((task) => task.planId === plan.id)}</span>
 							</button>
 						))}

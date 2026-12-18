@@ -152,6 +152,25 @@ test("buildSlidePrintPages renders theme, shapes and escaped text", () => {
 	assert.match(pages[0].html, /background:#ff0000/);
 });
 
+test("buildSlidePrintPages carries linked charts as resolvable placeholders", () => {
+	const pages = buildSlidePrintPages([
+		{
+			title: "Numbers",
+			body: "",
+			backgroundCss: "#ffffff",
+			titleColor: "#202124",
+			bodyColor: "#3c4043",
+			charts: [
+				{ id: "l1", sourceFileId: "sheet-1", chartId: "chart-1", title: "Revenue", sourceName: "Q1" },
+			],
+		},
+	]);
+	assert.match(pages[0].html, /ep-print-slide-charts/);
+	assert.match(pages[0].html, /data-ep-linked-chart/);
+	assert.match(pages[0].html, /data-source-file-id="sheet-1"/);
+	assert.match(pages[0].html, /data-chart-id="chart-1"/);
+});
+
 test("colour palette is a full grid and hex parsing normalizes", () => {
 	assert.ok(COLOR_PALETTE.length >= 8);
 	for (const row of COLOR_PALETTE) {

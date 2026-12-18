@@ -6,9 +6,12 @@ import { useLanguage } from "@/components/language-provider";
 import { authFetch } from "@/lib/auth/client";
 import type { FontBankEntry, FontCategory, WorkspaceFontRecord } from "@/lib/workspace/fonts-shared";
 
-const BUILTIN_FONTS: Array<{ id: string; label: string; css: string; category: FontCategory }> = [
-	{ id: "sans", label: "Sans-serif (Systémové)", css: "var(--font-geist-sans), system-ui, -apple-system, sans-serif", category: "sans-serif" },
-	{ id: "serif", label: "Serif (Georgia)", css: 'Georgia, Cambria, "Times New Roman", serif', category: "serif" },
+const BUILTIN_FONTS: Array<{ id: string; label: string; shortLabel?: string; css: string; category: FontCategory }> = [
+	// The closed picker shows the short label (the full one truncated to
+	// "Sans-serif (Systémo…" at ribbon width); the dropdown and the
+	// button title keep the full name.
+	{ id: "sans", label: "Sans-serif (Systémové)", shortLabel: "Sans-serif", css: "var(--font-geist-sans), system-ui, -apple-system, sans-serif", category: "sans-serif" },
+	{ id: "serif", label: "Serif (Georgia)", shortLabel: "Serif", css: 'Georgia, Cambria, "Times New Roman", serif', category: "serif" },
 	{ id: "mono", label: "Monospace", css: "var(--font-geist-mono), ui-monospace, SFMono-Regular, monospace", category: "monospace" },
 	{ id: "arial", label: "Arial", css: "Arial, Helvetica, sans-serif", category: "sans-serif" },
 	{ id: "times", label: "Times New Roman", css: '"Times New Roman", Times, serif', category: "serif" },
@@ -88,10 +91,22 @@ export function FontPicker({
 	const [open, setOpen] = useState(false);
 	const [managerOpen, setManagerOpen] = useState(false);
 	const [query, setQuery] = useState("");
+	const [pos, setPos] = useState<{ left: number; top: number } | null>(null);
 	const rootRef = useRef<HTMLDivElement | null>(null);
+	const btnRef = useRef<HTMLButtonElement | null>(null);
 
 	useEffect(() => {
 		if (!open) return;
+		// Fixed positioning from the button rect: the picker sits inside
+		// the ribbon's horizontal scroll panel, which would clip an
+		// absolutely positioned dropdown.
+		const rect = btnRef.current?.getBoundingClientRect();
+		if (rect) {
+			setPos({
+				left: Math.max(8, Math.min(rect.left, window.innerWidth - 264)),
+				top: rect.bottom + 4,
+			});
+		}
 		const onDocClick = (e: MouseEvent) => {
 			if (!rootRef.current?.contains(e.target as Node)) setOpen(false);
 		};
@@ -106,11 +121,13 @@ export function FontPicker({
 		};
 	}, [open]);
 
-	const activeLabel = useMemo(() => {
+	const activeFont = useMemo(() => {
 		const matchedCustom = fonts.find((f) => value.includes(f.family));
-		if (matchedCustom) return matchedCustom.family;
+		if (matchedCustom) return { label: matchedCustom.family, shortLabel: matchedCustom.family };
 		const matchedBuiltin = BUILTIN_FONTS.find((b) => b.css === value || b.id === value || value.toLowerCase().includes(b.label.toLowerCase()));
-		return matchedBuiltin?.label ?? (value.split(",")[0]?.replace(/['"]/g, "") || "Sans-serif");
+		if (matchedBuiltin) return { label: matchedBuiltin.label, shortLabel: matchedBuiltin.shortLabel ?? matchedBuiltin.label };
+		const fallback = value.split(",")[0]?.replace(/['"]/g, "") || "Sans-serif";
+		return { label: fallback, shortLabel: fallback };
 	}, [fonts, value]);
 
 	const q = query.trim().toLowerCase();
@@ -120,20 +137,26 @@ export function FontPicker({
 	return (
 		<div ref={rootRef} data-ow-highlight="editor-font-picker" className={`relative inline-flex ${className}`}>
 			<button
+				ref={btnRef}
 				type="button"
 				disabled={disabled}
 				onClick={() => setOpen((o) => !o)}
-				className="inline-flex h-7 max-w-[155px] items-center justify-between gap-1.5 rounded-md border border-line bg-surface px-2 text-xs text-fg hover:bg-surface-muted disabled:opacity-50"
-				title={cs ? "Vybrat písmo" : "Select font"}
+				aria-haspopup="listbox"
+				aria-expanded={open}
+				className="inline-flex h-7 w-[140px] max-w-full items-center justify-between gap-1.5 rounded-md border border-line bg-surface px-2 text-xs text-fg transition-colors hover:bg-surface-muted disabled:opacity-50"
+				title={`${cs ? "Vybrat písmo" : "Select font"}: ${activeFont.label}`}
 			>
 				<span className="truncate" style={{ fontFamily: value }}>
-					{activeLabel}
+					{activeFont.shortLabel}
 				</span>
-				<ChevronDown className="h-3 w-3 shrink-0 text-fg-muted" />
+				<ChevronDown className={`h-3 w-3 shrink-0 text-fg-muted transition-transform duration-150 motion-reduce:transition-none ${open ? "rotate-180" : ""}`} />
 			</button>
 
-			{open && (
-				<div className="fixed z-[330] mt-8 flex max-h-80 w-64 flex-col overflow-hidden rounded-xl border border-line bg-surface shadow-2xl">
+			{open && pos && (
+				<div
+					style={{ left: pos.left, top: pos.top }}
+					className="ep-popover-in fixed z-[330] flex max-h-80 w-64 max-w-[calc(100vw-1rem)] flex-col overflow-hidden rounded-xl border border-line bg-surface shadow-2xl"
+				>
 					<div className="border-b border-line p-2">
 						<div className="flex items-center gap-1.5 rounded-lg border border-line bg-surface-subtle px-2 py-1">
 							<Search className="h-3.5 w-3.5 text-fg-muted" />
