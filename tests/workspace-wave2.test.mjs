@@ -59,6 +59,11 @@ test("Wave 2 Phase 5: Per-app dynamic favicons and icon caching", () => {
 	assert.match(fav, /\/slides/);
 	const rt = read("src/components/route-title.tsx");
 	assert.match(rt, /applyDocumentFavicon/);
+	// Regression: the favicon swap must never remove the metadata <link> nodes
+	// React owns — deleting them made the next soft navigation's commit throw
+	// on removeChild, leaving the URL changed but the old screen rendered.
+	assert.doesNotMatch(fav, /\.remove\(\)/, "route favicon must not remove React-managed head nodes");
+	assert.match(fav, /setAttribute\("href", href\)/, "route favicon rewrites href in place");
 	const nextCfg = read("next.config.ts");
 	assert.match(nextCfg, /\/icons\/:path\*/);
 	const sw = read("public/sw.js");

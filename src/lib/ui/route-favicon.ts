@@ -43,13 +43,60 @@ export function getRouteFavicon(pathname: string | null | undefined): string | n
 	return null;
 }
 
+function faviconType(href: string): string | null {
+	if (href.startsWith("data:image/png")) return "image/png";
+	const path = href.split(/[?#]/)[0].toLowerCase();
+	if (path.endsWith(".svg")) return "image/svg+xml";
+	if (path.endsWith(".png")) return "image/png";
+	if (path.endsWith(".ico")) return "image/x-icon";
+	return null;
+}
+
+const FAVICON_SELECTOR = 'link[rel~="icon"], link[rel="shortcut icon"]';
+let desiredFaviconHref: string | null = null;
+let faviconObserver: MutationObserver | null = null;
+
+function applyFaviconHref(href: string) {
+	const links = document.querySelectorAll<HTMLLinkElement>(FAVICON_SELECTOR);
+	if (!links.length) {
+		const link = document.createElement("link");
+		link.rel = "icon";
+		link.href = href;
+		document.head.appendChild(link);
+		return;
+	}
+	const type = faviconType(href);
+	links.forEach((link) => {
+		if (link.getAttribute("href") !== href) link.setAttribute("href", href);
+		if (type) link.setAttribute("type", type);
+		else link.removeAttribute("type");
+		// The metadata sizes describe the packaged icons, not the route icon.
+		link.removeAttribute("sizes");
+	});
+}
+
 function setFaviconHref(href: string) {
 	if (typeof document === "undefined") return;
-	document.querySelectorAll('link[rel~="icon"], link[rel="shortcut icon"]').forEach((el) => el.remove());
-	const link = document.createElement("link");
-	link.rel = "icon";
-	link.href = href;
-	document.head.appendChild(link);
+	// The icon links in <head> are rendered by Next's metadata outlet and owned
+	// by React: removing those nodes makes the next navigation's commit throw
+	// "Cannot read properties of null (reading 'removeChild')" when React tries
+	// to reconcile them, which discards the transition — the URL changes but
+	// the previous screen stays until a reload. Rewrite the href in place
+	// instead. The metadata outlet also inserts fresh packaged-icon links
+	// during a navigation, sometimes after the route effect ran, so watch
+	// <head> and re-apply the desired icon to any link that appears with a
+	// different href. Attribute writes do not retrigger the childList watch.
+	desiredFaviconHref = href;
+	applyFaviconHref(href);
+	if (!faviconObserver && document.head) {
+		faviconObserver = new MutationObserver(() => {
+			if (!desiredFaviconHref) return;
+			const stale = [...document.querySelectorAll<HTMLLinkElement>(FAVICON_SELECTOR)]
+				.some((link) => link.getAttribute("href") !== desiredFaviconHref);
+			if (stale) applyFaviconHref(desiredFaviconHref);
+		});
+		faviconObserver.observe(document.head, { childList: true });
+	}
 }
 
 /**
