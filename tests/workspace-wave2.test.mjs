@@ -91,6 +91,18 @@ test("Wave 2 Phase 7: OpenMeet TURN, diagnostics, rooms/guests/lobby, stage, cha
 	assert.ok(existsSync(join(root, "src/app/api/workspace/meet/rooms/[code]/moderate/route.ts")));
 	assert.ok(existsSync(join(root, "src/components/meet/device-settings-panel.tsx")));
 	assert.ok(existsSync(join(root, "src/components/meet/meet-chat-panel.tsx")));
+	// Millisecond timestamps overflow a 32-bit INTEGER on PostgreSQL/MySQL
+	// (the Compose default), which made POST /api/workspace/meet/token fail
+	// with HTTP 500 in fresh-install verification; SQLite hid it (64-bit).
+	const meetRooms = read("src/lib/workspace/meet-rooms.ts");
+	assert.doesNotMatch(
+		meetRooms,
+		/(scheduled_start|scheduled_end|created_at|updated_at|decided_at) INTEGER/,
+		"meet timestamp columns must be BIGINT, not INTEGER",
+	);
+	for (const column of ["scheduled_start", "scheduled_end", "created_at", "updated_at", "decided_at"]) {
+		assert.match(meetRooms, new RegExp(`${column} BIGINT`), `${column} must be BIGINT`);
+	}
 	const roomPage = read("src/app/meet/[room]/page.tsx");
 	assert.match(roomPage, /screenSharingBadge:\s*true/);
 	assert.match(roomPage, /iceTransportPolicy:\s*"relay"/);

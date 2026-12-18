@@ -1,3 +1,4 @@
+import { schemaDialect } from "@/db/dialect";
 import { newId } from "@/lib/ids";
 
 export type MeetRoomRecord = {
@@ -35,11 +36,11 @@ export async function ensureMeetTables(db: D1Database): Promise<void> {
 				host_user_id TEXT NOT NULL,
 				allow_guests INTEGER NOT NULL DEFAULT 1,
 				lobby_enabled INTEGER NOT NULL DEFAULT 0,
-				scheduled_start INTEGER,
-				scheduled_end INTEGER,
+				scheduled_start BIGINT,
+				scheduled_end BIGINT,
 				calendar_event_id TEXT,
-				created_at INTEGER NOT NULL,
-				updated_at INTEGER NOT NULL
+				created_at BIGINT NOT NULL,
+				updated_at BIGINT NOT NULL
 			)`,
 		)
 		.run();
@@ -51,8 +52,8 @@ export async function ensureMeetTables(db: D1Database): Promise<void> {
 				guest_id TEXT NOT NULL,
 				guest_name TEXT NOT NULL,
 				status TEXT NOT NULL DEFAULT 'pending',
-				created_at INTEGER NOT NULL,
-				decided_at INTEGER
+				created_at BIGINT NOT NULL,
+				decided_at BIGINT
 			)`,
 		)
 		.run();
@@ -60,6 +61,28 @@ export async function ensureMeetTables(db: D1Database): Promise<void> {
 		.prepare(`CREATE INDEX IF NOT EXISTS ep_meet_lobby_room_idx ON ep_meet_lobby(room_code, status)`)
 		.run()
 		.catch(() => undefined);
+	// Millisecond timestamps overflow a 32-bit INTEGER on PostgreSQL/MySQL
+	// (SQLite's INTEGER is 64-bit, which hid this). The first Wave 2 release
+	// created these tables with INTEGER columns, so widen tables that already
+	// exist; fresh tables are created as BIGINT above. Best-effort per column.
+	const dialect = schemaDialect();
+	if (dialect !== "sqlite") {
+		const widen: Array<[string, string, boolean]> = [
+			["ep_meet_rooms", "scheduled_start", false],
+			["ep_meet_rooms", "scheduled_end", false],
+			["ep_meet_rooms", "created_at", true],
+			["ep_meet_rooms", "updated_at", true],
+			["ep_meet_lobby", "created_at", true],
+			["ep_meet_lobby", "decided_at", false],
+		];
+		for (const [table, column, notNull] of widen) {
+			const ddl =
+				dialect === "postgres"
+					? `ALTER TABLE ${table} ALTER COLUMN ${column} TYPE BIGINT`
+					: `ALTER TABLE ${table} MODIFY ${column} BIGINT${notNull ? " NOT NULL" : ""}`;
+			await db.prepare(ddl).run().catch(() => undefined);
+		}
+	}
 	ensuredDbs.add(db);
 }
 
