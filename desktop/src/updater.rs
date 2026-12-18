@@ -284,10 +284,10 @@ pub async fn check_for_updates(
                     && !manifest.commit.starts_with(local_sha)
                     && !local_sha.starts_with(&manifest.commit);
                 let latest_display = if sha_changed && latest == current {
-                    format!(
-                        "{latest} ({})",
-                        &manifest.commit[..manifest.commit.len().min(7)]
-                    )
+                    // Char-wise, not byte-wise: a malformed manifest commit
+                    // with multibyte characters must not panic the check.
+                    let short: String = manifest.commit.chars().take(7).collect();
+                    format!("{latest} ({short})")
                 } else {
                     latest
                 };

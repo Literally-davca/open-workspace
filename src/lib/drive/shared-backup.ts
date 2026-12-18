@@ -15,6 +15,8 @@ export const MAX_SHARED_DRIVE_BACKUP_BYTES = 200 * 1024 * 1024;
 /** Compressed upload cap; a little above the uncompressed cap for stored entries. */
 export const MAX_SHARED_DRIVE_BACKUP_ARCHIVE_BYTES = 210 * 1024 * 1024;
 export const MAX_SHARED_DRIVE_BACKUP_DEPTH = 32;
+/** Empty folders are entries too; cap them so export/restore stay bounded. */
+export const MAX_SHARED_DRIVE_BACKUP_FOLDERS = 10_000;
 const MAX_BACKUP_PATH_LENGTH = 1024;
 /** Deflate bomb guard: one entry may not expand beyond this ratio (past 1 MiB). */
 const MAX_BACKUP_RATIO = 200;
@@ -69,9 +71,12 @@ export function planSharedDriveBackup<T extends BackupPlanRow>(
 	const skipped: string[] = [];
 	const hidden = new Set<string>();
 	// A trashed folder hides its whole subtree (only the folder is marked).
+	// The visited set keeps a corrupt parent cycle from looping forever.
 	for (const row of descendants) {
 		let current: BackupPlanRow | undefined = row;
-		while (current && current.id !== rootId) {
+		const seen = new Set<string>();
+		while (current && current.id !== rootId && !seen.has(current.id)) {
+			seen.add(current.id);
 			if (current.trashedAt) {
 				hidden.add(row.id);
 				break;
@@ -82,7 +87,9 @@ export function planSharedDriveBackup<T extends BackupPlanRow>(
 	const pathOf = (row: T): string => {
 		const parts = [row.name];
 		let current: BackupPlanRow | undefined = row;
-		while (current?.parentId && current.parentId !== rootId) {
+		const seen = new Set<string>([row.id]);
+		while (current?.parentId && current.parentId !== rootId && !seen.has(current.parentId)) {
+			seen.add(current.parentId);
 			current = byId.get(current.parentId);
 			if (!current) break;
 			parts.unshift(current.name);
@@ -111,6 +118,12 @@ export function planSharedDriveBackup<T extends BackupPlanRow>(
 		}
 		files.push({ row, path });
 		totalBytes += Math.max(0, row.size);
+	}
+	if (folders.length > MAX_SHARED_DRIVE_BACKUP_FOLDERS) {
+		throw new SharedDriveBackupError(
+			"too_many_files",
+			`This shared drive has ${folders.length} folders, more than the backup limit of ${MAX_SHARED_DRIVE_BACKUP_FOLDERS} folders. Split the drive or download folders separately.`,
+		);
 	}
 	if (files.length > maxFiles) {
 		throw new SharedDriveBackupError(
@@ -258,6 +271,11 @@ export function parseSharedDriveBackup(
 	if (!central) {
 		throw new SharedDriveBackupError("invalid_archive", "The uploaded file is not a readable ZIP archive.");
 	}
+	// Folder entries are not file-counted below; cap the entry total up
+	// front so a crafted archive cannot force unbounded folder bookkeeping.
+	if (central.length > maxFiles + MAX_SHARED_DRIVE_BACKUP_FOLDERS + 2) {
+		throw new SharedDriveBackupError("too_many_files", "The backup archive contains too many entries and was rejected.");
+	}
 	// A backup zipped up again by hand often gains one wrapping folder; when
 	// the manifest sits inside it, that folder is packaging, not content.
 	const manifestEntry = central.find(
@@ -327,7 +345,11 @@ export function parseSharedDriveBackup(
 		if (path === SHARED_DRIVE_BACKUP_MANIFEST) {
 			try {
 				const parsed = JSON.parse(new TextDecoder().decode(content)) as SharedDriveBackupManifest;
-				if (parsed?.kind === "open-workspace-shared-drive-backup") manifest = parsed;
+				if (
+					parsed?.kind === "open-workspace-shared-drive-backup" &&
+					typeof parsed.driveName === "string" &&
+					typeof parsed.exportedAt === "string"
+				) manifest = parsed;
 			} catch {
 				// A foreign or damaged manifest is informational only.
 			}

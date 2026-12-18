@@ -49,12 +49,12 @@ async function getHandler(request: Request) {
 	const meta = { storageUsed, storageLimit };
 	const respond = async (
 		items: Awaited<ReturnType<typeof toDriveItemDtos>>,
-		extra: { path?: ReturnType<typeof toDriveCrumbs>; role: DriveRole; limit: number; offset: number; hasMore: boolean },
+		extra: { path?: ReturnType<typeof toDriveCrumbs>; role: DriveRole; limit: number; offset: number; hasMore: boolean; sharedDrive?: { id: string; name: string } | null },
 	) => {
 		// The signed-in user's own labels ride along on every listing.
 		const labels = await driveLabelsForItems(env.DB, user.id, items.map((item) => item.id));
 		if (labels.size) for (const item of items) item.labels = labels.get(item.id) ?? [];
-		return NextResponse.json({ items, path: extra.path ?? [], role: extra.role, limit: extra.limit, offset: extra.offset, hasMore: extra.hasMore, ...meta });
+		return NextResponse.json({ items, path: extra.path ?? [], role: extra.role, sharedDrive: extra.sharedDrive ?? null, limit: extra.limit, offset: extra.offset, hasMore: extra.hasMore, ...meta });
 	};
 
 	if (parentId) {
@@ -72,7 +72,22 @@ async function getHandler(request: Request) {
 		const chain = await getDriveChain(db, folder);
 		// For shared folders the breadcrumb starts at the folder the user was given access to.
 		const visibleChain = role === "owner" ? chain : await trimToSharedRoot(db, user.id, chain);
-		return respond(await toDriveItemDtos(db, rows.slice(0, page.limit), user.id, () => role), { path: toDriveCrumbs(visibleChain), role, ...page, hasMore: rows.length > page.limit });
+		// Inside a shared drive the breadcrumb root is "Shared drives", not
+		// My Drive / Shared with me. Only when the drive root itself is the
+		// first visible crumb (a subfolder shared on its own stays anonymous).
+		let sharedDrive: { id: string; name: string } | null = null;
+		if (visibleChain.length) {
+			try {
+				const { results } = await env.DB
+					.prepare(`SELECT id, name FROM ep_shared_drives WHERE id = ? LIMIT 1`)
+					.bind(visibleChain[0]!.id)
+					.all<{ id: string; name: string }>();
+				if (results?.[0]) sharedDrive = results[0];
+			} catch {
+				// ep_shared_drives table may not exist yet.
+			}
+		}
+		return respond(await toDriveItemDtos(db, rows.slice(0, page.limit), user.id, () => role), { path: toDriveCrumbs(visibleChain), role, sharedDrive, ...page, hasMore: rows.length > page.limit });
 	}
 
 	if (view === "attachments") {

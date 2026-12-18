@@ -19,6 +19,7 @@ import {
 	X,
 } from "@/components/icons";
 import { useLanguage } from "@/components/language-provider";
+import type { TranslationKey } from "@/lib/i18n/types";
 import { Select } from "@/design-system";
 import { IconSwap, TextStateSwap } from "@/components/ui/micro-interactions";
 import { WorkspaceAccountMenu, WorkspaceAppControls } from "@/components/workspace/workspace-app-controls";
@@ -132,6 +133,19 @@ type ShareState = {
 	shares: SharePerson[];
 	owner: { name: string; email: string } | null;
 	role: string | null;
+};
+/** Modern share link (expiry/password/limits), as listed by GET /link. */
+type EditorShareLink = {
+	id: string;
+	label: string;
+	permission: "view" | "download" | "edit";
+	hasPassword: boolean;
+	expiresAt: string | null;
+	maxViews: number | null;
+	maxDownloads: number | null;
+	viewCount: number;
+	downloadCount: number;
+	status: "active" | "expired" | "revoked" | "exhausted";
 };
 
 /** Flatten the folder list into a depth-annotated tree for the move menu. */
@@ -275,6 +289,16 @@ export function WorkspaceEditorHeader({
 	const [shareBusy, setShareBusy] = useState(false);
 	const [shareMessage, setShareMessage] = useState<string | null>(null);
 	const [copiedLink, setCopiedLink] = useState(false);
+	// Share links with expiry/password/limits (same API as the Drive
+	// share dialog). Null until loaded; stays null for non-owners, whose
+	// GET /link is refused — the section then simply does not render.
+	const [shareLinks, setShareLinks] = useState<EditorShareLink[] | null>(null);
+	const [freshLinkUrl, setFreshLinkUrl] = useState<string | null>(null);
+	const [linkPermission, setLinkPermission] = useState<EditorShareLink["permission"]>("view");
+	const [linkExpiry, setLinkExpiry] = useState("30");
+	const [linkPassword, setLinkPassword] = useState("");
+	const [linkMaxViews, setLinkMaxViews] = useState("");
+	const [linkMaxDownloads, setLinkMaxDownloads] = useState("");
 
 	const closePopovers = useCallback(() => {
 		setOpenMenu(null);
@@ -320,11 +344,25 @@ export function WorkspaceEditorHeader({
 		void loadShareState();
 	}, [loadShareState]);
 
+	const loadShareLinks = useCallback(async () => {
+		try {
+			const res = await authFetch(`/api/drive/items/${encodeURIComponent(fileId)}/link`, { redirectOnUnauthorized: false });
+			if (!res.ok) return;
+			const data = (await res.json()) as { links?: EditorShareLink[] };
+			setShareLinks(data.links ?? []);
+		} catch {
+			// Non-owner or offline: keep the section hidden.
+		}
+	}, [fileId]);
+
 	// Refresh whenever the dialog opens, so it never shows a stale
 	// "Restricted" state after sharing from Drive or another tab.
 	useEffect(() => {
-		if (shareOpen) void loadShareState();
-	}, [shareOpen, loadShareState]);
+		if (shareOpen) {
+			void loadShareState();
+			void loadShareLinks();
+		}
+	}, [shareOpen, loadShareState, loadShareLinks]);
 
 	useEffect(() => {
 		if (!openMenu && !hamburgerOpen && !moveOpen && !shareMenuOpen) return;
@@ -564,6 +602,73 @@ export function WorkspaceEditorHeader({
 		setTimeout(() => setCopiedLink(false), 1800);
 	}
 
+	async function createShareLink() {
+		if (shareBusy) return;
+		setShareBusy(true);
+		setShareMessage(null);
+		try {
+			const body: Record<string, unknown> = { permission: linkPermission };
+			if (linkExpiry) body.expiresInDays = Number(linkExpiry);
+			if (linkPassword) body.password = linkPassword;
+			if (linkMaxViews.trim()) body.maxViews = Number(linkMaxViews);
+			if (linkMaxDownloads.trim()) body.maxDownloads = Number(linkMaxDownloads);
+			const res = await authFetch(`/api/drive/items/${encodeURIComponent(fileId)}/link`, {
+				method: "POST",
+				headers: { "Content-Type": "application/json" },
+				body: JSON.stringify(body),
+			});
+			const data = (await res.json().catch(() => ({}))) as { linkToken?: string | null; links?: EditorShareLink[]; error?: string };
+			if (res.ok) {
+				if (data.links) setShareLinks(data.links);
+				// The token is returned once (only its hash is stored).
+				setFreshLinkUrl(data.linkToken ? `${window.location.origin}/d/${data.linkToken}` : null);
+				setLinkPassword("");
+				setLinkMaxViews("");
+				setLinkMaxDownloads("");
+				setShareMessage(t("drive.linkCreated"));
+			} else {
+				setShareMessage(data.error || t("workspace.editor.errorCreateLink"));
+			}
+		} finally {
+			setShareBusy(false);
+		}
+	}
+
+	async function patchShareLink(linkId: string, patch: Record<string, unknown>) {
+		if (shareBusy) return;
+		setShareBusy(true);
+		setShareMessage(null);
+		try {
+			const res = await authFetch(`/api/drive/items/${encodeURIComponent(fileId)}/link`, {
+				method: "PATCH",
+				headers: { "Content-Type": "application/json" },
+				body: JSON.stringify({ linkId, ...patch }),
+			});
+			const data = (await res.json().catch(() => ({}))) as { links?: EditorShareLink[]; error?: string };
+			if (res.ok && data.links) setShareLinks(data.links);
+			else setShareMessage(data.error || t("workspace.editor.errorShare"));
+		} finally {
+			setShareBusy(false);
+		}
+	}
+
+	async function deleteShareLink(linkId: string) {
+		if (shareBusy) return;
+		setShareBusy(true);
+		setShareMessage(null);
+		try {
+			const res = await authFetch(
+				`/api/drive/items/${encodeURIComponent(fileId)}/link?linkId=${encodeURIComponent(linkId)}`,
+				{ method: "DELETE" },
+			);
+			const data = (await res.json().catch(() => ({}))) as { links?: EditorShareLink[]; error?: string };
+			if (res.ok && data.links) setShareLinks(data.links);
+			else setShareMessage(data.error || t("workspace.editor.errorShare"));
+		} finally {
+			setShareBusy(false);
+		}
+	}
+
 	async function shareWithUser(e: React.FormEvent) {
 		e.preventDefault();
 		if (!shareEmail.trim() || shareBusy) return;
@@ -647,6 +752,21 @@ export function WorkspaceEditorHeader({
 	const saveStatusNode = saveStatus ? (
 		<span
 			aria-live="polite"
+			title={t(
+				saveStatus === "loading"
+					? "workspace.status.loading"
+					: saveStatus === "unsaved"
+						? "workspace.status.unsaved"
+						: saveStatus === "saving"
+							? "workspace.status.saving"
+							: saveStatus === "saved"
+								? "common.saved"
+								: saveStatus === "error"
+									? "workspace.status.error"
+									: saveStatus === "conflict"
+										? "workspace.status.conflict"
+										: "workspace.status.offline",
+			)}
 			className={`inline-flex shrink-0 items-center gap-1 whitespace-nowrap text-xs ${
 				saveStatus === "error" || saveStatus === "conflict"
 					? "text-red-600 dark:text-red-400"
@@ -663,7 +783,11 @@ export function WorkspaceEditorHeader({
 					{saveStatus === "saved" && <Check size={9} strokeWidth={3.5} className="absolute inset-0 m-auto mt-[5px] text-emerald-600 dark:text-emerald-400" />}
 				</span>
 			)}
-			<span className="hidden md:inline">
+			{/* Text only on wide screens: at md–lg the Saved/Unsaved label
+			    (sized by its widest state) ran into the Editing/Suggesting
+			    pill in the actions block; the cloud icon + title carry it
+			    below xl. */}
+			<span className="hidden xl:inline">
 				<TextStateSwap
 					activeKey={saveStatus}
 					states={{
@@ -772,8 +896,8 @@ export function WorkspaceEditorHeader({
 				ref={headerRef}
 				className="ep-no-print sticky top-0 z-30 shrink-0 border-b border-line bg-surface px-3 pb-2 pt-2 shadow-[0_1px_6px_rgba(60,64,67,0.08)] sm:px-4 lg:pr-[calc(var(--ep-right-rail-width)+0.5rem)] transition-[padding-right] duration-200 motion-reduce:transition-none"
 			>
-				<div className="flex flex-wrap items-start justify-between gap-x-2 gap-y-1 sm:gap-x-3">
-					<div className="flex min-w-0 flex-1 basis-64 items-start gap-2 sm:gap-2.5">
+				<div className="flex flex-wrap items-start justify-between gap-x-2 gap-y-1 sm:gap-x-3 xl:flex-nowrap">
+					<div className="flex min-w-0 flex-1 basis-52 items-start gap-2 sm:gap-2.5">
 						<Link href={backHref} title={backTitle} aria-label={backTitle} className="shrink-0 pt-0.5">
 							<img src={icon} alt="" className="h-8 w-8 sm:h-10 sm:w-10" />
 						</Link>
@@ -830,7 +954,7 @@ export function WorkspaceEditorHeader({
 									onBlur={onTitleBlur}
 									disabled={!canWrite}
 									aria-label={t("workspace.editor.documentTitle")}
-									className={`w-32 min-w-20 flex-1 truncate rounded px-1.5 py-0.5 text-[15px] font-medium text-fg outline-none hover:bg-surface-muted focus:bg-surface focus:ring-2 sm:w-60 sm:min-w-44 sm:max-w-[320px] sm:text-base ${focusRingClass}`}
+									className={`w-32 min-w-16 flex-1 truncate rounded px-1.5 py-0.5 text-[15px] font-medium text-fg outline-none hover:bg-surface-muted focus:bg-surface focus:ring-2 sm:w-60 sm:min-w-24 sm:max-w-[320px] sm:text-base ${focusRingClass}`}
 								/>
 								<button
 									type="button"
@@ -929,7 +1053,7 @@ export function WorkspaceEditorHeader({
 						</div>
 					</div>
 
-					<div className="ml-auto flex min-w-0 flex-wrap items-center justify-end gap-1 pt-0.5 sm:gap-1.5">
+					<div className="ml-auto flex min-w-0 max-w-full shrink-0 flex-wrap items-center justify-end gap-1 pt-0.5 sm:gap-1.5">
 						{presenceNode}
 						{actions}
 						<button
@@ -1430,7 +1554,7 @@ export function WorkspaceEditorHeader({
 					className="fixed inset-0 z-[300] flex items-center justify-center bg-black/45 p-4 backdrop-blur-[1px]"
 					onMouseDown={(e) => { if (e.target === e.currentTarget) setShareOpen(false); }}
 				>
-					<div className="ep-palette-in w-full max-w-md space-y-4 rounded-2xl border border-line bg-surface p-5 shadow-2xl">
+					<div className="ep-palette-in max-h-[85dvh] w-full max-w-md space-y-4 overflow-y-auto rounded-2xl border border-line bg-surface p-5 shadow-2xl">
 						<div className="flex items-center justify-between">
 							<h3 className="min-w-0 truncate text-base font-semibold text-fg">{t("workspace.editor.shareTitle", { title })}</h3>
 							<button type="button" onClick={() => setShareOpen(false)} aria-label={t("navigation.close")} className="shrink-0 rounded-full p-1 text-fg-muted hover:bg-surface-muted">
@@ -1561,6 +1685,88 @@ export function WorkspaceEditorHeader({
 							</div>
 							{shareLink && <p className="mt-2 truncate rounded bg-surface-subtle px-2.5 py-1.5 font-mono text-[11px] text-fg-muted">{shareLink}</p>}
 						</div>
+						{shareLinks !== null && (
+							<div className="border-t border-line pt-3">
+								<p className="text-xs font-semibold uppercase tracking-wide text-fg-muted">{t("drive.linksTitle")}</p>
+								<p className="mt-1 text-xs text-fg-muted">{t("drive.linksHint")}</p>
+								{shareLinks.length > 0 && (
+									<ul className="mt-2 space-y-2">
+										{shareLinks.map((link) => (
+											<li key={link.id} className="rounded-lg border border-line px-3 py-2 text-xs">
+												<p className="flex items-center gap-2">
+													<span className="min-w-0 flex-1 truncate font-medium text-fg">
+														{link.label || t(link.permission === "edit" ? "drive.linkPermissionEdit" : link.permission === "download" ? "drive.linkPermissionDownload" : "drive.linkPermissionView")}
+													</span>
+													{link.hasPassword && <LockKeyhole size={13} className="shrink-0 text-fg-muted" aria-label={t("drive.linkPasswordSet")} />}
+													<span className={`shrink-0 rounded-full px-2 py-0.5 text-[11px] ${link.status === "active" ? "bg-emerald-50 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300" : "bg-surface-muted text-fg-muted"}`}>
+														{t(`drive.linkStatus.${link.status}` as TranslationKey)}
+													</span>
+												</p>
+												<p className="mt-1 text-fg-muted">
+													{link.expiresAt ? t("drive.linkExpires", { date: formatEditorDateTime(locale, Date.parse(link.expiresAt)) }) : t("drive.linkNoExpiry")}
+													{" · "}{t("drive.linkViews", { count: link.viewCount })}{link.maxViews !== null ? ` / ${link.maxViews}` : ""}
+													{" · "}{t("drive.linkDownloads", { count: link.downloadCount })}{link.maxDownloads !== null ? ` / ${link.maxDownloads}` : ""}
+												</p>
+												<p className="mt-2 flex flex-wrap gap-1.5">
+													{link.status !== "revoked" ? (
+														<button type="button" disabled={shareBusy} onClick={() => void patchShareLink(link.id, { revoked: true })} className="whitespace-nowrap rounded-full border border-line px-2.5 py-1 text-[11px] font-medium text-fg transition-colors hover:bg-surface-muted disabled:opacity-50">
+															{t("drive.linkRevoke")}
+														</button>
+													) : (
+														<button type="button" disabled={shareBusy} onClick={() => void patchShareLink(link.id, { revoked: false })} className="whitespace-nowrap rounded-full border border-line px-2.5 py-1 text-[11px] font-medium text-fg transition-colors hover:bg-surface-muted disabled:opacity-50">
+															{t("drive.linkRestore")}
+														</button>
+													)}
+													<button type="button" disabled={shareBusy} onClick={() => void deleteShareLink(link.id)} className="whitespace-nowrap rounded-full border border-line px-2.5 py-1 text-[11px] font-medium text-red-600 transition-colors hover:bg-red-50 disabled:opacity-50 dark:text-red-400 dark:hover:bg-red-950/50">
+														{t("drive.linkDelete")}
+													</button>
+												</p>
+											</li>
+										))}
+									</ul>
+								)}
+								<div className="mt-3 grid grid-cols-2 gap-2">
+									<label className="text-xs text-fg-muted">{t("drive.linkPermission")}
+										<Select value={linkPermission} onChange={(e) => setLinkPermission(e.target.value as EditorShareLink["permission"])} className="mt-1 h-8 w-full text-xs" aria-label={t("drive.linkPermission")}>
+											<option value="view">{t("drive.linkPermissionView")}</option>
+											<option value="download">{t("drive.linkPermissionDownload")}</option>
+											<option value="edit">{t("drive.linkPermissionEdit")}</option>
+										</Select>
+									</label>
+									<label className="text-xs text-fg-muted">{t("drive.linkExpiry")}
+										<Select value={linkExpiry} onChange={(e) => setLinkExpiry(e.target.value)} className="mt-1 h-8 w-full text-xs" aria-label={t("drive.linkExpiry")}>
+											{["", "1", "7", "30", "90", "365"].map((days) => (
+												<option key={days || "never"} value={days}>{days ? t("drive.linkExpiryDays", { days }) : t("drive.linkNoExpiry")}</option>
+											))}
+										</Select>
+									</label>
+									<label className="text-xs text-fg-muted">{t("drive.linkPassword")}
+										<input type="password" value={linkPassword} onChange={(e) => setLinkPassword(e.target.value)} placeholder={t("drive.linkPasswordOptional")} autoComplete="new-password" aria-label={t("drive.linkPassword")} className="mt-1 w-full rounded-lg border border-line bg-surface-subtle px-2.5 py-1.5 text-xs text-fg outline-none focus:border-blue-500" />
+									</label>
+									<label className="text-xs text-fg-muted">{t("drive.linkMaxViews")}
+										<input type="number" min={1} value={linkMaxViews} onChange={(e) => setLinkMaxViews(e.target.value)} placeholder={t("drive.linkUnlimited")} aria-label={t("drive.linkMaxViews")} className="mt-1 w-full rounded-lg border border-line bg-surface-subtle px-2.5 py-1.5 text-xs text-fg outline-none focus:border-blue-500" />
+									</label>
+									<label className="text-xs text-fg-muted">{t("drive.linkMaxDownloads")}
+										<input type="number" min={1} value={linkMaxDownloads} onChange={(e) => setLinkMaxDownloads(e.target.value)} placeholder={t("drive.linkUnlimited")} aria-label={t("drive.linkMaxDownloads")} className="mt-1 w-full rounded-lg border border-line bg-surface-subtle px-2.5 py-1.5 text-xs text-fg outline-none focus:border-blue-500" />
+									</label>
+								</div>
+								<button type="button" disabled={shareBusy} onClick={() => void createShareLink()} className="mt-3 whitespace-nowrap rounded-full border border-line px-3 py-1.5 text-xs font-medium text-fg transition-colors hover:bg-surface-muted disabled:opacity-50">
+									{t("drive.linkCreate")}
+								</button>
+								{freshLinkUrl && (
+									<div className="mt-3">
+										<p className="mb-1 text-xs text-fg-muted">{t("drive.linkCopyNow")}</p>
+										<div className="flex gap-2">
+											<input readOnly value={freshLinkUrl} onFocus={(e) => e.currentTarget.select()} aria-label={t("drive.copyLink")} className="min-w-0 flex-1 rounded-lg border border-line bg-surface-subtle px-2.5 py-1.5 font-mono text-[11px] text-fg-muted outline-none" />
+											<button type="button" onClick={() => { void navigator.clipboard.writeText(freshLinkUrl).catch(() => undefined); setCopiedLink(true); setTimeout(() => setCopiedLink(false), 1800); }} className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border border-line px-3 py-1 text-xs font-medium text-fg hover:bg-surface-muted">
+												<IconSwap swapped={copiedLink} icon={<Copy size={13} />} swappedIcon={<Check size={13} className="text-emerald-500" />} />
+												{t("drive.copyLink")}
+											</button>
+										</div>
+									</div>
+								)}
+							</div>
+						)}
 					</div>
 				</div>
 			)}

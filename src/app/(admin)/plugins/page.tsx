@@ -7,6 +7,7 @@ import { TextStateSwap } from "@/components/ui/micro-interactions";
 import { Alert, Badge, List, ListRow, PageHeader, SkeletonRows, Switch, Checkbox } from "@/design-system";
 import { authFetch } from "@/lib/auth/client";
 import { MODULE_ID_TO_WORKSPACE_ICON, WORKSPACE_APP_ICONS } from "@/lib/apps/workspace-icons";
+import { resetVisibleApps } from "@/plugins/use-visible-apps";
 
 type ModuleItem = {
 	id: string;
@@ -95,6 +96,9 @@ export default function PluginsPage() {
 			const data = (await res.json().catch(() => ({}))) as { modules?: ModuleItem[]; error?: string };
 			if (!res.ok) throw new Error(data.error || "Failed to update module");
 			if (data.modules) setModules(data.modules);
+			// Launcher/apps menu cache the visible set; drop it so the toggle
+			// shows there at once instead of after the cache window.
+			resetVisibleApps();
 		} catch (err) {
 			setError(err instanceof Error ? err.message : "Failed to update module");
 		} finally {

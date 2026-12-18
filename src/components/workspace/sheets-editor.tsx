@@ -69,6 +69,8 @@ type SheetMeta = {
 	name: string;
 	canWrite: boolean;
 	role?: string;
+	/** Opened through a public share link: no account-only surfaces. */
+	publicShare?: boolean;
 	updatedAt: string;
 	revision: number;
 	collaboraEnabled: boolean;
@@ -294,11 +296,12 @@ export function SheetsEditor({ fileId }: { fileId: string }) {
 	}, [chartsPanelOpen, scrollActiveRangeIntoView]);
 
 	// Compact vs ribbon in Sheets is Univer's own ribbon layout: the
-	// compact choice keeps the classic tab + single toolbar row, the
-	// ribbon choice switches Univer to its grouped grid ribbon. Both
-	// share the Excel tabs registered in sheets-ribbon.ts (Domů, Vložení,
-	// Rozložení stránky, Vzorce, Data, Revize, Zobrazení); only the size
-	// changes. The initial layout comes from the preset config below
+	// compact choice keeps the classic single toolbar row (its Excel tab
+	// row is hidden by the data-toolbar-mode CSS in globals.css, like
+	// Docs/Slides compact), the ribbon choice switches Univer to its
+	// grouped grid ribbon with the tabs registered in sheets-ribbon.ts
+	// (Domů, Vložení, Rozložení stránky, Vzorce, Data, Revize,
+	// Zobrazení). The initial layout comes from the preset config below
 	// (toolbarModeRef, so toggling never remounts Univer); this effect
 	// applies later changes to the live instance.
 	useEffect(() => {
@@ -360,7 +363,9 @@ export function SheetsEditor({ fileId }: { fileId: string }) {
 	const session = sessionRef.current;
 
 	const collab = useEditorCollab(fileId, {
-		enabled: Boolean(meta),
+		// Link visitors have no collab socket identity; the revision
+		// poll below covers peer saves for them.
+		enabled: Boolean(meta) && !meta?.publicShare,
 		canWrite: Boolean(meta?.canWrite),
 		session,
 		getState: () => collabStateRef.current,
@@ -1445,7 +1450,7 @@ export function SheetsEditor({ fileId }: { fileId: string }) {
 					{ label: t("workspace.saveAsTemplate"), onClick: openTemplateModal },
 					{ label: t("sheets.exportXlsx"), dividerBefore: true, onClick: exportXlsx },
 					{ label: t("forms.exportCsv"), onClick: exportCsv },
-					{ label: t("drive.moveToTrash"), dividerBefore: true, onClick: () => void moveToTrash(), disabled: !meta?.canWrite },
+					{ label: t("drive.moveToTrash"), dividerBefore: true, onClick: () => void moveToTrash(), disabled: !meta?.canWrite || meta?.publicShare },
 					{ label: t("workspace.print"), shortcut: "Ctrl+P", onClick: openPrint },
 				],
 			},
@@ -1570,7 +1575,7 @@ export function SheetsEditor({ fileId }: { fileId: string }) {
 					setReloadNonce((n) => n + 1);
 				}}
 				onRemoteSavedDismiss={() => setRemoteSavedBy(null)}
-				canComment={meta?.role !== "view"}
+				canComment={meta?.role !== "view" && !meta?.publicShare}
 				pendingCommentAnchor={pendingAnchor}
 				onPendingAnchorConsumed={() => setPendingAnchor(null)}
 				onAnchorClick={revealCommentAnchor}
@@ -1622,7 +1627,7 @@ export function SheetsEditor({ fileId }: { fileId: string }) {
 				</div>
 			) : (
 				<div className="relative flex min-h-0 w-full min-w-0 flex-1 lg:pr-(--ep-right-rail-width) transition-[padding-right] duration-200 motion-reduce:transition-none">
-					<div ref={containerRef} className="ep-sheets-univer relative h-full min-w-0 flex-1 overflow-hidden" />
+					<div ref={containerRef} data-toolbar-mode={toolbarMode} className="ep-sheets-univer relative h-full min-w-0 flex-1 overflow-hidden" />
 					{chartsPanelOpen && charts.length > 0 && (
 						<aside className="ep-drawer-in absolute inset-y-0 right-0 z-20 flex w-[min(20rem,100vw)] shrink-0 flex-col gap-4 overflow-y-auto border-l border-line bg-surface p-3 shadow-xl sm:relative sm:w-80 sm:shadow-none">
 							<h2 className="text-xs font-semibold uppercase tracking-wide text-fg-muted">

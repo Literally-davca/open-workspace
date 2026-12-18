@@ -85,6 +85,15 @@ export function TwoStepSettings() {
 	}
 
 	const hasAnyFactor = status.passkeys.length > 0 || status.totpEnabled;
+	// Why the switch cannot be flipped, shown next to it: a greyed-out switch
+	// with the reason three paragraphs away reads as broken.
+	const switchDisabledReason = !status.passwordSet
+		? null
+		: status.mfaPolicy && status.mfaPolicy.state !== "not-covered"
+			? t("twoStep.policyRequired")
+			: !hasAnyFactor && !status.requireSecondFactor
+				? t("twoStep.addMethodHint")
+				: null;
 	const policy = status.mfaPolicy;
 	const policyDeadline = policy?.deadline ? new Date(policy.deadline).toLocaleDateString() : "";
 	const policyCovers = policy && policy.state !== "not-covered";
@@ -139,24 +148,25 @@ export function TwoStepSettings() {
 					{status.passwordSet && (
 						<Switch
 							checked={status.requireSecondFactor || Boolean(policyCovers && hasAnyFactor)}
-							disabled={busy || Boolean(policyCovers) || (!hasAnyFactor && !status.requireSecondFactor)}
+							disabled={busy || Boolean(switchDisabledReason)}
 							onCheckedChange={(enabled) => setPending(enabled ? "toggle-on" : "toggle-off")}
 							aria-label={t("twoStep.requireTitle")}
+							aria-describedby={switchDisabledReason ? "two-step-switch-reason" : undefined}
+							title={switchDisabledReason ?? undefined}
 						/>
 					)}
 				</div>
 				<p className="mt-1 text-sm text-neutral-500">{status.passwordSet ? t("twoStep.description") : t("twoStep.passwordlessDescription")}{status.passwordSet && <> <InfoHint text={t("twoStep.descriptionInfo")} /></>}</p>
+				{switchDisabledReason && (
+					<p id="two-step-switch-reason" className="mt-1.5 text-xs leading-5 text-neutral-500">{switchDisabledReason}</p>
+				)}
 			</div>
 
-			{status.passwordSet && !hasAnyFactor && (
-				<p className="text-xs leading-5 text-neutral-500">{t("twoStep.addMethodHint")}</p>
-			)}
-
-			{policyCovers && (
+			{/* The policy-required wording already sits under the switch; this
+			    banner only adds the grace deadline when no factor exists yet. */}
+			{policyCovers && !hasAnyFactor && (
 				<p role="status" className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800">
-					{hasAnyFactor
-						? t("twoStep.policyRequired")
-						: t("twoStep.policyGrace", { date: policyDeadline })}
+					{t("twoStep.policyGrace", { date: policyDeadline })}
 				</p>
 			)}
 

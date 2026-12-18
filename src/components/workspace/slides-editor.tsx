@@ -45,6 +45,8 @@ type SlideMeta = {
 	name: string;
 	canWrite: boolean;
 	role?: string;
+	/** Opened through a public share link: no account-only surfaces. */
+	publicShare?: boolean;
 	updatedAt: string;
 	revision: number;
 	collaboraEnabled: boolean;
@@ -299,7 +301,9 @@ export function SlidesEditor({ fileId }: { fileId: string }) {
 	const session = sessionRef.current;
 
 	const collab = useEditorCollab(fileId, {
-		enabled: Boolean(meta),
+		// Link visitors have no collab socket identity; the revision
+		// poll below covers peer saves for them.
+		enabled: Boolean(meta) && !meta?.publicShare,
 		canWrite: Boolean(meta?.canWrite),
 		session,
 		getState: () => collabStateRef.current,
@@ -859,7 +863,7 @@ export function SlidesEditor({ fileId }: { fileId: string }) {
 							label: t("drive.moveToTrash"),
 							dividerBefore: true,
 							onClick: () => void moveToTrash(),
-							disabled: !meta?.canWrite,
+							disabled: !meta?.canWrite || meta?.publicShare,
 						},
 						{ label: t("slides.exportHandout"), onClick: exportHandout },
 					{
@@ -1543,7 +1547,7 @@ export function SlidesEditor({ fileId }: { fileId: string }) {
 					setReloadNonce((n) => n + 1);
 				}}
 				onRemoteSavedDismiss={() => setRemoteSavedBy(null)}
-				canComment={meta?.role !== "view"}
+				canComment={meta?.role !== "view" && !meta?.publicShare}
 				pendingCommentAnchor={pendingAnchor}
 				onPendingAnchorConsumed={() => setPendingAnchor(null)}
 				onAnchorClick={(anchor) => {

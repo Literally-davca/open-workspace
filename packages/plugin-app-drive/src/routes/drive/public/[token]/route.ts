@@ -7,7 +7,9 @@ import { getDriveChain } from "@mailflare/plugin-sdk/host/lib/drive/access";
 import {
 	checkShareLinkPassword,
 	consumeShareLinkUse,
+	issueShareEditorCookie,
 	resolveShareLink,
+	shareEditorKind,
 	type ResolvedShareLink,
 } from "@mailflare/plugin-sdk/host/lib/drive/share-links";
 import { recordAudit } from "@mailflare/plugin-sdk/host/lib/audit/audit-log";
@@ -19,7 +21,7 @@ import { newId } from "@mailflare/plugin-sdk/host/lib/ids";
 import { scanAndRecord } from "@mailflare/plugin-sdk/host/lib/scanning/service";
 import { recordDriveVersion } from "@mailflare/plugin-sdk/host/lib/drive/versions";
 import { streamDriveFile } from "../../../../system/lib/drive/content";
-import { embedNativeFileMetadata, nativeMetadataInstance } from "@mailflare/plugin-sdk/host/lib/workspace/files";
+import { embedNativeFileMetadata, nativeMetadataInstance, workspaceFileUrl } from "@mailflare/plugin-sdk/host/lib/workspace/files";
 import type { DriveTokenParams } from "./types";
 import { appGate } from "@mailflare/plugin-sdk/host/lib/apps/gate";
 
@@ -99,6 +101,13 @@ async function getHandler(request: Request, { params }: DriveTokenParams) {
 	const children = item.kind === "folder" ? await db.select().from(driveItems).where(and(eq(driveItems.parentId, item.id), isNull(driveItems.trashedAt), isNull(driveItems.uploadId))) : [];
 	const chain = await getDriveChain(db, item);
 	const path = chain.slice(chain.findIndex((entry) => entry.id === root.id)).map((entry) => ({ id: entry.id, name: entry.name }));
+	// A native file opens in its editor (read-only for view/download links,
+	// editable for edit links) instead of forcing a download. The password
+	// gate and the view claim above already passed, so issuing the short
+	// editor session here cannot bypass either; the editor API re-checks
+	// the link on every request.
+	const editorKind = await shareEditorKind(env, item);
+	const editorCookie = editorKind ? await issueShareEditorCookie(request, unlock.resolved) : null;
 	return withCookies(
 		NextResponse.json(
 			{
@@ -109,10 +118,13 @@ async function getHandler(request: Request, { params }: DriveTokenParams) {
 				canDownload: permission !== "view",
 				canEdit: permission === "edit",
 				expiresAt: link?.expiresAt?.toISOString() ?? null,
+				editor: editorKind && editorCookie
+					? { kind: editorKind, url: workspaceFileUrl(editorKind, item.id), canEdit: permission === "edit" }
+					: null,
 			},
 			{ headers: { "Cache-Control": "no-store" } },
 		),
-		[unlock.setCookie, use.setCookie],
+		[unlock.setCookie, use.setCookie, editorCookie ?? undefined],
 	);
 }
 

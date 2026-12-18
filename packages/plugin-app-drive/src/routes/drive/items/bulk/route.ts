@@ -170,7 +170,10 @@ async function postHandler(request: Request) {
 		ordered.forEach((row, index) => {
 			if (permitted(row, ids[index]!)) candidates.push(row);
 		});
-		const plan = planBulkRename(candidates.map((row) => ({ id: row.id, name: row.name, kind: row.kind })), spec);
+		const plan = planBulkRename(
+			candidates.map((row) => ({ id: row.id, name: row.name, kind: row.kind, group: `${row.ownerId}\n${row.parentId ?? ""}` })),
+			spec,
+		);
 		// Names already taken by siblings outside the renaming set block the rename.
 		const renamingIds = new Set(plan.filter((entry) => entry.to).map((entry) => entry.id));
 		const parentIds = [...new Set(candidates.map((row) => row.parentId).filter((id): id is string => !!id))];
@@ -208,8 +211,8 @@ async function postHandler(request: Request) {
 		const email = typeof body.email === "string" ? body.email.trim().toLowerCase() : "";
 		const role = body.role === "edit" ? "edit" : body.role === "comment" ? "comment" : "view";
 		if (!email) return NextResponse.json({ error: "Enter an email address" }, { status: 400 });
-		const [target] = await db.select({ id: users.id }).from(users).where(eq(users.email, email)).limit(1);
-		if (!target) return NextResponse.json({ error: "No account uses that email address" }, { status: 404 });
+		const [target] = await db.select({ id: users.id, disabled: users.disabled, deletedAt: users.deletedAt }).from(users).where(eq(users.email, email)).limit(1);
+		if (!target || target.disabled || target.deletedAt) return NextResponse.json({ error: "No account uses that email address" }, { status: 404 });
 		if (target.id === user.id) return NextResponse.json({ error: "You already own these items" }, { status: 400 });
 		for (let index = 0; index < ordered.length; index += 1) {
 			const row = ordered[index]!;
@@ -325,6 +328,13 @@ async function postHandler(request: Request) {
 			instance: nativeMetadataInstance(env.APP_URL, request),
 			fileId: file.id,
 		});
+		// The stored size checked above can understate the real bytes
+		// (metadata embedding, stale size); enforce the cap on what was
+		// actually loaded too.
+		if (totalBytes + bytes.byteLength > MAX_ZIP_TOTAL_BYTES) {
+			skipped.push(`${path} (archive size limit)`);
+			continue;
+		}
 		totalBytes += bytes.byteLength;
 		entries.push({ path, bytes, modifiedAt: file.updatedAt });
 	}

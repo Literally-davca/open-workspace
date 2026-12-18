@@ -1,7 +1,7 @@
 "use client";
 
 import { use, useCallback, useEffect, useRef, useState } from "react";
-import { ChevronRight, Download, LockKeyhole, Upload } from "@mailflare/plugin-sdk/host/components/icons";
+import { ChevronRight, Download, LockKeyhole, Pencil, Upload } from "@mailflare/plugin-sdk/host/components/icons";
 import { useLanguage } from "@mailflare/plugin-sdk/host/components/language-provider";
 import { Button } from "@mailflare/plugin-sdk/host/components/ui/button";
 import { Input } from "@mailflare/plugin-sdk/host/components/ui/input";
@@ -41,6 +41,16 @@ export default function PublicDrivePage({ params }: { params: Promise<{ token: s
 		void load().catch(() => { if (active) setMissing(true); });
 		return () => { active = false; };
 	}, [load, reload]);
+
+	// A link straight to a native file opens its editor (editable for an
+	// edit link, read-only otherwise) instead of landing on a preview whose
+	// only action was downloading it. Files reached by browsing a shared
+	// folder keep the preview page with an editor button, so Back returns
+	// to the folder listing rather than into this redirect again.
+	const editorUrl = !itemId ? data?.editor?.url : undefined;
+	useEffect(() => {
+		if (editorUrl) window.location.replace(editorUrl);
+	}, [editorUrl]);
 
 	async function unlock(event: React.FormEvent) {
 		event.preventDefault();
@@ -101,6 +111,7 @@ export default function PublicDrivePage({ params }: { params: Promise<{ token: s
 	const isFile = item.kind === "file";
 	const canDownload = data.canDownload !== false;
 	const canEdit = !!data.canEdit;
+	if (editorUrl) return <main className="safe-area min-h-dvh bg-[#f6f8fc]" aria-busy="true" />;
 
 	return (
 		<main className="mx-auto flex min-h-dvh max-w-5xl flex-col bg-[#f6f8fc] p-4 md:p-8 pt-[max(1rem,env(safe-area-inset-top))] pr-[max(1rem,env(safe-area-inset-right))] pb-[max(1rem,env(safe-area-inset-bottom))] pl-[max(1rem,env(safe-area-inset-left))] md:pt-[max(2rem,env(safe-area-inset-top))] md:pr-[max(2rem,env(safe-area-inset-right))] md:pb-[max(2rem,env(safe-area-inset-bottom))] md:pl-[max(2rem,env(safe-area-inset-left))]">
@@ -112,6 +123,11 @@ export default function PublicDrivePage({ params }: { params: Promise<{ token: s
 					</span>
 				))}
 				<span className="ml-auto flex items-center gap-2">
+					{isFile && data.editor && (
+						<a href={data.editor.url} className="inline-flex items-center gap-2 rounded-full bg-blue-600 px-4 py-2 text-sm font-medium text-white hover:bg-blue-700">
+							<Pencil size={16} />{data.editor.canEdit ? t("drive.linkEditInEditor") : t("drive.linkOpenInEditor")}
+						</a>
+					)}
 					{canEdit && (
 						<>
 							<input ref={fileInput} type="file" hidden onChange={(event) => { const file = event.target.files?.[0]; if (file) void upload(file); event.target.value = ""; }} />
@@ -120,7 +136,7 @@ export default function PublicDrivePage({ params }: { params: Promise<{ token: s
 							</button>
 						</>
 					)}
-					{isFile && canDownload && <a href={publicContentUrl(token, item.id, true)} className="inline-flex items-center gap-2 rounded-full bg-blue-600 px-4 py-2 text-sm font-medium text-white hover:bg-blue-700"><Download size={16} />{t("drive.download")}</a>}
+					{isFile && canDownload && <a href={publicContentUrl(token, item.id, true)} className={`inline-flex items-center gap-2 rounded-full px-4 py-2 text-sm font-medium ${data.editor ? "bg-white text-neutral-700 shadow-sm transition-shadow duration-150 hover:shadow" : "bg-blue-600 text-white hover:bg-blue-700"}`}><Download size={16} />{t("drive.download")}</a>}
 				</span>
 			</nav>
 			{isFile ? (

@@ -1,11 +1,22 @@
 /**
- * Regional conventions (date order, decimal separator, hour cycle) for a UI
+ * Locale for anything that renders words (month/weekday names, date styles):
+ * the UI language itself, never the device language. An English UI on a Czech
+ * device must not show "prosinec" in the calendar header. Bare `en` maps to
+ * en-GB so `Intl` does not silently assume en-US conventions.
+ */
+export function uiLocale(appLocale: string | undefined): string {
+	if (!appLocale) return "en-GB";
+	if (appLocale === "en") return "en-GB";
+	return appLocale === "cs" ? "cs-CZ" : appLocale;
+}
+
+/**
+ * Regional conventions (decimal separator, number grouping) for a UI
  * language. A language with its own conventions (`cs`, `de`, `pt-BR`, …)
  * keeps them; bare `en` has none of its own — `Intl` silently reads it as
  * en-US — so it follows the device's preferred language instead. That keeps
- * an English UI on a Czech device showing `17. 12. 2026` and `1,5` in the
- * calendar, the sheet grid and its charts alike, instead of mixing a US
- * date and a decimal point with comma-formatted chart axes.
+ * an English UI on a Czech device showing `1,5` in the sheet grid and its
+ * charts. Words (month names) use uiLocale above, not this.
  */
 export function regionalLocale(
 	appLocale: string | undefined,

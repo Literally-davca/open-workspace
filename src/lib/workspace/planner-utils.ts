@@ -920,36 +920,61 @@ export function planTemplateContentFromPlan(
 	plan: Pick<TaskPlan, "name" | "color" | "icon" | "buckets" | "labels">,
 	tasks: readonly PlanSnapshotTask[],
 ): PlanTemplateContent {
-	const labelNameById = new Map(plan.labels.map((label) => [label.id, label.name]));
+	// Clamp everything to parsePlanTemplateContent's ceilings, so a snapshot
+	// of a large plan is always storable instead of being refused on save:
+	// the task ceiling is across all buckets, labels are deduped by name and
+	// long texts are truncated to the parser's limits.
+	const clamp = (value: string, max: number) => value.trim().slice(0, max);
+	const labels: PlanTemplateContent["labels"] = [];
+	const labelNameById = new Map<string, string>();
+	for (const label of plan.labels) {
+		const name = clamp(label.name, 60);
+		if (!name) continue;
+		if (labels.some((entry) => entry.name === name)) {
+			labelNameById.set(label.id, name);
+			continue;
+		}
+		if (labels.length >= MAX_PLAN_TEMPLATE_LABELS) break;
+		labels.push({ name, color: label.color });
+		labelNameById.set(label.id, name);
+	}
+	let taskBudget = MAX_PLAN_TEMPLATE_TASKS;
 	const buckets = [...plan.buckets]
 		.sort((a, b) => a.position - b.position)
-		.map((bucket) => ({
-			name: bucket.name,
-			tasks: tasks
-				.filter((task) => task.bucketId === bucket.id && !task.completed)
+		.slice(0, MAX_PLAN_TEMPLATE_BUCKETS)
+		.map((bucket) => {
+			const open = tasks
+				.filter((task) => task.bucketId === bucket.id && !task.completed && task.title.trim())
 				.sort((a, b) => (a.position ?? 0) - (b.position ?? 0))
-				.slice(0, MAX_PLAN_TEMPLATE_TASKS)
-				.map((task) => ({
-					title: task.title,
-					...(task.notes ? { notes: task.notes } : {}),
-					...(task.priority && task.priority !== "normal" ? { priority: task.priority } : {}),
-					labels: (task.labelIds ?? []).flatMap((id) => {
+				.slice(0, taskBudget);
+			taskBudget -= open.length;
+			return {
+				name: clamp(bucket.name, 80) || "Bucket",
+				tasks: open.map((task) => {
+					const taskLabels = [...new Set((task.labelIds ?? []).flatMap((id) => {
 						const name = labelNameById.get(id);
 						return name ? [name] : [];
-					}),
-					subtasks: (task.subtasks ?? []).map((sub) => sub.title).filter(Boolean),
-				}))
-				.map((task) => ({
-					...task,
-					...(task.labels.length ? { labels: task.labels } : { labels: undefined }),
-					...(task.subtasks.length ? { subtasks: task.subtasks } : { subtasks: undefined }),
-				})),
-		}));
+					}))];
+					const subtasks = (task.subtasks ?? [])
+						.map((sub) => clamp(sub.title, 300))
+						.filter(Boolean)
+						.slice(0, 100);
+					return {
+						title: clamp(task.title, 300),
+						...(task.notes ? { notes: task.notes.slice(0, 4000) } : {}),
+						...(task.priority && task.priority !== "normal" ? { priority: task.priority } : {}),
+						...(taskLabels.length ? { labels: taskLabels } : {}),
+						...(subtasks.length ? { subtasks } : {}),
+					};
+				}),
+			};
+		});
+	const name = clamp(plan.name, 120);
 	return {
-		name: plan.name,
+		name,
 		color: plan.color,
 		icon: plan.icon,
-		labels: plan.labels.map((label) => ({ name: label.name, color: label.color })),
-		buckets: buckets.length ? buckets : [{ name: plan.name, tasks: [] }],
+		labels,
+		buckets: buckets.length ? buckets : [{ name: name || "Plan", tasks: [] }],
 	};
 }

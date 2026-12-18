@@ -229,9 +229,12 @@ export function EditorRibbon({
 				key={activeTab.id}
 				role="tabpanel"
 				aria-label={activeTab.label}
-				className="ep-scroll-x overflow-x-auto bg-surface-subtle/60"
+				// Visible thin scrollbar + w-max inner row: with the hidden
+				// ep-scroll-x bar the last groups looked simply cut off at
+				// the right edge, with no hint they could be scrolled to.
+				className="ep-ribbon-scroll overflow-x-auto bg-surface-subtle/60"
 			>
-				<div className="flex min-h-24 items-stretch">
+				<div className="flex min-h-24 w-max min-w-full items-stretch">
 					{activeTab.groups.map((group) => (
 						<div
 							key={group.id}

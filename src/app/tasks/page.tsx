@@ -1629,13 +1629,25 @@ export default function TasksPage() {
 							<span className={navBadge}>{openCount((task) => task.starred && !task.planId)}</span>
 						</button>
 
-						{(["all", "mine", "assigned"] as const).map((filter) => (
-							<button key={filter} type="button" onClick={() => setAssignment(filter)} aria-pressed={assignment === filter} className={navItem(assignment === filter)}>
-								<ListChecks size={17} className="shrink-0" />
-								<span className="whitespace-nowrap">{filter === "all" ? t("tasks.filterAll") : filter === "mine" ? t("tasks.filterMine") : t("tasks.filterAssigned")}</span>
-								<span className={navBadge}>{openCount((task) => !task.planId && (!meId || taskMatchesAssignmentFilter(task, meId, filter)))}</span>
-							</button>
-						))}
+						{/* Assignment is a filter on top of the view above, not another
+						    view: a segmented control, so only one nav item is ever
+						    highlighted as the current view. */}
+						<div className="flex shrink-0 items-center gap-0.5 self-center rounded-full bg-surface-muted p-0.5 lg:mx-3 lg:mt-1 lg:self-stretch" role="group" aria-label={t("tasks.assignee")}>
+							{(["all", "mine", "assigned"] as const).map((filter) => (
+								<button
+									key={filter}
+									type="button"
+									onClick={() => setAssignment(filter)}
+									aria-pressed={assignment === filter}
+									className={`flex-1 whitespace-nowrap rounded-full px-2.5 py-1 text-xs transition-colors ${
+										assignment === filter ? "bg-surface font-medium text-fg shadow-2xs" : "text-fg-muted hover:text-fg"
+									}`}
+								>
+									{filter === "all" ? t("tasks.filterAll") : filter === "mine" ? t("tasks.filterMine") : t("tasks.filterAssigned")}
+									<span className="ml-1 text-fg-muted">{openCount((task) => !task.planId && (!meId || taskMatchesAssignmentFilter(task, meId, filter)))}</span>
+								</button>
+							))}
+						</div>
 						<div className="mx-2 hidden border-t border-line lg:my-2 lg:block" />
 						<p className="hidden px-5 pb-1 pt-1 text-xs font-semibold uppercase tracking-wide text-fg-muted lg:block">
 							{t("tasks.myLists")}
@@ -1746,7 +1758,7 @@ export default function TasksPage() {
 							type="button"
 							onClick={() => setShowPlanTemplates((open) => !open)}
 							aria-expanded={showPlanTemplates}
-							className={`${navItem(showPlanTemplates)} font-medium text-accent hover:bg-accent-tint`}
+							className={`${navItem(false)} font-medium text-accent hover:bg-accent-tint`}
 						>
 							<ListChecks size={16} className="shrink-0" />
 							<span className="whitespace-nowrap">{t("tasks.planTemplates")}</span>

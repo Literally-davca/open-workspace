@@ -396,7 +396,13 @@ fn parse_metadata_text(text: &str) -> FileMetadata {
         let mut from = 0;
         while let Some(pos) = text[from..].find(marker) {
             let start = from + pos + marker.len();
-            let window = &text[start..text.len().min(start + 4096)];
+            // Floor to a char boundary: a multibyte character straddling the
+            // 4096-byte window edge must not panic on crafted file metadata.
+            let mut end = text.len().min(start + 4096);
+            while end > start && !text.is_char_boundary(end) {
+                end -= 1;
+            }
+            let window = &text[start..end];
             fill_from_json_window(window, &mut meta, true);
             from = start;
             if !meta.is_empty() {

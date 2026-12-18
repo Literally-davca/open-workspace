@@ -52,6 +52,19 @@ test("convert targets cover image, audio, video, office and text", () => {
 	assert.ok(convert.convertTargetsFor("notes.md").some((t) => t.ext === "epub"));
 	assert.ok(convert.convertTargetsFor("notes.txt").some((t) => t.ext === "gz"));
 	assert.equal(convert.convertedName("my.file.png", "jpg"), "my.file.jpg");
+	// Native .open* files get a Convert menu too (they previously had none).
+	assert.deepEqual(convert.convertTargetsFor("Doc.opendocs", "application/vnd.open-workspace.docs+html").map((t) => t.ext),
+		["docx", "odt", "rtf", "md", "html", "txt", "epub", "pdf"]);
+	assert.deepEqual(convert.convertTargetsFor("Deck.openslides").map((t) => t.ext), ["pdf", "pptx", "odp", "txt", "html"]);
+	assert.deepEqual(convert.convertTargetsFor("Sheet.opensheets").map((t) => t.ext), ["xlsx"]);
+	assert.ok(convert.isConvertible("Legacy.epdoc"));
+});
+
+test("native .opendocs converts locally like html", async () => {
+	const target = convert.convertTargetsFor("Doc.opendocs").find((t) => t.ext === "md");
+	const out = await convert.convertDriveFile(new Blob(["<h1>Hi</h1><p>Body</p>"], { type: "application/vnd.open-workspace.docs+html" }), "Doc.opendocs", target);
+	assert.match(await out.text(), /Hi/);
+	assert.match(await out.text(), /Body/);
 });
 
 test("csv <-> json round trip keeps quoted cells", () => {

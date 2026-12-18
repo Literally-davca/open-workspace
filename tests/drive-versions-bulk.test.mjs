@@ -302,3 +302,27 @@ test("zip: entries round-trip through the central directory, duplicates disambig
 	assert.deepEqual(names, ["folder/a.txt", "folder/a (2).txt", "b.bin"]);
 	assert.equal(lib.crc32(new TextEncoder().encode("123456789")), 0xcbf43926);
 });
+
+test("QA-C: zip dedupe does not shadow a real ' (2)' name; bulk rename collisions are per-folder", () => {
+	assert.deepEqual(
+		lib.dedupeZipPaths(["a.txt", "a.txt", "a (2).txt"]),
+		["a.txt", "a (3).txt", "a (2).txt"],
+	);
+	const acrossFolders = lib.planBulkRename(
+		[
+			{ id: "1", name: "x1.txt", kind: "file", group: "folder-a" },
+			{ id: "2", name: "x2.txt", kind: "file", group: "folder-b" },
+		],
+		{ mode: "replace", find: "x1", replace: "same" },
+	);
+	// Second item is unchanged here; use pattern without sequence instead:
+	const patterned = lib.planBulkRename(
+		[
+			{ id: "1", name: "x1.txt", kind: "file", group: "folder-a" },
+			{ id: "2", name: "x2.txt", kind: "file", group: "folder-b" },
+		],
+		{ mode: "pattern", pattern: "same" },
+	);
+	assert.deepEqual(patterned.map((entry) => entry.to), ["same.txt", "same.txt"], "same target in different folders is fine");
+	assert.ok(acrossFolders[0].to === "same.txt");
+});

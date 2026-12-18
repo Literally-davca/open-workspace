@@ -538,7 +538,16 @@ export default function AutomatePage() {
 					{notice && (
 						<p className="ep-popover-in mb-3 rounded-xl bg-accent-tint px-3 py-2 text-sm text-accent-strong">{notice}</p>
 					)}
-					{!draft && <p className="text-sm text-fg-muted">{t("automate.selectFlow")}</p>}
+					{!draft && (
+						<div className="flex min-h-80 flex-col items-center justify-center rounded-2xl border border-dashed border-line bg-surface px-6 py-12 text-center lg:min-h-[calc(100dvh-10rem)]">
+							<img src={WORKSPACE_APP_ICONS.automate} alt="" className="h-14 w-14" />
+							<p className="mt-4 max-w-md text-base font-medium text-fg">{t("automate.selectFlow")}</p>
+							<p className="mt-1 max-w-md text-sm text-fg-muted">{flows.length === 0 ? t("automate.emptyFlows") : t("automate.subtitle")}</p>
+							<button type="button" className={`${primaryButton} mt-5`} onClick={() => startDraft(t("automate.newFlow"), emptyDefinition())}>
+								<Plus size={14} /> {t("automate.newFlow")}
+							</button>
+						</div>
+					)}
 
 					{draft && (
 						<div className="ep-popover-in space-y-4">

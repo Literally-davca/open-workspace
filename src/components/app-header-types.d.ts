@@ -28,8 +28,18 @@ export type AppHeaderProps = {
 	 * Pass false to hide them.
 	 */
 	controls?: ReactNode | false;
-	/** Stick to the top while the page scrolls (standalone module pages). */
+	/** Stick to the top while the page scrolls (standalone module pages). Implies `separated`. */
 	sticky?: boolean;
+	/**
+	 * Draw the bottom edge (alpha border + soft shadow on the shell
+	 * background) that separates the header from the page below it.
+	 * Standalone mini-service pages need it: unlike Drive/Bookings/Mail,
+	 * whose content is a white rounded-t panel on the shell background,
+	 * their content sits on the same canvas colour as the header, so
+	 * without an edge the two blend into one surface. Sidebar layouts
+	 * leave it off — the white panel below already separates them.
+	 */
+	separated?: boolean;
 	/** Horizontal page padding. Sidebar layouts turn it off and pad via className. */
 	padded?: boolean;
 	className?: string;

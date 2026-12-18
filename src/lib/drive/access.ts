@@ -175,10 +175,27 @@ export async function toDriveItemDtos(db: Db, rows: DriveListRow[], userId: stri
 	await Promise.all(chunks(rows.map((row) => row.id)).map(async (slice) => {
 		const [shares, links] = await Promise.all([
 			db.select({ itemId: driveShares.itemId }).from(driveShares).where(inArray(driveShares.itemId, slice)),
-			db.select({ itemId: driveShareLinks.itemId }).from(driveShareLinks).where(inArray(driveShareLinks.itemId, slice)).catch(() => []),
+			db.select({
+				itemId: driveShareLinks.itemId,
+				revokedAt: driveShareLinks.revokedAt,
+				expiresAt: driveShareLinks.expiresAt,
+				maxViews: driveShareLinks.maxViews,
+				viewCount: driveShareLinks.viewCount,
+				maxDownloads: driveShareLinks.maxDownloads,
+				downloadCount: driveShareLinks.downloadCount,
+			}).from(driveShareLinks).where(inArray(driveShareLinks.itemId, slice)).catch(() => []),
 		]);
 		for (const share of shares) sharedIds.add(share.itemId);
-		for (const link of links) sharedIds.add(link.itemId);
+		// Only a live link marks the item shared: a revoked, expired or
+		// exhausted link must not keep the share icon in the listing.
+		const now = Date.now();
+		for (const link of links) {
+			const live = !link.revokedAt
+				&& !(link.expiresAt && link.expiresAt.getTime() <= now)
+				&& !(link.maxViews !== null && link.viewCount >= link.maxViews)
+				&& !(link.maxDownloads !== null && link.downloadCount >= link.maxDownloads);
+			if (live) sharedIds.add(link.itemId);
+		}
 	}));
 	return rows.map((row) => ({
 		id: row.id,

@@ -35,15 +35,27 @@ function dosDateTime(date: Date): { time: number; day: number } {
 
 /** "a/b.txt" taken twice becomes "a/b.txt" and "a/b (2).txt". */
 export function dedupeZipPaths(paths: string[]): string[] {
-	const seen = new Map<string, number>();
+	// Reserve every input name up front: with inputs
+	// ["a.txt", "a.txt", "a (2).txt"] the second entry's generated name
+	// must skip "a (2).txt" so it cannot shadow the third entry's real name.
+	const reserved = new Set(paths.map((path) => path.toLowerCase()));
+	const seen = new Set<string>();
 	return paths.map((path) => {
-		const count = (seen.get(path.toLowerCase()) ?? 0) + 1;
-		seen.set(path.toLowerCase(), count);
-		if (count === 1) return path;
+		if (!seen.has(path.toLowerCase())) {
+			seen.add(path.toLowerCase());
+			return path;
+		}
 		const slash = path.lastIndexOf("/");
 		const dot = path.lastIndexOf(".");
-		if (dot > slash + 1) return `${path.slice(0, dot)} (${count})${path.slice(dot)}`;
-		return `${path} (${count})`;
+		for (let count = 2; ; count += 1) {
+			const candidate = dot > slash + 1
+				? `${path.slice(0, dot)} (${count})${path.slice(dot)}`
+				: `${path} (${count})`;
+			if (!reserved.has(candidate.toLowerCase()) && !seen.has(candidate.toLowerCase())) {
+				seen.add(candidate.toLowerCase());
+				return candidate;
+			}
+		}
 	});
 }
 

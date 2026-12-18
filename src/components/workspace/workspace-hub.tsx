@@ -36,6 +36,13 @@ type HubTemplate = {
 
 type TemplateFilter = "all" | "builtin" | "mine" | "shared";
 
+/**
+ * Templates per kind from the last hub visit this page session: coming
+ * back to a hub renders them immediately and refreshes behind the scenes
+ * instead of the row popping in after the fetch.
+ */
+const hubTemplateCache = new Map<WorkspaceFileKind, HubTemplate[]>();
+
 const CONFIG: Record<
 	WorkspaceFileKind,
 	{
@@ -109,7 +116,7 @@ export function WorkspaceHub({ kind }: { kind: WorkspaceFileKind }) {
 	const cfg = CONFIG[kind];
 	const router = useRouter();
 	const [files, setFiles] = useState<HubFile[]>([]);
-	const [templates, setTemplates] = useState<HubTemplate[]>([]);
+	const [templates, setTemplates] = useState<HubTemplate[]>(() => hubTemplateCache.get(kind) ?? []);
 	const [loading, setLoading] = useState(true);
 	const [creating, setCreating] = useState<string | null>(null);
 	const [showTemplateModal, setShowTemplateModal] = useState(false);
@@ -140,6 +147,7 @@ export function WorkspaceHub({ kind }: { kind: WorkspaceFileKind }) {
 			}
 			if (tplRes.ok) {
 				const d = (await tplRes.json()) as { templates?: HubTemplate[] };
+				hubTemplateCache.set(kind, d.templates ?? []);
 				setTemplates(d.templates ?? []);
 			}
 		} finally {
@@ -328,6 +336,18 @@ export function WorkspaceHub({ kind }: { kind: WorkspaceFileKind }) {
 							<span className="mt-2 text-sm font-medium text-neutral-800">{creating === "blank" ? t("workspace.creating") : t(cfg.blankLabelKey)}</span>
 						</button>
 
+						{loading && templates.length === 0 &&
+							[0, 1, 2, 3].map((i) => (
+								<div key={`skeleton-${i}`} aria-hidden="true" className="flex animate-pulse flex-col motion-reduce:animate-none">
+									<div className="flex h-36 w-full flex-col gap-2 rounded-xl border border-neutral-200 bg-white p-3">
+										<div className="h-6 w-6 rounded bg-neutral-100" />
+										<div className="h-2 w-3/4 rounded bg-neutral-100" />
+										<div className="h-2 w-full rounded bg-neutral-100" />
+										<div className="h-2 w-5/6 rounded bg-neutral-100" />
+									</div>
+									<div className="mt-2 h-4 w-2/3 rounded bg-neutral-200/70" />
+								</div>
+							))}
 						{visibleTemplates.map((tpl) => (
 							<div key={tpl.id} className="group relative flex flex-col">
 								<button

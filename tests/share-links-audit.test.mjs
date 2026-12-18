@@ -210,3 +210,17 @@ test("audit retention deletes only rows older than the setting", async () => {
 	assert.equal(database.db.prepare("SELECT COUNT(*) AS n FROM audit_logs WHERE id = 'aud_old'").get().n, 0);
 	assert.equal(database.db.prepare("SELECT COUNT(*) AS n FROM audit_logs WHERE id = 'aud_new'").get().n, 1);
 });
+
+test("QA-C: malformed expiresInDays fails instead of clearing the expiry", () => {
+	for (const bad of [0, -3, "7", Number.NaN]) {
+		assert.equal(parseShareLinkInput({ expiresInDays: bad }, { partial: true }).ok, false, String(bad));
+	}
+	assert.equal(parseShareLinkInput({ expiresInDays: null }, { partial: true }).ok, true, "explicit null still clears");
+});
+
+test("QA-C: audit metadata keeps the hasPassword boolean but drops credentials", () => {
+	const clean = sanitizeAuditMetadata({ hasPassword: true, password: "secret", tokenHash: "abc" });
+	assert.equal(clean.hasPassword, true);
+	assert.equal("password" in clean, false);
+	assert.equal("tokenHash" in clean, false);
+});

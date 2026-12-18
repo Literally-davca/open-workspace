@@ -68,6 +68,8 @@ type DocMeta = {
 	name: string;
 	canWrite: boolean;
 	role?: string;
+	/** Opened through a public share link: no account-only surfaces. */
+	publicShare?: boolean;
 	updatedAt: string;
 	revision: number;
 	collaboraEnabled: boolean;
@@ -321,7 +323,9 @@ export function DocsEditor({ fileId }: { fileId: string }) {
 	const session = sessionRef.current;
 
 	const collab = useEditorCollab(fileId, {
-		enabled: Boolean(meta),
+		// Link visitors have no collab socket identity; the revision
+		// poll below covers peer saves for them.
+		enabled: Boolean(meta) && !meta?.publicShare,
 		canWrite: Boolean(meta?.canWrite),
 		session,
 		getState: () => collabStateRef.current,
@@ -920,7 +924,7 @@ export function DocsEditor({ fileId }: { fileId: string }) {
 					{ label: t("docs.exportHtml"), onClick: exportHtml },
 					{ label: t("docs.exportMarkdown"), onClick: exportMarkdown },
 					{ label: t("docs.exportDocx"), onClick: exportDocx },
-					{ label: t("drive.moveToTrash"), dividerBefore: true, onClick: () => void moveToTrash(), disabled: !meta?.canWrite },
+					{ label: t("drive.moveToTrash"), dividerBefore: true, onClick: () => void moveToTrash(), disabled: !meta?.canWrite || meta?.publicShare },
 					{ label: t("workspace.print"), shortcut: "Ctrl+P", onClick: () => setPrintOpen(true) },
 				],
 			},
@@ -1529,7 +1533,7 @@ export function DocsEditor({ fileId }: { fileId: string }) {
 					setReloadNonce((n) => n + 1);
 				}}
 				onRemoteSavedDismiss={() => setRemoteSavedBy(null)}
-				canComment={meta?.role !== "view"}
+				canComment={meta?.role !== "view" && !meta?.publicShare}
 				pendingCommentAnchor={pendingAnchor}
 				onPendingAnchorConsumed={() => setPendingAnchor(null)}
 				onAnchorClick={(anchor) => {
@@ -1544,7 +1548,7 @@ export function DocsEditor({ fileId }: { fileId: string }) {
 						{reviewNotice && <span className="hidden text-xs font-medium text-emerald-600 sm:inline" role="status">{reviewNotice}</span>}
 						{templateSaved && <span className="hidden text-xs font-medium text-emerald-600 sm:inline">{t("workspace.templateSaved")}</span>}
 						{meta && meta.role !== "view" && (
-							<span className="inline-flex items-center rounded-full border border-line bg-surface-subtle p-0.5" role="group" aria-label={t("docs.suggestingMode")}>
+							<span className="inline-flex shrink-0 items-center rounded-full border border-line bg-surface-subtle p-0.5" role="group" aria-label={t("docs.suggestingMode")}>
 								<button
 									type="button"
 									disabled={!meta.canWrite}

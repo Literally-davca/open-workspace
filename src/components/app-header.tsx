@@ -9,13 +9,18 @@ import type { AppHeaderProps, HeaderPaletteSearchProps } from "./app-header-type
 
 /**
  * The one app header, modelled on Mail/Drive: a 64px bar on the shell
- * background (no border), module icon + name, a pill search, module actions,
- * then settings / apps menu / avatar on the right. In sidebar layouts
+ * background, module icon + name, a pill search, module actions, then
+ * settings / apps menu / avatar on the right. In sidebar layouts
  * (Mail, Drive, Calendar, Admin) the brand lives in the sidebar instead, so
- * the header starts with the mobile menu button and a full-width search.
+ * the header starts with the mobile menu button and a full-width search,
+ * and the white rounded-t content panel below separates it from the page.
+ * Standalone mini-service pages have no such panel — header and content
+ * share the canvas colour — so they pass `sticky`/`separated` and get the
+ * same bottom edge the editor/craft headers use (border + soft shadow).
  * Colours come from design tokens, so dark mode follows the theme.
  */
-export function AppHeader({ icon, title, href, brand, leading, search, searchClassName, actions, controls, sticky, padded = true, className }: AppHeaderProps) {
+export function AppHeader({ icon, title, href, brand, leading, search, searchClassName, actions, controls, sticky, separated, padded = true, className }: AppHeaderProps) {
+	const showEdge = sticky || separated;
 	const hasBrand = brand !== undefined || title !== undefined || icon !== undefined;
 	const brandContent = brand ?? (hasBrand ? (
 		<>
@@ -31,7 +36,11 @@ export function AppHeader({ icon, title, href, brand, leading, search, searchCla
 			className={clsx(
 				"flex h-16 w-full shrink-0 items-center gap-3 text-sm",
 				padded && "px-4 sm:px-6",
-				sticky && "sticky top-0 z-20 bg-canvas",
+				sticky && "sticky top-0 z-20",
+				// Opaque shell background (no backdrop-blur: that would become the
+				// containing block for fixed overlays opened from header actions,
+				// e.g. the Overview "New" menu backdrop, and clip them to the bar).
+				showEdge && "border-b border-line bg-canvas shadow-[0_1px_6px_rgba(60,64,67,0.08)] transition-[padding-right,border-color,box-shadow] duration-200 ease-[var(--ep-ease-out)] motion-reduce:transition-none",
 				className,
 			)}
 		>

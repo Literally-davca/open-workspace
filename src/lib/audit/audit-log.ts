@@ -39,7 +39,10 @@ export function sanitizeAuditMetadata(metadata: Record<string, unknown> | undefi
 	if (!metadata) return clean;
 	for (const [key, value] of Object.entries(metadata)) {
 		if (Object.keys(clean).length >= MAX_METADATA_KEYS) break;
-		if (!/^[A-Za-z][A-Za-z0-9_]{0,63}$/.test(key) || SENSITIVE_KEY.test(key)) continue;
+		// `hasPassword` is a boolean fact about a link, not a credential; the
+		// generic sensitive-key match on "pass" would silently drop it.
+		const sensitive = SENSITIVE_KEY.test(key) && !(key === "hasPassword" && typeof value === "boolean");
+		if (!/^[A-Za-z][A-Za-z0-9_]{0,63}$/.test(key) || sensitive) continue;
 		if (typeof value === "string") clean[key] = value.slice(0, MAX_METADATA_STRING);
 		else if (typeof value === "number" && Number.isFinite(value)) clean[key] = value;
 		else if (typeof value === "boolean" || value === null) clean[key] = value;
@@ -160,6 +163,7 @@ export async function listAuditEvents(env: CloudflareEnv, filters: AuditFilters)
 			or(like(auditLogs.action, "%delet%"), like(auditLogs.action, "%trash%"), like(auditLogs.action, "%purg%"))!,
 			notLike(auditLogs.action, "auth.%"),
 			notLike(auditLogs.action, "share.%"),
+			notLike(auditLogs.action, "drive.share%"),
 			notLike(auditLogs.action, "plugin.%"),
 			notLike(auditLogs.action, "settings.%"),
 			notLike(auditLogs.action, "admin.%"),

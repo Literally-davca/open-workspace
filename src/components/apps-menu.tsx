@@ -1,7 +1,8 @@
 "use client";
 
 import Link from "next/link";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { ArrowRight, HelpCircle, More01 } from "@/components/icons";
 import { useLanguage } from "@/components/language-provider";
 import { useDismissible } from "@/components/use-dismissible";
@@ -30,21 +31,55 @@ const FIRST_APPS: MenuApp[] = [
 	{ id: "app-automate", href: "/automate", labelKey: "apps.automate", icon: WORKSPACE_APP_ICONS.automate, menu: true, order: 64 },
 ];
 
+const MENU_WIDTH = 320;
+const VIEWPORT_MARGIN = 16;
+
 export function AppsMenu({ user }: AppsMenuProps) {
 	const { t } = useLanguage();
 	const [open, setOpen] = useState(false);
+	const [position, setPosition] = useState<{ top: number; left: number } | null>(null);
 	const ref = useRef<HTMLDivElement>(null);
-	useDismissible(open, () => setOpen(false), ref);
+	const menuRef = useRef<HTMLDivElement>(null);
+	useDismissible(open, () => setOpen(false), ref, menuRef);
 
 	const visible = useVisibleApps(user?.id);
 	// Until the server responds with enabled modules, default to Drive only (matching defaultEnabledModulesMap).
 	const items: MenuApp[] = visible ?? FIRST_APPS.filter((app) => app.id === "app-drive" && user?.driveEnabled !== false);
 
+	// The panel is portalled to <body> and fixed-positioned from the button:
+	// rendered in place it was clipped by overflow-hidden layout shells and
+	// painted under the fixed right rail, cutting off its right/bottom edge.
+	useEffect(() => {
+		if (!open) return;
+		const place = () => {
+			const rect = ref.current?.getBoundingClientRect();
+			if (!rect) return;
+			const width = Math.min(MENU_WIDTH, window.innerWidth - VIEWPORT_MARGIN * 2);
+			setPosition({
+				top: rect.bottom + 8,
+				left: Math.max(VIEWPORT_MARGIN, Math.min(rect.right - width, window.innerWidth - width - VIEWPORT_MARGIN)),
+			});
+		};
+		place();
+		window.addEventListener("resize", place);
+		window.addEventListener("scroll", place, true);
+		return () => {
+			window.removeEventListener("resize", place);
+			window.removeEventListener("scroll", place, true);
+		};
+	}, [open]);
+
 	return (
 		<div ref={ref} className="relative">
-			<ToolbarButton label={t("account.openApps")} icon={<More01 strokeWidth={5} size={20} />} className={headerButtonClass} onClick={() => setOpen((value) => !value)} aria-expanded={open} />
-			{open && (
-				<div className="ep-popover-in origin-top-right absolute right-0 top-12 z-90 flex max-h-[calc(100dvh-5rem)] w-80 max-w-[calc(100vw-2rem)] flex-col rounded-2xl border border-line bg-surface p-2 shadow-2xl">
+			<ToolbarButton label={t("account.openApps")} icon={<More01 strokeWidth={5} size={20} />} className={headerButtonClass} onClick={() => setOpen((value) => !value)} aria-expanded={open} aria-haspopup="menu" />
+			{open && position && createPortal(
+				<div
+					ref={menuRef}
+					role="menu"
+					aria-label={t("account.openApps")}
+					style={{ top: position.top, left: position.left }}
+					className="ep-popover-in origin-top-right fixed z-[120] flex max-h-[calc(100dvh-5rem)] w-80 max-w-[calc(100vw-2rem)] flex-col rounded-2xl border border-line bg-surface p-2 shadow-2xl"
+				>
 					<div className="grid min-h-0 grid-cols-3 gap-2 overflow-y-auto overscroll-contain pr-1">
 						{items.filter((app) => app.menu).map(({ href, labelKey, icon }) => (
 							<Link
@@ -70,7 +105,8 @@ export function AppsMenu({ user }: AppsMenuProps) {
 						{t("account.support")}
 						<ArrowRight size={16} aria-hidden="true" className="ml-auto text-fg-muted rtl:rotate-180" />
 					</a>
-				</div>
+				</div>,
+				document.body,
 			)}
 		</div>
 	);

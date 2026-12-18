@@ -6,10 +6,13 @@ import type { MenuApp } from "@/lib/apps/availability-utils";
 
 const CACHE_MS = 30_000;
 let cached: { at: number; apps: Promise<MenuApp[]> } | null = null;
+// Mounted screens, so a revalidation (focus return, module toggle) updates
+// the launcher/apps menu in place instead of leaving the old app set on show.
+const listeners = new Set<() => void>();
 
-function loadApps(): Promise<MenuApp[]> {
-	if (cached && Date.now() - cached.at < CACHE_MS) return cached.apps;
-	const apps = fetch("/api/apps").then(async (response) => {
+function loadApps(force = false): Promise<MenuApp[]> {
+	if (!force && cached && Date.now() - cached.at < CACHE_MS) return cached.apps;
+	const apps = fetch("/api/apps", { cache: "no-store" }).then(async (response) => {
 		if (!response.ok) throw new Error(`HTTP ${response.status}`);
 		return ((await response.json()) as { apps: MenuApp[] }).apps;
 	});
@@ -21,9 +24,22 @@ function loadApps(): Promise<MenuApp[]> {
 	return apps;
 }
 
-/** Forget the answer, for example after the account changes. */
+/** Forget the answer, for example after the account changes or an admin toggles a module. */
 export function resetVisibleApps(): void {
 	cached = null;
+	for (const listener of listeners) listener();
+}
+
+// Coming back to the tab is when a stale app set is noticed (an admin may
+// have toggled modules, or names changed in a deploy): revalidate then.
+if (typeof window !== "undefined") {
+	const revalidate = () => {
+		if (document.hidden || !cached || Date.now() - cached.at < CACHE_MS) return;
+		cached = null;
+		for (const listener of listeners) listener();
+	};
+	window.addEventListener("focus", revalidate);
+	document.addEventListener("visibilitychange", revalidate);
 }
 
 let lastAccount: string | null = null;
@@ -50,18 +66,23 @@ export function useVisibleAppsState(accountKey?: string | null): { apps: MenuApp
 		// A different account may see different apps. Only a change of account forgets the answer, so the screens
 		// that ask at the same time share one request.
 		if (accountKey) {
-			if (lastAccount && lastAccount !== accountKey) resetVisibleApps();
+			if (lastAccount && lastAccount !== accountKey) cached = null;
 			lastAccount = accountKey;
 		}
-		loadApps()
-			.then((list) => {
-				if (active) setState({ apps: list, failed: false });
-			})
-			.catch(() => {
-				if (active) setState({ apps: null, failed: true });
-			});
+		const load = () => {
+			loadApps()
+				.then((list) => {
+					if (active) setState({ apps: list, failed: false });
+				})
+				.catch(() => {
+					if (active) setState((current) => ({ apps: current.apps, failed: true }));
+				});
+		};
+		load();
+		listeners.add(load);
 		return () => {
 			active = false;
+			listeners.delete(load);
 		};
 	}, [accountKey]);
 	return state;

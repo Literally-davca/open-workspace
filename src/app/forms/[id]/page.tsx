@@ -176,17 +176,21 @@ export default function FormBuilderPage() {
 
 	return (
 		<div className="min-h-dvh bg-canvas text-fg lg:pr-(--ep-right-rail-width) transition-[padding-right] duration-200 motion-reduce:transition-none">
-			<header className="sticky top-0 z-20 border-b border-line bg-surface px-4 py-2 sm:px-6">
+			<header className="sticky top-0 z-20 border-b border-line bg-surface px-4 py-2 shadow-[0_1px_6px_rgba(60,64,67,0.08)] sm:px-6">
 				<div className="flex flex-wrap items-center justify-between gap-3">
 					<div className="flex min-w-0 items-center gap-2.5">
 						<Link href="/forms" title={t("forms.backToForms")}>
 							<img src={WORKSPACE_APP_ICONS.forms} alt="" className="h-8 w-8 shrink-0" />
 						</Link>
-						<input
-							value={form?.title ?? t("forms.untitledForm")}
-							onChange={(e) => form && setForm({ ...form, title: e.target.value })}
-							className="min-w-0 max-w-[260px] rounded px-2 py-1 text-base font-medium text-fg outline-none hover:bg-surface-muted focus:ring-2 focus:ring-violet-500"
-						/>
+						{/* Static label only: the title is edited in the form
+						    header card below — two editable copies of the same
+						    title read as a duplicate. */}
+						<span
+							title={form?.title ?? t("forms.untitledForm")}
+							className="min-w-0 max-w-[260px] truncate px-2 py-1 text-base font-medium text-fg"
+						>
+							{form?.title || t("forms.untitledForm")}
+						</span>
 						{savedNotice && <span className="text-xs font-medium text-emerald-600">{savedNotice}</span>}
 					</div>
 					<div className="flex items-center gap-2">

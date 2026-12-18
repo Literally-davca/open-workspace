@@ -7,4 +7,6 @@ export type PublicDriveListing = {
 	canDownload?: boolean;
 	canEdit?: boolean;
 	expiresAt?: string | null;
+	/** Native file with its editor module on: where it opens, and whether this link may edit it. */
+	editor?: { kind: "doc" | "sheet" | "slide"; url: string; canEdit: boolean } | null;
 };

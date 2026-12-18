@@ -12,8 +12,8 @@ import {
 } from "@/lib/drive/shared-drives";
 import { canEditDrive, driveContentDisposition, driveObjectKey } from "@/lib/drive/utils";
 import {
-	deleteDriveVersion, getDriveVersionSettings, listDriveVersions, MAX_VERSION_NAME_LENGTH,
-	recordDriveVersion, updateDriveVersion, type DriveVersionDto,
+	deleteDriveVersion, DRIVE_VERSION_SNAPSHOT_MAX_BYTES, getDriveVersionSettings, listDriveVersions,
+	MAX_VERSION_NAME_LENGTH, recordDriveVersion, updateDriveVersion, type DriveVersionDto,
 } from "@/lib/drive/versions";
 import { getPublicOrigin } from "@/lib/auth/oidc";
 import { classifyDriveFile, embedNativeFileMetadata, extractSlidesFromPptx } from "@/lib/workspace/files";
@@ -297,6 +297,11 @@ export async function POST(request: Request, { params }: Params) {
 		const liveKey = item.r2Key ?? driveObjectKey(item.ownerId, item.id);
 		const live = await env.BUCKET.get(liveKey);
 		if (!live) return NextResponse.json({ error: "File content missing from storage" }, { status: 404 });
+		// Snapshots buffer the whole object; refuse oversized files instead
+		// of risking the worker's memory (same cap as automatic snapshots).
+		if (live.size > DRIVE_VERSION_SNAPSHOT_MAX_BYTES) {
+			return NextResponse.json({ error: "This file is too large for a manual version snapshot." }, { status: 413 });
+		}
 		const stored = new Uint8Array(await live.arrayBuffer());
 		const version = await recordDriveVersion(env.DB, env.BUCKET, {
 			itemId: item.id,
@@ -384,7 +389,7 @@ export async function POST(request: Request, { params }: Params) {
 	const now = new Date();
 	await db
 		.update(driveItems)
-		.set({ size: plainSize, updatedAt: now, revision: sql`${driveItems.revision} + 1` })
+		.set({ size: plainSize, contentType: target.contentType, updatedAt: now, revision: sql`${driveItems.revision} + 1` })
 		.where(eq(driveItems.id, item.id));
 
 	const restored = await recordDriveVersion(env.DB, env.BUCKET, {

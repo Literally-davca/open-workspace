@@ -75,7 +75,7 @@ export async function GET(request: Request) {
 					`SELECT id, kind, name, description, content, owner_id, is_shared, updated_at
 					 FROM ep_workspace_templates
 					 WHERE kind = ? AND (owner_id = ? OR is_shared = 1)
-					 ORDER BY updated_at DESC`,
+					 ORDER BY updated_at DESC LIMIT 500`,
 				)
 				.bind(kind, user.id)
 				.all<TemplateRow>()
@@ -84,7 +84,7 @@ export async function GET(request: Request) {
 					`SELECT id, kind, name, description, content, owner_id, is_shared, updated_at
 					 FROM ep_workspace_templates
 					 WHERE owner_id = ? OR is_shared = 1
-					 ORDER BY updated_at DESC`,
+					 ORDER BY updated_at DESC LIMIT 500`,
 				)
 				.bind(user.id)
 				.all<TemplateRow>();
@@ -148,6 +148,15 @@ export async function POST(request: Request) {
 	}
 	if (!isValidAnyTemplateContent(parsed.data.kind, parsed.data.content)) {
 		return NextResponse.json({ error: "Template content does not match its kind" }, { status: 400 });
+	}
+	// Bound per-user template storage: content can be megabytes each and
+	// shared templates are parsed into every gallery listing.
+	const owned = await env.DB
+		.prepare("SELECT COUNT(*) AS total FROM ep_workspace_templates WHERE owner_id = ?")
+		.bind(user.id)
+		.first<{ total?: number }>();
+	if (Number(owned?.total ?? 0) >= 200) {
+		return NextResponse.json({ error: "Template limit reached; delete an old template first" }, { status: 409 });
 	}
 
 	const id = newId("tpl");

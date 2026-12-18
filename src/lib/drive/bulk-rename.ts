@@ -18,7 +18,13 @@ export type BulkRenameSpec =
 	| { mode: "pattern"; pattern: string; startAt?: number; step?: number }
 	| { mode: "replace"; find: string; replace: string; regex?: boolean; caseSensitive?: boolean };
 
-export type BulkRenameItem = { id: string; name: string; kind: "file" | "folder" };
+export type BulkRenameItem = {
+	id: string;
+	name: string;
+	kind: "file" | "folder";
+	/** Collision scope (e.g. owner + parent folder); items in different groups may share a target name. */
+	group?: string;
+};
 export type BulkRenameResult = { id: string; from: string; to: string | null; error?: string };
 
 export const MAX_BULK_RENAME_PATTERN = 200;
@@ -114,14 +120,15 @@ export function planBulkRename(
 		return { id: item.id, from: item.name, to };
 	});
 	const planned = new Map<string, number>();
-	for (const result of results) {
-		if (result.to) planned.set(result.to.toLowerCase(), (planned.get(result.to.toLowerCase()) ?? 0) + 1);
-	}
-	for (const result of results) {
-		if (result.to && (planned.get(result.to.toLowerCase()) ?? 0) > 1) {
+	const scopeOf = (index: number, to: string) => `${items[index]?.group ?? ""}\n${to.toLowerCase()}`;
+	results.forEach((result, index) => {
+		if (result.to) planned.set(scopeOf(index, result.to), (planned.get(scopeOf(index, result.to)) ?? 0) + 1);
+	});
+	results.forEach((result, index) => {
+		if (result.to && (planned.get(scopeOf(index, result.to)) ?? 0) > 1) {
 			result.to = null;
 			result.error = "name_collision";
 		}
-	}
+	});
 	return results;
 }

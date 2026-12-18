@@ -14,7 +14,7 @@
  */
 import { spawn } from "node:child_process";
 import { existsSync, mkdirSync, rmSync } from "node:fs";
-import { dirname, join, resolve } from "node:path";
+import { dirname, join, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
@@ -26,6 +26,13 @@ if (!existsSync(serverEntry)) {
 
 const port = Number(process.env.E2E_PORT ?? 3100) || 3100;
 const dataDir = resolve(root, process.env.E2E_DATA_DIR ?? join("test-results", "e2e-data"));
+// The data dir is wiped below; refuse anything that is not a dedicated
+// directory inside this checkout, so a stray E2E_DATA_DIR can never delete
+// a real installation's data (or the checkout itself).
+if (dataDir === root || !dataDir.startsWith(`${root}${sep}`)) {
+	console.error(`Refusing to wipe E2E_DATA_DIR outside the checkout: ${dataDir}`);
+	process.exit(1);
+}
 // Fresh install on every run: never reuse a previous run's database.
 rmSync(dataDir, { recursive: true, force: true });
 mkdirSync(dataDir, { recursive: true });

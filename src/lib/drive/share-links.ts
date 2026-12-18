@@ -7,6 +7,8 @@ import { hashPassword, verifyPassword } from "@/lib/auth/password";
 import { newId } from "@/lib/ids";
 import { getDriveChain, getDriveItem } from "./access";
 import type { DriveRow } from "./types";
+import { nativeMetadataKind, type WorkspaceFileKind } from "@/lib/workspace/files";
+import { isWorkspaceModuleEnabled, type WorkspaceModuleId } from "@/lib/workspace/modules";
 
 /**
  * Public share links for Drive items, replacing the single plaintext
@@ -137,8 +139,13 @@ export function parseShareLinkInput(
 
 	if (present("expiresAt") || present("expiresInDays")) {
 		let expiresAt: Date | null = null;
-		if (typeof body.expiresInDays === "number" && body.expiresInDays > 0) {
-			if (!Number.isFinite(body.expiresInDays) || body.expiresInDays > 1825) return { ok: false, error: "Expiry is too far in the future" };
+		if (present("expiresInDays") && body.expiresInDays !== null && body.expiresInDays !== "") {
+			// A malformed relative expiry must fail, never silently clear the
+			// expiry and leave the link live forever.
+			if (typeof body.expiresInDays !== "number" || !Number.isFinite(body.expiresInDays) || body.expiresInDays <= 0) {
+				return { ok: false, error: "Expiry must be a positive number of days" };
+			}
+			if (body.expiresInDays > 1825) return { ok: false, error: "Expiry is too far in the future" };
 			expiresAt = new Date(now.getTime() + body.expiresInDays * 24 * 60 * 60 * 1000);
 		} else if (body.expiresAt !== null && body.expiresAt !== "" && body.expiresAt !== undefined) {
 			expiresAt = new Date(String(body.expiresAt));
@@ -320,7 +327,7 @@ export async function resolveShareLink(db: Db, token: string, itemId?: string | 
 	if (!root || root.trashedAt) return { status: "not_found" };
 	// A hidden Drive turns its shared links off too, so a blocked owner cannot use them either.
 	const [owner] = await db.select({ driveEnabled: users.driveEnabled, disabled: users.disabled, deletedAt: users.deletedAt }).from(users).where(eq(users.id, root.ownerId)).limit(1);
-	if (owner && (!owner.driveEnabled || owner.disabled || owner.deletedAt)) return { status: "not_found" };
+	if (!owner || !owner.driveEnabled || owner.disabled || owner.deletedAt) return { status: "not_found" };
 	let item = root;
 	if (itemId && itemId !== root.id) {
 		const found = await getDriveItem(db, itemId);
@@ -459,6 +466,125 @@ export async function consumeShareLinkUse(
 		.returning({ id: driveShareLinks.id });
 	if (!claimed.length) return { ok: false };
 	return kind === "view" ? { ok: true, setCookie: await shareGrantCookie(request, link, "view") } : { ok: true };
+}
+
+// ---- Editor session ------------------------------------------------------
+
+/**
+ * Opening a native file (.opendocs/.opensheets/.openslides, legacy
+ * .epdoc/.epsheet/.epslides included) through a share link goes to the
+ * Workspace editor, not to a download. The editor API normally requires a
+ * signed-in user, so the public page — after the password gate and the view
+ * budget have passed — issues a short-lived editor session cookie instead:
+ *
+ * - HttpOnly, SameSite=Lax, and scoped by `Path` to the one file's editor
+ *   API (`/api/workspace/files/<itemId>`), so it is never sent anywhere else
+ *   and the share token itself never reaches the editor URL or its logs.
+ * - The value carries only an expiry, the link id (or the legacy root id)
+ *   and a signature bound to the link's token hash, password hash and the
+ *   item id. Changing the password invalidates outstanding sessions.
+ * - Nothing in the cookie is trusted for authorization: every editor
+ *   request re-reads the link, so revoking it, letting it expire or
+ *   downgrading edit to view takes effect immediately, and the item must
+ *   still sit inside the shared subtree, untrashed, under an owner whose
+ *   Drive is still on. The view budget is claimed once, when the public
+ *   page issues the session; editor loads inside it are that same view.
+ */
+export const SHARE_EDITOR_MAX_AGE_SECONDS = 4 * 60 * 60;
+
+const EDITOR_COOKIE_PREFIX = "ow_se_";
+const EDITOR_MODULE: Record<WorkspaceFileKind, WorkspaceModuleId> = { doc: "docs", sheet: "sheets", slide: "slides" };
+
+/**
+ * The editor kind a shared item opens in, or null when it stays a preview:
+ * only native formats, and only while that editor module is enabled (a
+ * disabled module's editor page is a dead end, so the public page keeps its
+ * preview/download instead of redirecting into it).
+ */
+export async function shareEditorKind(env: CloudflareEnv, item: Pick<DriveRow, "kind" | "name" | "contentType">): Promise<WorkspaceFileKind | null> {
+	if (item.kind !== "file") return null;
+	const kind = nativeMetadataKind(item.name, item.contentType);
+	if (!kind) return null;
+	return (await isWorkspaceModuleEnabled(env.DB, EDITOR_MODULE[kind])) ? kind : null;
+}
+
+async function editorCookieName(itemId: string): Promise<string> {
+	return `${EDITOR_COOKIE_PREFIX}${(await sha256Hex(`ow-share-editor-item:${itemId}`)).slice(0, 16)}`;
+}
+
+function editorSignature(parts: (string | number)[]): Promise<string> {
+	return sha256Hex(`ow-share-editor:${parts.join(":")}`);
+}
+
+/** Issues the editor session cookie for a resolved, unlocked share link. */
+export async function issueShareEditorCookie(
+	request: Request,
+	resolved: Extract<ResolvedShareLink, { status: "ok" }>,
+): Promise<string | null> {
+	const { link, root, item } = resolved;
+	if (item.kind !== "file") return null;
+	let maxAge = SHARE_EDITOR_MAX_AGE_SECONDS;
+	if (link?.expiresAt) {
+		maxAge = Math.min(maxAge, Math.floor((link.expiresAt.getTime() - Date.now()) / 1000));
+		if (maxAge <= 0) return null;
+	}
+	const expiresAtMs = Date.now() + maxAge * 1000;
+	const value = link
+		? `${expiresAtMs}.${link.id}.${await editorSignature([link.id, link.tokenHash, link.passwordHash ?? "", item.id, expiresAtMs])}`
+		: `${expiresAtMs}.legacy.${root.id}.${await editorSignature(["legacy", root.id, root.linkToken ?? "", item.id, expiresAtMs])}`;
+	const secure = new URL(request.url).protocol === "https:" ? "; Secure" : "";
+	return `${await editorCookieName(item.id)}=${value}; Path=/api/workspace/files/${encodeURIComponent(item.id)}; Max-Age=${maxAge}; HttpOnly; SameSite=Lax${secure}`;
+}
+
+export type ShareEditorSession = {
+	permission: ShareLinkPermission;
+	link: ShareLinkRow | null;
+	legacy: boolean;
+	root: DriveRow;
+	item: DriveRow;
+};
+
+/**
+ * Resolves an editor session cookie for exactly this item, re-checking the
+ * link in the database. Any mismatch — forged, expired, revoked, password
+ * changed, item moved out of the shared subtree or trashed — answers null,
+ * which the editor API treats like no session at all.
+ */
+export async function resolveShareEditorSession(db: Db, request: Request, itemId: string): Promise<ShareEditorSession | null> {
+	const raw = cookieValue(request, await editorCookieName(itemId));
+	if (!raw) return null;
+	const parts = raw.split(".");
+	const expiresAtMs = Number(parts[0]);
+	if (!Number.isFinite(expiresAtMs) || expiresAtMs <= Date.now()) return null;
+
+	let link: ShareLinkRow | null = null;
+	let root: DriveRow | null = null;
+	let permission: ShareLinkPermission = "download";
+	if (parts[1] === "legacy" && parts.length === 4) {
+		root = await getDriveItem(db, parts[2]!);
+		if (!root?.linkToken) return null;
+		const expected = await editorSignature(["legacy", root.id, root.linkToken, itemId, expiresAtMs]);
+		if (!timingSafeEqualHex(parts[3]!, expected)) return null;
+	} else if (parts.length === 3) {
+		const [row] = await db.select().from(driveShareLinks).where(eq(driveShareLinks.id, parts[1]!)).limit(1);
+		if (!row) return null;
+		const expected = await editorSignature([row.id, row.tokenHash, row.passwordHash ?? "", itemId, expiresAtMs]);
+		if (!timingSafeEqualHex(parts[2]!, expected)) return null;
+		if (row.revokedAt || (row.expiresAt && row.expiresAt.getTime() <= Date.now())) return null;
+		link = row;
+		permission = row.permission;
+		root = await getDriveItem(db, row.itemId);
+	} else {
+		return null;
+	}
+	if (!root || root.trashedAt) return null;
+	const [owner] = await db.select({ driveEnabled: users.driveEnabled, disabled: users.disabled, deletedAt: users.deletedAt }).from(users).where(eq(users.id, root.ownerId)).limit(1);
+	if (owner && (!owner.driveEnabled || owner.disabled || owner.deletedAt)) return null;
+	const item = itemId === root.id ? root : await getDriveItem(db, itemId);
+	if (!item || item.kind !== "file") return null;
+	const chain = await getDriveChain(db, item);
+	if (chain.some((entry) => entry.trashedAt) || !chain.some((entry) => entry.id === root!.id)) return null;
+	return { permission, link, legacy: !link, root, item };
 }
 
 /** Prunes password attempts older than a day; called from the daily job. */

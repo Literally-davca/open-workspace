@@ -43,6 +43,12 @@ function FloatingAssistantPanel({ pathname }: { pathname: string }) {
 	const { assistantOpen: open, setAssistantOpen: setOpen, assistantFullSize: fullSize, setAssistantFullSize: setFullSize } = useDashboardState();
 	// Chat and Meet keep their own bottom bar; the toggle and drawer sit above it.
 	const lifted = pathname.startsWith("/chat") || pathname.startsWith("/meet");
+	// Open editors keep a status bar along the bottom edge (Docs
+	// words/Editing/zoom, Sheets sheet tabs + zoom, Slides status): at
+	// the default lg:bottom-6 the FAB sat right on top of its right end.
+	// Lift toggle and drawer clear of that bar on editor routes only —
+	// the hub pages have no status bar and keep the lower spot.
+	const editorSurface = /^\/(docs|sheets|slides)\/.+/.test(pathname);
 
 	useEffect(() => {
 		if (!open) return;
@@ -70,7 +76,9 @@ function FloatingAssistantPanel({ pathname }: { pathname: string }) {
 									"inset-x-3 top-20 bottom-36 sm:inset-x-auto sm:right-4 sm:w-[min(390px,calc(100vw-2rem))]",
 									lifted
 										? "lg:bottom-40 lg:right-[calc(var(--ep-right-rail-width)+1rem)]"
-										: "lg:bottom-24 lg:right-[calc(var(--ep-right-rail-width)+1rem)]",
+										: editorSurface
+											? "lg:bottom-32 lg:right-[calc(var(--ep-right-rail-width)+1rem)]"
+											: "lg:bottom-24 lg:right-[calc(var(--ep-right-rail-width)+1rem)]",
 								),
 					)}
 				>
@@ -98,7 +106,7 @@ function FloatingAssistantPanel({ pathname }: { pathname: string }) {
 				title={open ? t("agent.assistant.close") : t("agent.assistant.open")}
 				className={cn(
 					"fixed bottom-20 right-4 z-40 flex h-12 w-12 items-center justify-center rounded-full border border-[var(--ep-border-subtle)] bg-surface/95 shadow-lg backdrop-blur-xs transition-[right,background-color,color,transform] duration-200 ease-[var(--ep-ease-out)] motion-reduce:transition-none hover:bg-surface-muted active:scale-[0.97] lg:right-[calc(var(--ep-right-rail-width)+1rem)]",
-					lifted ? "lg:bottom-24" : "lg:bottom-6",
+					lifted ? "lg:bottom-24" : editorSurface ? "lg:bottom-14" : "lg:bottom-6",
 					open ? "text-blue-700" : "text-fg-muted hover:text-fg",
 				)}
 			>

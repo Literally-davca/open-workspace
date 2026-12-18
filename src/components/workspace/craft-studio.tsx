@@ -284,7 +284,7 @@ export function CraftStudio({ appId, fileId }: { appId: CraftAppId; fileId?: str
 					}
 				/>
 			) : (
-				<header className="flex h-14 shrink-0 items-center justify-between border-b border-line bg-surface px-4 lg:pr-[calc(var(--ep-right-rail-width)+0.5rem)] transition-[padding-right] duration-200 motion-reduce:transition-none">
+				<header className="flex h-14 shrink-0 items-center justify-between border-b border-line bg-surface px-4 shadow-[0_1px_6px_rgba(60,64,67,0.08)] lg:pr-[calc(var(--ep-right-rail-width)+0.5rem)] transition-[padding-right] duration-200 motion-reduce:transition-none">
 					<div className="flex items-center gap-2.5">
 						<img src={appIcon} alt="" className="h-7 w-7" />
 						<span className="text-sm font-semibold text-fg">{app.name}</span>
@@ -305,6 +305,24 @@ export function CraftStudio({ appId, fileId }: { appId: CraftAppId; fileId?: str
 				{bundleInstalled === null ? (
 					<div className="flex h-full items-center justify-center text-sm text-fg-muted">
 						{t("workspace.craft.checkingBundle", { app: app.name })}
+					</div>
+				) : bundleInstalled && appId === "pdfcraft" && !fileId ? (
+					// A PDF reader with no PDF is a blank canvas; offer the ways in
+					// instead of an empty editor.
+					<div className="mx-auto mt-14 max-w-xl px-4">
+						<div className="rounded-2xl border border-line bg-surface p-8 text-center shadow-sm">
+							<img src={appIcon} alt="" className="mx-auto h-14 w-14" />
+							<h2 className="mt-4 text-lg font-semibold text-fg">{t("workspace.craft.pdfStartTitle")}</h2>
+							<p className="mt-2 text-sm text-fg-muted">{t("workspace.craft.pdfStartHint")}</p>
+							<div className="mt-6 flex flex-wrap items-center justify-center gap-3">
+								<Link href="/drive" className="rounded-full bg-blue-600 px-4 py-2 text-xs font-semibold text-white hover:bg-blue-700">
+									{t("workspace.craft.pdfOpenFromDrive")}
+								</Link>
+								<Link href="/drive/pdf-tools" className="rounded-full border border-line px-4 py-2 text-xs font-medium text-fg-body hover:bg-surface-muted">
+									{t("pdfTools.title")}
+								</Link>
+							</div>
+						</div>
 					</div>
 				) : bundleInstalled ? (
 					<iframe

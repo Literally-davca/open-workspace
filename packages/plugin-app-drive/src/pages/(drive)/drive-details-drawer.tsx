@@ -42,12 +42,11 @@ function PersonAvatar({ userId, name, hasAvatar }: { userId: string; name: strin
 
 /**
  * Details panel for one Drive item: metadata and who has access on the first tab,
- * comments, activity and version history on the second. On lg+ it sits in the
- * page flow, so opening it narrows the listing and closing it lets the listing
- * expand back (width animates both ways); below lg it is a right-hand overlay
- * (full-width on phones). Esc or the close button dismisses it. The last item
- * stays rendered while closed so the closing animation has content; the panel
- * is inert and aria-hidden then and takes no space on lg+.
+ * comments, activity and version history on the second. It is a right-hand
+ * overlay at every size (full-width on phones), so opening it never narrows
+ * the listing or its Name column. Esc, the backdrop or the close button
+ * dismisses it. The last item stays rendered while closed so the closing
+ * animation has content; the panel is inert and aria-hidden then.
  */
 export function DriveDetailsDrawer({ item, location, onClose, onShare, onChanged }: {
 	item: DriveItemDto | null;
@@ -233,21 +232,17 @@ export function DriveDetailsDrawer({ item, location, onClose, onShare, onChanged
 
 	return (
 		<>
-			{open && <button type="button" aria-label={t("drive.closeDetails")} onClick={onClose} className="fixed inset-0 z-40 bg-black/40 lg:hidden" />}
+			{open && <button type="button" aria-label={t("drive.closeDetails")} onClick={onClose} className="fixed inset-0 z-40 bg-black/40" />}
 			<aside
 				aria-label={`${t("drive.details")}: ${shown.name}`}
 				aria-hidden={!open}
 				inert={!open}
 				className={clsx(
-					"fixed inset-y-0 right-0 z-50 w-[min(22.5rem,100vw)] overflow-hidden bg-white shadow-2xl transition-[transform,width,margin] duration-300 ease-in-out motion-reduce:transition-none",
+					"fixed inset-y-0 right-0 z-50 w-[min(22.5rem,100vw)] overflow-hidden border-l border-neutral-200 bg-white shadow-2xl transition-transform duration-300 ease-in-out motion-reduce:transition-none",
 					open ? "translate-x-0" : "translate-x-full",
-					// In flow on lg+: width (and the gap) animate to zero when closed,
-					// so the listing expands by the panel's full width.
-					"lg:static lg:z-auto lg:shrink-0 lg:translate-x-0 lg:rounded-t-3xl lg:shadow-none",
-					open ? "lg:ml-2 lg:w-[22.5rem] lg:border-l lg:border-neutral-200" : "lg:ml-0 lg:w-0",
 				)}
 			>
-				<div className="flex h-full w-[min(22.5rem,100vw)] flex-col lg:w-[22.5rem]">
+				<div className="flex h-full w-[min(22.5rem,100vw)] flex-col">
 				<div className="flex shrink-0 items-center gap-2.5 border-b border-neutral-200 px-4 py-3">
 					<DriveFileIcon item={shown} size={20} />
 					<h2 className="min-w-0 flex-1 truncate text-base font-medium text-neutral-900" title={shown.name}>{shown.name}</h2>

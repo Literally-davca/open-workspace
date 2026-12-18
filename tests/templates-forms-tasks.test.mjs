@@ -200,3 +200,24 @@ test("template kinds unify files, forms and tasks", () => {
 	assert.equal(isValidAnyTemplateContent("task", ""), false, "blank plan template refused");
 	assert.equal(isValidAnyTemplateContent("doc", ""), true, "blank file start still allowed");
 });
+
+test("QA-C: snapshot of a large plan stays within template ceilings", () => {
+	const plan = {
+		name: "P".repeat(200),
+		color: "blue",
+		icon: "board",
+		buckets: Array.from({ length: 40 }, (_, i) => ({ id: `b${i}`, planId: "p1", name: `Bucket ${i} ${"x".repeat(100)}`, position: i })),
+		labels: [
+			{ id: "l1", planId: "p1", name: "Dup", color: "red" },
+			{ id: "l2", planId: "p1", name: "Dup", color: "blue" },
+		],
+	};
+	const tasks = plan.buckets.flatMap((bucket) =>
+		Array.from({ length: 20 }, (_, i) => ({ title: `T${i} ${"y".repeat(400)}`, bucketId: bucket.id, position: i, labelIds: ["l2"] })),
+	);
+	const content = planTemplateContentFromPlan(plan, tasks);
+	assert.equal(isValidAnyTemplateContent("task", JSON.stringify(content)), true, "snapshot must be storable");
+	assert.ok(content.buckets.length <= 30);
+	assert.ok(content.buckets.reduce((sum, bucket) => sum + bucket.tasks.length, 0) <= 200);
+	assert.deepEqual(content.buckets[0].tasks[0].labels, ["Dup"]);
+});

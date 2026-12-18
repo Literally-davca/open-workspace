@@ -1,7 +1,7 @@
 import { AUTH_SESSION_CHANGED_EVENT } from "@mailflare/plugin-sdk/host/lib/auth/client";
 import type { DriveCrumb, DriveItemDto, DriveRole } from "@mailflare/plugin-sdk/host/lib/drive/types";
 
-export type DriveListing = { items: DriveItemDto[]; path: DriveCrumb[]; role: DriveRole; storageUsed: number; storageLimit: number | null; limit?: number; offset?: number; hasMore?: boolean };
+export type DriveListing = { items: DriveItemDto[]; path: DriveCrumb[]; role: DriveRole; sharedDrive?: { id: string; name: string } | null; storageUsed: number; storageLimit: number | null; limit?: number; offset?: number; hasMore?: boolean };
 
 const MAX_ENTRIES = 50;
 // Listings already fetched this session, keyed by the page's request key, so going back to a folder

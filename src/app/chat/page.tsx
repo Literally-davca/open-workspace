@@ -117,6 +117,7 @@ export default function WorkspaceChatPage() {
 	return (
 		<div className="flex h-dvh flex-col bg-canvas text-fg">
 			<AppHeader
+				separated
 				className="lg:pr-[calc(var(--ep-right-rail-width)+0.5rem)] transition-[padding-right] duration-200 motion-reduce:transition-none"
 				leading={(
 					<button
@@ -135,7 +136,9 @@ export default function WorkspaceChatPage() {
 				search={<HeaderPaletteSearch />}
 			/>
 
-			<div className="relative flex min-h-0 flex-1 lg:pr-11">
+			{/* Reserve exactly the rail width (3rem, or 0 when hidden): pr-11
+			    left the Send button partly under the fixed side panel. */}
+			<div className="relative flex min-h-0 flex-1 transition-[padding-right] duration-200 motion-reduce:transition-none lg:pr-(--ep-right-rail-width)">
 				<aside className={`${mobileMenuOpen ? "fixed inset-x-0 top-16 bottom-0 z-30 flex" : "hidden"} flex-col border-r border-neutral-200 bg-white p-3 md:static md:flex md:w-64 md:shrink-0`}>
 					<button
 						type="button"
@@ -314,7 +317,7 @@ export default function WorkspaceChatPage() {
 						<button
 							type="submit"
 							disabled={!activeRoom || !draft.trim()}
-							className="rounded-full bg-emerald-600 px-5 py-2 text-xs font-semibold text-white hover:bg-emerald-700 disabled:opacity-40"
+							className="shrink-0 rounded-full bg-emerald-600 px-5 py-2 text-xs font-semibold text-white hover:bg-emerald-700 disabled:opacity-40"
 						>
 							Send
 						</button>

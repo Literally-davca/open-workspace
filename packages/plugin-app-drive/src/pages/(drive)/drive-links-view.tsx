@@ -22,6 +22,12 @@ export function DriveLinksView() {
 	}, [t]);
 
 	useEffect(() => { void load(); }, [load]);
+	useEffect(() => {
+		const reload = () => { if (document.visibilityState === "visible") void load(); };
+		window.addEventListener("focus", reload);
+		document.addEventListener("visibilitychange", reload);
+		return () => { window.removeEventListener("focus", reload); document.removeEventListener("visibilitychange", reload); };
+	}, [load]);
 
 	async function act(link: DriveShareLinkDto, init: RequestInit, suffix = "") {
 		setBusy(true);

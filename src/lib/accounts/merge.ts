@@ -182,6 +182,9 @@ async function mergeDrive(ctx: MergeContext): Promise<void> {
 		ctx.report.moved.driveItems = items;
 	});
 	await reassignMembership(ctx, "driveShares", "drive_shares", "item_id");
+	// Share links follow the files; left on the source account they would be
+	// cascade-deleted at purge (owner FK) and every public link would break.
+	await reassign(ctx, "driveShareLinks", "ep_drive_share_links", "owner_id");
 	await reassignMembership(ctx, "driveStars", "ep_drive_stars", "item_id");
 	await reassign(ctx, "driveLabels", "ep_drive_labels", "owner_id");
 	await reassign(ctx, "driveComments", "ep_drive_comments", "user_id");
@@ -243,7 +246,17 @@ async function mergeCalendar(ctx: MergeContext): Promise<void> {
 			.bind(ctx.sourceId, ctx.targetId)
 			.all<{ id: string; slug: string }>();
 		for (const row of results ?? []) {
-			const renamed = `${row.slug}-merged`.slice(0, 120);
+			// "-merged" itself may be taken on the target (or by an earlier
+			// rename in this loop); keep suffixing until the slug is free,
+			// otherwise the ownership update below fails on the unique index
+			// and the whole category is lost.
+			let renamed = "";
+			for (let attempt = 1; ; attempt += 1) {
+				const suffix = attempt === 1 ? "-merged" : `-merged-${attempt}`;
+				renamed = `${row.slug.slice(0, 120 - suffix.length)}${suffix}`;
+				const taken = await count(ctx.env, "SELECT COUNT(*) AS n FROM booking_events WHERE user_id IN (?, ?) AND slug = ? AND id <> ?", [ctx.targetId, ctx.sourceId, renamed, row.id]);
+				if (!taken) break;
+			}
 			await run(ctx.env, "UPDATE booking_events SET slug = ? WHERE id = ?", [renamed, row.id]);
 			ctx.report.renamed.push(`booking slug ${row.slug} -> ${renamed}`);
 		}
@@ -259,7 +272,14 @@ async function mergeTasks(ctx: MergeContext): Promise<void> {
 			.bind(ctx.sourceId, ctx.targetId)
 			.all<{ id: string; name: string }>();
 		for (const row of results ?? []) {
-			const renamed = `${row.name} (from ${ctx.sourceName})`.slice(0, 80);
+			// The "(from …)" name may itself clash on the target; suffix until free.
+			let renamed = "";
+			for (let attempt = 1; ; attempt += 1) {
+				const suffix = attempt === 1 ? ` (from ${ctx.sourceName})` : ` (from ${ctx.sourceName}) ${attempt}`;
+				renamed = `${row.name.slice(0, Math.max(0, 80 - suffix.length))}${suffix}`.slice(0, 80);
+				const taken = await count(ctx.env, "SELECT COUNT(*) AS n FROM ep_task_lists WHERE user_id IN (?, ?) AND name = ? AND id <> ?", [ctx.targetId, ctx.sourceId, renamed, row.id]);
+				if (!taken) break;
+			}
 			await run(ctx.env, "UPDATE ep_tasks SET list_name = ? WHERE user_id = ? AND list_name = ?", [renamed, ctx.sourceId, row.name]);
 			await run(ctx.env, "UPDATE ep_task_lists SET name = ? WHERE id = ?", [renamed, row.id]);
 			ctx.report.renamed.push(`task list ${row.name} -> ${renamed}`);
@@ -351,6 +371,8 @@ const EP_USER_ROWS: [table: string, column: string][] = [
 	["ep_chat_messages", "user_id"],
 	["ep_drive_stars", "user_id"],
 	["ep_drive_labels", "owner_id"],
+	["ep_drive_share_links", "owner_id"],
+	["ep_drive_version_user_settings", "user_id"],
 	["ep_drive_comments", "user_id"],
 	["ep_drive_suggestions", "user_id"],
 	["ep_drive_activity", "user_id"],
@@ -381,6 +403,13 @@ const EP_USER_ROWS: [table: string, column: string][] = [
 ];
 
 export async function deleteAccountEpData(env: CloudflareEnv, userId: string): Promise<void> {
+	// Label attachments hang off the label, not the user; remove them before
+	// the labels themselves so no orphan rows survive the purge.
+	try {
+		await run(env, "DELETE FROM ep_drive_label_items WHERE label_id IN (SELECT id FROM ep_drive_labels WHERE owner_id = ?)", [userId]);
+	} catch (error) {
+		if (!isMissingTableError(error)) console.error("Account purge: label items cleanup failed", { userId, error });
+	}
 	for (const [table, column] of EP_USER_ROWS) {
 		try {
 			await run(env, `DELETE FROM ${table} WHERE ${column} = ?`, [userId]);

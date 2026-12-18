@@ -21,7 +21,12 @@ export function getDirection(locale: Locale): "ltr" | "rtl" {
 export type AssetReader = (path: string) => Promise<Response>;
 
 /** Fetches the catalog for a locale; English is already bundled, others load on demand from `public/locales`. */
-export async function loadMessages(locale: Locale, read: AssetReader = (path) => fetch(path)): Promise<Partial<Messages>> {
+export async function loadMessages(
+	locale: Locale,
+	// Revalidate: the catalog is a static file with a stable URL, so a plain
+	// fetch can serve last deploy's app names from HTTP cache indefinitely.
+	read: AssetReader = (path) => fetch(path, { cache: "no-cache" }),
+): Promise<Partial<Messages>> {
 	if (locale === DEFAULT_LOCALE) return en;
 	const response = await read(`/locales/${locale}.json`);
 	if (!response.ok) throw new Error(`Catalog for ${locale} is unavailable (${response.status})`);

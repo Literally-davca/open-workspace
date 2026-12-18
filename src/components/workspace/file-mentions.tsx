@@ -16,11 +16,14 @@ import { useLanguage } from "@/components/language-provider";
 import { authFetch } from "@/lib/auth/client";
 import { WORKSPACE_KIND_FORMAT_ICON } from "@/lib/apps/workspace-icons";
 import {
+	applyMentionDisplayEdit,
 	detectMentionQuery,
 	extractFileMentionIds,
 	insertFileMention,
+	mentionDisplaySegments,
+	mentionDisplayText,
 	parseFileMentions,
-	removeFileMention,
+	rawOffsetForDisplayOffset,
 	type MentionQuery,
 } from "@/lib/workspace/file-mentions";
 
@@ -231,7 +234,7 @@ export function MentionInput({
 	const { t } = useLanguage();
 	const listboxId = useId();
 	const inputRef = useRef<HTMLInputElement | null>(null);
-	const [mention, setMention] = useState<MentionQuery | null>(null);
+	const [mention, setMention] = useState<(MentionQuery & { rawCaret: number }) | null>(null);
 	const [results, setResults] = useState<ResolvedFileMention[]>([]);
 	const [loading, setLoading] = useState(false);
 	const [active, setActive] = useState(0);
@@ -242,6 +245,13 @@ export function MentionInput({
 	const mentionedIds = useMemo(() => extractFileMentionIds(value), [value]);
 	const resolved = useResolvedFiles(mentionedIds);
 	const open = mention !== null;
+	// The input shows `@<name>`, never the raw `@[file:<id>]` token.
+	const labelForId = (id: string) => {
+		const entry = resolved.get(id) ?? resolveCache.get(id);
+		if (!entry) return t("workspace.fileMention.loading");
+		return entry.accessible && entry.name ? entry.name : t("workspace.fileMention.noAccess");
+	};
+	const displayValue = mentionDisplayText(value, labelForId);
 
 	useEffect(() => {
 		if (!mention) return;
@@ -268,8 +278,8 @@ export function MentionInput({
 		return () => clearTimeout(timer);
 	}, [mention]);
 
-	function syncMention(nextValue: string, caret: number) {
-		const detected = detectMentionQuery(nextValue, caret);
+	function syncMention(nextRaw: string, rawCaret: number) {
+		const detected = detectMentionQuery(nextRaw, rawCaret);
 		if (!detected) {
 			dismissedStart.current = null;
 			setMention(null);
@@ -279,21 +289,26 @@ export function MentionInput({
 			setMention(null);
 			return;
 		}
-		setMention(detected);
+		setMention({ ...detected, rawCaret });
+	}
+
+	function syncFromDisplayCaret(displayCaret: number) {
+		const segments = mentionDisplaySegments(value, labelForId);
+		syncMention(value, rawOffsetForDisplayOffset(segments, displayCaret));
 	}
 
 	function pick(file: ResolvedFileMention) {
 		const input = inputRef.current;
 		if (!mention || !input) return;
-		const caret = input.selectionStart ?? value.length;
-		const inserted = insertFileMention(value, mention.start, caret, file.id);
-		// Seed the cache so the chip under the input shows the name at once.
+		const inserted = insertFileMention(value, mention.start, mention.rawCaret, file.id);
+		// Seed the cache so the label in the input shows the name at once.
 		resolveCache.set(file.id, file);
 		onChange(inserted.text);
 		setMention(null);
 		requestAnimationFrame(() => {
 			input.focus();
-			input.setSelectionRange(inserted.caret, inserted.caret);
+			const caret = mentionDisplayText(inserted.text.slice(0, inserted.caret), labelForId).length;
+			input.setSelectionRange(caret, caret);
 		});
 	}
 
@@ -301,7 +316,7 @@ export function MentionInput({
 		<div className={wrapperClassName}>
 			<input
 				ref={inputRef}
-				value={value}
+				value={displayValue}
 				disabled={disabled}
 				autoFocus={autoFocus}
 				placeholder={placeholder}
@@ -313,13 +328,14 @@ export function MentionInput({
 				aria-autocomplete="list"
 				className={className}
 				onChange={(event) => {
-					onChange(event.target.value);
-					syncMention(event.target.value, event.target.selectionStart ?? event.target.value.length);
+					const edited = applyMentionDisplayEdit(value, labelForId, event.target.value);
+					onChange(edited.text);
+					syncMention(edited.text, edited.rawCaret);
 				}}
-				onClick={(event) => syncMention(value, event.currentTarget.selectionStart ?? value.length)}
+				onClick={(event) => syncFromDisplayCaret(event.currentTarget.selectionStart ?? displayValue.length)}
 				onKeyUp={(event) => {
 					if (["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) {
-						syncMention(value, event.currentTarget.selectionStart ?? value.length);
+						syncFromDisplayCaret(event.currentTarget.selectionStart ?? displayValue.length);
 					}
 				}}
 				onBlur={() => {
@@ -389,18 +405,6 @@ export function MentionInput({
 						)}
 					</ul>
 				</div>
-			)}
-			{mentionedIds.length > 0 && (
-				<p className="mt-1.5 flex flex-wrap gap-1">
-					{mentionedIds.map((id) => (
-						<FileMentionChip
-							key={id}
-							id={id}
-							file={resolved.get(id)}
-							onRemove={() => onChange(removeFileMention(value, id))}
-						/>
-					))}
-				</p>
 			)}
 		</div>
 	);

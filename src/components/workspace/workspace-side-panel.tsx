@@ -292,7 +292,9 @@ export function WorkspaceSidePanel() {
 					onClick={() => toggleRailHidden(false)}
 					title={t("workspace.panel.show")}
 					aria-label={t("workspace.panel.show")}
-					className={`fixed right-[calc(env(safe-area-inset-right)+0.75rem)] z-30 flex h-11 w-9 items-center justify-center rounded-full border border-[var(--ep-border-subtle)] bg-surface text-fg-muted shadow-md transition-colors hover:text-fg ${hasBottomActionBar ? "bottom-20 lg:bottom-4" : "bottom-4"}`}
+					// Above bottom input bars at every width: at lg:bottom-4 this
+					// tab sat on top of the chat Send button when the rail was hidden.
+					className={`fixed right-[calc(env(safe-area-inset-right)+0.75rem)] z-30 flex h-11 w-9 items-center justify-center rounded-full border border-[var(--ep-border-subtle)] bg-surface text-fg-muted shadow-md transition-colors hover:text-fg ${hasBottomActionBar ? "bottom-20" : "bottom-4"}`}
 				>
 					<ChevronLeft size={15} />
 				</button>

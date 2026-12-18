@@ -1,4 +1,5 @@
 import { authFetch } from "@mailflare/plugin-sdk/host/lib/auth/client";
+import { createXlsxFromWorkbookJson } from "@mailflare/plugin-sdk/host/lib/workspace/files";
 import {
 	archiveListingJson, archiveListingText, assertArchiveInputSize, gunzipBytes, gzipBytes,
 	readTar, readZip, writeTar, writeZip, type ArchiveEntry,
@@ -248,6 +249,19 @@ export function convertTargetsFor(name: string, contentType = ""): ConvertTarget
 	const serverTarget = (targetExt: string): ConvertTarget => ({ ...target(targetExt), server: true });
 	const targets = (...exts: string[]) => exts.map((entry) => (entry.startsWith("server:") ? serverTarget(entry.slice(7)) : target(entry)));
 
+	// Native Open Workspace formats: .opendocs is editor HTML (converts like
+	// .html), .openslides is a PPTX zip (server targets like .pptx) and
+	// .opensheets is workbook JSON (exports to .xlsx locally). Without these
+	// the Drive menu had no Convert item for the app's own files.
+	if (ext === "opendocs" || ext === "epdoc" || mime.includes("open-workspace.docs") || mime.includes("ep-workspace.doc")) {
+		return [...targets("docx", "odt", "rtf", "md", "html", "txt"), { ext: "epub", mime: "application/epub+zip" }, ...targets("server:pdf")];
+	}
+	if (ext === "openslides" || ext === "epslides" || mime.includes("open-workspace.slides")) {
+		return targets("server:pdf", "server:pptx", "server:odp", "server:txt", "server:html");
+	}
+	if (ext === "opensheets" || ext === "epsheet" || mime.includes("open-workspace.sheets") || mime.includes("ep-workspace.sheet")) {
+		return targets("xlsx");
+	}
 	// Binary office formats only the server converter can read. PDF stays the
 	// first/default target, as before.
 	if (ext === "doc") return targets("server:pdf", "server:docx", "server:odt", "server:txt", "server:html");
@@ -910,7 +924,7 @@ async function convertTextToEpub(blob: Blob, name: string): Promise<Blob> {
 	let fragment: string;
 	if (ext === "md" || ext === "markdown") {
 		fragment = /<body>([\s\S]*?)<\/body>/i.exec(markdownToHtml(text, stem))?.[1] ?? "";
-	} else if (ext === "html" || ext === "htm") {
+	} else if (ext === "html" || ext === "htm" || ext === "opendocs" || ext === "epdoc") {
 		fragment = (/<body(?:\s[^>]*)?>([\s\S]*?)<\/body>/i.exec(text)?.[1] ?? text)
 			.replace(/<script[\s\S]*?<\/script>/gi, "")
 			.replace(/<style[\s\S]*?<\/style>/gi, "");
@@ -936,7 +950,7 @@ async function blocksForDocument(blob: Blob, name: string): Promise<DocBlock[]> 
 	const text = await blob.text();
 	switch (ext) {
 		case "md": case "markdown": return markdownToBlocks(text);
-		case "html": case "htm": return htmlToBlocks(text);
+		case "html": case "htm": case "opendocs": case "epdoc": return htmlToBlocks(text);
 		case "rtf": return rtfToBlocks(text);
 		case "tex": case "latex": return markdownToBlocks(texToMarkdown(text));
 		case "org": return markdownToBlocks(orgToMarkdown(text));
@@ -983,11 +997,16 @@ function rowsToBlob(rows: string[][], target: ConvertTarget): Blob {
 
 const DOCUMENT_EXTS = new Set([
 	"docx", "odt", "rtf", "md", "markdown", "html", "htm", "tex", "latex", "org", "rst", "wiki", "ipynb",
+	"opendocs", "epdoc",
 ]);
 const SPREADSHEET_EXTS = new Set(["csv", "tsv", "xlsx", "ods"]);
 
 async function convertDocument(blob: Blob, name: string, target: ConvertTarget): Promise<Blob> {
 	const ext = convertExtensionOf(name);
+	if ((ext === "opensheets" || ext === "epsheet") && target.ext === "xlsx") {
+		const bytes = createXlsxFromWorkbookJson(await blob.text());
+		return new Blob([bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer], { type: target.mime });
+	}
 	const stem = convertedName(name, "").replace(/\.$/, "");
 	if (ext === "ipynb" && target.ext === "py") {
 		return new Blob([ipynbToPython(await blob.text())], { type: `${target.mime};charset=utf-8` });

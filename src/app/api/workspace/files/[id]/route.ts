@@ -3,7 +3,7 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { getDb } from "@/db";
 import { driveItems } from "@/db/schema";
-import { requireUser } from "@/lib/auth/cookies";
+import { getCurrentUser } from "@/lib/auth/cookies";
 import { getEnv } from "@/lib/cloudflare";
 import { getPublicOrigin } from "@/lib/auth/oidc";
 import { getDriveItem, getDriveRole } from "@/lib/drive/access";
@@ -17,6 +17,10 @@ import { recordDriveVersion } from "@/lib/drive/versions";
 import { readJsonBody } from "@/lib/http/request";
 import { classifyDriveFile, createPptxFromSlides, embedNativeFileMetadata, extractSlidesFromPptx, legacyFormatMigration, stripNativeFileMetadata, type SlideItem } from "@/lib/workspace/files";
 import { migrateLegacyWorkspaceFormat, recordFormatMigrationAudit } from "@/lib/workspace/format-migration";
+import { resolveShareEditorSession, type ShareEditorSession } from "@/lib/drive/share-links";
+import { recordAudit } from "@/lib/audit/audit-log";
+import { getDriveStorageLimit, getDriveStorageUsed } from "@/lib/drive/storage";
+import { isWorkspaceModuleEnabled } from "@/lib/workspace/modules";
 
 type Params = { params: Promise<{ id: string }> };
 
@@ -77,25 +81,46 @@ const updateFileSchema = z.object({
 	force: z.boolean().optional(),
 });
 
+type FileActor =
+	| { user: NonNullable<Awaited<ReturnType<typeof getCurrentUser>>>; share: null; item: NonNullable<Awaited<ReturnType<typeof getDriveItem>>>; role: NonNullable<Awaited<ReturnType<typeof getDriveRole>>> }
+	| { user: null; share: ShareEditorSession; item: ShareEditorSession["item"]; role: "view" | "edit" };
+
+/**
+ * Who may open this file in the editor: a signed-in user with a Drive role,
+ * or — for a native file shared by link — the short editor session the
+ * public share page issued after its password gate and view claim. A
+ * signed-in user without a role still falls through to the share session,
+ * so opening someone else's edit link while logged in works. The share
+ * session is re-validated against the link row on every request (revoked,
+ * expired or downgraded links stop working at once); anonymous callers
+ * without one get the same 401 whether the file exists or not.
+ */
+async function resolveFileActor(env: CloudflareEnv, request: Request, id: string): Promise<FileActor | { error: NextResponse }> {
+	const db = getDb(env);
+	const user = await getCurrentUser(env, request).catch(() => null);
+	if (user) {
+		const item = await getDriveItem(db, id);
+		if (!item || item.kind !== "file") {
+			return { error: NextResponse.json({ error: "File not found" }, { status: 404 }) };
+		}
+		const role = await getDriveRole(db, user.id, item);
+		if (role) return { user, share: null, item, role };
+	}
+	const share = await resolveShareEditorSession(db, request, id);
+	if (share) return { user: null, share, item: share.item, role: share.permission === "edit" ? "edit" : "view" };
+	return {
+		error: user
+			? NextResponse.json({ error: "Forbidden" }, { status: 403 })
+			: NextResponse.json({ error: "Unauthorized" }, { status: 401 }),
+	};
+}
+
 export async function GET(request: Request, { params }: Params) {
 	const env = getEnv();
-	let user;
-	try {
-		user = await requireUser(env, request);
-	} catch {
-		return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-	}
-
 	const { id } = await params;
-	const db = getDb(env);
-	const item = await getDriveItem(db, id);
-	if (!item || item.kind !== "file") {
-		return NextResponse.json({ error: "File not found" }, { status: 404 });
-	}
-	const role = await getDriveRole(db, user.id, item);
-	if (!role) {
-		return NextResponse.json({ error: "Forbidden" }, { status: 403 });
-	}
+	const actor = await resolveFileActor(env, request, id);
+	if ("error" in actor) return actor.error;
+	const { user, share, item, role } = actor;
 	if (await isQuarantined(env, item.id)) {
 		return NextResponse.json({ error: "This file is quarantined by the antivirus scan. An administrator can release it in Admin → Scanning." }, { status: 403 });
 	}
@@ -104,20 +129,28 @@ export async function GET(request: Request, { params }: Params) {
 	}
 	// Lightweight version probe for the editors' polling fallback when the
 	// collab WebSocket is unavailable: no content read, just the revision.
+	const canWrite = canEditDrive(role);
 	if (new URL(request.url).searchParams.get("meta") === "1") {
 		return NextResponse.json(
-			{ file: { id: item.id, name: item.name, canWrite: canEditDrive(role), role, updatedAt: item.updatedAt.toISOString(), revision: item.revision } },
+			{ file: { id: item.id, name: item.name, canWrite, role, publicShare: !!share, updatedAt: item.updatedAt.toISOString(), revision: item.revision } },
 			{ headers: { "Cache-Control": "no-store" } },
 		);
 	}
 
-	const canWrite = canEditDrive(role);
 	const fileKind = classifyDriveFile(item.name, item.contentType) ?? "doc";
+	// A share session only exists while its editor module is on: turning the
+	// module off closes link editing too, not just the editor page.
+	if (share && !(await isWorkspaceModuleEnabled(env.DB, fileKind === "doc" ? "docs" : fileKind === "sheet" ? "sheets" : "slides"))) {
+		return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+	}
 	// Opening a legacy native file (.epdoc/.epsheet/.pptx deck) in its editor
 	// migrates it to the .open* format right away (rename + retype only).
 	// View-only shares are left alone: a viewer must not rename someone
-	// else's file, and the content stays readable either way.
-	const migration = canWrite
+	// else's file, and the content stays readable either way. A share-link
+	// editor session also leaves the name alone here; its first save folds
+	// the migration in (see PUT), so merely opening an edit link renames
+	// nothing.
+	const migration = canWrite && user
 		? await migrateLegacyWorkspaceFormat(env, item, user.id, request).catch(() => null)
 		: null;
 	const itemName = migration?.name ?? item.name;
@@ -158,7 +191,9 @@ export async function GET(request: Request, { params }: Params) {
 			? rawPublicCollabora
 			: publicOrigin;
 	let collaboraUrl: string | null = null;
-	if (collaboraBase && isWopiConfigured(env)) {
+	// No WOPI token for a share session: that token is a second, broader
+	// credential for the file, and the native editor needs none.
+	if (user && collaboraBase && isWopiConfigured(env)) {
 		const { token } = createWopiToken(env, {
 			fileId: item.id,
 			filename: itemName,
@@ -180,9 +215,13 @@ export async function GET(request: Request, { params }: Params) {
 				parentId: item.parentId,
 				canWrite,
 				role,
+				// Editors use this to stay out of account-only surfaces
+				// (collab socket, trash, comments) for link visitors.
+				publicShare: !!share,
+				sharePermission: share?.permission ?? null,
 				updatedAt: item.updatedAt.toISOString(),
 				revision: itemRevision,
-				collaboraEnabled: Boolean(collaboraBase) && isWopiConfigured(env),
+				collaboraEnabled: !!user && Boolean(collaboraBase) && isWopiConfigured(env),
 				collaboraUrl,
 			},
 			content,
@@ -194,25 +233,26 @@ export async function GET(request: Request, { params }: Params) {
 
 export async function PUT(request: Request, { params }: Params) {
 	const env = getEnv();
-	let user;
-	try {
-		user = await requireUser(env, request);
-	} catch {
-		return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-	}
+	const { id } = await params;
+	const actor = await resolveFileActor(env, request, id);
+	if ("error" in actor) return actor.error;
+	const { user, share, item, role } = actor;
+	// The share session is a cookie, so it gets the same origin check as a
+	// session cookie (SameSite=Lax already keeps it off cross-site writes).
 	if (!hasValidSessionMutationOrigin(request)) {
 		return NextResponse.json({ error: "Invalid origin" }, { status: 403 });
 	}
-
-	const { id } = await params;
 	const db = getDb(env);
-	const item = await getDriveItem(db, id);
-	if (!item || item.kind !== "file") {
-		return NextResponse.json({ error: "File not found" }, { status: 404 });
-	}
-	const role = await getDriveRole(db, user.id, item);
+	// View/download links resolve to role "view" and stop here; only an
+	// edit link (or an editing user) may save.
 	if (!canEditDrive(role)) {
 		return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+	}
+	if (share) {
+		const fileKind = classifyDriveFile(item.name, item.contentType) ?? "doc";
+		if (!(await isWorkspaceModuleEnabled(env.DB, fileKind === "doc" ? "docs" : fileKind === "sheet" ? "sheets" : "slides"))) {
+			return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+		}
 	}
 	if (await isQuarantined(env, item.id)) {
 		return NextResponse.json({ error: "This file is quarantined by the antivirus scan. An administrator can release it in Admin → Scanning." }, { status: 403 });
@@ -250,7 +290,10 @@ export async function PUT(request: Request, { params }: Params) {
 	// write's atomic claim instead of renaming first (which would bump the
 	// revision and make the editor's baseRevision look stale).
 	const migrationPlan = legacyFormatMigration(item.name, item.contentType);
-	const requestedName = parsed.data.name ?? item.name;
+	// An edit link may change content, not rename the owner's file (the
+	// legacy-format extension migration below is the one exception, as on
+	// every other save). The editor's title field simply does not stick.
+	const requestedName = share ? item.name : parsed.data.name ?? item.name;
 	const nextName = migrationPlan
 		? (legacyFormatMigration(requestedName, item.contentType)?.newName ?? requestedName)
 		: requestedName;
@@ -272,6 +315,14 @@ export async function PUT(request: Request, { params }: Params) {
 		});
 	}
 	let storedBytes: Uint8Array | null = null;
+	if (rawBytes && share) {
+		// Link saves count against the owner's storage exactly like the
+		// public replace-upload does.
+		const storageLimit = await getDriveStorageLimit(env);
+		if (storageLimit !== null && (await getDriveStorageUsed(db, item.ownerId)) - item.size + rawBytes.byteLength > storageLimit) {
+			return NextResponse.json({ error: "Insufficient storage" }, { status: 507 });
+		}
+	}
 	if (rawBytes) {
 		// Scan the new content like an upload; a "block" verdict keeps the old
 		// stored version untouched, quarantine/flag are recorded for the item.
@@ -336,16 +387,24 @@ export async function PUT(request: Request, { params }: Params) {
 			itemId: item.id,
 			bytes: storedBytes,
 			contentType: nextContentType,
-			createdBy: user.id,
+			createdBy: user?.id ?? item.ownerId,
 			ownerId: item.ownerId,
-			message: parsed.data.name && parsed.data.name !== item.name ? `Renamed & saved (${parsed.data.name})` : "Saved version",
+			message: share ? "Edited via share link" : parsed.data.name && parsed.data.name !== item.name ? `Renamed & saved (${parsed.data.name})` : "Saved version",
 			// Editor autosave: fold saves within 10 minutes into one version.
 			coalesceWindowMs: 10 * 60_000,
 		}).catch(() => {});
 	}
 
+	if (share && rawBytes) {
+		await recordAudit(env, {
+			targetUserId: item.ownerId,
+			action: "share.link_edited",
+			metadata: { linkId: share.link?.id ?? null, itemId: item.id, size: nextSize },
+			request,
+		}).catch(() => undefined);
+	}
 	if (migrationPlan) {
-		await recordFormatMigrationAudit(env, item.id, migrationPlan, user.id, request).catch(() => undefined);
+		await recordFormatMigrationAudit(env, item.id, migrationPlan, user?.id ?? item.ownerId, request).catch(() => undefined);
 	}
 	return NextResponse.json({
 		ok: true,

@@ -118,6 +118,21 @@ body {
 	display: none;
 }
 
+/* Ribbon group panel: groups wider than the header scroll sideways, and
+   the thin visible bar is the affordance that more tools sit off the
+   right edge (a hidden bar read as the ribbon being cut off). */
+.ep-ribbon-scroll {
+	scrollbar-width: thin;
+	-webkit-overflow-scrolling: touch;
+}
+.ep-ribbon-scroll::-webkit-scrollbar {
+	height: 6px;
+}
+.ep-ribbon-scroll::-webkit-scrollbar-thumb {
+	border-radius: 999px;
+	background: var(--ep-border-strong, rgb(0 0 0 / 0.25));
+}
+
 body {
 	background: var(--background);
 	color: var(--foreground);
@@ -1143,6 +1158,14 @@ html[data-theme="contrast"] :is(.bg-blue-600, .bg-blue-700, .hover\:bg-blue-700:
 .ep-sheets-univer {
 	background: var(--ep-sheet-cell-bg);
 	color: var(--ep-sheet-cell-text);
+}
+/* Sheets compact mode: Univer's "classic" layout still shows the Excel
+   ribbon tab row above the single toolbar row, which is exactly what
+   compact is supposed to drop (Docs/Slides compact has no tabs either).
+   Hide just the tab row; the active (Start) toolbar row stays, and the
+   header menus keep the other tabs' actions reachable. */
+.ep-sheets-univer[data-toolbar-mode="compact"] [data-u-comp="ribbon-header-menu"] {
+	display: none;
 }
 html:is([data-theme="dark"], [data-theme="midnight"], [data-theme="forest"], [data-theme="contrast"]) .univer-bg-white {
 	background-color: var(--ep-sheet-toolbar-bg);

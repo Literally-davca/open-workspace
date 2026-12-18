@@ -270,7 +270,7 @@ export function DriveBulkActions({ selected, trashView, starredIds, onBulkStar, 
 		});
 	}
 	return (
-		<div className="flex flex-nowrap items-center justify-end gap-1 text-sm [&>*]:shrink-0">
+		<div className="flex min-w-0 flex-wrap items-center gap-1 text-sm [&>*]:shrink-0">
 			{!trashView && canTrash && (
 				<>
 					<Button type="button" variant="ghost" className={buttonClass} disabled={busy} onClick={() => void trashWithUndo()}><Trash2 size={16} />{t("drive.moveToTrash")}</Button>

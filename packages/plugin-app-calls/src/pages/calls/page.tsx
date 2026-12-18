@@ -42,7 +42,8 @@ export default function VideoCallsPage() {
 	}
 
 	return (
-		<div className="mx-auto max-w-3xl space-y-6">
+		<div className="mx-auto max-w-3xl space-y-6 pt-6">
+			<p className="text-sm text-fg-muted">{t("videoCalls.page.description")}</p>
 			{headerSlot && createPortal(
 				<div role="group" className="flex gap-px">
 					<Button className="rounded-r-none px-4" disabled={start.isPending} onClick={() => start.mutate(true)}>{start.isPending ? t("videoCalls.page.starting") : t("videoCalls.page.start")}</Button>
@@ -59,7 +60,16 @@ export default function VideoCallsPage() {
 			)}
 			{error && <Alert tone="danger" role="alert">{error}</Alert>}
 			{meetings.isPending && <SkeletonRows />}
-			{meetings.data && meetings.data.length === 0 && <EmptyState>{t("videoCalls.page.empty")}</EmptyState>}
+			{meetings.data && meetings.data.length === 0 && (
+				<EmptyState className="rounded-2xl border border-dashed border-line bg-surface px-6 py-14">
+					<Phone size={28} className="mx-auto text-fg-muted" aria-hidden="true" />
+					<p className="mx-auto mt-3 max-w-md text-sm">{t("videoCalls.page.empty")}</p>
+					<div className="mt-5 flex flex-wrap items-center justify-center gap-2">
+						<Button disabled={start.isPending} onClick={() => start.mutate(true)}>{start.isPending ? t("videoCalls.page.starting") : t("videoCalls.page.start")}</Button>
+						<Button asChild variant="outline"><a href="/calendar">{t("account.calendar")}</a></Button>
+					</div>
+				</EmptyState>
+			)}
 			{meetings.data && meetings.data.length > 0 && (
 				<List aria-label={t("videoCalls.page.list")}>
 					{meetings.data.map((meeting) => (

@@ -35,6 +35,7 @@ export default function VideoCallsLayout({ children }: { children: ReactNode }) 
 				<div className="safe-area flex h-dvh flex-col overflow-hidden bg-[#f6f8fc] transition-[padding-right] duration-200 motion-reduce:transition-none lg:pr-(--ep-right-rail-width)">
 					<SkipToContent />
 					<AppHeader
+						separated
 						brand={<Brand />}
 						searchClassName="mr-auto max-w-3xl"
 						search={<HeaderPaletteSearch />}

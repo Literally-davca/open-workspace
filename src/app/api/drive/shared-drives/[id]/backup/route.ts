@@ -47,6 +47,34 @@ type Params = { params: Promise<{ id: string }> };
  * Both directions are capped (see shared-backup.ts) and audit-logged.
  */
 
+/** Reads a request body up to `maxBytes`; null when it exceeds the cap. */
+async function readBodyCapped(request: Request, maxBytes: number): Promise<Uint8Array | null> {
+	if (!request.body) {
+		const bytes = new Uint8Array(await request.arrayBuffer());
+		return bytes.byteLength > maxBytes ? null : bytes;
+	}
+	const reader = request.body.getReader();
+	const chunks: Uint8Array[] = [];
+	let total = 0;
+	for (;;) {
+		const { done, value } = await reader.read();
+		if (done) break;
+		total += value.byteLength;
+		if (total > maxBytes) {
+			await reader.cancel().catch(() => undefined);
+			return null;
+		}
+		chunks.push(value);
+	}
+	const out = new Uint8Array(total);
+	let offset = 0;
+	for (const chunk of chunks) {
+		out.set(chunk, offset);
+		offset += chunk.byteLength;
+	}
+	return out;
+}
+
 function backupError(error: unknown): NextResponse {
 	if (error instanceof SharedDriveBackupError) {
 		const status = error.code === "too_large" || error.code === "too_many_files" ? 413 : 400;
@@ -196,7 +224,12 @@ export async function POST(request: Request, { params }: Params) {
 	if (declared > MAX_SHARED_DRIVE_BACKUP_ARCHIVE_BYTES) {
 		return NextResponse.json({ error: `The backup archive is larger than the ${MAX_SHARED_DRIVE_BACKUP_ARCHIVE_BYTES} byte import limit.` }, { status: 413 });
 	}
-	const archiveBytes = new Uint8Array(await request.arrayBuffer());
+	// Stream with a hard cap: a missing/lying content-length must not let
+	// the whole (unbounded) body buffer in memory before the size check.
+	const archiveBytes = await readBodyCapped(request, MAX_SHARED_DRIVE_BACKUP_ARCHIVE_BYTES);
+	if (!archiveBytes) {
+		return NextResponse.json({ error: `The backup archive is larger than the ${MAX_SHARED_DRIVE_BACKUP_ARCHIVE_BYTES} byte import limit.` }, { status: 413 });
+	}
 	let backup;
 	try {
 		backup = parseSharedDriveBackup(archiveBytes);

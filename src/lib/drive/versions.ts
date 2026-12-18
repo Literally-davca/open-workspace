@@ -271,13 +271,16 @@ export async function pruneDriveVersions(
 	let keptOrdinary = 0;
 	rows.forEach((row, index) => {
 		const dto = toDto(row);
-		if (index === 0 || dto.keepForever || !!dto.name) return;
+		if (dto.keepForever || !!dto.name) return;
+		// The newest ordinary version counts toward the cap; a named newest
+		// version does not eat one of the ordinary slots.
+		keptOrdinary += 1;
+		if (index === 0) return;
 		if (ageCutoff !== null && Number(row.created_at) < ageCutoff) {
 			doomed.push(row);
 			return;
 		}
-		keptOrdinary += 1;
-		if (settings.effectiveMaxVersions > 0 && keptOrdinary >= settings.effectiveMaxVersions) doomed.push(row);
+		if (settings.effectiveMaxVersions > 0 && keptOrdinary > settings.effectiveMaxVersions) doomed.push(row);
 	});
 	for (const row of doomed) await deleteVersionRow(db, bucket, row);
 	return doomed.length;
@@ -395,6 +398,16 @@ export async function recordDriveVersion(
 			)
 			.bind(sha256, objectKey, input.bytes.byteLength, input.contentType, message, now, latest.id)
 			.run();
+		// The replaced blob is orphaned unless another version references the
+		// same content; without this every coalesced autosave leaks a blob.
+		if (latest.object_key !== objectKey) {
+			const stillUsed = await db
+				.prepare("SELECT id FROM ep_drive_versions WHERE object_key = ? LIMIT 1")
+				.bind(latest.object_key)
+				.first<{ id?: string }>()
+				.catch(() => null);
+			if (!stillUsed?.id) await bucket.delete(latest.object_key).catch(() => undefined);
+		}
 		return {
 			...toDto(latest),
 			sha256,

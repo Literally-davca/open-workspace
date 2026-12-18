@@ -75,6 +75,128 @@ export function insertFileMention(
 	return { text: next, caret: start + token.length };
 }
 
+// ---------------------------------------------------------------------------
+// Display form for inputs: the raw token must never be visible while typing.
+// The input shows `@<file name>`; edits are mapped back onto the raw text,
+// with a mention behaving atomically (deleting part of its label deletes
+// the whole token, typing inside it replaces it).
+// ---------------------------------------------------------------------------
+
+export type MentionDisplaySegment = {
+	type: "text" | "file";
+	/** File id, for file segments. */
+	id?: string;
+	display: string;
+	rawStart: number;
+	rawEnd: number;
+	displayStart: number;
+	displayEnd: number;
+};
+
+export function mentionDisplaySegments(
+	text: string,
+	labelForId: (id: string) => string,
+): MentionDisplaySegment[] {
+	const segments: MentionDisplaySegment[] = [];
+	let raw = 0;
+	let display = 0;
+	for (const segment of parseFileMentions(text)) {
+		if (segment.type === "text") {
+			segments.push({
+				type: "text",
+				display: segment.text,
+				rawStart: raw,
+				rawEnd: raw + segment.text.length,
+				displayStart: display,
+				displayEnd: display + segment.text.length,
+			});
+			raw += segment.text.length;
+			display += segment.text.length;
+		} else {
+			const label = `@${labelForId(segment.id)}`;
+			const token = fileMentionToken(segment.id);
+			segments.push({
+				type: "file",
+				id: segment.id,
+				display: label,
+				rawStart: raw,
+				rawEnd: raw + token.length,
+				displayStart: display,
+				displayEnd: display + label.length,
+			});
+			raw += token.length;
+			display += label.length;
+		}
+	}
+	return segments;
+}
+
+export function mentionDisplayText(text: string, labelForId: (id: string) => string): string {
+	return mentionDisplaySegments(text, labelForId).map((segment) => segment.display).join("");
+}
+
+/** Raw offset for a caret in the display text; inside a label it snaps after the token. */
+export function rawOffsetForDisplayOffset(segments: MentionDisplaySegment[], offset: number): number {
+	for (const segment of segments) {
+		if (offset < segment.displayStart) break;
+		if (offset <= segment.displayEnd) {
+			if (segment.type === "file") {
+				return offset === segment.displayStart ? segment.rawStart : segment.rawEnd;
+			}
+			return segment.rawStart + (offset - segment.displayStart);
+		}
+	}
+	const last = segments[segments.length - 1];
+	return last ? last.rawEnd : 0;
+}
+
+/**
+ * Applies one input edit (old display value -> new display value) to the raw
+ * text. Returns the new raw text and the raw caret after the edit.
+ */
+export function applyMentionDisplayEdit(
+	raw: string,
+	labelForId: (id: string) => string,
+	nextDisplay: string,
+): { text: string; rawCaret: number } {
+	const segments = mentionDisplaySegments(raw, labelForId);
+	const oldDisplay = segments.map((segment) => segment.display).join("");
+	let prefix = 0;
+	while (
+		prefix < oldDisplay.length &&
+		prefix < nextDisplay.length &&
+		oldDisplay[prefix] === nextDisplay[prefix]
+	) prefix += 1;
+	let suffix = 0;
+	while (
+		suffix < oldDisplay.length - prefix &&
+		suffix < nextDisplay.length - prefix &&
+		oldDisplay[oldDisplay.length - 1 - suffix] === nextDisplay[nextDisplay.length - 1 - suffix]
+	) suffix += 1;
+	const editStart = prefix;
+	const editEnd = oldDisplay.length - suffix;
+	const inserted = nextDisplay.slice(prefix, nextDisplay.length - suffix);
+
+	let rawStart = rawOffsetForDisplayOffset(segments, editStart);
+	let rawEnd = rawOffsetForDisplayOffset(segments, editEnd);
+	// An edit touching any part of a mention label removes the whole token.
+	for (const segment of segments) {
+		if (segment.type !== "file") continue;
+		const overlaps = editStart === editEnd
+			? editStart > segment.displayStart && editStart < segment.displayEnd
+			: editStart < segment.displayEnd && editEnd > segment.displayStart;
+		if (overlaps) {
+			rawStart = Math.min(rawStart, segment.rawStart);
+			rawEnd = Math.max(rawEnd, segment.rawEnd);
+		}
+	}
+	if (rawEnd < rawStart) rawEnd = rawStart;
+	return {
+		text: raw.slice(0, rawStart) + inserted + raw.slice(rawEnd),
+		rawCaret: rawStart + inserted.length,
+	};
+}
+
 /** Removes every mention of one file (used by the chip's remove button). */
 export function removeFileMention(text: string, id: string): string {
 	const token = fileMentionToken(id);

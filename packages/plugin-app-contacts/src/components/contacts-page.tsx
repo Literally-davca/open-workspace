@@ -84,10 +84,13 @@ export function ContactsPage() {
 	const items = contacts.data ?? [];
 
 	return (
-		<div className="px-6 py-10 lg:px-12">
+		// No own page padding/heading: the contacts layout already renders the
+		// AppHeader (icon + title) and a padded <main>, so repeating either
+		// here duplicated the title and pushed content off the header's edge.
+		<div>
 		<div className="w-full max-w-3xl space-y-6">
-			<div className="flex flex-wrap items-center justify-between gap-3">
-				<h1 className="text-2xl font-medium md:text-3xl">{t("contacts.title")}</h1>
+			<div className="flex flex-wrap items-center justify-end gap-3">
+				<h1 className="sr-only">{t("contacts.title")}</h1>
 				<div className="flex items-center gap-2">
 					<Button type="button" variant="outline" size="sm" onClick={exportCsv}>
 						<Download className="h-4 w-4" />

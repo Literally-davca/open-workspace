@@ -30,6 +30,36 @@ export type GalleryTemplate = {
 
 type TemplateFilter = "all" | "builtin" | "mine" | "shared";
 
+/**
+ * Last fetched templates per kind, kept for the page session: reopening
+ * the gallery (Forms/Tasks tab switch, back navigation) renders instantly
+ * from cache and refreshes in the background instead of popping in late.
+ */
+const templateCache = new Map<TemplateKind, GalleryTemplate[]>();
+const templateInflight = new Map<TemplateKind, Promise<GalleryTemplate[] | null>>();
+
+function fetchTemplates(kind: TemplateKind): Promise<GalleryTemplate[] | null> {
+	const inflight = templateInflight.get(kind);
+	if (inflight) return inflight;
+	const request = authFetch(`/api/workspace/templates?kind=${kind}`)
+		.then(async (res) => {
+			if (!res.ok) return null;
+			const data = (await res.json()) as { templates?: GalleryTemplate[] };
+			const templates = data.templates ?? [];
+			templateCache.set(kind, templates);
+			return templates;
+		})
+		.catch(() => null)
+		.finally(() => templateInflight.delete(kind));
+	templateInflight.set(kind, request);
+	return request;
+}
+
+/** Warm the cache before the gallery mounts (e.g. on tab hover/mount). */
+export function prefetchTemplates(kind: TemplateKind): void {
+	if (!templateCache.has(kind)) void fetchTemplates(kind);
+}
+
 const CATEGORY_KEYS: Record<string, TranslationKey> = {
 	work: "workspace.templateCategory.work",
 	personal: "workspace.templateCategory.personal",
@@ -63,8 +93,8 @@ export function TemplateGallery({
 	reloadKey?: number;
 }) {
 	const { t } = useLanguage();
-	const [templates, setTemplates] = useState<GalleryTemplate[]>([]);
-	const [loading, setLoading] = useState(true);
+	const [templates, setTemplates] = useState<GalleryTemplate[]>(() => templateCache.get(kind) ?? []);
+	const [loading, setLoading] = useState(() => !templateCache.has(kind));
 	const [query, setQuery] = useState("");
 	const [filter, setFilter] = useState<TemplateFilter>("all");
 	const [category, setCategory] = useState<string>("all");
@@ -75,13 +105,11 @@ export function TemplateGallery({
 	const [manageBusy, setManageBusy] = useState(false);
 
 	const reload = useCallback(async () => {
-		setLoading(true);
+		// Skeleton only on a cold cache; a warm one refreshes silently.
+		if (!templateCache.has(kind)) setLoading(true);
 		try {
-			const res = await authFetch(`/api/workspace/templates?kind=${kind}`);
-			if (res.ok) {
-				const data = (await res.json()) as { templates?: GalleryTemplate[] };
-				setTemplates(data.templates ?? []);
-			}
+			const fresh = await fetchTemplates(kind);
+			if (fresh) setTemplates(fresh);
 		} finally {
 			setLoading(false);
 		}
@@ -200,6 +228,18 @@ export function TemplateGallery({
 						{blank.description && <p className="mt-1 text-xs text-fg-muted">{blank.description}</p>}
 					</button>
 				)}
+				{loading && templates.length === 0 &&
+					[0, 1, 2, 3, 4, 5].map((i) => (
+						<div key={`skeleton-${i}`} aria-hidden="true" className="animate-pulse rounded-2xl border border-line bg-surface p-5 motion-reduce:animate-none">
+							<div className="h-4 w-2/3 rounded bg-surface-muted" />
+							<div className="mt-2 h-3 w-full rounded bg-surface-muted" />
+							<div className="mt-1.5 h-3 w-4/5 rounded bg-surface-muted" />
+							<div className="mt-4 space-y-1.5">
+								<div className="h-2.5 w-3/4 rounded bg-surface-muted" />
+								<div className="h-2.5 w-1/2 rounded bg-surface-muted" />
+							</div>
+						</div>
+					))}
 				{visible.map((tpl) => (
 					<div key={tpl.id} className="group relative flex">
 						<button

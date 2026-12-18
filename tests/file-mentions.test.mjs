@@ -84,3 +84,24 @@ test("context menu keyboard navigation skips disabled and separators", () => {
 	assert.equal(menu.typeaheadMenuIndex(["Otevřít", "Kopírovat", "Smazat"], [false, false, false], 0, "s"), 2);
 	assert.equal(menu.typeaheadMenuIndex(["Otevřít", "Kopírovat"], [false, true], 0, "k"), -1);
 });
+
+test("mention display text hides the raw token and edits map back", () => {
+	const label = (id) => ({ id1: "Rozpočet 2026.xlsx" })[id] ?? "soubor";
+	const raw = "podívej @[file:id1] prosím";
+	assert.equal(mentions.mentionDisplayText(raw, label), "podívej @Rozpočet 2026.xlsx prosím");
+	// Typing after the mention keeps the token intact.
+	assert.deepEqual(
+		mentions.applyMentionDisplayEdit(raw, label, "podívej @Rozpočet 2026.xlsx prosím!"),
+		{ text: "podívej @[file:id1] prosím!", rawCaret: raw.length + 1 },
+	);
+	// Backspacing into the label deletes the whole token, not one letter.
+	assert.equal(
+		mentions.applyMentionDisplayEdit(raw, label, "podívej @Rozpočet 2026.xls prosím").text,
+		"podívej  prosím",
+	);
+	// Typing a fresh @query passes through unchanged.
+	assert.deepEqual(
+		mentions.applyMentionDisplayEdit("ahoj ", label, "ahoj @roz"),
+		{ text: "ahoj @roz", rawCaret: 9 },
+	);
+});

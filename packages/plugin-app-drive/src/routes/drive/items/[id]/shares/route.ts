@@ -17,13 +17,16 @@ async function loadOwnedItem(request: Request, params: DriveItemParams["params"]
 	return { ...auth, item } as const;
 }
 
-async function listShares(db: Parameters<typeof getDriveItem>[0], itemId: string) {
-	return db
+async function listShares(db: Parameters<typeof getDriveItem>[0], itemId: string, ownerId?: string) {
+	const rows = await db
 		.select({ id: driveShares.id, userId: driveShares.userId, name: users.name, email: users.email, role: driveShares.role, avatarKey: users.avatarKey })
 		.from(driveShares)
 		.innerJoin(users, eq(driveShares.userId, users.id))
 		.where(eq(driveShares.itemId, itemId))
 		.orderBy(driveShares.createdAt);
+	// A shared-drive root carries a share row for its owner too; the owner is
+	// listed separately, so showing that row duplicates them in the list.
+	return ownerId ? rows.filter((row) => row.userId !== ownerId) : rows;
 }
 
 async function getHandler(request: Request, { params }: DriveItemParams) {
@@ -50,7 +53,7 @@ async function getHandler(request: Request, { params }: DriveItemParams) {
 		const existing = byUser.get(share.userId);
 		if (!existing || rank(share.role) > rank(existing.role)) byUser.set(share.userId, withInherited);
 	}
-	const shares = [...byUser.values()].map(({ avatarKey, itemId: _itemId, ...share }) => ({ ...share, hasAvatar: !!avatarKey }));
+	const shares = [...byUser.values()].filter((share) => share.userId !== item.ownerId).map(({ avatarKey, itemId: _itemId, ...share }) => ({ ...share, hasAvatar: !!avatarKey }));
 	const [owner] = await auth.db
 		.select({ name: users.name, email: users.email, avatarKey: users.avatarKey })
 		.from(users)
@@ -77,7 +80,7 @@ async function postHandler(request: Request, { params }: DriveItemParams) {
 	if (target.id === user.id) return NextResponse.json({ error: "You already own this item" }, { status: 400 });
 	await db.insert(driveShares).values({ id: newId("dshr"), itemId: item.id, userId: target.id, role }).onConflictDoUpdate({ target: [driveShares.itemId, driveShares.userId], set: { role } });
 	await recordAudit(ctx.env, { actorUserId: user.id, targetUserId: target.id, action: "share.person_added", metadata: { itemId: item.id, role }, request });
-	return NextResponse.json({ shares: (await listShares(db, item.id)).map(({ avatarKey, ...share }) => ({ ...share, hasAvatar: !!avatarKey })) });
+	return NextResponse.json({ shares: (await listShares(db, item.id, item.ownerId)).map(({ avatarKey, ...share }) => ({ ...share, hasAvatar: !!avatarKey })) });
 }
 
 async function deleteHandler(request: Request, { params }: DriveItemParams) {
@@ -87,7 +90,7 @@ async function deleteHandler(request: Request, { params }: DriveItemParams) {
 	if (!shareId) return NextResponse.json({ error: "Missing share" }, { status: 400 });
 	await ctx.db.delete(driveShares).where(and(eq(driveShares.id, shareId), eq(driveShares.itemId, ctx.item.id)));
 	await recordAudit(ctx.env, { actorUserId: ctx.user.id, action: "share.person_removed", metadata: { itemId: ctx.item.id, shareId }, request });
-	return NextResponse.json({ shares: (await listShares(ctx.db, ctx.item.id)).map(({ avatarKey, ...share }) => ({ ...share, hasAvatar: !!avatarKey })) });
+	return NextResponse.json({ shares: (await listShares(ctx.db, ctx.item.id, ctx.item.ownerId)).map(({ avatarKey, ...share }) => ({ ...share, hasAvatar: !!avatarKey })) });
 }
 
 export const GET = appGate("app-drive", getHandler);

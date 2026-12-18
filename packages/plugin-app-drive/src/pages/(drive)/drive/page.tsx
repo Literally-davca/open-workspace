@@ -8,6 +8,8 @@ import { HeaderSearch } from "@mailflare/plugin-sdk/host/components/header-searc
 import { useRouter, useSearchParams } from "next/navigation";
 import toast from "react-hot-toast";
 import { AppToaster } from "@mailflare/plugin-sdk/host/components/app-toaster";
+import { openContextMenu } from "@mailflare/plugin-sdk/host/components/context-menu";
+import type { ContextMenuItem } from "@mailflare/plugin-sdk/host/components/context-menu";
 import * as DropdownMenu from "@radix-ui/react-dropdown-menu";
 import clsx from "clsx";
 import { ArrowDown, ArrowUp, ChevronRight, Copy, Download, ExternalLink, FolderPlus, Info, Mail, MoreVertical, Pencil, Plus, RefreshCw, RotateCcw, Share2, Star, Trash2, UploadCloud, X } from "@mailflare/plugin-sdk/host/components/icons";
@@ -172,7 +174,11 @@ export default function DrivePage() {
 	const requestKey = `${view}|${folder ?? ""}|${query}|${typesParam}`;
 	// A listing seen before renders straight from memory while it is refetched; only a new one shows the skeleton.
 	const current = listing?.key === requestKey ? listing.data : readDriveListing(requestKey);
-	const items = useMemo(() => current?.items ?? [], [current]);
+	const items = useMemo(() => {
+		const seen = new Set<string>();
+		return (current?.items ?? []).filter((item) => !seen.has(item.id) && seen.add(item.id));
+	}, [current]);
+	const sharedDrive = current?.sharedDrive ?? null;
 	const path = current?.path ?? [];
 	const role = current?.role ?? "owner";
 	const loading = !current;
@@ -227,6 +233,10 @@ export default function DrivePage() {
 		return () => window.removeEventListener(DRIVE_REFRESH_EVENT, onRefresh);
 	}, [refresh, removeFromListing]);
 	// A new listing starts with nothing selected; otherwise keep only selected items that are still listed (after a move, trash, upload or reload).
+	// The details panel belongs to the listing it was opened from; navigating
+	// to another section/folder closes it instead of leaving it over the new list.
+	const [inspectingFor, setInspectingFor] = useState(requestKey);
+	if (inspectingFor !== requestKey) { setInspectingFor(requestKey); setInspecting(null); }
 	const [selectionFor, setSelectionFor] = useState({ requestKey, items });
 	if (selectionFor.requestKey !== requestKey) {
 		setSelectionFor({ requestKey, items });
@@ -369,9 +379,9 @@ export default function DrivePage() {
 	}
 
 	/** An email attachment that is flagged downloads only after a confirmation. */
-	async function downloadAttachment(event: MouseEvent, item: DriveItemDto) {
+	async function downloadAttachment(event: MouseEvent | null, item: DriveItemDto) {
 		if (!item.source) return;
-		event.preventDefault();
+		event?.preventDefault();
 		const url = driveFileUrl(item, true);
 		try {
 			const response = await authFetch(url, { method: "HEAD" });
@@ -452,6 +462,60 @@ export default function DrivePage() {
 	const filtersActive = types.length > 0 || modifiedFilter !== "any" || ownerFilter !== "any";
 	const emptyText = filtersActive && items.length > 0 ? t("drive.emptyFiltered") : view === "attachments" ? t("drive.emptyAttachments") : view === "trash" ? t("drive.emptyTrash") : view === "shared" ? t("drive.emptyShared") : query ? t("drive.emptySearch") : t("drive.empty");
 
+	// Right-click on a row/card gets the same actions as its ⋯ menu (the
+	// app-wide generic menu would otherwise show, or the native one on
+	// surfaces the generic host skips).
+	function itemContextItems(item: DriveItemDto): ContextMenuItem[] {
+		const items: ContextMenuItem[] = [];
+		if (!item.trashedAt) items.push({ label: t("drive.open"), onSelect: () => void open(item) });
+		if (item.kind === "file" && !(item.source && item.trashedAt)) {
+			items.push({
+				label: driveExportExtension(item) ? t("drive.downloadOriginal") : t("drive.download"),
+				icon: <Download size={16} />,
+				onSelect: () => {
+					if (item.source) { void downloadAttachment(null, item); return; }
+					const link = document.createElement("a");
+					link.href = driveFileUrl(item, true);
+					link.click();
+				},
+			});
+		}
+		if (driveExportExtension(item) && !item.trashedAt) items.push({ label: t("drive.exportAs", { format: driveExportExtension(item)! }), icon: <Download size={16} />, onSelect: () => void downloadDriveExport(item).catch(() => toast.error(t("drive.exportFailed"))) });
+		if (item.kind === "file" && !item.trashedAt && isConvertible(item.name, item.contentType)) items.push({ label: t("drive.convert.menu"), icon: <RefreshCw size={16} />, onSelect: () => setConverting(item) });
+		if (item.source && !item.trashedAt) items.push({ label: t("drive.openEmail"), icon: <Mail size={16} />, onSelect: () => window.open(emailUrl(item.source!), "_blank", "noopener,noreferrer") });
+		if (!item.trashedAt && !item.source) items.push({ label: starredIds.has(item.id) ? t("drive.removeStar") : t("drive.addStar"), icon: <Star size={16} className={starredIds.has(item.id) ? "fill-amber-400 text-amber-500" : ""} />, onSelect: () => void toggleStar(item) });
+		if (!item.trashedAt && !item.source) items.push({ label: t("drive.details"), icon: <Info size={16} />, onSelect: () => setInspecting(item) });
+		if (item.kind === "file" && !item.trashedAt && !item.source) items.push({ label: t("drive.makeCopy"), icon: <Copy size={16} />, onSelect: () => void makeCopy(item) });
+		if (item.role === "owner" && !item.trashedAt) items.push({ label: t("drive.share"), icon: <Share2 size={16} />, onSelect: () => setSharing(item) });
+		if (canEditDrive(item.role) && !item.trashedAt) items.push({ label: t("drive.rename"), icon: <Pencil size={16} />, onSelect: () => setNaming({ mode: "rename", item, value: item.name }) });
+		if (((item.source?.canDelete) || (canEditDrive(item.role) && !item.source)) && !item.trashedAt) items.push({ separator: true }, { label: t("drive.moveToTrash"), icon: <Trash2 size={16} />, danger: true, onSelect: () => void trashItem(item) });
+		if (item.trashedAt) items.push({ label: t("drive.restore"), icon: <RotateCcw size={16} />, onSelect: () => void (item.source ? mutate("/api/drive/attachments", json("POST", { action: "restore", ids: [item.id] }), t("drive.restored"), [item.id]) : mutate(`/api/drive/items/${item.id}`, json("PATCH", { trashed: false }), t("drive.restored"), [item.id])) });
+		if (item.trashedAt) items.push({ label: t("drive.deleteForever"), icon: <X size={16} />, danger: true, onSelect: () => void confirmDestructive(t("drive.confirmDelete", { name: item.name })).then((confirmed) => { if (confirmed) void (item.source ? mutate("/api/drive/attachments", json("POST", { action: "delete", ids: [item.id] }), t("drive.deleted"), [item.id]) : mutate(`/api/drive/items/${item.id}`, { method: "DELETE" }, t("drive.deleted"), [item.id])); }) });
+		return items;
+	}
+	function onItemContextMenu(event: MouseEvent, item: DriveItemDto) {
+		event.preventDefault();
+		event.stopPropagation();
+		openContextMenu({ x: event.clientX, y: event.clientY, items: itemContextItems(item), label: driveDisplayName(item) });
+	}
+	// Right-click on empty listing space: create/upload/select-all instead of
+	// the generic page menu.
+	function onListingContextMenu(event: MouseEvent) {
+		if ((event.target as Element).closest("[data-drive-item]")) return;
+		const items: ContextMenuItem[] = [];
+		if (canWrite) {
+			items.push(
+				{ label: t("drive.newFolder"), icon: <FolderPlus size={16} />, onSelect: () => setNaming({ mode: "create", value: t("drive.untitledFolder") }) },
+				{ label: t("drive.fileUpload"), icon: <UploadCloud size={16} />, onSelect: () => fileInput.current?.click() },
+			);
+		}
+		if (selectable.length > 0 && !allSelected) items.push({ label: t("drive.selectAll"), onSelect: () => setSelectedIds(new Set(selectable.map((item) => item.id))) });
+		if (!items.length) return;
+		event.preventDefault();
+		event.stopPropagation();
+		openContextMenu({ x: event.clientX, y: event.clientY, items, label: title });
+	}
+
 	function toggleSort(key: DriveSortKey) {
 		if (key === sortKey) setAscending((value) => !value);
 		else { setSortKey(key); setAscending(true); }
@@ -464,7 +528,7 @@ export default function DrivePage() {
 
 	return (
 		<div className="relative flex h-full min-h-0 flex-col" onDragEnter={onDragEnter} onDragOver={(event) => { if (canWrite && event.dataTransfer.types.includes("Files")) event.preventDefault(); }} onDragLeave={onDragLeave} onDrop={onDrop}>
-			<AppToaster />
+			<AppToaster bottomOffset={132} />
 
 			{headerTarget && createPortal(
 				<HeaderSearch value={search} onChange={setSearch} label={t("drive.search")} onSubmit={() => router.push(search.trim() ? `/drive?q=${encodeURIComponent(search.trim())}` : "/drive")} />,
@@ -478,7 +542,9 @@ export default function DrivePage() {
 						<nav aria-label={title} className="flex min-w-0 flex-wrap items-center gap-1 text-xl text-neutral-800 max-md:text-lg">
 							{loading && folder ? <Skeleton className="h-7 w-48" /> : path.length === 0 ? <h1 className="whitespace-nowrap font-normal">{title}</h1> : (
 								<>
-									<button type="button" onClick={() => router.push(rootHref)} {...(role === "owner" ? driveDropHandlers({ kind: "folder", id: null }, () => canDropDrive({ kind: "folder", id: null }), t, (over) => setDropCrumb(over ? "root" : null)) : {})} className={clsx("rounded-full px-2 py-1 hover:bg-neutral-100", dropCrumb === "root" && "bg-blue-100 ring-2 ring-inset ring-blue-500")}>{view === "shared" || role !== "owner" ? t("drive.sharedWithMe") : t("drive.myDrive")}</button>
+									{sharedDrive
+										? <span className="px-2 py-1 text-neutral-500">{t("drive.sharedDrives")}</span>
+										: <button type="button" onClick={() => router.push(rootHref)} {...(role === "owner" ? driveDropHandlers({ kind: "folder", id: null }, () => canDropDrive({ kind: "folder", id: null }), t, (over) => setDropCrumb(over ? "root" : null)) : {})} className={clsx("rounded-full px-2 py-1 hover:bg-neutral-100", dropCrumb === "root" && "bg-blue-100 ring-2 ring-inset ring-blue-500")}>{view === "shared" || role !== "owner" ? t("drive.sharedWithMe") : t("drive.myDrive")}</button>}
 									{path.map((crumb, index) => (
 										<span key={crumb.id} className="flex items-center gap-1">
 											<ChevronRight size={18} className="text-neutral-500" />
@@ -488,16 +554,9 @@ export default function DrivePage() {
 								</>
 							)}
 						</nav>
-						{selectedItems.length > 0 && (
-							<span className="flex shrink-0 items-center gap-1 text-sm text-neutral-600">
-								<button type="button" onClick={() => setSelectedIds(new Set())} aria-label={t("navigation.close")} className="flex h-8 w-8 items-center justify-center rounded-full hover:bg-neutral-100"><X size={16} /></button>
-								{t("drive.selected", { count: selectedItems.length })}
-							</span>
-						)}
 					</div>
 					{/* All dropdowns here render in portals, so the sideways scroll on phones cannot clip them. */}
 					<div className="flex flex-wrap items-center gap-2 max-lg:flex-nowrap max-lg:overflow-x-auto max-lg:pb-1 max-lg:[&>*]:shrink-0">
-						{selectedItems.length > 0 && view !== "storage" && <DriveBulkActions selected={selectedItems} trashView={view === "trash"} starredIds={starredIds} onBulkStar={bulkStar} onDone={(removedIds) => { if (removedIds?.length) removeFromListing(removedIds); setSelectedIds(new Set()); void refresh(); }} />}
 						{view !== "storage" && <DriveTypeFilter value={types} onChange={setTypes} />}
 						{view !== "storage" && !loading && <span className="text-xs text-neutral-500">{t("drive.itemCount", { count: sorted.length })}</span>}
 						{filtersActive && view !== "storage" && (
@@ -580,6 +639,17 @@ export default function DrivePage() {
 						</>)}
 					</div>
 				</div>
+				{selectedItems.length > 0 && view !== "storage" && (
+					// Own strip under the header: in the header toolbar the nowrap bulk
+					// buttons overflowed over the title on narrower windows.
+					<div className="flex shrink-0 flex-wrap items-center gap-x-2 gap-y-1 border-b border-neutral-200 bg-blue-50/60 px-5 py-1.5 max-md:px-4">
+						<span className="flex shrink-0 items-center gap-1 text-sm font-medium text-neutral-700">
+							<button type="button" onClick={() => setSelectedIds(new Set())} aria-label={t("navigation.close")} className="flex h-8 w-8 items-center justify-center rounded-full hover:bg-blue-100"><X size={16} /></button>
+							{t("drive.selected", { count: selectedItems.length })}
+						</span>
+						<DriveBulkActions selected={selectedItems} trashView={view === "trash"} starredIds={starredIds} onBulkStar={bulkStar} onDone={(removedIds) => { if (removedIds?.length) removeFromListing(removedIds); setSelectedIds(new Set()); void refresh(); }} />
+					</div>
+				)}
 				{view === "my" && !folder && !query && <DrivePendingUploads onChanged={() => void refresh()} />}
 				{view === "trash" && !folder && (
 					<div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-neutral-200 bg-neutral-50 px-5 py-2">
@@ -604,7 +674,7 @@ export default function DrivePage() {
 					<span />
 				</div>
 				)}
-				<div role={!failed && !loading && sorted.length > 0 ? "list" : undefined} aria-label={!failed && !loading && sorted.length > 0 ? t("drive.title") : undefined} className={viewMode === "grid" ? "min-h-0 flex-1 overflow-y-auto overscroll-contain p-4 max-md:pb-24" : "min-h-0 flex-1 overflow-y-auto overscroll-contain px-2 space-y-px pt-px max-md:pb-24"}>
+				<div role={!failed && !loading && sorted.length > 0 ? "list" : undefined} aria-label={!failed && !loading && sorted.length > 0 ? t("drive.title") : undefined} onContextMenu={onListingContextMenu} className={viewMode === "grid" ? "min-h-0 flex-1 overflow-y-auto overscroll-contain p-4 max-md:pb-24" : "min-h-0 flex-1 overflow-y-auto overscroll-contain px-2 space-y-px pt-px max-md:pb-24"}>
 					{failed ? <p className="p-8 text-center text-sm text-neutral-500">{t("drive.loadFailed")}</p>
 						: loading ? Array.from({ length: 8 }, (_, index) => (
 							<div key={index} aria-hidden="true" style={gridStyle} className="grid grid-cols-[2rem_minmax(0,1fr)_2.5rem] items-center gap-x-4 px-3 py-3.5 md:grid-cols-[2rem_minmax(0,1fr)_9rem_2.5rem] lg:grid-cols-[var(--drive-columns)]">
@@ -633,6 +703,8 @@ export default function DrivePage() {
 												<div
 													key={item.id}
 													role="listitem"
+													data-drive-item={item.id}
+													onContextMenu={(event) => onItemContextMenu(event, item)}
 													onClick={() => open(item)}
 													className={clsx(
 														"group flex cursor-pointer flex-col justify-between rounded-2xl border p-3.5 transition-[transform,box-shadow,border-color] duration-150 ease-[var(--ep-ease-out)] [@media(hover:hover)]:hover:-translate-y-0.5 [@media(hover:hover)]:hover:shadow-md",
@@ -671,7 +743,7 @@ export default function DrivePage() {
 										? driveDropHandlers({ kind: "folder", id: item.id }, () => canDropDrive({ kind: "folder", id: item.id }), t, (over) => setDropFolder((current) => (over ? item.id : current === item.id ? null : current)))
 										: {};
 									return (
-										<div key={item.id} role="listitem" style={gridStyle} draggable={isDriveDraggable(item)} onDragStart={(event) => onItemDragStart(event, item)} onDragEnd={onItemDragEnd} {...dropTarget} className={clsx("group grid grid-cols-[2rem_minmax(0,1fr)_2.5rem] items-center gap-x-4 rounded-lg px-3 text-sm md:grid-cols-[2rem_minmax(0,1fr)_9rem_2.5rem] lg:grid-cols-[var(--drive-columns)]", dropFolder === item.id ? "bg-blue-100 ring-2 ring-inset ring-blue-500" : selectedIds.has(item.id) ? "bg-blue-50" : "hover:bg-neutral-50", movingIds.has(item.id) && "opacity-50")}>
+										<div key={item.id} role="listitem" data-drive-item={item.id} onContextMenu={(event) => onItemContextMenu(event, item)} style={gridStyle} draggable={isDriveDraggable(item)} onDragStart={(event) => onItemDragStart(event, item)} onDragEnd={onItemDragEnd} {...dropTarget} className={clsx("group grid grid-cols-[2rem_minmax(0,1fr)_2.5rem] items-center gap-x-4 rounded-lg px-3 text-sm md:grid-cols-[2rem_minmax(0,1fr)_9rem_2.5rem] lg:grid-cols-[var(--drive-columns)]", dropFolder === item.id ? "bg-blue-100 ring-2 ring-inset ring-blue-500" : selectedIds.has(item.id) ? "bg-blue-50" : "hover:bg-neutral-50", movingIds.has(item.id) && "opacity-50")}>
 											<Checkbox checked={selectedIds.has(item.id)} onChange={() => toggleItem(item.id)} disabled={!selectableIds.has(item.id)} aria-label={t("drive.selectItem", { name: item.name })} className={clsx("ml-1", !selectableIds.has(item.id) && "invisible")} />
 											<span className="flex min-w-0 items-center gap-1">
 												<button type="button" onClick={() => open(item)} aria-disabled={item.trashedAt ? true : undefined} className="flex min-w-0 flex-1 items-center gap-3 py-3 text-left aria-disabled:cursor-default">

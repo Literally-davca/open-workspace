@@ -28,7 +28,16 @@ export async function beginMfaEnrollment(env: CloudflareEnv, user: { id: string;
 	// Fail closed: without a strong encryption key enrolment is refused here
 	// (TotpEncryptionKeyError) rather than storing the secret in plaintext.
 	const storedSecret = encryptTotpSecret(secret, user.id, env);
-	await db.update(users).set({ totpSecret: storedSecret, totpEnabled: false, totpConfirmedAt: null, totpLastStep: null }).where(eq(users.id, user.id));
+	// Conditional on TOTP still being off: enrolment must never silently
+	// disable an already-confirmed factor if a caller (or a race) reaches
+	// here with an enabled account. Routes pre-check and answer 409; this
+	// is the guard that cannot be raced.
+	const updated = await db
+		.update(users)
+		.set({ totpSecret: storedSecret, totpEnabled: false, totpConfirmedAt: null, totpLastStep: null })
+		.where(and(eq(users.id, user.id), eq(users.totpEnabled, false)))
+		.returning({ id: users.id });
+	if (!updated.length) throw new Error("Two-factor authentication is already on");
 	const { appName } = await getBranding(env);
 	const otpauthUrl = buildOtpauthUrl({ issuer: appName, account: user.email, secret });
 	const qrSvg = await QRCode.toString(otpauthUrl, { type: "svg", margin: 1, errorCorrectionLevel: "M" });
@@ -56,7 +65,10 @@ export async function confirmMfaEnrollment(
 	// The confirming code is spent: it cannot also sign in. A legacy plaintext
 	// secret is upgraded to ciphertext in the same write when a key exists.
 	const upgraded = upgradedTotpSecret(user.totpSecret, user.id, env);
-	await db
+	// Compare-and-swap on the pending secret: two concurrent confirms must
+	// not both succeed and issue recovery codes (the second set would
+	// silently invalidate the first one the user just saved).
+	const confirmed = await db
 		.update(users)
 		.set({
 			totpEnabled: true,
@@ -65,7 +77,9 @@ export async function confirmMfaEnrollment(
 			totpLastStep: step,
 			...(upgraded ? { totpSecret: upgraded } : {}),
 		})
-		.where(eq(users.id, user.id));
+		.where(and(eq(users.id, user.id), eq(users.totpEnabled, false), eq(users.totpSecret, user.totpSecret)))
+		.returning({ id: users.id });
+	if (!confirmed.length) return { ok: false, error: "Two-factor authentication is already on" };
 	const recoveryCodes = await issueRecoveryCodes(env, user.id);
 	// Other sessions predate the second factor; make them sign in again with it.
 	await deleteUserSessions(env, user.id, currentSessionToken);

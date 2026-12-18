@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import toast from "react-hot-toast";
 import { Ban, Copy, Link2, LockKeyhole, Trash2, X } from "@mailflare/plugin-sdk/host/components/icons";
 import { useLanguage } from "@mailflare/plugin-sdk/host/components/language-provider";
@@ -42,8 +42,8 @@ export function DriveShareDialog({ item, onClose, onChanged }: { item: DriveItem
 		setShares([]); setLinks([]); setLegacyToken(null); setFreshToken(null); setEmail(""); setPassword("");
 	}
 
-	useEffect(() => {
-		if (!id) return;
+	const load = useCallback(() => {
+		if (!id) return () => undefined;
 		// A slow response for an earlier item must not fill in the item shown now.
 		let active = true;
 		void Promise.all([
@@ -66,6 +66,18 @@ export function DriveShareDialog({ item, onClose, onChanged }: { item: DriveItem
 		});
 		return () => { active = false; };
 	}, [id, t]);
+
+	useEffect(() => load(), [load]);
+	// View/download counters change while the dialog sits open (the owner
+	// opens the link in another tab to check it); refetch on focus so the
+	// counts do not stay at 0 until the dialog is reopened.
+	useEffect(() => {
+		if (!id) return;
+		const reload = () => { if (document.visibilityState === "visible") load(); };
+		window.addEventListener("focus", reload);
+		document.addEventListener("visibilitychange", reload);
+		return () => { window.removeEventListener("focus", reload); document.removeEventListener("visibilitychange", reload); };
+	}, [id, load]);
 
 	async function request(input: string, init: RequestInit) {
 		setBusy(true);

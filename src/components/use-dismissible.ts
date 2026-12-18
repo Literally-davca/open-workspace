@@ -3,11 +3,23 @@
 import { useEffect, useEffectEvent } from "react";
 import type { RefObject } from "react";
 
-export function useDismissible(open: boolean, onClose: () => void, container: RefObject<HTMLElement | null>) {
+/**
+ * Closes a popover on Escape, outside pointer down, or focus leaving it.
+ * `extra` is for popovers rendered in a portal: the panel lives outside
+ * `container` in the DOM, so clicks/focus inside it must count as inside.
+ */
+export function useDismissible(
+	open: boolean,
+	onClose: () => void,
+	container: RefObject<HTMLElement | null>,
+	extra?: RefObject<HTMLElement | null>,
+) {
 	const close = useEffectEvent(onClose);
 
 	useEffect(() => {
 		if (!open) return;
+		const inside = (target: Node) =>
+			Boolean(container.current?.contains(target) || extra?.current?.contains(target));
 
 		function onKeyDown(event: KeyboardEvent) {
 			if (event.key !== "Escape") return;
@@ -16,10 +28,10 @@ export function useDismissible(open: boolean, onClose: () => void, container: Re
 			container.current?.querySelector<HTMLElement>("[aria-expanded]")?.focus();
 		}
 		function onPointerDown(event: PointerEvent) {
-			if (!container.current?.contains(event.target as Node)) close();
+			if (!inside(event.target as Node)) close();
 		}
 		function onFocusIn(event: FocusEvent) {
-			if (!container.current?.contains(event.target as Node)) close();
+			if (!inside(event.target as Node)) close();
 		}
 
 		document.addEventListener("keydown", onKeyDown);
@@ -30,5 +42,5 @@ export function useDismissible(open: boolean, onClose: () => void, container: Re
 			document.removeEventListener("pointerdown", onPointerDown);
 			document.removeEventListener("focusin", onFocusIn);
 		};
-	}, [open, container]);
+	}, [open, container, extra]);
 }
