@@ -4,7 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Check, ChevronDown, Download, Plus, Search, Trash2, Upload, X } from "@/components/icons";
 import { useLanguage } from "@/components/language-provider";
 import { authFetch } from "@/lib/auth/client";
-import type { FontBankEntry, FontCategory, WorkspaceFontRecord } from "@/lib/workspace/fonts";
+import type { FontBankEntry, FontCategory, WorkspaceFontRecord } from "@/lib/workspace/fonts-shared";
 
 const BUILTIN_FONTS: Array<{ id: string; label: string; css: string; category: FontCategory }> = [
 	{ id: "sans", label: "Sans-serif (Systémové)", css: "var(--font-geist-sans), system-ui, -apple-system, sans-serif", category: "sans-serif" },

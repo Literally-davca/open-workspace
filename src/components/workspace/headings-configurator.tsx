@@ -9,7 +9,7 @@ import {
 	DEFAULT_DOCUMENT_TYPOGRAPHY_STYLES,
 	type DocumentTypographyStyles,
 	type TextStyleSpec,
-} from "@/lib/workspace/fonts";
+} from "@/lib/workspace/fonts-shared";
 
 type StyleKey = "normal" | "h1" | "h2" | "h3" | "h4" | "h5" | "h6";
 

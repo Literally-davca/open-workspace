@@ -4,7 +4,7 @@ import { requireUser } from "@/lib/auth/cookies";
 import { hasValidSessionMutationOrigin } from "@/lib/auth/origin";
 import { getEnv } from "@/lib/cloudflare";
 
-export function isSafeSidePanelUrl(raw: string): boolean {
+function isSafeSidePanelUrl(raw: string): boolean {
 	const trimmed = raw.trim();
 	if (!trimmed || trimmed.length > 1000) return false;
 	if (trimmed.startsWith("/") && !trimmed.startsWith("//")) return true;

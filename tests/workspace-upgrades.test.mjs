@@ -12,11 +12,15 @@ test("workspace media module exports SVG sanitizer and 10 MB limit", async () =>
 
 test("workspace fonts module self-hosts bank fonts without external browser CDN", async () => {
 	const src = await readFile("src/lib/workspace/fonts.ts", "utf8");
-	assert.match(src, /export const FONT_BANK_CATALOG/);
+	const shared = await readFile("src/lib/workspace/fonts-shared.ts", "utf8");
+	assert.match(shared, /export const FONT_BANK_CATALOG/);
 	assert.match(src, /export function detectFontFormat/);
-	assert.match(src, /export function buildFontFaceCss/);
-	assert.match(src, /export function buildDocumentTypographyCss/);
-	assert.doesNotMatch(src, /fonts\.googleapis\.com/);
+	assert.match(shared, /export function buildFontFaceCss/);
+	assert.match(shared, /export function buildDocumentTypographyCss/);
+	// Client components import values from the shared module, so it must stay
+	// free of server-only imports or the production build fails.
+	assert.doesNotMatch(shared, /next\/headers|@\/db|auth\/cookies|drive\/access|drive\/share-links/);
+	assert.doesNotMatch(src + shared, /fonts\.googleapis\.com/);
 });
 
 test("editor ribbon supports 4 display modes and reduced-motion tab animations", async () => {

@@ -48,7 +48,7 @@ import {
 	buildDocumentTypographyCss,
 	DEFAULT_DOCUMENT_TYPOGRAPHY_STYLES,
 	type DocumentTypographyStyles,
-} from "@/lib/workspace/fonts";
+} from "@/lib/workspace/fonts-shared";
 import { WORKSPACE_APP_ICONS } from "@/lib/apps/workspace-icons";
 import { authFetch } from "@/lib/auth/client";
 import { EditorSaveSession, makeVersionToken, parseRevisionToken, putWorkspaceFile, workspaceFilePutBody, type EditorSaveStatus } from "@/lib/editor/save-session";

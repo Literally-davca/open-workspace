@@ -13,7 +13,7 @@ export type DocumentLinkTarget =
 	| { kind: "sheet"; name: string; label: string }
 	| { kind: "slide"; slideId: string; index: number; label: string };
 
-export function slugifyHeading(text: string): string {
+function slugifyHeading(text: string): string {
 	return text
 		.toLowerCase()
 		.normalize("NFD")
