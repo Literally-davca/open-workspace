@@ -93,10 +93,14 @@ export async function getDriveChain(db: Db, item: DriveRow): Promise<DriveRow[]>
  * trashed ancestor is invisible unless `allowTrashed` (used by the owner's Trash view).
  */
 export async function getDriveRole(db: Db, userId: string, item: DriveRow, allowTrashed = false): Promise<DriveRole | null> {
-	const chain = await getDriveChain(db, item);
-	if (!allowTrashed && chain.some((entry) => entry.trashedAt)) return null;
+	// Ancestors via the column-light batched fetch (id/parent/trashed only)
+	// instead of full-row chain walks: this runs on every editor open,
+	// version poll and share check.
+	const ancestors = await fetchAncestors(db, [item.parentId]);
+	const chain = chainIds(ancestors, item.parentId);
+	if (!allowTrashed && (item.trashedAt || chain.some((id) => ancestors.get(id)?.trashedAt))) return null;
 	if (item.ownerId === userId) return "owner";
-	const shares = await db.select({ role: driveShares.role }).from(driveShares).where(and(eq(driveShares.userId, userId), inArray(driveShares.itemId, chain.map((entry) => entry.id))));
+	const shares = await db.select({ role: driveShares.role }).from(driveShares).where(and(eq(driveShares.userId, userId), inArray(driveShares.itemId, [item.id, ...chain])));
 	if (shares.some((share) => share.role === "edit")) return "edit";
 	if (shares.some((share) => share.role === "comment")) return "comment";
 	return shares.length ? "view" : null;

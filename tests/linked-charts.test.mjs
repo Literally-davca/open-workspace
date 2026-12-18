@@ -147,3 +147,41 @@ test("print placeholders round-trip and swap in the rendered chart", () => {
 		{ id: "l2", sourceFileId: "sheet-2", chartId: "c2", title: "A & B", sourceName: undefined },
 	]);
 });
+
+test("chart SVG export follows appearance options", () => {
+	const data = chartDataFromGrid([
+		["Měsíc", "Plán", "Skutečnost"],
+		["Leden", 120, 110],
+		["Únor", 140, 90],
+	]);
+	const svg = buildChartSvg(
+		{
+			type: "bar",
+			title: "Skrytý název",
+			options: {
+				background: "#0b3d2e",
+				seriesColors: ["#ff0000"],
+				showTitle: false,
+				description: "Popis grafu",
+				showLegend: false,
+				showDataLabels: true,
+				showAxisLabels: false,
+				showGridlines: false,
+				xAxisTitle: "Měsíc",
+				yAxisTitle: "Kč",
+			},
+		},
+		data,
+		{ locale: "en-US" },
+	);
+	assert.match(svg, /fill="#0b3d2e"/);
+	assert.match(svg, /fill="#ff0000"/);
+	assert.doesNotMatch(svg, /Skrytý název<\/text>/);
+	assert.match(svg, /Popis grafu/);
+	assert.match(svg, />120<\/text>/);
+	assert.doesNotMatch(svg, />Leden<\/text>/);
+	assert.match(svg, />Měsíc<\/text>/);
+	assert.match(svg, />Kč<\/text>/);
+	// Legend off: series names only remain in bar tooltips, not legend text.
+	assert.doesNotMatch(svg, />Plán<\/text>/);
+});

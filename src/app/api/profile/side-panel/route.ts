@@ -7,7 +7,9 @@ import { getEnv } from "@/lib/cloudflare";
 function isSafeSidePanelUrl(raw: string): boolean {
 	const trimmed = raw.trim();
 	if (!trimmed || trimmed.length > 1000) return false;
-	if (trimmed.startsWith("/") && !trimmed.startsWith("//")) return true;
+	// "/\evil.example" is treated by browsers as protocol-relative
+	// ("//evil.example"), so reject backslashes in relative URLs too.
+	if (trimmed.startsWith("/") && !trimmed.startsWith("//") && !trimmed.includes("\\")) return true;
 	try {
 		const parsed = new URL(trimmed);
 		return parsed.protocol === "https:" || parsed.protocol === "http:";

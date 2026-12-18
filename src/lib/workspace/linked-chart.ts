@@ -11,7 +11,14 @@
  * geometry of sheet-chart-view.tsx so exports look like the in-app chart.
  */
 
-import { pieSlices, type ChartData, type SheetChart } from "./sheets-charts";
+import {
+	CHART_PALETTE,
+	chartSeriesColor,
+	chartTextOnBackground,
+	pieSlices,
+	type ChartData,
+	type SheetChart,
+} from "./sheets-charts";
 
 export type LinkedChartRef = {
 	/** Instance id inside the host file (unique per insertion). */
@@ -157,20 +164,10 @@ export function newLinkedChartRef(sourceFileId: string, chart: SheetChart, sourc
 }
 
 /** Same categorical palette as sheet-chart-view.tsx. */
-export const CHART_EXPORT_COLORS = [
-	"#1a73e8",
-	"#e8710a",
-	"#188038",
-	"#a142f4",
-	"#d93025",
-	"#12a5af",
-	"#b06000",
-	"#5f6368",
-];
+export const CHART_EXPORT_COLORS = CHART_PALETTE;
 
 const W = 1120;
 const H = 640;
-const PAD = { top: 64, right: 32, bottom: 72, left: 96 };
 
 function escapeXml(value: string): string {
 	return value
@@ -189,34 +186,63 @@ function round(value: number): number {
 }
 
 /**
- * Standalone SVG document for a chart + its current data (white background,
- * dark text, title and legend included) — the file behind "Download SVG"
- * and the raster source for "Download PNG".
+ * Standalone SVG document for a chart + its current data — the file behind
+ * "Download SVG" and the raster source for "Download PNG". Mirrors
+ * sheet-chart-view.tsx, including chart.options (background, per-series
+ * colours, title/description/legend/data-label/axis visibility, axis
+ * titles); without options it is the historical white chart.
  */
 export function buildChartSvg(
-	chart: Pick<SheetChart, "type" | "title">,
+	chart: Pick<SheetChart, "type" | "title" | "options">,
 	data: ChartData,
 	options: { locale?: string; untitledLabel?: string; noDataLabel?: string } = {},
 ): string {
 	const format = new Intl.NumberFormat(options.locale, { maximumFractionDigits: 2 });
 	const title = chart.title || options.untitledLabel || "Chart";
-	const plotW = W - PAD.left - PAD.right;
-	const plotH = H - PAD.top - PAD.bottom;
+	const view = chart.options ?? {};
+	const background = view.background || "#ffffff";
+	const ink = chartTextOnBackground(background) ?? "#202124";
+	const muted = ink === "#ffffff" ? "#d7dbe0" : "#5f6368";
+	const showTitle = view.showTitle !== false;
+	const showDescription = view.showDescription !== false && Boolean(view.description);
+	const showDataLabels = view.showDataLabels === true;
+	const showAxisLabels = view.showAxisLabels !== false;
+	const showGridlines = view.showGridlines !== false;
+	const isPie = chart.type === "pie";
+	const showLegend =
+		view.showLegend === true || (view.showLegend === undefined && (isPie || data.series.length > 1));
+	const pad = {
+		top: (showTitle ? 64 : 32) + (showDescription ? 34 : 0),
+		right: 32,
+		bottom: 72 + (!isPie && view.xAxisTitle ? 40 : 0),
+		left: 96 + (!isPie && view.yAxisTitle ? 40 : 0),
+	};
+	const plotW = W - pad.left - pad.right;
+	const plotH = H - pad.top - pad.bottom;
 	const parts: string[] = [
 		`<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" role="img" aria-label="${escapeXml(title)}">`,
-		`<rect width="${W}" height="${H}" fill="#ffffff"/>`,
-		`<text x="32" y="40" font-family="system-ui, -apple-system, sans-serif" font-size="26" font-weight="600" fill="#202124">${escapeXml(truncate(title, 64))}</text>`,
+		`<rect width="${W}" height="${H}" fill="${background}"/>`,
 	];
+	if (showTitle) {
+		parts.push(
+			`<text x="32" y="40" font-family="system-ui, -apple-system, sans-serif" font-size="26" font-weight="600" fill="${ink}">${escapeXml(truncate(title, 64))}</text>`,
+		);
+	}
+	if (showDescription) {
+		parts.push(
+			`<text x="32" y="${showTitle ? 72 : 40}" font-family="system-ui, sans-serif" font-size="21" fill="${muted}">${escapeXml(truncate(view.description ?? "", 80))}</text>`,
+		);
+	}
 	const empty = data.series.length === 0 || data.labels.length === 0;
 	if (empty) {
 		parts.push(
-			`<text x="${W / 2}" y="${H / 2}" text-anchor="middle" font-family="system-ui, sans-serif" font-size="22" fill="#5f6368">${escapeXml(options.noDataLabel || "No data")}</text>`,
+			`<text x="${W / 2}" y="${H / 2}" text-anchor="middle" font-family="system-ui, sans-serif" font-size="22" fill="${muted}">${escapeXml(options.noDataLabel || "No data")}</text>`,
 		);
-	} else if (chart.type === "pie") {
+	} else if (isPie) {
 		const values = data.series[0]!.values;
 		const slices = pieSlices(values);
-		const cx = W / 2 - 140;
-		const cy = PAD.top + plotH / 2;
+		const cx = showLegend ? W / 2 - 140 : W / 2;
+		const cy = pad.top + plotH / 2;
 		const r = Math.min(plotW, plotH) / 2 - 16;
 		for (const slice of slices) {
 			const large = slice.end - slice.start > Math.PI ? 1 : 0;
@@ -229,20 +255,28 @@ export function buildChartSvg(
 					? `M ${round(cx - r)} ${round(cy)} a ${round(r)} ${round(r)} 0 1 0 ${round(2 * r)} 0 a ${round(r)} ${round(r)} 0 1 0 ${round(-2 * r)} 0`
 					: `M ${round(cx)} ${round(cy)} L ${x1} ${y1} A ${round(r)} ${round(r)} 0 ${large} 1 ${x2} ${y2} Z`;
 			parts.push(
-				`<path d="${path}" fill="${CHART_EXPORT_COLORS[slice.index % CHART_EXPORT_COLORS.length]}" stroke="#ffffff" stroke-width="3"><title>${escapeXml(data.labels[slice.index] ?? "")}: ${escapeXml(format.format(values[slice.index] ?? 0))} (${escapeXml(format.format(slice.fraction * 100))} %)</title></path>`,
+				`<path d="${path}" fill="${chartSeriesColor(view, slice.index)}" stroke="${background}" stroke-width="3"><title>${escapeXml(data.labels[slice.index] ?? "")}: ${escapeXml(format.format(values[slice.index] ?? 0))} (${escapeXml(format.format(slice.fraction * 100))} %)</title></path>`,
 			);
+			if (showDataLabels && slice.fraction >= 0.04) {
+				const mid = (slice.start + slice.end) / 2;
+				parts.push(
+					`<text x="${round(cx + r * 0.68 * Math.cos(mid))}" y="${round(cy + r * 0.68 * Math.sin(mid) + 8)}" text-anchor="middle" font-family="system-ui, sans-serif" font-size="22" font-weight="600" fill="#ffffff">${escapeXml(format.format(slice.fraction * 100))} %</text>`,
+				);
+			}
 		}
-		const legend = data.labels
-			.map((label, i) => ({ label, i }))
-			.filter(({ i }) => (values[i] ?? 0) > 0)
-			.slice(0, 12);
-		legend.forEach(({ label, i }, legendIndex) => {
-			const y = PAD.top + 12 + legendIndex * 40;
-			parts.push(
-				`<rect x="${W - 300}" y="${y}" width="22" height="22" rx="5" fill="${CHART_EXPORT_COLORS[i % CHART_EXPORT_COLORS.length]}"/>`,
-				`<text x="${W - 266}" y="${y + 19}" font-family="system-ui, sans-serif" font-size="22" fill="#202124">${escapeXml(truncate(label, 18))}</text>`,
-			);
-		});
+		if (showLegend) {
+			const legend = data.labels
+				.map((label, i) => ({ label, i }))
+				.filter(({ i }) => (values[i] ?? 0) > 0)
+				.slice(0, 12);
+			legend.forEach(({ label, i }, legendIndex) => {
+				const y = pad.top + 12 + legendIndex * 40;
+				parts.push(
+					`<rect x="${W - 300}" y="${y}" width="22" height="22" rx="5" fill="${chartSeriesColor(view, i)}"/>`,
+					`<text x="${W - 266}" y="${y + 19}" font-family="system-ui, sans-serif" font-size="22" fill="${ink}">${escapeXml(truncate(label, 18))}</text>`,
+				);
+			});
+		}
 	} else {
 		const all = data.series.flatMap((s) => s.values.filter((v): v is number => v !== null));
 		const rawMax = Math.max(...all, 0);
@@ -250,32 +284,45 @@ export function buildChartSvg(
 		const span = rawMax - rawMin || 1;
 		const max = rawMax + span * 0.08;
 		const min = rawMin - (rawMin < 0 ? span * 0.08 : 0);
-		const y = (v: number) => PAD.top + plotH - ((v - min) / (max - min)) * plotH;
+		const y = (v: number) => pad.top + plotH - ((v - min) / (max - min)) * plotH;
 		const band = plotW / Math.max(data.labels.length, 1);
 		for (const fraction of [0, 0.25, 0.5, 0.75, 1]) {
 			const tick = min + fraction * (max - min);
-			parts.push(
-				`<line x1="${PAD.left}" x2="${W - PAD.right}" y1="${round(y(tick))}" y2="${round(y(tick))}" stroke="#202124" stroke-opacity="${tick === 0 ? 0.35 : 0.12}"/>`,
-				`<text x="${PAD.left - 14}" y="${round(y(tick) + 7)}" text-anchor="end" font-family="system-ui, sans-serif" font-size="20" fill="#5f6368">${escapeXml(format.format(tick))}</text>`,
-			);
+			if (showGridlines || tick === 0) {
+				parts.push(
+					`<line x1="${pad.left}" x2="${W - pad.right}" y1="${round(y(tick))}" y2="${round(y(tick))}" stroke="${ink}" stroke-opacity="${tick === 0 ? 0.35 : 0.12}"/>`,
+				);
+			}
+			if (showAxisLabels) {
+				parts.push(
+					`<text x="${pad.left - 14}" y="${round(y(tick) + 7)}" text-anchor="end" font-family="system-ui, sans-serif" font-size="20" fill="${muted}">${escapeXml(format.format(tick))}</text>`,
+				);
+			}
 		}
 		if (chart.type === "bar") {
 			data.series.forEach((series, sIdx) => {
 				const barW = Math.min(84, (band * 0.72) / data.series.length);
 				series.values.forEach((value, i) => {
 					if (value === null) return;
-					const x = PAD.left + i * band + band / 2 - (barW * data.series.length) / 2 + sIdx * barW;
+					const x = pad.left + i * band + band / 2 - (barW * data.series.length) / 2 + sIdx * barW;
+					const top = y(Math.max(value, 0));
+					const height = Math.max(2, Math.abs(y(value) - y(0)));
 					parts.push(
-						`<rect x="${round(x)}" y="${round(y(Math.max(value, 0)))}" width="${round(Math.max(3, barW - 3))}" height="${round(Math.max(2, Math.abs(y(value) - y(0))))}" rx="5" fill="${CHART_EXPORT_COLORS[sIdx % CHART_EXPORT_COLORS.length]}"><title>${escapeXml(data.labels[i] ?? "")} · ${escapeXml(series.name)}: ${escapeXml(format.format(value))}</title></rect>`,
+						`<rect x="${round(x)}" y="${round(top)}" width="${round(Math.max(3, barW - 3))}" height="${round(height)}" rx="5" fill="${chartSeriesColor(view, sIdx)}"><title>${escapeXml(data.labels[i] ?? "")} · ${escapeXml(series.name)}: ${escapeXml(format.format(value))}</title></rect>`,
 					);
+					if (showDataLabels) {
+						parts.push(
+							`<text x="${round(x + Math.max(3, barW - 3) / 2)}" y="${round(value >= 0 ? top - 8 : top + height + 24)}" text-anchor="middle" font-family="system-ui, sans-serif" font-size="19" fill="${ink}">${escapeXml(format.format(value))}</text>`,
+						);
+					}
 				});
 			});
 		} else {
 			data.series.forEach((series, sIdx) => {
-				const color = CHART_EXPORT_COLORS[sIdx % CHART_EXPORT_COLORS.length];
+				const color = chartSeriesColor(view, sIdx);
 				const points = series.values
 					.map((value, i) =>
-						value === null ? null : { x: PAD.left + i * band + band / 2, y: y(value), value, i },
+						value === null ? null : { x: pad.left + i * band + band / 2, y: y(value), value, i },
 					)
 					.filter((p): p is NonNullable<typeof p> => p !== null);
 				parts.push(
@@ -283,25 +330,43 @@ export function buildChartSvg(
 				);
 				for (const p of points) {
 					parts.push(
-						`<circle cx="${round(p.x)}" cy="${round(p.y)}" r="7" fill="${color}" stroke="#ffffff" stroke-width="3"><title>${escapeXml(data.labels[p.i] ?? "")} · ${escapeXml(series.name)}: ${escapeXml(format.format(p.value))}</title></circle>`,
+						`<circle cx="${round(p.x)}" cy="${round(p.y)}" r="7" fill="${color}" stroke="${background}" stroke-width="3"><title>${escapeXml(data.labels[p.i] ?? "")} · ${escapeXml(series.name)}: ${escapeXml(format.format(p.value))}</title></circle>`,
 					);
+					if (showDataLabels) {
+						parts.push(
+							`<text x="${round(p.x)}" y="${round(p.y - 16)}" text-anchor="middle" font-family="system-ui, sans-serif" font-size="19" fill="${ink}">${escapeXml(format.format(p.value))}</text>`,
+						);
+					}
 				}
 			});
 		}
-		const step = Math.max(1, Math.ceil(data.labels.length / 12));
-		data.labels.forEach((label, i) => {
-			if (i % step !== 0) return;
+		if (showAxisLabels) {
+			const step = Math.max(1, Math.ceil(data.labels.length / 12));
+			data.labels.forEach((label, i) => {
+				if (i % step !== 0) return;
+				parts.push(
+					`<text x="${round(pad.left + i * band + band / 2)}" y="${H - pad.bottom + 34}" text-anchor="middle" font-family="system-ui, sans-serif" font-size="20" fill="${ink}">${escapeXml(truncate(label, data.labels.length > 8 ? 8 : 14))}</text>`,
+				);
+			});
+		}
+		if (view.xAxisTitle) {
 			parts.push(
-				`<text x="${round(PAD.left + i * band + band / 2)}" y="${H - PAD.bottom + 34}" text-anchor="middle" font-family="system-ui, sans-serif" font-size="20" fill="#3c4043">${escapeXml(truncate(label, data.labels.length > 8 ? 8 : 14))}</text>`,
+				`<text x="${round(pad.left + plotW / 2)}" y="${H - (showLegend && data.series.length > 0 ? 58 : 18)}" text-anchor="middle" font-family="system-ui, sans-serif" font-size="22" font-weight="600" fill="${ink}">${escapeXml(truncate(view.xAxisTitle, 48))}</text>`,
 			);
-		});
-		if (data.series.length > 1) {
-			let legendX = PAD.left;
+		}
+		if (view.yAxisTitle) {
+			const cy = round(pad.top + plotH / 2);
+			parts.push(
+				`<text x="28" y="${cy}" text-anchor="middle" font-family="system-ui, sans-serif" font-size="22" font-weight="600" fill="${ink}" transform="rotate(-90 28 ${cy})">${escapeXml(truncate(view.yAxisTitle, 40))}</text>`,
+			);
+		}
+		if (showLegend && data.series.length > 0) {
+			let legendX = pad.left;
 			data.series.slice(0, 6).forEach((series, i) => {
 				const label = truncate(series.name, 18);
 				parts.push(
-					`<rect x="${legendX}" y="${H - 34}" width="20" height="20" rx="5" fill="${CHART_EXPORT_COLORS[i % CHART_EXPORT_COLORS.length]}"/>`,
-					`<text x="${legendX + 30}" y="${H - 17}" font-family="system-ui, sans-serif" font-size="20" fill="#3c4043">${escapeXml(label)}</text>`,
+					`<rect x="${legendX}" y="${H - 34}" width="20" height="20" rx="5" fill="${chartSeriesColor(view, i)}"/>`,
+					`<text x="${legendX + 30}" y="${H - 17}" font-family="system-ui, sans-serif" font-size="20" fill="${ink}">${escapeXml(label)}</text>`,
 				);
 				legendX += 44 + label.length * 12;
 			});

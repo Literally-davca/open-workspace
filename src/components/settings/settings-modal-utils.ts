@@ -21,8 +21,12 @@ export function getSettingsHref(pathname: string, search: string, value: string 
 	return query ? `${pathname}?${query}` : pathname;
 }
 
-/** Maps a legacy `/settings/...` URL to the inbox with the modal open on the same section. */
+/**
+ * Maps a legacy `/settings/...` URL to the Launcher with the modal open on the
+ * same section. The Launcher is not a workspace module, so the link works even
+ * while mail (the old /inbox host) is disabled.
+ */
 export function getLegacySettingsHref(pathname: string, search: string, hash: string): string {
 	const value = pathname.replace(/^\/settings\/?/, "").replace(/\/$/, "") || "appearance";
-	return `${getSettingsHref("/inbox", search, value)}${hash}`;
+	return `${getSettingsHref("/launch", search, value)}${hash}`;
 }

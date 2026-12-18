@@ -272,9 +272,7 @@ export default function KeepPage() {
 	const [createReminder, setCreateReminder] = useState("");
 	const [createImageKey, setCreateImageKey] = useState<string | null>(null);
 	const [imagePickerTarget, setImagePickerTarget] = useState<"create" | "edit" | null>(null);
-	const [uploadingImage, setUploadingImage] = useState(false);
 	const createTextareaRef = useRef<HTMLTextAreaElement | null>(null);
-	const createFileInputRef = useRef<HTMLInputElement | null>(null);
 
 	// Edit modal
 	const [editing, setEditing] = useState<KeepNote | null>(null);
@@ -287,7 +285,6 @@ export default function KeepPage() {
 	const [editImageKey, setEditImageKey] = useState<string | null>(null);
 	const [savingEdit, setSavingEdit] = useState(false);
 	const editTextareaRef = useRef<HTMLTextAreaElement | null>(null);
-	const editFileInputRef = useRef<HTMLInputElement | null>(null);
 
 	useEffect(() => {
 		try {
@@ -334,19 +331,6 @@ export default function KeepPage() {
 		return [...set].sort((a, b) => a.localeCompare(b));
 	}, [notes, savedLabels]);
 
-	async function uploadKeepImage(file: File): Promise<string | null> {
-		setUploadingImage(true);
-		try {
-			const fd = new FormData();
-			fd.append("file", file);
-			const res = await authFetch("/api/workspace/keep/image", { method: "POST", body: fd });
-			if (!res.ok) return null;
-			const data = (await res.json()) as { imageKey?: string };
-			return data.imageKey ?? null;
-		} finally {
-			setUploadingImage(false);
-		}
-	}
 
 	async function onCreate(e: React.FormEvent) {
 		e.preventDefault();
@@ -680,20 +664,6 @@ export default function KeepPage() {
 					{/* Google Keep collapsed-by-default Create Bar */}
 					{view !== "archive" && view !== "trash" && (
 						<div className="mx-auto mb-8 max-w-xl">
-							<input
-								ref={createFileInputRef}
-								type="file"
-								accept="image/png,image/jpeg,image/webp,image/gif"
-								className="hidden"
-								onChange={async (e) => {
-									const file = e.target.files?.[0];
-									if (!file) return;
-									setComposerOpen(true);
-									const key = await uploadKeepImage(file);
-									if (key) setCreateImageKey(key);
-									e.target.value = "";
-								}}
-							/>
 							{!composerOpen ? (
 								<div
 									onClick={() => setComposerOpen(true)}
@@ -816,7 +786,6 @@ export default function KeepPage() {
 												))}
 												<button
 													type="button"
-													disabled={uploadingImage}
 													onClick={() => { setComposerOpen(true); setImagePickerTarget("create"); }}
 													title={t("keep.attachImage")}
 													className="ml-1 rounded-full p-1 text-fg-muted hover:bg-black/5 hover:text-fg"
@@ -942,19 +911,6 @@ export default function KeepPage() {
 					className="fixed inset-0 z-[300] flex items-center justify-center bg-black/45 p-4 backdrop-blur-[1px]"
 					onMouseDown={(e) => { if (e.target === e.currentTarget) void saveEdit(true); }}
 				>
-					<input
-						ref={editFileInputRef}
-						type="file"
-						accept="image/png,image/jpeg,image/webp,image/gif"
-						className="hidden"
-						onChange={async (e) => {
-							const file = e.target.files?.[0];
-							if (!file) return;
-							const key = await uploadKeepImage(file);
-							if (key) setEditImageKey(key);
-							e.target.value = "";
-						}}
-					/>
 					<div className={`ep-palette-in max-h-[85dvh] w-full max-w-xl overflow-y-auto rounded-2xl border shadow-2xl ${COLOR_STYLES[editColor] ?? COLOR_STYLES.default}`}>
 						{editImageKey && (
 							<div className="relative">
@@ -1057,7 +1013,6 @@ export default function KeepPage() {
 									))}
 									<button
 										type="button"
-										disabled={uploadingImage}
 										onClick={() => setImagePickerTarget("edit")}
 										title={t("keep.attachImage")}
 										className="ml-1 rounded-full p-1 text-fg-muted hover:bg-black/5 hover:text-fg"

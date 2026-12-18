@@ -10,7 +10,7 @@ import { InboxThreadingSettings } from "@/components/settings/inbox-threading-se
 export default function SettingsAppearancePage() {
 	const { t } = useLanguage();
 	return (
-		<div className="pb-4">
+		<div data-ow-highlight="appearance" className="pb-4">
 			<h1 className="sr-only">{t("settings.nav.appearance")}</h1>
 			<section className="space-y-4">
 				<SettingsHeading title={t("settings.nav.appearance")} description={t("settingsPage.appearance.description")} />

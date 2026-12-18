@@ -90,11 +90,11 @@ export function detectFontFormat(
 	) {
 		return { format: "truetype", mimeType: "font/ttf" };
 	}
-	const lower = filename.toLowerCase();
-	if (lower.endsWith(".woff2")) return { format: "woff2", mimeType: "font/woff2" };
-	if (lower.endsWith(".woff")) return { format: "woff", mimeType: "font/woff" };
-	if (lower.endsWith(".ttf")) return { format: "truetype", mimeType: "font/ttf" };
-	if (lower.endsWith(".otf")) return { format: "opentype", mimeType: "font/otf" };
+	// No extension fallback: trusting the filename would let any
+	// arbitrary file be stored and later served as a font, defeating
+	// the magic-byte validation above. `filename` stays in the
+	// signature for callers/diagnostics.
+	void filename;
 	return null;
 }
 

@@ -28,11 +28,21 @@ function OwDocumentChipView({ node, editor, getPos }: NodeViewProps) {
 		const pos = getPos();
 		if (typeof pos !== "number") return;
 		const text = targetLabel ? `${liveName} · ${targetLabel}` : liveName;
+		// File names / target labels are user-controlled: escape them
+		// before interpolating into the HTML string TipTap parses,
+		// otherwise a crafted document name injects markup into the
+		// editor of whoever converts the chip to a text link.
+		const escapeHtml = (value: string) =>
+			value
+				.replace(/&/g, "&amp;")
+				.replace(/</g, "&lt;")
+				.replace(/>/g, "&gt;")
+				.replace(/"/g, "&quot;");
 		editor
 			.chain()
 			.focus()
 			.deleteRange({ from: pos, to: pos + node.nodeSize })
-			.insertContent(`<a href="${liveHref}">${text}</a> `)
+			.insertContent(`<a href="${escapeHtml(liveHref)}">${escapeHtml(text)}</a> `)
 			.run();
 	};
 

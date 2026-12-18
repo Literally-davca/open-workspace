@@ -25,12 +25,13 @@ import { authFetch } from "@/lib/auth/client";
 import { EditorSaveSession, makeVersionToken, parseRevisionToken, putWorkspaceFile, workspaceFilePutBody, type EditorSaveStatus } from "@/lib/editor/save-session";
 import { useRemoteVersionPoll } from "@/components/workspace/use-collab-presence";
 import { useEditorCollab } from "@/components/workspace/use-editor-collab";
-import { collectRemoteCursors, type RemotePeerCursor } from "@/components/workspace/remote-cursors";
+import { collectRemoteCursors, type RemotePeerCursor } from "@/components/workspace/remote-peer-cursors";
 import { clearOfflineBackup, readOfflineBackup } from "@/lib/editor/offline-backup";
 import { diffWorkbook, type CollabOp } from "@/lib/editor/collab-ops";
 import { createUniverWorkbook, createXlsxFromWorkbookJson } from "@/lib/workspace/files";
 import { SheetChartView } from "@/components/workspace/sheet-chart-view";
-import { WorkspaceImagePicker, uploadImageFileToWorkspaceMedia, type PickedWorkspaceImage } from "@/components/workspace/workspace-image-picker";
+import { ChartCustomize } from "@/components/workspace/chart-customize";
+import { WorkspaceImagePicker, imageFileFromDrop, uploadImageFileToWorkspaceMedia, type PickedWorkspaceImage } from "@/components/workspace/workspace-image-picker";
 import { registerActiveEditor, unregisterActiveEditor, type EditorClientAction } from "@/lib/agent/editor-bridge";
 
 type SheetImageItem = {
@@ -74,6 +75,7 @@ import {
 	type CellRange,
 	type PivotAgg,
 	type SheetChart,
+	type SheetChartOptions,
 	type SheetChartType,
 } from "@/lib/workspace/sheets-charts";
 import { buildUniverTheme, currentThemeId } from "@/lib/workspace/univer-theme";
@@ -262,6 +264,11 @@ export function SheetsEditor({ fileId }: { fileId: string }) {
 	const chartsRef = useRef<SheetChart[]>([]);
 	const [chartsPanelOpen, setChartsPanelOpen] = useState(false);
 	const [snapshot, setSnapshot] = useState<Record<string, unknown> | null>(null);
+	// Latest workbook snapshot, always current in the ref. The React state
+	// copy only updates while something renders from it (charts panel or a
+	// chart/pivot/AI dialog): publishing on every edit re-rendered the whole
+	// editor (header menus, ribbon actions) for a value nobody was reading.
+	const snapshotRef = useRef<Record<string, unknown> | null>(null);
 	const [printOpen, setPrintOpen] = useState(false);
 	const [printPreset, setPrintPreset] = useState<Partial<PrintSettings> | undefined>(undefined);
 	// Revize ribbon tab: comment anchored to the active cell/range, and
@@ -279,11 +286,13 @@ export function SheetsEditor({ fileId }: { fileId: string }) {
 		label: "",
 	});
 	const snapshotJsonRef = useRef("");
-	const [chartDialog, setChartDialog] = useState<{ type: SheetChartType; sheetId: string; rangeText: string; title: string } | null>(null);
+	const [chartDialog, setChartDialog] = useState<{ type: SheetChartType; sheetId: string; rangeText: string; title: string; options?: SheetChartOptions } | null>(null);
 	const [pivotDialog, setPivotDialog] = useState<{ sheetId: string; rangeText: string; groupCol: number; valueCol: number; agg: PivotAgg } | null>(null);
 	const [aiDialog, setAiDialog] = useState<{ kind: SheetsAiDialogKind; sheetId: string; rangeText: string } | null>(null);
 	// =AI() result cache, persisted in the workbook JSON as epAiCache (like
 	// epCharts) so reopening a file does not call the provider again.
+	const snapshotConsumersOpenRef = useRef(false);
+	snapshotConsumersOpenRef.current = chartsPanelOpen || chartDialog !== null || pivotDialog !== null || aiDialog !== null;
 	const aiCacheRef = useRef<AiCache>({});
 	const aiInflightRef = useRef(new Map<string, Promise<string>>());
 	const aiFailedRef = useRef(new Map<string, string>());
@@ -361,18 +370,26 @@ export function SheetsEditor({ fileId }: { fileId: string }) {
 	const collabStateRef = useRef<string | null>(null);
 	const pendingRemoteStateRef = useRef<string | null>(null);
 
-	const buildPayload = useCallback((nextTitle?: string) => {
+	// `prebuilt` lets the change check hand over the snapshot it already
+	// serialized, instead of save()+stringify()ing the whole workbook a
+	// second (and third, in stripEpCharts) time per edit burst.
+	const buildPayload = useCallback((nextTitle?: string, prebuilt?: { snapshot: Record<string, unknown>; json: string }) => {
 		const wb = apiRef.current?.getActiveWorkbook();
 		if (!wb) return null;
-		const snapshot = wb.save();
+		const snapshot = prebuilt?.snapshot ?? wb.save();
 		// Chart specs and the =AI() cache ride along in the workbook JSON;
 		// Univer never sees them.
-		const content = JSON.stringify({
-			...snapshot,
-			...(chartsRef.current.length ? { epCharts: chartsRef.current } : {}),
-			...(sheetImagesRef.current.length ? { epImages: sheetImagesRef.current } : {}),
-			...(Object.keys(aiCacheRef.current).length ? { epAiCache: aiCacheRef.current } : {}),
-		});
+		const hasExtras =
+			chartsRef.current.length > 0 || sheetImagesRef.current.length > 0 || Object.keys(aiCacheRef.current).length > 0;
+		const content =
+			prebuilt && !hasExtras
+				? prebuilt.json
+				: JSON.stringify({
+						...snapshot,
+						...(chartsRef.current.length ? { epCharts: chartsRef.current } : {}),
+						...(sheetImagesRef.current.length ? { epImages: sheetImagesRef.current } : {}),
+						...(Object.keys(aiCacheRef.current).length ? { epAiCache: aiCacheRef.current } : {}),
+					});
 		const rawName = (nextTitle ?? titleRef.current).trim() || t("sheets.untitled");
 		const finalName = /\.(opensheets|epsheet)$/i.test(rawName) ? rawName.replace(/\.epsheet$/i, ".opensheets") : rawName.includes(".") ? rawName : `${rawName}.opensheets`;
 		return { name: finalName, content };
@@ -447,7 +464,8 @@ export function SheetsEditor({ fileId }: { fileId: string }) {
 				collabStateRef.current = currentJson;
 				lastSavedJsonRef.current = currentJson;
 				snapshotJsonRef.current = currentJson;
-				setSnapshot(current);
+				snapshotRef.current = current;
+				if (snapshotConsumersOpenRef.current) setSnapshot(current);
 			} catch {
 				collabStateRef.current = doc;
 			}
@@ -638,11 +656,13 @@ export function SheetsEditor({ fileId }: { fileId: string }) {
 		[buildPayload, session],
 	);
 
-	const scheduleAutosave = useCallback(() => {
+	const scheduleAutosave = useCallback((prebuilt?: { snapshot: Record<string, unknown>; json: string }) => {
 		if (!canWriteRef.current) return;
-		const payload = buildPayload();
+		const payload = buildPayload(undefined, prebuilt);
 		if (!payload) return;
-		const stripped = stripEpCharts(payload.content);
+		// The prebuilt JSON is Univer's own snapshot: already ep*-free, so
+		// no parse+stringify round-trip to strip the extras back out.
+		const stripped = prebuilt ? prebuilt.json : stripEpCharts(payload.content);
 		if (collabStateRef.current !== null && stripped !== collabStateRef.current) {
 			collabRef.current.localEdit(stripped, diffWorkbook(collabStateRef.current, stripped));
 			collabStateRef.current = stripped;
@@ -655,29 +675,42 @@ export function SheetsEditor({ fileId }: { fileId: string }) {
 	const tRef = useRef(t);
 	tRef.current = t;
 
-	const checkForSnapshotChanges = useCallback(() => {
-		if (!canWriteRef.current || !apiRef.current) return;
-		const wb = apiRef.current.getActiveWorkbook();
-		if (!wb) return;
-		try {
-			const current = wb.save();
-			const currentJson = JSON.stringify(current);
-			if (currentJson !== snapshotJsonRef.current) {
-				snapshotJsonRef.current = currentJson;
-				setSnapshot(current);
+	const checkForSnapshotChanges = useCallback(
+		(publish = false) => {
+			// Viewers never edit: only an explicit publish (opening the
+			// charts panel) is worth serializing the workbook for.
+			if (!apiRef.current || (!canWriteRef.current && !publish)) return;
+			const wb = apiRef.current.getActiveWorkbook();
+			if (!wb) return;
+			try {
+				const current = wb.save();
+				const currentJson = JSON.stringify(current);
+				if (currentJson !== snapshotJsonRef.current) {
+					snapshotJsonRef.current = currentJson;
+					snapshotRef.current = current;
+					if (publish || snapshotConsumersOpenRef.current) setSnapshot(current);
+				} else if (publish && snapshotRef.current) {
+					setSnapshot(snapshotRef.current);
+				}
+				if (canWriteRef.current && lastSavedJsonRef.current && currentJson !== lastSavedJsonRef.current) {
+					scheduleAutosave({ snapshot: current, json: currentJson });
+				}
+			} catch {
+				// ignore transient save read while editing
 			}
-			if (lastSavedJsonRef.current && currentJson !== lastSavedJsonRef.current) {
-				scheduleAutosave();
-			}
-		} catch {
-			// ignore transient save read while editing
-		}
-	}, [scheduleAutosave]);
+		},
+		[scheduleAutosave],
+	);
 
 	// Safety net: Univer command events can miss some mutations, so also
 	// diff the snapshot periodically while the editor is open.
 	useEffect(() => {
-		const timer = setInterval(checkForSnapshotChanges, 10_000);
+		// A hidden tab cannot be edited; serializing the whole workbook
+		// every 10 s there is pure battery/CPU. The command-event check
+		// covers real changes while visible.
+		const timer = setInterval(() => {
+			if (document.visibilityState === "visible") checkForSnapshotChanges();
+		}, 10_000);
 		return () => clearInterval(timer);
 	}, [checkForSnapshotChanges]);
 
@@ -1002,11 +1035,45 @@ export function SheetsEditor({ fileId }: { fileId: string }) {
 				}
 				apiRef.current.createWorkbook(workbookData);
 
+				// Jump to #sheet=<name>&range=<A1> when opened via an OW
+				// document link anchor (docs/slides already honour their
+				// fragments; sheets silently opened on the first sheet).
+				// Done before the initial snapshot below so merely
+				// following a link does not dirty the workbook.
+				try {
+					const hash = window.location.hash;
+					const sheetMatch = hash.match(/sheet=([^&]+)/);
+					const rangeMatch = hash.match(/range=([^&]+)/);
+					const wb = apiRef.current.getActiveWorkbook();
+					if (wb && sheetMatch) {
+						const sheet = wb.getSheetByName(decodeURIComponent(sheetMatch[1]));
+						if (sheet) wb.setActiveSheet(sheet);
+					}
+					if (wb && rangeMatch) {
+						const range = parseA1Range(decodeURIComponent(rangeMatch[1]).toUpperCase());
+						if (range) {
+							void apiRef.current
+								.executeCommand?.("sheet.operation.scroll-to-range", {
+									range: {
+										startRow: range.startRow,
+										startColumn: range.startCol,
+										endRow: range.endRow,
+										endColumn: range.endCol,
+									},
+								})
+								.catch(() => undefined);
+						}
+					}
+				} catch {
+					// anchor sheet/range vanished since the link was made
+				}
+
 				const initialWb = apiRef.current.getActiveWorkbook();
 				const initialSnapshot = initialWb ? initialWb.save() : null;
 				lastSavedJsonRef.current = initialSnapshot ? JSON.stringify(initialSnapshot) : "";
 				snapshotJsonRef.current = lastSavedJsonRef.current;
 				collabStateRef.current = lastSavedJsonRef.current || null;
+				snapshotRef.current = initialSnapshot;
 				setSnapshot(initialSnapshot);
 				session.reset(token);
 				if (backup && !backupIsCurrent) {
@@ -1275,7 +1342,7 @@ export function SheetsEditor({ fileId }: { fileId: string }) {
 
 	const openChartDialog = useCallback(
 		(type: SheetChartType) => {
-			checkForSnapshotChanges();
+			checkForSnapshotChanges(true);
 			const { sheetId, rangeText } = activeSelection();
 			setChartDialog({ type, sheetId, rangeText, title: "" });
 		},
@@ -1292,6 +1359,7 @@ export function SheetsEditor({ fileId }: { fileId: string }) {
 			title: chartDialog.title.trim(),
 			sheetId: chartDialog.sheetId,
 			range,
+			...(chartDialog.options ? { options: chartDialog.options } : {}),
 		};
 		applyCharts([...chartsRef.current, chart]);
 		setChartsPanelOpen(true);
@@ -1299,7 +1367,7 @@ export function SheetsEditor({ fileId }: { fileId: string }) {
 	}, [applyCharts, chartDialog]);
 
 	const openPivotDialog = useCallback(() => {
-		checkForSnapshotChanges();
+		checkForSnapshotChanges(true);
 		const { sheetId, rangeText } = activeSelection();
 		setPivotDialog({ sheetId, rangeText, groupCol: 0, valueCol: 1, agg: "sum" });
 	}, [activeSelection, checkForSnapshotChanges]);
@@ -1481,7 +1549,7 @@ export function SheetsEditor({ fileId }: { fileId: string }) {
 		if (!chartDialog) return null;
 		const range = parseA1Range(chartDialog.rangeText);
 		if (!range) return null;
-		return { id: "draft", type: chartDialog.type, title: chartDialog.title.trim(), sheetId: chartDialog.sheetId, range };
+		return { id: "draft", type: chartDialog.type, title: chartDialog.title.trim(), sheetId: chartDialog.sheetId, range, options: chartDialog.options };
 	}, [chartDialog]);
 
 	const runCommand = useCallback((id: string) => {
@@ -1758,7 +1826,10 @@ export function SheetsEditor({ fileId }: { fileId: string }) {
 						{charts.length > 0 && (
 							<button
 								type="button"
-								onClick={() => setChartsPanelOpen((open) => !open)}
+								onClick={() => {
+								if (!chartsPanelOpen) checkForSnapshotChanges(true);
+								setChartsPanelOpen((open) => !open);
+							}}
 								aria-pressed={chartsPanelOpen}
 								className={`inline-flex whitespace-nowrap rounded-full border px-3 py-1.5 text-xs font-medium transition-colors ${chartsPanelOpen ? "border-emerald-600/50 bg-emerald-600/10 text-fg" : "border-line text-fg-body hover:bg-surface-muted"}`}
 							>
@@ -1805,7 +1876,7 @@ export function SheetsEditor({ fileId }: { fileId: string }) {
 						}}
 						onDrop={(e) => {
 							if (!meta?.canWrite) return;
-							const file = Array.from(e.dataTransfer.files ?? []).find((f) => f.type.startsWith("image/"));
+							const file = imageFileFromDrop(e.dataTransfer);
 							if (!file) return;
 							e.preventDefault();
 							void uploadImageFileToWorkspaceMedia(file, { contextType: "sheet", contextId: fileId, alt: file.name })
@@ -1848,31 +1919,31 @@ export function SheetsEditor({ fileId }: { fileId: string }) {
 										<ChartDownloadButtons chart={chart} snapshot={snapshot} />
 									</div>
 									{meta?.canWrite && (
-										<div className="mt-1 flex items-center justify-between gap-2 px-1">
-											<Select
-												aria-label={t("sheets.insertChart")}
-												value={chart.type}
-												onChange={(e) =>
-													applyCharts(
-														chartsRef.current.map((c) =>
-															c.id === chart.id ? { ...c, type: e.target.value as SheetChartType } : c,
-														),
-													)
-												}
-												containerClassName="border-0 px-0"
-												className="rounded-md px-1.5 py-1 text-xs font-medium text-fg-body hover:bg-surface-muted"
-											>
-												<option value="bar">{t("sheets.chartBar")}</option>
-												<option value="line">{t("sheets.chartLine")}</option>
-												<option value="pie">{t("sheets.chartPie")}</option>
-											</Select>
-											<button
-												type="button"
-												onClick={() => applyCharts(chartsRef.current.filter((c) => c.id !== chart.id))}
-												className="whitespace-nowrap rounded-full px-2 py-1 text-xs font-medium text-red-600 hover:bg-red-500/10"
-											>
-												{t("sheets.chartDelete")}
-											</button>
+										<div className="mt-1 px-1">
+											<details>
+												<summary className="cursor-pointer rounded-md px-1.5 py-1 text-xs font-medium text-fg-body hover:bg-surface-muted">
+													{t("sheets.chartCustomize")}
+												</summary>
+												<div className="px-1.5 py-2">
+													<ChartCustomize
+														chart={chart}
+														snapshot={snapshot}
+														variant="panel"
+														onChange={(next) =>
+															applyCharts(chartsRef.current.map((c) => (c.id === chart.id ? next : c)))
+														}
+													/>
+												</div>
+											</details>
+											<div className="flex justify-end">
+												<button
+													type="button"
+													onClick={() => applyCharts(chartsRef.current.filter((c) => c.id !== chart.id))}
+													className="whitespace-nowrap rounded-full px-2 py-1 text-xs font-medium text-red-600 hover:bg-red-500/10"
+												>
+													{t("sheets.chartDelete")}
+												</button>
+											</div>
 										</div>
 									)}
 								</div>
@@ -1953,9 +2024,24 @@ export function SheetsEditor({ fileId }: { fileId: string }) {
 						</label>
 						<p className="text-xs text-fg-muted">{t("sheets.chartRangeHint")}</p>
 						{chartDraft ? (
-							<div className="rounded-xl border border-line bg-surface-subtle p-2">
-								<SheetChartView chart={chartDraft} snapshot={snapshot} compact />
-							</div>
+							<>
+								<div className="rounded-xl border border-line bg-surface-subtle p-2">
+									<SheetChartView chart={chartDraft} snapshot={snapshot} compact />
+								</div>
+								<details>
+									<summary className="cursor-pointer rounded-md px-1.5 py-1 text-xs font-semibold text-fg-body hover:bg-surface-muted">
+										{t("sheets.chartCustomize")}
+									</summary>
+									<div className="px-1.5 py-2">
+										<ChartCustomize
+											chart={chartDraft}
+											snapshot={snapshot}
+											variant="dialog"
+											onChange={(next) => setChartDialog({ ...chartDialog, options: next.options })}
+										/>
+									</div>
+								</details>
+							</>
 						) : (
 							<p className="text-xs font-medium text-red-600">{t("sheets.chartInvalidRange")}</p>
 						)}

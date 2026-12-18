@@ -38,7 +38,8 @@ test("Wave 2 Phase 3: AI Memory chat consent fix and save_memory/forget_memory t
 	const settings = read("src/components/settings/ai-memory-settings.tsx");
 	assert.match(settings, /memory:\s*\{[^}]*chat:\s*true/);
 	const service = read("src/lib/agent/memory/service.ts");
-	assert.match(service, /highlight=ai-memory/);
+	// Link is built by buildSettingsUrl (Launcher-hosted), not hardcoded on /inbox.
+	assert.match(service, /buildSettingsUrl\("ai-memory", "ai-memory"\)/);
 });
 
 test("Wave 2 Phase 4: Assistant New Chat button, mandatory UI links, and batch approval card", () => {

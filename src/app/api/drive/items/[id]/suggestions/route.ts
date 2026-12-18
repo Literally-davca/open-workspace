@@ -72,6 +72,39 @@ function parseAnchor(raw: string | null): CommentAnchor | null {
 	}
 }
 
+const ANON_ACTOR_COOKIE = "ow_anon_suggest";
+
+/**
+ * Per-browser anonymous identity. Previously every anonymous holder
+ * of the same share link shared one actor id (`anon-share:<linkId>`),
+ * so anyone with the link could edit or delete anyone else's pending
+ * suggestion. A random HttpOnly cookie (issued on the first POST)
+ * distinguishes browsers; suggestions made before this cookie
+ * existed keep the legacy shared id and stay editable by link
+ * holders until decided.
+ */
+function anonActorId(request: Request): string | null {
+	const header = request.headers.get("cookie") ?? "";
+	for (const part of header.split(";")) {
+		const [key, ...rest] = part.trim().split("=");
+		if (key === ANON_ACTOR_COOKIE) {
+			const value = rest.join("=").trim();
+			if (/^[A-Za-z0-9_-]{16,64}$/.test(value)) return `anon:${value}`;
+		}
+	}
+	return null;
+}
+
+function issueAnonActorCookie(request: Request, itemId: string): { actorId: string; setCookie: string } {
+	const bytes = crypto.getRandomValues(new Uint8Array(18));
+	const value = [...bytes].map((b) => b.toString(16).padStart(2, "0")).join("");
+	const secure = new URL(request.url).protocol === "https:" ? "; Secure" : "";
+	return {
+		actorId: `anon:${value}`,
+		setCookie: `${ANON_ACTOR_COOKIE}=${value}; Path=/api/drive/items/${encodeURIComponent(itemId)}; Max-Age=${60 * 60 * 24 * 30}; HttpOnly; SameSite=Lax${secure}`,
+	};
+}
+
 async function loadSuggestionActor(request: Request, id: string) {
 	const env = getEnv();
 	const db = getDb(env);
@@ -100,7 +133,9 @@ async function loadSuggestionActor(request: Request, id: string) {
 	if (share && share.item.kind === "file") {
 		const canEdit = share.permission === "edit";
 		const canSuggest = share.permission === "suggest" || share.permission === "edit";
-		const actorId = user ? user.id : `anon-share:${share.link?.id ?? "legacy"}`;
+		const actorId = user
+			? user.id
+			: (anonActorId(request) ?? `anon-share:${share.link?.id ?? "legacy"}`);
 		return {
 			env,
 			db,
@@ -159,7 +194,14 @@ export async function POST(request: Request, { params }: Params) {
 	if (!hasValidSessionMutationOrigin(request)) return NextResponse.json({ error: "Invalid origin" }, { status: 403 });
 	const loaded = await loadSuggestionActor(request, id);
 	if ("error" in loaded) return loaded.error;
-	const { env, db, user, item, actorId, canSuggest, canEdit, isAnonymous } = loaded;
+	const { env, db, user, item, canSuggest, canEdit, isAnonymous } = loaded;
+	let { actorId } = loaded;
+	let anonSetCookie: string | null = null;
+	if (isAnonymous && actorId.startsWith("anon-share:")) {
+		const issued = issueAnonActorCookie(request, id);
+		actorId = issued.actorId;
+		anonSetCookie = issued.setCookie;
+	}
 
 	if (!canSuggest) {
 		return NextResponse.json({ error: "Viewers cannot suggest changes to this file" }, { status: 403 });
@@ -234,7 +276,10 @@ export async function POST(request: Request, { params }: Params) {
 				canEditOwn: true,
 			},
 		},
-		{ status: 201 },
+		{
+			status: 201,
+			...(anonSetCookie ? { headers: { "Set-Cookie": anonSetCookie } } : {}),
+		},
 	);
 }
 

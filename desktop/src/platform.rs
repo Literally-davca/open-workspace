@@ -736,10 +736,24 @@ mod win {
     /// namespace with the default DACL (same user only). Retries
     /// briefly — the primary may be between pipe instances.
     pub fn send_open_request_pipe(path: &std::path::Path) -> bool {
+        send_pipe_line(&path.to_string_lossy())
+    }
+
+    /// Secondary launch: hand an `openworkspace://connect?…` URI to
+    /// the running instance over the same pipe, prefixed so the
+    /// primary can tell it apart from a file path.
+    pub fn send_connect_request_pipe(uri: &str) -> bool {
+        send_pipe_line(&format!(
+            "{}{uri}",
+            crate::filetypes::CONNECT_REQUEST_PREFIX
+        ))
+    }
+
+    fn send_pipe_line(line: &str) -> bool {
         const GENERIC_WRITE: u32 = 0x4000_0000;
         const OPEN_EXISTING: u32 = 3;
         let name = wide(OPEN_PIPE_NAME);
-        let payload = format!("{}\n", path.to_string_lossy());
+        let payload = format!("{line}\n");
         for _ in 0..20 {
             let handle = unsafe {
                 CreateFileW(
@@ -774,11 +788,12 @@ mod win {
     }
 
     /// Primary instance: serve the named pipe forever on a background
-    /// thread, one connection (one UTF-8 path per line) at a time —
-    /// double-clicks are rare and the client retries while busy.
-    pub fn spawn_open_request_pipe_server<F>(on_path: F)
+    /// thread, one connection (one UTF-8 line per request: a file
+    /// path, or a prefixed connect URI) at a time — double-clicks
+    /// are rare and the client retries while busy.
+    pub fn spawn_open_request_pipe_server<F>(on_line: F)
     where
-        F: Fn(std::path::PathBuf) + Send + 'static,
+        F: Fn(String) + Send + 'static,
     {
         const PIPE_ACCESS_INBOUND: u32 = 0x0000_0001;
         const PIPE_TYPE_BYTE: u32 = 0x0000_0000;
@@ -832,7 +847,7 @@ mod win {
                     for line in String::from_utf8_lossy(&buf).lines() {
                         let line = line.trim();
                         if !line.is_empty() {
-                            on_path(std::path::PathBuf::from(line));
+                            on_line(line.to_string());
                         }
                     }
                 }
@@ -849,8 +864,9 @@ mod win {
 pub use win::{
     activate_existing_instance, clear_network_drive_icon, decode_console_bytes,
     notify_assoc_changed, reg_get_hkcu, reg_set_hkcu, release_single_instance,
-    run_elevated_and_wait, send_open_request_pipe, set_network_drive_label, show_main_window,
-    spawn_open_request_pipe_server, system_prefers_dark, try_acquire_single_instance,
+    run_elevated_and_wait, send_connect_request_pipe, send_open_request_pipe,
+    set_network_drive_label, show_main_window, spawn_open_request_pipe_server, system_prefers_dark,
+    try_acquire_single_instance,
 };
 
 // ---------------------------------------------------------------------------
@@ -1268,6 +1284,27 @@ pub fn acquire_instance_or_activate() -> InstanceGuard {
         // behaviour (activate it) rather than running two copies.
     } else if try_acquire_single_instance() {
         return InstanceGuard::Primary;
+    }
+    // Quick-connect deep link: the browser launches us with
+    // `openworkspace://connect?…` while an instance is already
+    // running (tray/autostart — the normal case). Forward the URI;
+    // merely activating the window would drop the single-use,
+    // 5-minute pairing code and quick connect would silently do
+    // nothing.
+    if let Some(uri) = std::env::args()
+        .skip(1)
+        .find(|arg| crate::auth::parse_connect_deep_link(arg).is_some())
+    {
+        if crate::filetypes::send_connect_request(&uri) {
+            // Also surface the window so the user sees the
+            // "connecting / connected" banner instead of wondering
+            // whether the click did anything.
+            activate_existing_instance();
+            return InstanceGuard::Secondary;
+        }
+        // Hand-off failed (primary still starting?): fall through to
+        // activating it; the code is lost, but the user at least
+        // sees the app and can retry from Settings.
     }
     if let Some(path) = crate::filetypes::file_argument(std::env::args()) {
         if crate::filetypes::send_open_request(&path) {

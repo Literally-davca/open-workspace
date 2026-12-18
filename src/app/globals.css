@@ -1187,43 +1187,75 @@ html[data-theme="contrast"] :is(.bg-blue-600, .bg-blue-700, .hover\:bg-blue-700:
 	background: var(--ep-sheet-cell-bg);
 	color: var(--ep-sheet-cell-text);
 }
-/* Sheets compact mode: Univer's "classic" layout still shows the Excel
-   ribbon tab row above the single toolbar row, which is exactly what
-   compact is supposed to drop (Docs/Slides compact has no tabs either).
-   Hide just the tab row; the active (Start) toolbar row stays, and the
-   header menus keep the other tabs' actions reachable. */
-.ep-sheets-univer[data-toolbar-mode="compact"] [data-u-comp="ribbon-header-menu"] {
-	display: none;
-}
-/* Sheets ribbon = the Docs/Slides ribbon card: Univer renders its tab row
-   and grouped panel full-bleed, which read as a different app next to the
-   inset rounded card (border-line on surface, panel on surface-subtle,
-   92px tall, group labels underneath) the other editors use. Inset both
-   Univer rows by the header padding and paint them with the same tokens
-   (--color-white = surface, --color-neutral-50 = surface-subtle,
-   --color-neutral-200 = line; the palette remaps carry the dark themes).
-   The panel scrolls sideways with the same thin visible bar as
-   .ep-ribbon-scroll instead of clipping groups at the right edge, and
-   its min-height keeps group content from spilling over the formula bar. */
+/* Sheets ribbon = the Docs/Slides ribbon card (editor-ribbon.tsx): inset
+   rounded card, surface tab row, surface-subtle panel 92px tall, 13px
+   tabs with a 2px accent underline, rounded-xl buttons whose hover is
+   the surface colour and whose active state is the app accent at 15%.
+   Univer renders three different rows depending on mode and the card has
+   to cover all of them: ribbon-header-menu (tab row, always), the grid
+   panel ribbon-grid-toolbar (ribbon/tabs-only mode) and the classic
+   ribbon-toolbar (compact). The grid panel was missed before, so in the
+   default ribbon mode the tab row sat in a card while the panel ran
+   full-bleed underneath it at 69px in Univer blue — a different app
+   next to Docs/Slides. Tokens: --color-surface/-subtle/-muted, --color-line
+   and --color-fg-* are the same values the Tailwind classes in
+   editor-ribbon.tsx resolve to; --ep-app-sheets is the emerald accent
+   Sheets uses there (Docs blue, Slides amber). */
 .ep-sheets-univer [data-u-comp="ribbon-header-menu"] {
 	box-sizing: border-box;
 	width: auto;
 	margin: 0.5rem 0.75rem 0;
-	padding-inline: 0.625rem;
-	border: 1px solid var(--color-neutral-200);
-	border-bottom-color: var(--color-neutral-100);
+	padding: 0.25rem 0.625rem 0;
+	border: 1px solid var(--color-line);
+	border-bottom-color: var(--color-line-subtle);
 	border-radius: 1rem 1rem 0 0;
-	background-color: var(--color-white);
+	background-color: var(--color-surface);
 	font-size: 13px;
 }
+/* Tab row: Univer paints its own gray-50 strip inside the header and
+   14px semibold gray tabs with a 3px blue underline. */
+.ep-sheets-univer [data-u-comp="ribbon-grid-menu"] {
+	background-color: transparent;
+	padding-inline: 0;
+}
+.ep-sheets-univer [data-u-comp="ribbon-grid-menu"] [role="tab"] {
+	height: 2rem;
+	padding-inline: 0.75rem;
+	border-bottom-width: 2px;
+	border-radius: 0.5rem 0.5rem 0 0;
+	font-size: 13px;
+	font-weight: 500;
+	color: var(--color-fg-body);
+}
+.ep-sheets-univer [data-u-comp="ribbon-grid-menu"] [role="tab"]:hover {
+	background-color: color-mix(in oklab, var(--color-surface-muted) 70%, transparent);
+	color: var(--color-fg);
+}
+.ep-sheets-univer [data-u-comp="ribbon-grid-menu"] [role="tab"][aria-selected="true"] {
+	background-color: color-mix(in oklab, var(--color-surface-subtle) 70%, transparent);
+	border-bottom-color: var(--ep-app-sheets) !important;
+	color: var(--ep-app-sheets) !important;
+	font-weight: 600;
+}
+/* Grouped panel (ribbon + tabs-only) and classic row (compact) share the
+   card bottom: same inset, border, radius and panel tint as Docs/Slides. */
+.ep-sheets-univer [data-u-comp="ribbon-grid-toolbar"],
 .ep-sheets-univer [data-u-comp="ribbon-toolbar"] {
 	box-sizing: border-box;
 	width: auto;
 	margin-inline: 0.75rem;
-	border: 1px solid var(--color-neutral-200);
+	border: 1px solid var(--color-line);
 	border-top: 0;
 	border-radius: 0 0 1rem 1rem;
-	background-color: var(--color-neutral-50);
+	background-color: color-mix(in oklab, var(--color-surface-subtle) 60%, var(--color-surface));
+}
+.ep-sheets-univer [data-u-comp="ribbon-grid-toolbar"] {
+	/* Docs/Slides panel is min-h-[92px]; Univer's grid is 69px. The group
+	   grids centre their two rows, so the extra height reads as the same
+	   breathing room instead of stretching buttons. */
+	height: 92px;
+}
+.ep-sheets-univer [data-u-comp="ribbon-toolbar"] {
 	min-height: 92px;
 	overflow-x: auto;
 	overflow-y: hidden;
@@ -1239,17 +1271,62 @@ html[data-theme="contrast"] :is(.bg-blue-600, .bg-blue-700, .hover\:bg-blue-700:
 }
 @media (min-width: 640px) {
 	.ep-sheets-univer [data-u-comp="ribbon-header-menu"],
+	.ep-sheets-univer [data-u-comp="ribbon-grid-toolbar"],
 	.ep-sheets-univer [data-u-comp="ribbon-toolbar"] {
 		margin-inline: 1rem;
 	}
 }
-/* Compact: no tab row (hidden above), so the single toolbar row is the
-   whole card. */
+/* Group separators + buttons follow RibbonButton: line-coloured divider,
+   rounded-xl, hover lifts to the surface colour, active is accent-soft
+   (Univer's is blue primary-50 with a blue ring). */
+.ep-sheets-univer [data-testid="ribbon-grid-group-divider"] {
+	border-color: var(--color-line) !important;
+	opacity: 1;
+}
+.ep-sheets-univer :is([data-u-comp="ribbon-grid-toolbar"], [data-u-comp="ribbon-toolbar"]) button {
+	border-radius: 0.75rem;
+}
+.ep-sheets-univer :is([data-u-comp="ribbon-grid-toolbar"], [data-u-comp="ribbon-toolbar"]) button:hover {
+	background-color: var(--color-surface);
+}
+.ep-sheets-univer :is([data-u-comp="ribbon-grid-toolbar"], [data-u-comp="ribbon-toolbar"]) button[aria-pressed="true"] {
+	background-color: color-mix(in oklab, var(--ep-app-sheets) 15%, transparent) !important;
+	box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--ep-app-sheets) 45%, transparent);
+	color: var(--color-fg);
+}
+/* Compact: Univer's "classic" layout still shows the Excel ribbon tab row
+   above the single toolbar row, which is exactly what compact drops
+   (Docs/Slides compact has no tabs either). Hide just the tab row; the
+   header menus keep the other tabs' actions reachable. The classic row's
+   parent is a fixed h-10 strip, so let it grow around the card. */
+.ep-sheets-univer[data-toolbar-mode="compact"] [data-u-comp="ribbon-header-menu"] {
+	display: none;
+}
+.ep-sheets-univer[data-toolbar-mode="compact"] div:has(> [data-u-comp="ribbon-toolbar"]) {
+	height: auto;
+}
 .ep-sheets-univer[data-toolbar-mode="compact"] [data-u-comp="ribbon-toolbar"] {
 	margin-top: 0.5rem;
-	border-top: 1px solid var(--color-neutral-200);
+	border-top: 1px solid var(--color-line);
 	border-radius: 1rem;
 	min-height: 0;
+}
+/* Tabs-only + hidden, like Docs/Slides: tabs-only shows the panel while
+   focus is in the tab row or the panel itself (clicking a tab focuses it,
+   clicking back into the grid collapses), hidden removes the ribbon
+   entirely — the header chevron (and Ctrl+Shift+F) brings it back. Both
+   modes previously rendered the full classic/grid ribbon unchanged. */
+.ep-sheets-univer[data-toolbar-mode="tabs-only"]:not(:has([data-u-comp="ribbon-header-menu"]:focus-within, [data-u-comp="ribbon-grid-toolbar"]:focus-within))
+	[data-u-comp="ribbon-grid-toolbar"] {
+	display: none;
+}
+.ep-sheets-univer[data-toolbar-mode="tabs-only"]:not(:has([data-u-comp="ribbon-header-menu"]:focus-within, [data-u-comp="ribbon-grid-toolbar"]:focus-within))
+	[data-u-comp="ribbon-header-menu"] {
+	border-bottom-color: var(--color-line);
+	border-radius: 1rem;
+}
+.ep-sheets-univer[data-toolbar-mode="hidden"] :is([data-u-comp="ribbon-header-menu"], [data-u-comp="ribbon-grid-toolbar"], [data-u-comp="ribbon-toolbar"]) {
+	display: none;
 }
 html:is([data-theme="dark"], [data-theme="midnight"], [data-theme="forest"], [data-theme="contrast"]) .univer-bg-white {
 	background-color: var(--ep-sheet-toolbar-bg);

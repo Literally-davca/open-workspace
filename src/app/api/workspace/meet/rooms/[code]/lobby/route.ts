@@ -32,7 +32,11 @@ export async function GET(request: Request, context: { params: Promise<{ code: s
 	}
 
 	const room = await getMeetRoom(env.DB, code);
-	if (room && room.hostUserId !== user.id && user.role !== "admin") {
+	// A missing room record must not mean "anyone may moderate":
+	// guest-first rooms have no record until a logged-in user joins,
+	// and the previous `room &&` check let every authenticated user
+	// kick/mute participants or decide the lobby in such rooms.
+	if (!room || (room.hostUserId !== user.id && user.role !== "admin")) {
 		return NextResponse.json({ error: "Forbidden" }, { status: 403 });
 	}
 
@@ -60,7 +64,11 @@ export async function POST(request: Request, context: { params: Promise<{ code: 
 	}
 
 	const room = await getMeetRoom(env.DB, code);
-	if (room && room.hostUserId !== user.id && user.role !== "admin") {
+	// A missing room record must not mean "anyone may moderate":
+	// guest-first rooms have no record until a logged-in user joins,
+	// and the previous `room &&` check let every authenticated user
+	// kick/mute participants or decide the lobby in such rooms.
+	if (!room || (room.hostUserId !== user.id && user.role !== "admin")) {
 		return NextResponse.json({ error: "Forbidden" }, { status: 403 });
 	}
 

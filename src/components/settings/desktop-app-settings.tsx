@@ -23,6 +23,7 @@ type PairingState = {
 	deepLink: string;
 	shortCode: string;
 	expiresAt: number;
+	serverUrl: string;
 };
 
 /**
@@ -56,6 +57,7 @@ export function DesktopAppSettings() {
 				deepLink?: string;
 				shortCode?: string;
 				expiresAt?: number;
+				serverUrl?: string;
 				error?: string;
 			};
 			if (!res.ok || !data.deepLink || !data.shortCode || !data.expiresAt) {
@@ -65,6 +67,7 @@ export function DesktopAppSettings() {
 				deepLink: data.deepLink,
 				shortCode: data.shortCode,
 				expiresAt: data.expiresAt,
+				serverUrl: data.serverUrl || window.location.origin,
 			});
 			if (target === "desktop") {
 				window.location.href = data.deepLink;
@@ -132,7 +135,7 @@ export function DesktopAppSettings() {
 						{cs ? "Vygenerovat párovací kód pro mobil" : "Generate mobile pairing code"}
 					</button>
 					<Link
-						href="/settings/app-passwords?highlight=dav-sync"
+						href="?settings=app-passwords&highlight=dav-sync"
 						className="inline-flex items-center gap-2 rounded-full border border-line px-4 py-2 text-sm font-medium text-fg hover:bg-surface-muted"
 					>
 						{cs ? "Apple Mail / Thunderbird / DAV" : "Apple Mail / Thunderbird / DAV"}
@@ -170,6 +173,10 @@ export function DesktopAppSettings() {
 							</a>
 						</div>
 						<p className="text-[11px] text-fg-muted">
+						{cs ? "Adresa serveru:" : "Server address:"}{" "}
+						<code className="font-mono font-medium text-fg">{pairing.serverUrl}</code>
+					</p>
+					<p className="text-[11px] text-fg-muted">
 							{cs
 								? "Připojená zařízení můžete kdykoli odpojit v Nastavení → Zařízení."
 								: "You can revoke connected devices anytime in Settings → Devices."}

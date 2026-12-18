@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { Download, FileText, Paperclip, Send, X } from "@/components/icons";
 import { ChatMentionInput, ChatRichMessageText, type ChatMentionUser } from "@/components/workspace/chat-mention-input";
 import { authFetch } from "@/lib/auth/client";
+import { uploadImageFileToWorkspaceMedia } from "@/components/workspace/workspace-image-picker";
 
 export type MeetChatAttachment = {
 	id: string;
@@ -56,6 +57,24 @@ export function MeetChatPanel({ roomCode, messages, participants, isGuest, onSen
 		try {
 			const uploaded: MeetChatAttachment[] = [];
 			for (const file of Array.from(files)) {
+				// Images go through the unified workspace media pipeline (magic-byte
+				// validation, SVG sanitization), like every other surface; only
+				// non-image files use the generic chat attachment store.
+				if (file.type.startsWith("image/")) {
+					const picked = await uploadImageFileToWorkspaceMedia(file, {
+						contextType: "chat",
+						contextId: `meet:${roomCode}`,
+						alt: file.name,
+					});
+					uploaded.push({
+						id: picked.id,
+						url: picked.url,
+						filename: file.name,
+						mimeType: picked.mimeType || file.type,
+						sizeBytes: file.size,
+					});
+					continue;
+				}
 				const form = new FormData();
 				form.append("roomId", `meet:${roomCode}`);
 				form.append("file", file);
@@ -64,11 +83,17 @@ export function MeetChatPanel({ roomCode, messages, participants, isGuest, onSen
 					body: form,
 					redirectOnUnauthorized: false,
 				});
-				const json = (await res.json()) as { attachment?: MeetChatAttachment; error?: string };
-				if (!res.ok || !json.attachment) {
+				const json = (await res.json()) as Partial<MeetChatAttachment> & { error?: string };
+				if (!res.ok || !json.id || !json.url) {
 					throw new Error(json.error ?? "Nahrání souboru selhalo");
 				}
-				uploaded.push(json.attachment);
+				uploaded.push({
+					id: json.id,
+					url: json.url,
+					filename: json.filename || file.name,
+					mimeType: json.mimeType || file.type,
+					sizeBytes: json.sizeBytes ?? file.size,
+				});
 			}
 			setPendingAttachments((prev) => [...prev, ...uploaded]);
 		} catch (err) {

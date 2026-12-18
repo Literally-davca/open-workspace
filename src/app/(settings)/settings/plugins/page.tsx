@@ -16,7 +16,7 @@ export default function PluginSettingsPage() {
 	return (
 		<div className="pb-4">
 			<h1 className="sr-only">{t("admin.nav.plugins")}</h1>
-			<section className="space-y-4">
+			<section className="space-y-4" data-ow-highlight={`plugin-${page.id}`}>
 				<SettingsHeading title={page.title} description={page.description} />
 				<PluginSlot name="settings.plugins" only={page.id} />
 			</section>

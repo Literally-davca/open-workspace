@@ -20,7 +20,7 @@ import { buildSlidePrintPages } from "@/lib/workspace/print-content";
 import type { PrintPage } from "@/lib/workspace/print";
 import { InsertLinkedChartDialog, LinkedChartView } from "@/components/workspace/linked-chart";
 import type { LinkedChartRef } from "@/lib/workspace/linked-chart";
-import { WorkspaceImagePicker, uploadImageFileToWorkspaceMedia } from "@/components/workspace/workspace-image-picker";
+import { WorkspaceImagePicker, imageFileFromClipboard, imageFileFromDrop, uploadImageFileToWorkspaceMedia } from "@/components/workspace/workspace-image-picker";
 import { FontPicker } from "@/components/workspace/font-picker";
 import { WorkspaceLinkDialog } from "@/components/workspace/workspace-link-dialog";
 import { WORKSPACE_APP_ICONS } from "@/lib/apps/workspace-icons";
@@ -28,7 +28,7 @@ import { authFetch } from "@/lib/auth/client";
 import { EditorSaveSession, makeVersionToken, parseRevisionToken, putWorkspaceFile, workspaceFilePutBody, type EditorSaveStatus } from "@/lib/editor/save-session";
 import { useRemoteVersionPoll } from "@/components/workspace/use-collab-presence";
 import { useEditorCollab } from "@/components/workspace/use-editor-collab";
-import { RemotePeerChip, collectRemoteCursors } from "@/components/workspace/remote-cursors";
+import { RemotePeerChip, collectRemoteCursors } from "@/components/workspace/remote-peer-cursors";
 import { clearOfflineBackup, readOfflineBackup } from "@/lib/editor/offline-backup";
 import { Select } from "@/design-system";
 import type { TranslationKey } from "@/lib/i18n/types";
@@ -750,25 +750,16 @@ export function SlidesEditor({ fileId }: { fileId: string }) {
 				.catch(() => undefined);
 		};
 		const onPaste = (e: ClipboardEvent) => {
-			const items = e.clipboardData?.items;
-			if (!items) return;
-			for (const item of Array.from(items)) {
-				if (item.type.startsWith("image/")) {
-					const file = item.getAsFile();
-					if (file) {
-						e.preventDefault();
-						handleFile(file);
-						return;
-					}
-				}
-			}
+			const file = imageFileFromClipboard(e.clipboardData);
+			if (!file) return;
+			e.preventDefault();
+			handleFile(file);
 		};
 		const onDrop = (e: DragEvent) => {
-			const file = Array.from(e.dataTransfer?.files ?? []).find((f) => f.type.startsWith("image/"));
-			if (file) {
-				e.preventDefault();
-				handleFile(file);
-			}
+			const file = imageFileFromDrop(e.dataTransfer);
+			if (!file) return;
+			e.preventDefault();
+			handleFile(file);
 		};
 		window.addEventListener("paste", onPaste);
 		window.addEventListener("drop", onDrop);

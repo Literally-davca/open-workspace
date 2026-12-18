@@ -991,6 +991,58 @@ pub fn registry_plan(exe: &Path, icon_dir: &Path) -> Vec<RegEntry> {
         Some("Open Workspace"),
         r"Software\OpenWorkspace\Desktop\Capabilities".to_string(),
     );
+    // Custom URL protocol for 1-click quick connect
+    // (`openworkspace://connect?server=…&code=…` from Settings >
+    // Desktop app). This must live in the self-registration plan, not
+    // only in the installer: installs that predate the protocol and
+    // then self-updated, portable copies, and other users after an
+    // admin install otherwise have no handler at all (or a stale exe
+    // path) and the browser click does nothing. Mirrored by
+    // installer/windows.iss.
+    let protocol = r"Software\Classes\openworkspace";
+    push(
+        protocol.to_string(),
+        None,
+        "URL:Open Workspace Protocol".to_string(),
+    );
+    push(protocol.to_string(), Some("URL Protocol"), String::new());
+    push(
+        format!(r"{protocol}\DefaultIcon"),
+        None,
+        format!("\"{exe}\",0"),
+    );
+    push(
+        format!(r"{protocol}\shell\open\command"),
+        None,
+        format!("\"{exe}\" \"%1\""),
+    );
+    // Default Apps (Capabilities) URL association, so Windows lists
+    // the app as a handler for the protocol.
+    push(
+        r"Software\OpenWorkspace\Desktop\Capabilities\URLAssociations".to_string(),
+        Some("openworkspace"),
+        "OpenWorkspace.Url".to_string(),
+    );
+    push(
+        r"Software\Classes\OpenWorkspace.Url".to_string(),
+        None,
+        "URL:Open Workspace Protocol".to_string(),
+    );
+    push(
+        r"Software\Classes\OpenWorkspace.Url".to_string(),
+        Some("URL Protocol"),
+        String::new(),
+    );
+    push(
+        r"Software\Classes\OpenWorkspace.Url\DefaultIcon".to_string(),
+        None,
+        format!("\"{exe}\",0"),
+    );
+    push(
+        r"Software\Classes\OpenWorkspace.Url\shell\open\command".to_string(),
+        None,
+        format!("\"{exe}\" \"%1\""),
+    );
     entries
 }
 
@@ -1093,6 +1145,38 @@ pub fn new_open_queue() -> OpenQueue {
     Arc::new(Mutex::new(Vec::new()))
 }
 
+/// `openworkspace://connect?…` URIs handed to the running instance,
+/// drained by the UI loop. A secondary launch (the browser invoking the
+/// protocol while the app already runs in the tray — the normal case)
+/// must forward the URI instead of just activating the window: the
+/// pairing code inside is single-use and expires in 5 minutes, so
+/// dropping it makes quick connect silently do nothing.
+pub type ConnectQueue = Arc<Mutex<Vec<String>>>;
+
+pub fn new_connect_queue() -> ConnectQueue {
+    Arc::new(Mutex::new(Vec::new()))
+}
+
+/// Pipe/file payload prefix distinguishing a connect URI from a file
+/// path on the shared hand-off channel.
+pub const CONNECT_REQUEST_PREFIX: &str = "connect\t";
+
+fn queue_connect(queue: &ConnectQueue, uri: String, wake: &crate::platform::WakeHandle) {
+    if crate::auth::parse_connect_deep_link(&uri).is_none() {
+        return;
+    }
+    if let Ok(mut q) = queue.lock() {
+        // The browser/OS can deliver the same invocation twice; the
+        // code is single-use, so a duplicate would only produce a
+        // spurious "invalid or expired" banner after a successful
+        // connect. Keep at most one copy queued.
+        if !q.contains(&uri) {
+            q.push(uri);
+        }
+    }
+    wake();
+}
+
 fn queue_path(queue: &OpenQueue, path: PathBuf, wake: &crate::platform::WakeHandle) {
     if file_type_for_path(&path).is_none() {
         return;
@@ -1112,6 +1196,19 @@ fn open_requests_dir() -> PathBuf {
     dir
 }
 
+fn write_request_file(extension: &str, payload: &str) -> bool {
+    let dir = open_requests_dir();
+    if std::fs::create_dir_all(&dir).is_err() {
+        return false;
+    }
+    let stamp = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_nanos())
+        .unwrap_or(0);
+    let file = dir.join(format!("{}-{stamp}.{extension}", std::process::id()));
+    std::fs::write(&file, payload.as_bytes()).is_ok()
+}
+
 /// Hands a file path to the already-running instance. Returns true
 /// when the hand-off was delivered (pipe or request file).
 pub fn send_open_request(path: &Path) -> bool {
@@ -1121,50 +1218,77 @@ pub fn send_open_request(path: &Path) -> bool {
             return true;
         }
     }
-    let dir = open_requests_dir();
-    if std::fs::create_dir_all(&dir).is_err() {
-        return false;
-    }
-    let stamp = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|d| d.as_nanos())
-        .unwrap_or(0);
-    let file = dir.join(format!("{}-{stamp}.txt", std::process::id()));
-    std::fs::write(&file, path.to_string_lossy().as_bytes()).is_ok()
+    write_request_file("txt", &path.to_string_lossy())
 }
 
-/// Drains fallback request files into the queue. Called on the UI
+/// Hands an `openworkspace://connect?…` URI to the already-running
+/// instance. Returns true when the hand-off was delivered. The
+/// fallback request file briefly holds the single-use pairing code in
+/// the user's own config directory and is deleted on the primary's
+/// next UI tick (≤1 s); the Windows pipe path never touches disk.
+pub fn send_connect_request(uri: &str) -> bool {
+    #[cfg(target_os = "windows")]
+    {
+        if crate::platform::send_connect_request_pipe(uri) {
+            return true;
+        }
+    }
+    write_request_file("connect", uri)
+}
+
+/// Drains fallback request files into the queues. Called on the UI
 /// tick; a no-op when the directory is empty/missing.
-pub fn drain_open_request_files(queue: &OpenQueue, wake: &crate::platform::WakeHandle) {
+pub fn drain_open_request_files(
+    queue: &OpenQueue,
+    connect_queue: &ConnectQueue,
+    wake: &crate::platform::WakeHandle,
+) {
     let dir = open_requests_dir();
     let Ok(entries) = std::fs::read_dir(&dir) else {
         return;
     };
     for entry in entries.flatten() {
         let path = entry.path();
-        if path.extension().and_then(|e| e.to_str()) != Some("txt") {
+        let extension = path.extension().and_then(|e| e.to_str());
+        if extension != Some("txt") && extension != Some("connect") {
             continue;
         }
         if let Ok(content) = std::fs::read_to_string(&path) {
-            let target = PathBuf::from(content.trim());
-            if !target.as_os_str().is_empty() {
-                queue_path(queue, target, wake);
+            let content = content.trim();
+            if extension == Some("connect") {
+                if !content.is_empty() {
+                    queue_connect(connect_queue, content.to_string(), wake);
+                }
+            } else {
+                let target = PathBuf::from(content);
+                if !target.as_os_str().is_empty() {
+                    queue_path(queue, target, wake);
+                }
             }
         }
         let _ = std::fs::remove_file(&path);
     }
 }
 
-/// Starts the Windows named-pipe server that receives file paths from
-/// secondary launches. No-op elsewhere (request files are polled).
-pub fn spawn_open_request_server(queue: OpenQueue, wake: crate::platform::WakeHandle) {
+/// Starts the Windows named-pipe server that receives file paths and
+/// connect URIs from secondary launches. No-op elsewhere (request
+/// files are polled).
+pub fn spawn_open_request_server(
+    queue: OpenQueue,
+    connect_queue: ConnectQueue,
+    wake: crate::platform::WakeHandle,
+) {
     #[cfg(target_os = "windows")]
-    crate::platform::spawn_open_request_pipe_server(move |path| {
-        queue_path(&queue, path, &wake);
+    crate::platform::spawn_open_request_pipe_server(move |line| {
+        if let Some(uri) = line.strip_prefix(CONNECT_REQUEST_PREFIX) {
+            queue_connect(&connect_queue, uri.trim().to_string(), &wake);
+        } else {
+            queue_path(&queue, PathBuf::from(line), &wake);
+        }
     });
     #[cfg(not(target_os = "windows"))]
     {
-        let _ = (queue, wake);
+        let _ = (queue, connect_queue, wake);
     }
 }
 

@@ -34,6 +34,9 @@ const {
 	parseA1Range,
 	formatA1Range,
 	sanitizeSheetCharts,
+	sanitizeChartOptions,
+	chartSeriesColor,
+	chartTextOnBackground,
 	extractGrid,
 	chartDataFromGrid,
 	computePivot,
@@ -218,4 +221,40 @@ test("xlsx export still works for a workbook carrying chart specs", () => {
 	};
 	const bytes = createXlsxFromWorkbookJson(JSON.stringify(workbook));
 	assert.ok(Buffer.from(bytes).toString("utf8").includes("xl/worksheets/sheet1.xml"));
+});
+
+test("chart appearance options are sanitized and default safely", () => {
+	const [chart] = sanitizeSheetCharts([
+		{
+			id: "a",
+			type: "bar",
+			title: "T",
+			sheetId: "s1",
+			range: { startRow: 0, startCol: 0, endRow: 2, endCol: 2 },
+			options: {
+				background: "#0B3D2E",
+				seriesColors: ["#FF0000", "red", null, null],
+				showTitle: false,
+				showLegend: "yes",
+				description: "Popis",
+				xAxisTitle: "Měsíc",
+				junk: true,
+			},
+		},
+	]);
+	assert.deepEqual(chart.options, {
+		background: "#0b3d2e",
+		seriesColors: ["#ff0000"],
+		showTitle: false,
+		description: "Popis",
+		xAxisTitle: "Měsíc",
+	});
+	assert.equal(sanitizeChartOptions({ background: "url(x)" }), undefined);
+	assert.equal(sanitizeChartOptions(null), undefined);
+	assert.equal(chartSeriesColor(chart.options, 0), "#ff0000");
+	assert.equal(chartSeriesColor(chart.options, 1), "#e8710a");
+	assert.equal(chartSeriesColor(undefined, 8), "#1a73e8");
+	assert.equal(chartTextOnBackground("#0b3d2e"), "#ffffff");
+	assert.equal(chartTextOnBackground("#ffffff"), "#202124");
+	assert.equal(chartTextOnBackground(undefined), undefined);
 });

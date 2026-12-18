@@ -97,9 +97,15 @@ type FileActor =
  */
 async function resolveFileActor(env: CloudflareEnv, request: Request, id: string): Promise<FileActor | { error: NextResponse }> {
 	const db = getDb(env);
-	const user = await getCurrentUser(env, request).catch(() => null);
+	// Session and item are independent reads; fetching them in parallel
+	// takes one round-trip off every editor open / version poll. The item
+	// is discarded for anonymous callers (the share session re-resolves
+	// its own), so responses are unchanged.
+	const [user, item] = await Promise.all([
+		getCurrentUser(env, request).catch(() => null),
+		getDriveItem(db, id),
+	]);
 	if (user) {
-		const item = await getDriveItem(db, id);
 		if (!item || item.kind !== "file") {
 			return { error: NextResponse.json({ error: "File not found" }, { status: 404 }) };
 		}

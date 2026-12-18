@@ -6,6 +6,7 @@ import { Check, Sparkles, X } from "@/components/icons";
 import { useLanguage } from "@/components/language-provider";
 import type { AgentMessage } from "./types";
 import { agentActionProposal } from "./utils";
+import { buildSettingsUrl } from "@/lib/ui/highlight-registry";
 
 /**
  * Groups 4+ similar pending approval actions (e.g. calendar events, tasks, email moves)
@@ -197,7 +198,7 @@ export function AgentMemorySavedBadge({ item }: { item: AgentMessage }) {
 				{cs ? `Uloženo do paměti: „${parsed.text}“` : `Saved to memory: “${parsed.text}”`}
 			</span>
 			<Link
-				href={parsed.settingsUrl || "/inbox?settings=ai-memory&highlight=ai-memory"}
+				href={parsed.settingsUrl || buildSettingsUrl("ai-memory", "ai-memory")}
 				className="font-semibold underline hover:opacity-80"
 			>
 				{cs ? "Upravit" : "Manage"}

@@ -108,6 +108,15 @@ struct App {
     /// Native files handed over by secondary launches (double-click
     /// on .opendocs etc.), resolved off the UI thread.
     open_queue: filetypes::OpenQueue,
+    /// Quick-connect URIs handed over by secondary launches
+    /// (`openworkspace://connect?…` while already running).
+    connect_queue: filetypes::ConnectQueue,
+    /// Last pairing code handed to the exchange, with when — the
+    /// same single-use code can be delivered twice (initial launch
+    /// argument + hand-off, double browser invocation) and the
+    /// second attempt must not overwrite the success banner with
+    /// "invalid or expired".
+    last_pairing_code: Option<(String, std::time::Instant)>,
     /// Resolved open actions waiting to be applied on the UI thread.
     open_actions: Arc<Mutex<Vec<filetypes::OpenAction>>>,
     /// Resolved colour mode (true = dark palette in effect).
@@ -209,7 +218,12 @@ impl App {
                 q.push(path);
             }
         }
-        filetypes::spawn_open_request_server(Arc::clone(&open_queue), wake.clone());
+        let connect_queue = filetypes::new_connect_queue();
+        filetypes::spawn_open_request_server(
+            Arc::clone(&open_queue),
+            Arc::clone(&connect_queue),
+            wake.clone(),
+        );
         // Refresh .open* file associations + icons for this user
         // (portable/self-updated installs have no installer run).
         std::thread::spawn(filetypes::ensure_file_associations);
@@ -245,6 +259,8 @@ impl App {
             theme_status: theme_report.summary(),
             last_snapshot: String::new(),
             open_queue,
+            connect_queue,
+            last_pairing_code: None,
             open_actions: Arc::new(Mutex::new(Vec::new())),
             resolved_dark,
             system_dark,
@@ -575,7 +591,20 @@ impl App {
         });
     }
 
-    fn start_pairing_connect(&self, server: String, code: String) {
+    fn start_pairing_connect(&mut self, server: String, code: String) {
+        // Single-use code delivered twice (browser + hand-off, or a
+        // double click on "Open app again"): ignore the repeat for a
+        // minute instead of failing the exchange and replacing the
+        // success banner with an error.
+        let now = std::time::Instant::now();
+        if let Some((last_code, last_at)) = &self.last_pairing_code {
+            if *last_code == code
+                && now.duration_since(*last_at) < std::time::Duration::from_secs(60)
+            {
+                return;
+            }
+        }
+        self.last_pairing_code = Some((code.clone(), now));
         let banner = Arc::clone(&self.banner);
         let pending = Arc::clone(&self.pending_account);
         let registry = Arc::clone(&self.registry);
@@ -637,7 +666,12 @@ impl App {
                     }
                 }
                 Err(err) => {
-                    set_banner_shared(&banner, "danger", "Rychlé připojení se nezdařilo", Some(err));
+                    set_banner_shared(
+                        &banner,
+                        "danger",
+                        "Rychlé připojení se nezdařilo",
+                        Some(err),
+                    );
                 }
             }
             wake();
@@ -1255,6 +1289,33 @@ impl App {
                     self.start_browser_login();
                 }
             }
+            "pairingConnect" => {
+                // Manual fallback for quick connect: the short code
+                // (XXXX-XXXX) shown in Settings > Desktop app plus
+                // the instance URL. This is the path that works even
+                // when the `openworkspace://` protocol handler is
+                // missing/blocked in the browser.
+                let server = msg["serverUrl"]
+                    .as_str()
+                    .unwrap_or_default()
+                    .trim()
+                    .trim_end_matches('/')
+                    .to_string();
+                let code = msg["code"].as_str().unwrap_or_default().trim().to_string();
+                if server.is_empty() || code.is_empty() {
+                    self.set_banner(
+                        "warning",
+                        "Chybí adresa serveru nebo párovací kód",
+                        Some(
+                            "Zadejte adresu instance a kód ve tvaru XXXX-XXXX z Nastavení → Desktopová aplikace na webu."
+                                .to_string(),
+                        ),
+                    );
+                } else {
+                    self.new_server_url = server.clone();
+                    self.start_pairing_connect(server, code);
+                }
+            }
             "wizardFinish" => {
                 let mode = if msg["mode"].as_str() == Some("mirror") {
                     SyncMode::Mirror
@@ -1484,8 +1545,28 @@ impl App {
     /// secondary launches, plus the initial launch argument) and
     /// resolves them off the UI thread — reading a file on the
     /// WebDAV mount can block. Results land in `open_actions`.
+    /// Takes quick-connect URIs handed over by secondary launches
+    /// and starts the pairing exchange, surfacing the window so the
+    /// result banner is actually seen (the app usually sits hidden
+    /// in the tray when the browser invokes the protocol).
+    fn process_connect_requests(&mut self, window: &tao::window::Window) {
+        let uris: Vec<String> = self
+            .connect_queue
+            .lock()
+            .map(|mut q| q.drain(..).collect())
+            .unwrap_or_default();
+        for uri in uris {
+            if let Some(link) = auth::parse_connect_deep_link(&uri) {
+                window.set_visible(true);
+                window.set_minimized(false);
+                window.set_focus();
+                self.start_pairing_connect(link.server_url, link.code);
+            }
+        }
+    }
+
     fn process_open_requests(&mut self) {
-        filetypes::drain_open_request_files(&self.open_queue, &self.wake);
+        filetypes::drain_open_request_files(&self.open_queue, &self.connect_queue, &self.wake);
         let paths: Vec<std::path::PathBuf> = self
             .open_queue
             .lock()
@@ -1794,6 +1875,7 @@ fn main() {
             Event::UserEvent(UserEvent::Refresh) | Event::NewEvents(_) => {
                 app.check_system_theme(&window, &webview);
                 app.process_open_requests();
+                app.process_connect_requests(&window);
                 app.apply_open_actions(&window);
                 if app.handle_tray(&window) {
                     *control_flow = ControlFlow::Exit;

@@ -20,13 +20,98 @@ export type CellRange = {
 	endCol: number;
 };
 
+/**
+ * Per-chart appearance options (Insert chart dialog + charts panel
+ * "Customize"). All optional: an absent field is the historical default,
+ * so charts saved before options existed render unchanged. Colours are
+ * #rrggbb; `background: ""` and a null series colour mean "default".
+ */
+export type SheetChartOptions = {
+	/** Plot/figure background; "" = follow the surface. */
+	background?: string;
+	/** Per-series (pie: per-slice) colour overrides by index. */
+	seriesColors?: (string | null)[];
+	showTitle?: boolean;
+	/** Caption under the title. */
+	description?: string;
+	showDescription?: boolean;
+	/** Undefined = auto (shown when there is more than one series/slice). */
+	showLegend?: boolean;
+	/** Value labels on bars/points, percentages on pie slices. */
+	showDataLabels?: boolean;
+	/** Tick + category labels. */
+	showAxisLabels?: boolean;
+	showGridlines?: boolean;
+	xAxisTitle?: string;
+	yAxisTitle?: string;
+};
+
 export type SheetChart = {
 	id: string;
 	type: SheetChartType;
 	title: string;
 	sheetId: string;
 	range: CellRange;
+	options?: SheetChartOptions;
 };
+
+const HEX_COLOR = /^#[0-9a-fA-F]{6}$/;
+
+function sanitizeHex(value: unknown): string | null {
+	return typeof value === "string" && HEX_COLOR.test(value) ? value.toLowerCase() : null;
+}
+
+/** Validates chart options loaded from a workbook file; junk fields drop out. */
+export function sanitizeChartOptions(value: unknown): SheetChartOptions | undefined {
+	if (!value || typeof value !== "object") return undefined;
+	const o = value as Record<string, unknown>;
+	const options: SheetChartOptions = {};
+	if (o.background === "") options.background = "";
+	else {
+		const background = sanitizeHex(o.background);
+		if (background) options.background = background;
+	}
+	if (Array.isArray(o.seriesColors)) {
+		const colors = o.seriesColors.slice(0, 32).map((entry) => sanitizeHex(entry));
+		while (colors.length && colors[colors.length - 1] === null) colors.pop();
+		if (colors.length) options.seriesColors = colors;
+	}
+	for (const key of ["showTitle", "showDescription", "showLegend", "showDataLabels", "showAxisLabels", "showGridlines"] as const) {
+		if (typeof o[key] === "boolean") options[key] = o[key];
+	}
+	for (const key of ["description", "xAxisTitle", "yAxisTitle"] as const) {
+		if (typeof o[key] === "string" && o[key].trim()) options[key] = o[key].slice(0, 200);
+	}
+	return Object.keys(options).length ? options : undefined;
+}
+
+/** Categorical palette shared by the on-screen chart and the SVG/PNG export. */
+export const CHART_PALETTE = [
+	"#1a73e8",
+	"#e8710a",
+	"#188038",
+	"#a142f4",
+	"#d93025",
+	"#12a5af",
+	"#b06000",
+	"#5f6368",
+];
+
+/** Colour of series/slice `index`: the user's override, else the palette. */
+export function chartSeriesColor(options: SheetChartOptions | undefined, index: number): string {
+	return options?.seriesColors?.[index] ?? CHART_PALETTE[index % CHART_PALETTE.length]!;
+}
+
+/** Readable text colour on a chart background (dark bg -> white text). */
+export function chartTextOnBackground(background: string | undefined): string | undefined {
+	const hex = sanitizeHex(background);
+	if (!hex) return undefined;
+	const r = parseInt(hex.slice(1, 3), 16);
+	const g = parseInt(hex.slice(3, 5), 16);
+	const b = parseInt(hex.slice(5, 7), 16);
+	const luminance = (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255;
+	return luminance < 0.55 ? "#ffffff" : "#202124";
+}
 
 export type PivotAgg = "sum" | "count" | "avg";
 
@@ -108,12 +193,14 @@ export function sanitizeSheetCharts(value: unknown): SheetChart[] {
 		};
 		if (range.endRow - range.startRow + 1 > MAX_RANGE_ROWS) continue;
 		if (range.endCol - range.startCol + 1 > MAX_RANGE_COLS) continue;
+		const options = sanitizeChartOptions(c.options);
 		charts.push({
 			id: typeof c.id === "string" && c.id ? c.id.slice(0, 64) : `chart-${charts.length + 1}`,
 			type: c.type,
 			title: typeof c.title === "string" ? c.title.slice(0, 200) : "",
 			sheetId: c.sheetId.slice(0, 128),
 			range,
+			...(options ? { options } : {}),
 		});
 	}
 	return charts;

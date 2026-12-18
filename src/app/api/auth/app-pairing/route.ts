@@ -3,6 +3,7 @@ import { requireUser } from "@/lib/auth/cookies";
 import { hasValidSessionMutationOrigin } from "@/lib/auth/origin";
 import { createAppPairingToken } from "@/lib/auth/app-pairing";
 import { getEnv } from "@/lib/cloudflare";
+import { getPublicOrigin } from "@/lib/auth/oidc";
 
 export async function POST(request: Request) {
 	const env = getEnv();
@@ -19,7 +20,11 @@ export async function POST(request: Request) {
 	const body = (await request.json().catch(() => ({}))) as { target?: unknown };
 	const target = body?.target === "mobile" ? "mobile" : "desktop";
 	const { token, shortCode, expiresAt } = await createAppPairingToken(env.DB, user.id, target);
-	const origin = new URL(request.url).origin;
+	// Public origin, not the raw request origin: behind the Coolify /
+	// reverse proxy the request URL can carry the internal host, and
+	// the desktop app would then try to exchange the code against an
+	// unreachable address.
+	const origin = getPublicOrigin(env, request);
 	const deepLink = `openworkspace://connect?server=${encodeURIComponent(origin)}&code=${encodeURIComponent(token)}`;
 	const mobileLink = `openworkspace://connect?server=${encodeURIComponent(origin)}&code=${encodeURIComponent(token)}&target=mobile`;
 

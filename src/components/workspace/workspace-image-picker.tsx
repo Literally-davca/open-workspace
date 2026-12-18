@@ -66,6 +66,21 @@ export async function uploadImageFileToWorkspaceMedia(
 	};
 }
 
+/** First image file on a paste event's clipboard, if any. Shared by every surface that accepts Ctrl+V images. */
+export function imageFileFromClipboard(data: DataTransfer | null | undefined): File | null {
+	for (const item of Array.from(data?.items ?? [])) {
+		if (!item.type.startsWith("image/")) continue;
+		const file = item.getAsFile();
+		if (file) return file;
+	}
+	return null;
+}
+
+/** First image file in a drop event, if any. Shared by every surface that accepts dropped images. */
+export function imageFileFromDrop(data: DataTransfer | null | undefined): File | null {
+	return Array.from(data?.files ?? []).find((file) => file.type.startsWith("image/")) ?? null;
+}
+
 export function WorkspaceImagePicker({
 	open,
 	onClose,
@@ -184,18 +199,10 @@ export function WorkspaceImagePicker({
 	useEffect(() => {
 		if (!open) return;
 		const onPaste = (e: ClipboardEvent) => {
-			const items = e.clipboardData?.items;
-			if (!items) return;
-			for (const item of Array.from(items)) {
-				if (item.type.startsWith("image/")) {
-					const file = item.getAsFile();
-					if (file) {
-						e.preventDefault();
-						void handleFileUpload(file);
-						return;
-					}
-				}
-			}
+			const file = imageFileFromClipboard(e.clipboardData);
+			if (!file) return;
+			e.preventDefault();
+			void handleFileUpload(file);
 		};
 		const onKeyDown = (e: KeyboardEvent) => {
 			if (e.key === "Escape") onClose();

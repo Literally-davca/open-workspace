@@ -80,3 +80,81 @@ test("quick app connect uses single-use 5m pairing tokens and openworkspace:// U
 	const iss = await readFile("desktop/installer/windows.iss", "utf8");
 	assert.match(iss, /Software\\Classes\\openworkspace/);
 });
+
+test("audit: share-editor cookie reaches suggestions/media/fonts APIs", async () => {
+	// Path=/api/workspace/files/<id> kept the cookie from ever reaching
+	// /api/drive/items/<id>/suggestions, so anonymous view+suggest
+	// links could not actually suggest.
+	const src = await readFile("src/lib/drive/share-links.ts", "utf8");
+	assert.match(src, /Path=\/api; Max-Age=/);
+	assert.doesNotMatch(src, /Path=\/api\/workspace\/files\//);
+	const suggestions = await readFile("src/app/api/drive/items/[id]/suggestions/route.ts", "utf8");
+	// Per-browser anonymous identity, not one shared actor per link.
+	assert.match(suggestions, /ow_anon_suggest/);
+	assert.match(suggestions, /issueAnonActorCookie/);
+});
+
+test("audit: font validation is magic-byte only, side panel rejects backslash URLs", async () => {
+	const fonts = await readFile("src/lib/workspace/fonts.ts", "utf8");
+	assert.doesNotMatch(fonts, /lower\.endsWith\("\.woff2"\)/);
+	const sidePanel = await readFile("src/app/api/profile/side-panel/route.ts", "utf8");
+	assert.match(sidePanel, /includes\("\\\\"\)/);
+});
+
+test("audit: spotlight registry routes exist and anchors are rendered", async () => {
+	const registry = await readFile("src/lib/ui/highlight-registry.ts", "utf8");
+	assert.doesNotMatch(registry, /\/inbox\?settings=/);
+	assert.doesNotMatch(registry, /\/settings\/devices/);
+	assert.doesNotMatch(registry, /route: "\/settings\//, "settings targets go through buildSettingsUrl on the Launcher");
+	assert.match(registry, /id: "ai-image-model"/, "image model card exists, so its spotlight target stays");
+	for (const [file, id] of [
+		["src/app/(settings)/settings/ai-memory/page.tsx", "ai-memory"],
+		["src/app/(settings)/settings/security/page.tsx", "security-2fa"],
+		["src/app/(settings)/settings/security/page.tsx", "devices"],
+		["src/app/(settings)/settings/appearance/page.tsx", "appearance"],
+		["src/app/(settings)/settings/app-passwords/page.tsx", "dav-sync"],
+		["src/app/(admin)/agent/page.tsx", "ai-provider"],
+		["src/components/agent/image-model-settings.tsx", "ai-image-model"],
+	]) {
+		const src = await readFile(file, "utf8");
+		assert.ok(src.includes(`data-ow-highlight="${id}"`), `${file} missing anchor ${id}`);
+	}
+	// The dedicated image model must be configurable from the admin UI,
+	// not only through its API endpoint.
+	const adminPage = await readFile("src/app/(admin)/agent/page.tsx", "utf8");
+	assert.match(adminPage, /ImageModelSettings/);
+});
+
+test("audit: quick connect hand-off, protocol self-registration, code entry", async () => {
+	const platform = await readFile("desktop/src/platform.rs", "utf8");
+	// Secondary launch forwards the connect URI instead of dropping it.
+	assert.match(platform, /send_connect_request/);
+	const filetypes = await readFile("desktop/src/filetypes.rs", "utf8");
+	// Protocol registered on startup, not only by the installer.
+	assert.match(filetypes, /Software\\Classes\\openworkspace/);
+	assert.match(filetypes, /URLAssociations/);
+	const ui = await readFile("desktop/ui.html", "utf8");
+	assert.match(ui, /pairingCode/);
+	assert.match(ui, /XXXX-XXXX/);
+	const main = await readFile("desktop/src/main.rs", "utf8");
+	assert.match(main, /"pairingConnect"/);
+	assert.match(main, /process_connect_requests/);
+	const pairingRoute = await readFile("src/app/api/auth/app-pairing/route.ts", "utf8");
+	assert.match(pairingRoute, /getPublicOrigin/);
+	const exchange = await readFile("src/app/api/auth/app-pairing/exchange/route.ts", "utf8");
+	assert.match(exchange, /user\.disabled/);
+});
+
+test("audit: meet moderation requires a host record, meet attachments need only meet", async () => {
+	for (const file of [
+		"src/app/api/workspace/meet/rooms/[code]/moderate/route.ts",
+		"src/app/api/workspace/meet/rooms/[code]/lobby/route.ts",
+	]) {
+		const src = await readFile(file, "utf8");
+		assert.match(src, /!room \|\| \(room\.hostUserId !== user\.id/);
+	}
+	const attachments = await readFile("src/app/api/workspace/chat/attachments/route.ts", "utf8");
+	assert.match(attachments, /roomId\.startsWith\("meet:"\) \? "meet" : "chat"/);
+	const chip = await readFile("src/components/workspace/doc-ow-link-extension.tsx", "utf8");
+	assert.match(chip, /escapeHtml\(text\)/);
+});

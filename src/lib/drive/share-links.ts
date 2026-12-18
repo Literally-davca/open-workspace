@@ -533,7 +533,14 @@ export async function issueShareEditorCookie(
 		? `${expiresAtMs}.${link.id}.${await editorSignature([link.id, link.tokenHash, link.passwordHash ?? "", item.id, expiresAtMs])}`
 		: `${expiresAtMs}.legacy.${root.id}.${await editorSignature(["legacy", root.id, root.linkToken ?? "", item.id, expiresAtMs])}`;
 	const secure = new URL(request.url).protocol === "https:" ? "; Secure" : "";
-	return `${await editorCookieName(item.id)}=${value}; Path=/api/workspace/files/${encodeURIComponent(item.id)}; Max-Age=${maxAge}; HttpOnly; SameSite=Lax${secure}`;
+	// Path=/api, not just the file route: the same session is resolved
+	// by the suggestions API (/api/drive/items/<id>/suggestions) and by
+	// media/font serving for shared documents. Scoped to the file
+	// route, the cookie never reached those endpoints and anonymous
+	// view+suggest links (and shared-doc images/fonts) silently
+	// failed. The cookie name is per-item and the signature binds the
+	// item id, so the wider path does not widen what it unlocks.
+	return `${await editorCookieName(item.id)}=${value}; Path=/api; Max-Age=${maxAge}; HttpOnly; SameSite=Lax${secure}`;
 }
 
 export type ShareEditorSession = {

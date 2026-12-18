@@ -231,12 +231,31 @@ ${withRoutes.map((plugin) => `import ${identifier(plugin.id)} from "${plugin.pac
 export const appRoutes: Record<string, Record<string, object>> = {${withRoutes.map((plugin) => ` "${plugin.id}": ${identifier(plugin.id)},`).join("")} };
 `);
 	const withPages = selected.filter((plugin) => plugin.appPages);
+	// Screens load lazily per app (see src/plugins/app-pages.tsx): a static
+	// registry bundled every app's screens into every route that touched
+	// the account menu or an editor header. The screen names are read from
+	// each package's pages.tsx export so hasAppScreen stays synchronous;
+	// null when the export shape is not recognised.
+	const screenNames = (plugin) => {
+		try {
+			const source = readFileSync(join(plugin.directory, "src", "pages.tsx"), "utf8");
+			const exported = source.slice(source.lastIndexOf("export default"));
+			const names = [...exported.matchAll(/(?:^|[{,])\s*(?:"([^"]+)"|([A-Za-z_$][\w$]*))\s*(?::|,)/gm)].map((m) => m[1] ?? m[2]);
+			return names.length ? names : null;
+		} catch {
+			return null;
+		}
+	};
 	writeFileSync(join(output, "generated-app-pages.tsx"), `"use client";
 
-// Written by scripts/resolve-plugins.mjs. Screens of the apps in this build.
+// Written by scripts/resolve-plugins.mjs. Lazy loaders for the screens of
+// the apps in this build, plus their names for synchronous checks.
 import type { ComponentType } from "react";
-${withPages.map((plugin) => `import ${identifier(plugin.id)} from "${plugin.package}/pages";\n`).join("")}
-export const appPages: Record<string, Record<string, ComponentType<any>>> = {${withPages.map((plugin) => ` "${plugin.id}": ${identifier(plugin.id)},`).join("")} };
+
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+export type AppScreens = Record<string, ComponentType<any>>;
+export const appPageLoaders: Record<string, () => Promise<{ default: AppScreens }>> = {${withPages.map((plugin) => ` "${plugin.id}": () => import("${plugin.package}/pages"),`).join("")} };
+export const appScreenNames: Record<string, string[] | null> = {${withPages.map((plugin) => ` "${plugin.id}": ${JSON.stringify(screenNames(plugin))},`).join("")} };
 `);
 	// Migrations of the plugins in this build, each after the plugins it needs; the host applies them after core.
 	const migrationPlugins = orderByDependencies(selected).filter((plugin) => plugin.tables?.length).map((plugin) => ({ id: plugin.id, tables: plugin.tables, migrations: migrationFiles.get(plugin.id) }));

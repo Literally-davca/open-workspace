@@ -8,6 +8,7 @@
  */
 
 import { hasMemoryEncryptionKey, memoryEncryptionKeyProblem } from "./crypto";
+import { buildSettingsUrl } from "@/lib/ui/highlight-registry";
 import {
 	assistantPreferencesPrompt,
 	classifySensitivity,
@@ -273,7 +274,7 @@ export async function handleMemoryCommand(
 			const consents = await getMemoryConsents(db, userId);
 			const anyMemoryEnabled = Boolean(consents.memory.chat || consents.memory.mail || consents.memory.document);
 			if (!anyMemoryEnabled) {
-				return { note: "(The user asked you to remember something, but AI memory is completely off. Nothing was stored; tell them briefly and include this direct link: [Nastavení → AI paměť](/inbox?settings=ai-memory&highlight=ai-memory).)" };
+				return { note: `(The user asked you to remember something, but AI memory is completely off. Nothing was stored; tell them briefly and include this direct link: [Nastavení → AI paměť](${buildSettingsUrl("ai-memory", "ai-memory")}).)` };
 			}
 			const app = options?.app && options.app !== "workspace" ? options.app : null;
 			const result = await rememberMemory(db, userId, {

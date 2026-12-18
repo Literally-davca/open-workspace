@@ -4,6 +4,7 @@ import { SettingRow } from "@/design-system";
 import { useEffect, useState } from "react";
 import { useLanguage } from "@/components/language-provider";
 import { LanguageSelector } from "@/components/language-selector";
+import { useSelectedMailbox } from "@/components/mailbox-provider";
 import { MailboxSignatureForm } from "./mailbox-signature-form";
 import { ProfileForm } from "./profile-form";
 import { SettingsHeading } from "./settings-heading";
@@ -13,6 +14,11 @@ import { loadAccountSettings } from "./utils";
 
 export function AccountSettings() {
 	const { t } = useLanguage();
+	const { selectedMailbox, isLoading: mailboxLoading } = useSelectedMailbox();
+	// Name, picture and signature all belong to the selected inbox. With none
+	// selected (e.g. mail disabled) show one message for the whole section
+	// instead of each form repeating its own "select an inbox" line.
+	const noInbox = !mailboxLoading && !selectedMailbox;
 	const [user, setUser] = useState<AccountSettingsResponse["user"]>();
 	const [error, setError] = useState<string | null>(null);
 
@@ -46,13 +52,17 @@ export function AccountSettings() {
 
 			<section className="space-y-4">
 				<SettingsHeading title={t("settings.account.detailsTitle")} description={t("settings.account.detailsDescription")} />
-				<div>
-					<ProfileForm initialResetEmail={user ? user.resetEmail ?? "" : undefined} />
-
+				{noInbox ? (
+					<p className="text-sm text-neutral-500">{t("settings.account.noInbox")}</p>
+				) : (
 					<div>
-					<MailboxSignatureForm />
+						<ProfileForm initialResetEmail={user ? user.resetEmail ?? "" : undefined} />
+
+						<div>
+						<MailboxSignatureForm />
+						</div>
 					</div>
-				</div>
+				)}
 			</section>
 
 			<section className="space-y-4">

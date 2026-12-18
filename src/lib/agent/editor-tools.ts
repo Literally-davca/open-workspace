@@ -4,7 +4,7 @@ import { getDriveItem, getDriveRole } from "@/lib/drive/access";
 import { decryptDriveBytes } from "@/lib/drive/encryption";
 import { getHelpArticle, searchHelpArticles } from "@/lib/help/articles";
 import { publicFetch } from "@/lib/security/public-fetch";
-import { buildHighlightUrl, buildPluginHighlightUrl, HIGHLIGHT_TARGETS } from "@/lib/ui/highlight-registry";
+import { buildHighlightUrl, buildPluginHighlightUrl, buildSettingsUrl, HIGHLIGHT_TARGETS } from "@/lib/ui/highlight-registry";
 import { generateAiImageBytes, resolveImageGenerationCapability } from "@/lib/workspace/ai-image";
 import { stripNativeFileMetadata } from "@/lib/workspace/files";
 import { storeWorkspaceMedia } from "@/lib/workspace/media";
@@ -81,19 +81,48 @@ export function workspaceAssistantTools(ctx: WorkspaceAgentToolContext) {
 			}),
 			execute: async ({ query }: { query: string }) => {
 				const q = query.toLowerCase();
-				const uiMatches = HIGHLIGHT_TARGETS.filter(
+				const matched = HIGHLIGHT_TARGETS.filter(
 					(t) =>
 						(!t.adminOnly || ctx.isAdmin) &&
 						(t.id.toLowerCase().includes(q) ||
 							t.labelCs.toLowerCase().includes(q) ||
 							t.labelEn.toLowerCase().includes(q) ||
 							t.description.toLowerCase().includes(q)),
-				).map((t) => ({
+				);
+				// Never link into a disabled module: its screen only shows the
+				// "module unavailable" notice. Report those matches separately so
+				// the assistant can explain instead of sending a dead link.
+				const moduleEnabled = new Map<string, boolean>();
+				await Promise.all(
+					[...new Set(matched.map((t) => t.moduleId).filter((id) => id !== undefined))].map(
+						async (moduleId) => {
+							const def = WORKSPACE_MODULES.find((m) => m.id === moduleId);
+							moduleEnabled.set(
+								moduleId,
+								await isWorkspaceModuleEnabled(ctx.env.DB, moduleId).catch(
+									() => def?.defaultEnabled ?? false,
+								),
+							);
+						},
+					),
+				);
+				const reachable = matched.filter((t) => !t.moduleId || moduleEnabled.get(t.moduleId));
+				const uiMatches = reachable.map((t) => ({
 					id: t.id,
 					label: t.labelCs,
 					url: buildHighlightUrl(t.route, t.id),
 					description: t.description,
 				}));
+				const unavailableMatches = matched
+					.filter((t) => t.moduleId && !moduleEnabled.get(t.moduleId))
+					.map((t) => ({
+						id: t.id,
+						label: t.labelCs,
+						moduleId: t.moduleId,
+						guidance: ctx.isAdmin
+							? `The ${t.moduleId} module is disabled, so this screen is unavailable. Direct the admin to ${buildPluginHighlightUrl(t.moduleId ?? "", "admin")} to enable it instead of linking the screen.`
+							: `The ${t.moduleId} module is disabled, so this screen is unavailable. Tell the user to contact their workspace administrator to enable it; do not link the screen.`,
+					}));
 
 				const helpMatches = searchHelpArticles(query)
 					.slice(0, 5)
@@ -103,7 +132,7 @@ export function workspaceAssistantTools(ctx: WorkspaceAgentToolContext) {
 						url: `/help/${a.slug}`,
 					}));
 
-				return { uiMatches, helpMatches };
+				return { uiMatches, unavailableMatches, helpMatches };
 			},
 		},
 
@@ -299,7 +328,7 @@ export function workspaceAssistantTools(ctx: WorkspaceAgentToolContext) {
 					return {
 						stored: false,
 						reason: "AI paměť je vypnutá.",
-						settingsUrl: "/inbox?settings=ai-memory&highlight=ai-memory",
+						settingsUrl: buildSettingsUrl("ai-memory", "ai-memory"),
 					};
 				}
 				const res = await rememberMemory(
@@ -319,7 +348,7 @@ export function workspaceAssistantTools(ctx: WorkspaceAgentToolContext) {
 					stored: true,
 					memoryId: res.memory.id,
 					text: res.memory.text,
-					settingsUrl: "/inbox?settings=ai-memory&highlight=ai-memory",
+					settingsUrl: buildSettingsUrl("ai-memory", "ai-memory"),
 				};
 			},
 		},

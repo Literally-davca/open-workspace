@@ -83,9 +83,10 @@ export function ProfileForm({
     }
   }
 
-  if (!isLoading && !selectedMailbox) {
-    return <p className="text-sm text-neutral-500">{t("settings.signature.selectInbox")}</p>;
-  }
+  // No inbox selected: AccountSettings owns the single empty-state message
+  // for the whole section, so this form renders nothing instead of repeating
+  // the signature form's "select an inbox" line.
+  if (!isLoading && !selectedMailbox) return null;
 
   const loading = isLoading || !selectedMailbox;
   const address = selectedMailbox ? getMailboxAddress(selectedMailbox) : "";

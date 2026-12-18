@@ -188,15 +188,45 @@ pub struct ConnectDeepLink {
 }
 
 /// Parses an `openworkspace://connect?server=...&code=...` quick-connect URI.
+///
+/// Scheme and host are case-insensitive per RFC 3986 and Windows /
+/// browsers do not guarantee the casing they hand over, so match them
+/// case-insensitively while keeping the query (server + code) exact.
+/// A trailing `#fragment` some browsers append is ignored.
 pub fn parse_connect_deep_link(uri: &str) -> Option<ConnectDeepLink> {
-    let trimmed = uri.trim();
-    let rest = trimmed
-        .strip_prefix("openworkspace://connect?")
-        .or_else(|| trimmed.strip_prefix("openworkspace://connect/?"))?;
+    let trimmed = uri.trim().trim_matches('"');
+    let lower = trimmed.to_ascii_lowercase();
+    let rest = if lower.starts_with("openworkspace://connect?") {
+        &trimmed["openworkspace://connect?".len()..]
+    } else if lower.starts_with("openworkspace://connect/?") {
+        &trimmed["openworkspace://connect/?".len()..]
+    } else {
+        return None;
+    };
+    let rest = rest.split('#').next().unwrap_or(rest);
     let params = parse_query(rest);
-    let server = params.get("server")?.trim().trim_end_matches('/').to_string();
+    let server = params
+        .get("server")?
+        .trim()
+        .trim_end_matches('/')
+        .to_string();
     let code = params.get("code")?.trim().to_string();
-    if (!server.starts_with("https://") && !server.starts_with("http://")) || code.is_empty() {
+    if code.is_empty() || code.len() > 128 {
+        return None;
+    }
+    // The server must be a plain http(s) origin (optionally with a
+    // path prefix for sub-path installs): no credentials, no query,
+    // no fragment — anything else would send the pairing code to a
+    // place the user did not intend.
+    let authority_and_path = server
+        .strip_prefix("https://")
+        .or_else(|| server.strip_prefix("http://"))?;
+    if authority_and_path.is_empty()
+        || authority_and_path.contains('@')
+        || authority_and_path.contains('?')
+        || authority_and_path.contains('#')
+        || authority_and_path.chars().any(char::is_whitespace)
+    {
         return None;
     }
     Some(ConnectDeepLink {
@@ -207,7 +237,10 @@ pub fn parse_connect_deep_link(uri: &str) -> Option<ConnectDeepLink> {
 
 /// Exchanges a single-use pairing token or 8-char short code from Settings > Desktop app
 /// for a revocable desktop session token.
-pub async fn exchange_pairing_code(server_url: &str, code: &str) -> Result<BrowserAuthResult, String> {
+pub async fn exchange_pairing_code(
+    server_url: &str,
+    code: &str,
+) -> Result<BrowserAuthResult, String> {
     let base = server_url.trim().trim_end_matches('/');
     if !base.starts_with("http://") && !base.starts_with("https://") {
         return Err("Adresa serveru musí začínat https:// (nebo http://).".to_string());
@@ -223,7 +256,24 @@ pub async fn exchange_pairing_code(server_url: &str, code: &str) -> Result<Brows
         .await
         .map_err(|e| format!("Nepodařilo se spojit se serverem: {e}"))?;
     if !res.status().is_success() {
-        return Err("Párovací kód je neplatný nebo vypršel. Vygenerujte prosím nový v nastavení.".to_string());
+        let status = res.status();
+        let detail = res
+            .json::<serde_json::Value>()
+            .await
+            .ok()
+            .and_then(|body| body["error"].as_str().map(str::to_string))
+            .unwrap_or_default();
+        return Err(if status.as_u16() == 429 {
+            "Příliš mnoho pokusů o připojení. Počkejte prosím chvíli a vygenerujte nový kód."
+                .to_string()
+        } else if status.as_u16() == 401 {
+            "Párovací kód je neplatný, už použitý, nebo vypršel (platí 5 minut). Vygenerujte prosím nový v Nastavení → Desktopová aplikace."
+                .to_string()
+        } else if detail.is_empty() {
+            format!("Server odmítl připojení (HTTP {status}). Zkontrolujte adresu instance.")
+        } else {
+            format!("Server odmítl připojení (HTTP {status}): {detail}")
+        });
     }
     let body: serde_json::Value = res
         .json()
@@ -254,7 +304,30 @@ mod tests {
     #[test]
     fn rejects_invalid_scheme_or_missing_code() {
         assert!(parse_connect_deep_link("https://ow.example.com").is_none());
-        assert!(parse_connect_deep_link("openworkspace://connect?server=javascript:alert(1)&code=x").is_none());
-        assert!(parse_connect_deep_link("openworkspace://connect?server=https://ow.example.com&code=").is_none());
+        assert!(parse_connect_deep_link(
+            "openworkspace://connect?server=javascript:alert(1)&code=x"
+        )
+        .is_none());
+        assert!(parse_connect_deep_link(
+            "openworkspace://connect?server=https://ow.example.com&code="
+        )
+        .is_none());
+        // Credentials in the server URL would leak the code elsewhere.
+        assert!(parse_connect_deep_link(
+            "openworkspace://connect?server=https%3A%2F%2Fuser%3Apw%40ow.example.com&code=x"
+        )
+        .is_none());
+    }
+
+    #[test]
+    fn parses_case_insensitive_scheme_and_host() {
+        // Windows/browsers may hand the URI over with different casing.
+        let uri = "OpenWorkspace://Connect?server=https%3A%2F%2Fow.example.com%2F&code=ABCD-1234";
+        let parsed = parse_connect_deep_link(uri).expect("should parse mixed-case URI");
+        assert_eq!(parsed.server_url, "https://ow.example.com");
+        assert_eq!(parsed.code, "ABCD-1234");
+        // Trailing slash before the query and a browser fragment.
+        let uri = "openworkspace://connect/?server=https%3A%2F%2Fow.example.com&code=xyz#frag";
+        assert_eq!(parse_connect_deep_link(uri).unwrap().code, "xyz");
     }
 }

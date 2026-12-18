@@ -19,6 +19,7 @@ import type { AgentAdminForm } from "./types";
 import { baseUrlForPreset, loadAgentAdminSettings, loadAgentModels, PROVIDER_PRESETS, saveAgentAdminSettings, saveAgentEnabled, updateAgentModelRate } from "./utils";
 import { Select } from "@/components/ui/select";
 import { RagAdminPolicy } from "@/components/agent/rag-admin-policy";
+import { ImageModelSettings } from "@/components/agent/image-model-settings";
 
 const initialForm: AgentAdminForm = { provider: "cloudflare", preset: "openai", baseUrl: "", apiKey: "", model: DEFAULT_CLOUDFLARE_MODEL, rates: {} };
 
@@ -107,7 +108,7 @@ export default function AdminAgentPage() {
 			</CardContent>
 			{enabledStatus && <p role="status" className="mt-3 text-sm text-red-700">{enabledStatus}</p>}
 		</Card>
-		<Card className="rounded-3xl border-0 bg-white p-6">
+		<Card className="rounded-3xl border-0 bg-white p-6" data-ow-highlight="ai-provider">
 			<CardHeader className="py-0"><CardTitle className="flex items-center gap-2"><Bot className="h-5 w-5" />{t("agentAdmin.provider")}</CardTitle><CardDescription>{t("agentAdmin.providerWarning")}</CardDescription></CardHeader>
 			<CardContent className="pt-6"><form onSubmit={submit} className="space-y-5">
 				<div className="space-y-2"><Label htmlFor="agent-provider">{t("agentAdmin.providerLabel")}</Label><Select id="agent-provider" containerClassName="h-10 w-full rounded-md px-0 shadow-sm shadow-neutral-200/50" className="px-3 text-sm" value={form.provider} disabled={!loaded} onChange={(event) => setForm((current) => ({ ...current, provider: event.target.value as AgentAdminForm["provider"], baseUrl: event.target.value === "compatible" ? baseUrlForPreset(current.preset, current.baseUrl) : "", model: event.target.value === "cloudflare" ? DEFAULT_CLOUDFLARE_MODEL : "" }))}><option value="cloudflare">{t("agentAdmin.cloudflareAi")}</option><option value="compatible">{t("agentAdmin.openaiCompatible")}</option></Select>{form.provider === "cloudflare" && !cloudflareAvailable && <p className="text-xs text-amber-700">{t("agentAdmin.needsBinding")}</p>}</div>
@@ -122,6 +123,7 @@ export default function AdminAgentPage() {
 				<Button type="submit" disabled={!loaded || saving || !selectedModelIds.length || (form.provider === "cloudflare" && !cloudflareAvailable) || (form.provider === "compatible" && (!form.baseUrl || (!form.apiKey.trim() && !canUseSavedKey))) }>{saving ? t("common.saving") : t("agentAdmin.save")}</Button>
 			</form></CardContent>
 		</Card>
+		<ImageModelSettings />
 		<RagAdminPolicy />
 	</div>;
 }

@@ -23,7 +23,7 @@ export default function SecuritySettingsPage() {
 					<h3 className="text-sm font-semibold text-neutral-900">{t("signIn.passwordTitle")}</h3>
 					<PasswordSettings />
 				</div>
-				<div id="passkeys" data-setting-section="" className="scroll-mt-6 space-y-4 border-t border-neutral-100 pt-6">
+				<div id="passkeys" data-setting-section="" data-ow-highlight="security-2fa" className="scroll-mt-6 space-y-4 border-t border-neutral-100 pt-6">
 					<div>
 						<h3 className="text-sm font-semibold text-neutral-900">{t("passkey.settingsTitle")}</h3>
 						<p className="mt-1 text-sm text-neutral-500">{t("passkey.settingsDescription")}</p>
@@ -31,10 +31,10 @@ export default function SecuritySettingsPage() {
 					<PasskeySettings />
 				</div>
 			</div>
-			<div data-setting-section="">
+			<div data-setting-section="" data-ow-highlight="security-2fa">
 				<TwoStepSettings />
 			</div>
-			<div data-setting-section="" className="space-y-4">
+			<div data-setting-section="" data-ow-highlight="devices" className="space-y-4">
 				<div>
 					<h2 className="text-lg font-semibold text-neutral-900">{t("settingsPage.security.devices")}</h2>
 					<p className="mt-1 text-sm text-neutral-500">{t("settingsPage.security.devicesDescription")} <InfoHint text={t("settingsPage.security.devicesDescriptionInfo")} /></p>

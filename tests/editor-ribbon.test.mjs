@@ -268,3 +268,16 @@ test("sheets ribbon tab names come from the locale catalogs", () => {
 	assert.match(sheets, /initialSettings=\{printPreset\}/);
 	assert.equal(cs["workspace.ribbon.view"], "Zobrazení");
 });
+
+test("Sheets ribbon card covers the Univer grid panel, not just the classic row", () => {
+	const css = read("src/app/globals.css");
+	// Ribbon/tabs-only mode renders ribbon-grid-toolbar; compact renders
+	// ribbon-toolbar. Both must sit in the Docs/Slides card, with the
+	// emerald Sheets accent instead of Univer's blue primary.
+	assert.match(css, /\[data-u-comp="ribbon-grid-toolbar"\][\s\S]{0,400}height: 92px/);
+	assert.match(css, /\[data-u-comp="ribbon-grid-menu"\] \[role="tab"\]\[aria-selected="true"\][\s\S]{0,300}--ep-app-sheets/);
+	assert.match(css, /button\[aria-pressed="true"\][\s\S]{0,300}--ep-app-sheets/);
+	// Tabs-only collapses until focus enters the ribbon; hidden removes it.
+	assert.match(css, /data-toolbar-mode="tabs-only"[\s\S]{0,400}ribbon-grid-toolbar/);
+	assert.match(css, /data-toolbar-mode="hidden"[\s\S]{0,200}display: none/);
+});

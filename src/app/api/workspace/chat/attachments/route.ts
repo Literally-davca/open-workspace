@@ -54,9 +54,6 @@ async function canAccessRoom(db: D1Database, roomId: string, userId: string): Pr
 
 export async function POST(request: Request) {
 	const env = getEnv();
-	if (!(await isWorkspaceModuleEnabled(env.DB, "chat"))) {
-		return NextResponse.json({ error: "Chat module is disabled" }, { status: 403 });
-	}
 	if (!hasValidSessionMutationOrigin(request)) {
 		return NextResponse.json({ error: "Invalid origin" }, { status: 403 });
 	}
@@ -72,6 +69,13 @@ export async function POST(request: Request) {
 	const roomId = typeof formData?.get("roomId") === "string" ? String(formData.get("roomId")).trim() : "";
 	if (!(file instanceof File) || !roomId) {
 		return NextResponse.json({ error: "Missing file or roomId" }, { status: 400 });
+	}
+	// Meet chat attachments (roomId "meet:<code>") reuse this store for
+	// non-image files; they must work when OpenMeet is enabled even if
+	// OpenChat is not, and vice versa.
+	const moduleId = roomId.startsWith("meet:") ? "meet" : "chat";
+	if (!(await isWorkspaceModuleEnabled(env.DB, moduleId))) {
+		return NextResponse.json({ error: `${moduleId === "meet" ? "Meet" : "Chat"} module is disabled` }, { status: 403 });
 	}
 	if (!(await canAccessRoom(env.DB, roomId, user.id))) {
 		return NextResponse.json({ error: "Forbidden" }, { status: 403 });

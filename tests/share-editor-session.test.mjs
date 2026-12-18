@@ -97,7 +97,9 @@ test("view link issues a read-only editor session scoped to the one file", async
 	// The public page claims the single view before issuing the session.
 	assert.equal((await consumeShareLinkUse(db, publicRequest(), resolved.link, "view")).ok, true);
 	const setCookie = await issueShareEditorCookie(publicRequest(), resolved);
-	assert.ok(setCookie.includes("Path=/api/workspace/files/fdoc"));
+	// Path=/api so the session also reaches the suggestions and media/font
+	// APIs; the per-item cookie name + signature still bind it to one file.
+	assert.ok(setCookie.includes("Path=/api;"));
 	assert.ok(setCookie.includes("HttpOnly"));
 	assert.ok(setCookie.includes("SameSite=Lax"));
 	assert.ok(setCookie.includes("Secure"));

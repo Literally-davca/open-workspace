@@ -40,7 +40,7 @@ import { InsertLinkedChartDialog, LinkedChartNode } from "@/components/workspace
 import { InlineChartNode, type InlineChartSpec } from "@/components/workspace/inline-chart-node";
 import { parseWrapMode, ResizableMediaFrame } from "@/components/workspace/resizable-media-frame";
 import type { LinkedChartRef } from "@/lib/workspace/linked-chart";
-import { WorkspaceImagePicker, uploadImageFileToWorkspaceMedia } from "@/components/workspace/workspace-image-picker";
+import { WorkspaceImagePicker, imageFileFromClipboard, imageFileFromDrop, uploadImageFileToWorkspaceMedia } from "@/components/workspace/workspace-image-picker";
 import { FontPicker } from "@/components/workspace/font-picker";
 import { HeadingsConfiguratorModal } from "@/components/workspace/headings-configurator";
 import { OwDocumentLinkNode } from "@/components/workspace/doc-ow-link-extension";
@@ -1043,25 +1043,16 @@ export function DocsEditor({ fileId }: { fileId: string }) {
 		if (!editor || !meta?.canWrite || mode !== "editing") return;
 		const dom = editor.view.dom;
 		const onPaste = (e: ClipboardEvent) => {
-			const items = e.clipboardData?.items;
-			if (!items) return;
-			for (const item of Array.from(items)) {
-				if (item.type.startsWith("image/")) {
-					const file = item.getAsFile();
-					if (file) {
-						e.preventDefault();
-						uploadImage(file);
-						return;
-					}
-				}
-			}
+			const file = imageFileFromClipboard(e.clipboardData);
+			if (!file) return;
+			e.preventDefault();
+			uploadImage(file);
 		};
 		const onDrop = (e: DragEvent) => {
-			const file = Array.from(e.dataTransfer?.files ?? []).find((f) => f.type.startsWith("image/"));
-			if (file) {
-				e.preventDefault();
-				uploadImage(file);
-			}
+			const file = imageFileFromDrop(e.dataTransfer);
+			if (!file) return;
+			e.preventDefault();
+			uploadImage(file);
 		};
 		dom.addEventListener("paste", onPaste);
 		dom.addEventListener("drop", onDrop);

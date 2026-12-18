@@ -92,6 +92,11 @@ Root: HKCU; Subkey: "Software\Classes\openworkspace"; ValueType: string; ValueDa
 Root: HKCU; Subkey: "Software\Classes\openworkspace"; ValueType: string; ValueName: "URL Protocol"; ValueData: ""
 Root: HKCU; Subkey: "Software\Classes\openworkspace\DefaultIcon"; ValueType: string; ValueData: """{app}\open-workspace-desktop.exe"",0"
 Root: HKCU; Subkey: "Software\Classes\openworkspace\shell\open\command"; ValueType: string; ValueData: """{app}\open-workspace-desktop.exe"" ""%1"""
+Root: HKCU; Subkey: "Software\Classes\OpenWorkspace.Url"; ValueType: string; ValueData: "URL:Open Workspace Protocol"; Flags: uninsdeletekey
+Root: HKCU; Subkey: "Software\Classes\OpenWorkspace.Url"; ValueType: string; ValueName: "URL Protocol"; ValueData: ""
+Root: HKCU; Subkey: "Software\Classes\OpenWorkspace.Url\DefaultIcon"; ValueType: string; ValueData: """{app}\open-workspace-desktop.exe"",0"
+Root: HKCU; Subkey: "Software\Classes\OpenWorkspace.Url\shell\open\command"; ValueType: string; ValueData: """{app}\open-workspace-desktop.exe"" ""%1"""
+Root: HKCU; Subkey: "Software\OpenWorkspace\Desktop\Capabilities\URLAssociations"; ValueType: string; ValueName: "openworkspace"; ValueData: "OpenWorkspace.Url"; Flags: uninsdeletevalue
 
 ; .opensheets
 Root: HKCU; Subkey: "Software\Classes\OpenWorkspace.OpenSheets"; ValueType: string; ValueData: "Tabulka OpenSheets"; Flags: uninsdeletekey

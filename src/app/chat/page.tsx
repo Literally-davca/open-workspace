@@ -4,7 +4,7 @@ import { useCallback, useEffect, useState } from "react";
 import { Copy, Plus, Trash2 } from "@/components/icons";
 import { openContextMenu } from "@/components/context-menu";
 import { ChatMentionInput, ChatRichMessageText } from "@/components/workspace/chat-mention-input";
-import { WorkspaceImagePicker, uploadImageFileToWorkspaceMedia } from "@/components/workspace/workspace-image-picker";
+import { WorkspaceImagePicker, imageFileFromClipboard, uploadImageFileToWorkspaceMedia } from "@/components/workspace/workspace-image-picker";
 import { Download, File, Image as ImageIcon, Paperclip } from "@/components/icons";
 import { Select } from "@/design-system";
 import { AppHeader, HeaderPaletteSearch } from "@/components/app-header";
@@ -393,8 +393,7 @@ export default function WorkspaceChatPage() {
 						onSubmit={(e) => void sendMessage(e)}
 						onPaste={(e) => {
 							if (!activeRoom) return;
-							const item = Array.from(e.clipboardData?.items ?? []).find((i) => i.type.startsWith("image/"));
-							const file = item?.getAsFile();
+							const file = imageFileFromClipboard(e.clipboardData);
 							if (!file) return;
 							e.preventDefault();
 							void uploadImageFileToWorkspaceMedia(file, { contextType: "chat", contextId: activeRoom.id, alt: file.name })

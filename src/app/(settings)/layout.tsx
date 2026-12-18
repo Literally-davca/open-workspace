@@ -4,7 +4,7 @@ import { useEffect } from "react";
 import { usePathname, useRouter } from "next/navigation";
 import { getLegacySettingsHref } from "@/components/settings/settings-modal-utils";
 
-/** Settings live in a modal; old `/settings/...` URLs open it over the inbox. */
+/** Settings live in a modal; old `/settings/...` URLs open it over the Launcher, which stays reachable with every module off. */
 export default function SettingsLayout() {
 	const pathname = usePathname();
 	const router = useRouter();

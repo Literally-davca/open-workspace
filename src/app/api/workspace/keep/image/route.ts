@@ -1,58 +1,14 @@
 import { NextResponse } from "next/server";
 import { requireUser } from "@/lib/auth/cookies";
 import { getEnv } from "@/lib/cloudflare";
-import {
-	decryptDriveBytes,
-	encryptDriveBytes,
-	getDriveEncryptionPolicy,
-	isDriveEncryptionError,
-	shouldEncryptDriveForUser,
-} from "@/lib/drive/encryption";
-import { newId } from "@/lib/ids";
-import { isWorkspaceModuleEnabled } from "@/lib/workspace/modules";
+import { decryptDriveBytes, isDriveEncryptionError } from "@/lib/drive/encryption";
 
-const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
-const ALLOWED_TYPES = new Set(["image/png", "image/jpeg", "image/webp", "image/gif"]);
-
-export async function POST(request: Request) {
-	const env = getEnv();
-	if (!(await isWorkspaceModuleEnabled(env.DB, "keep"))) {
-		return NextResponse.json({ error: "Keep module is disabled" }, { status: 403 });
-	}
-	let user;
-	try {
-		user = await requireUser(env, request);
-	} catch {
-		return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-	}
-
-	const formData = await request.formData().catch(() => null);
-	const file = formData?.get("file");
-	if (!(file instanceof File)) {
-		return NextResponse.json({ error: "Missing image file" }, { status: 400 });
-	}
-	if (!ALLOWED_TYPES.has(file.type)) {
-		return NextResponse.json({ error: "Unsupported image type" }, { status: 400 });
-	}
-	if (file.size > MAX_IMAGE_BYTES) {
-		return NextResponse.json({ error: "Image exceeds 5 MB limit" }, { status: 413 });
-	}
-
-	const key = `keep-images/${user.id}/${newId("kimg")}`;
-	const raw = new Uint8Array(await file.arrayBuffer());
-	let stored: Uint8Array;
-	try {
-		const policy = await getDriveEncryptionPolicy(env.DB, { forWrite: true });
-		stored = shouldEncryptDriveForUser(policy, user.id) ? encryptDriveBytes(raw, env) : raw;
-	} catch (error) {
-		if (isDriveEncryptionError(error)) return NextResponse.json({ error: error.message }, { status: 503 });
-		throw error;
-	}
-	await env.BUCKET.put(key, stored, { httpMetadata: { contentType: file.type } });
-
-	return NextResponse.json({ imageKey: key }, { status: 201 });
-}
-
+/**
+ * Legacy read-only endpoint for note images uploaded before the unified
+ * workspace media pipeline (`/api/workspace/media`). New uploads go through
+ * the media pipeline and store a media URL in `imageKey`; notes created
+ * earlier store a `keep-images/<userId>/...` bucket key served here.
+ */
 export async function GET(request: Request) {
 	const env = getEnv();
 	let user;

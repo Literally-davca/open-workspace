@@ -45,12 +45,14 @@ export async function POST(request: Request) {
 
 	const db = getDb(env);
 	const [user] = await db
-		.select({ id: users.id, email: users.email, name: users.name })
+		.select({ id: users.id, email: users.email, name: users.name, disabled: users.disabled, deletedAt: users.deletedAt })
 		.from(users)
 		.where(eq(users.id, consumed.userId))
 		.limit(1);
 
-	if (!user) {
+	if (!user || user.disabled || user.deletedAt) {
+		// Same answer as an unknown account: a disabled/deleted
+		// account must not mint a fresh desktop session.
 		return NextResponse.json({ error: "Account not found" }, { status: 404 });
 	}
 
