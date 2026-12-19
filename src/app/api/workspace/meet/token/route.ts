@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
+import { getClientIp } from "@/lib/auth/client-ip";
 import { getCurrentUser } from "@/lib/auth/cookies";
 import { getPublicOrigin } from "@/lib/auth/oidc";
 import { getEnv } from "@/lib/cloudflare";
@@ -8,6 +9,7 @@ import { newId } from "@/lib/ids";
 import { createLiveKitToken, getLiveKitConfig, sanitizeRoomCode } from "@/lib/workspace/livekit";
 import {
 	checkGuestMeetRateLimit,
+	getLobbyEntry,
 	getMeetRoom,
 	requestLobbyEntry,
 	upsertMeetRoom,
@@ -19,15 +21,6 @@ const tokenSchema = z.object({
 	guestName: z.string().trim().min(1).max(80).optional(),
 	guestId: z.string().trim().min(4).max(120).optional(),
 });
-
-function readClientIp(request: Request): string {
-	return (
-		request.headers.get("cf-connecting-ip") ??
-		request.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ??
-		request.headers.get("x-real-ip") ??
-		"unknown"
-	);
-}
 
 export async function POST(request: Request) {
 	const env = getEnv();
@@ -102,8 +95,20 @@ export async function POST(request: Request) {
 		);
 	}
 
-	// Unauthenticated guest path
-	if (!checkGuestMeetRateLimit(readClientIp(request))) {
+	// Unauthenticated guest path. getClientIp only trusts forwarding
+	// headers the platform/proxy actually set; the old local reader took
+	// the first x-forwarded-for hop, which a guest can forge to rotate
+	// rate-limit buckets. A guest already waiting in the lobby polls this
+	// endpoint with the same guestId until the host decides, so that
+	// repeat poll is exempt — creating the lobby entry (a new guestId)
+	// still counts against the limit.
+	const pollingGuestId = parsed.data.guestId?.startsWith("guest_") ? parsed.data.guestId : null;
+	const isLobbyPoll = Boolean(
+		roomRecord?.lobbyEnabled &&
+		pollingGuestId &&
+		(await getLobbyEntry(env.DB, room, pollingGuestId).catch(() => null)),
+	);
+	if (!isLobbyPoll && !checkGuestMeetRateLimit(getClientIp(request) ?? "unknown")) {
 		return NextResponse.json({ error: "Too many join attempts, please wait a moment." }, { status: 429 });
 	}
 

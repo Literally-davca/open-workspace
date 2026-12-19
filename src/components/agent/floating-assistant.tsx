@@ -50,6 +50,16 @@ function FloatingAssistantPanel({ pathname }: { pathname: string }) {
 	// the hub pages have no status bar and keep the lower spot.
 	const editorSurface = /^\/(docs|sheets|slides)\/.+/.test(pathname);
 
+	// Publish the drawer's footprint so editor layouts can pad their right
+	// edge by it (see --ep-assistant-offset in globals.css): the drawer then
+	// sits beside the ribbon/formula bar/status bar instead of over them.
+	// Full-size intentionally covers everything, so it reserves nothing.
+	useEffect(() => {
+		const root = document.documentElement;
+		root.style.setProperty("--ep-assistant-offset", open && !fullSize ? "calc(min(390px, 100vw - 2rem) + 2rem)" : "0px");
+		return () => root.style.setProperty("--ep-assistant-offset", "0px");
+	}, [open, fullSize]);
+
 	useEffect(() => {
 		if (!open) return;
 		const onKeyDown = (event: KeyboardEvent) => {

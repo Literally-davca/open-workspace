@@ -12,7 +12,7 @@ import { openContextMenu } from "@mailflare/plugin-sdk/host/components/context-m
 import type { ContextMenuItem } from "@mailflare/plugin-sdk/host/components/context-menu";
 import * as DropdownMenu from "@radix-ui/react-dropdown-menu";
 import clsx from "clsx";
-import { ArrowDown, ArrowUp, ChevronRight, Copy, Download, ExternalLink, FolderPlus, Info, Mail, MoreVertical, Pencil, Plus, RefreshCw, RotateCcw, Share2, Star, Trash2, UploadCloud, X } from "@mailflare/plugin-sdk/host/components/icons";
+import { ArrowDown, ArrowUp, ChevronRight, Copy, Download, ExternalLink, FolderPlus, Info, Link2, Mail, MoreVertical, Pencil, Plus, RefreshCw, RotateCcw, Share2, Star, Trash2, UploadCloud, X } from "@mailflare/plugin-sdk/host/components/icons";
 import { useLanguage } from "@mailflare/plugin-sdk/host/components/language-provider";
 import { Button } from "@mailflare/plugin-sdk/host/components/ui/button";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@mailflare/plugin-sdk/host/components/ui/dialog";
@@ -28,7 +28,7 @@ import { isConvertible } from "../drive-convert";
 import { downloadDriveExport, driveDisplayName, driveEditorTarget, driveExportExtension, driveFileUrl, DriveFileIcon, driveTypeLabelKey, emailUrl, formatDriveDate, formatDriveDateTime, sortDriveItems } from "../drive-utils";
 import { useVisibleApps } from "@mailflare/plugin-sdk/host/plugins/use-visible-apps";
 import type { DriveSortKey } from "../drive-utils";
-import { bulk, DriveBulkActions, LABEL_COLOR_CLASSES, showUndoToast } from "../drive-bulk-actions";
+import { attachmentAction, bulk, DriveBulkActions, LABEL_COLOR_CLASSES, showUndoToast } from "../drive-bulk-actions";
 import { DriveDetailsDrawer } from "../drive-details-drawer";
 import { DriveStorageView } from "../drive-storage-view";
 import { DriveLinksView } from "../drive-links-view";
@@ -468,9 +468,18 @@ export default function DrivePage() {
 	// Right-click on a row/card gets the same actions as its ⋯ menu (the
 	// app-wide generic menu would otherwise show, or the native one on
 	// surfaces the generic host skips).
+	function itemUrl(item: DriveItemDto): string {
+		if (item.kind === "folder") return `/drive?folder=${encodeURIComponent(item.id)}`;
+		if (item.source) return emailUrl(item.source);
+		return driveEditorTarget(item)?.url ?? driveFileUrl(item);
+	}
 	function itemContextItems(item: DriveItemDto): ContextMenuItem[] {
 		const items: ContextMenuItem[] = [];
 		if (!item.trashedAt) items.push({ label: t("drive.open"), onSelect: () => void open(item) });
+		if (!item.trashedAt) items.push(
+			{ label: t("contextMenu.openInNewTab"), icon: <ExternalLink size={16} />, onSelect: () => window.open(itemUrl(item), "_blank", "noopener") },
+			{ label: t("contextMenu.copyLink"), icon: <Link2 size={16} />, onSelect: () => void navigator.clipboard?.writeText(new URL(itemUrl(item), window.location.origin).href).catch(() => undefined) },
+		);
 		if (item.kind === "file" && !(item.source && item.trashedAt)) {
 			items.push({
 				label: driveExportExtension(item) ? t("drive.downloadOriginal") : t("drive.download"),
@@ -496,9 +505,82 @@ export default function DrivePage() {
 		if (item.trashedAt) items.push({ label: t("drive.deleteForever"), icon: <X size={16} />, danger: true, onSelect: () => void confirmDestructive(t("drive.confirmDelete", { name: item.name })).then((confirmed) => { if (confirmed) void (item.source ? mutate("/api/drive/attachments", json("POST", { action: "delete", ids: [item.id] }), t("drive.deleted"), [item.id]) : mutate(`/api/drive/items/${item.id}`, { method: "DELETE" }, t("drive.deleted"), [item.id])); }) });
 		return items;
 	}
+	/** Bulk trash/restore/delete for the context menu, mirroring DriveBulkActions. */
+	async function bulkAct(action: "trash" | "restore" | "delete", group: DriveItemDto[]) {
+		const driveIds = group.filter((entry) => !entry.source).map((entry) => entry.id);
+		const attachmentIds = group.filter((entry) => entry.source).map((entry) => entry.id);
+		let count = 0;
+		let failed = 0;
+		const removed: string[] = [];
+		if (driveIds.length) {
+			const done = await bulk({ action, ids: driveIds }, t("drive.actionFailed"));
+			if (done === null) return null;
+			count += done.count; failed += done.failed;
+			removed.push(...done.results.filter((result) => result.ok).map((result) => result.id));
+		}
+		if (attachmentIds.length) {
+			const done = await attachmentAction(action, attachmentIds, t("drive.actionFailed"));
+			if (done === null) return null;
+			count += done;
+			removed.push(...attachmentIds);
+		}
+		return { count, failed, removed };
+	}
+	function selectionContextItems(group: DriveItemDto[]): ContextMenuItem[] {
+		const items: ContextMenuItem[] = [];
+		const driveItems = group.filter((entry) => !entry.source);
+		const ownsAll = driveItems.every((entry) => entry.role === "owner");
+		const canTrash = driveItems.every((entry) => entry.role === "owner" || entry.role === "edit");
+		const finish = (removed: string[]) => { removeFromListing(removed); setSelectedIds(new Set()); void refresh(); };
+		if (view !== "trash" && driveItems.length > 0) {
+			const allStarred = driveItems.every((entry) => starredIds.has(entry.id));
+			items.push({ label: allStarred ? t("drive.removeStar") : t("drive.addStar"), icon: <Star size={16} />, onSelect: () => void bulkStar(driveItems.map((entry) => entry.id), !allStarred) });
+			items.push({
+				label: t("drive.bulkDownloadZip"), icon: <Download size={16} />,
+				onSelect: () => void (async () => {
+					try {
+						const response = await authFetch("/api/drive/items/bulk", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "zip", ids: driveItems.map((entry) => entry.id) }) });
+						if (!response.ok) throw new Error();
+						const url = URL.createObjectURL(await response.blob());
+						const link = document.createElement("a");
+						link.href = url;
+						link.download = `drive-${new Date().toISOString().slice(0, 10)}.zip`;
+						link.click();
+						URL.revokeObjectURL(url);
+					} catch { toast.error(t("drive.actionFailed")); }
+				})(),
+			});
+		}
+		items.push({ label: t("common.clearSelection"), icon: <X size={16} />, onSelect: () => setSelectedIds(new Set()) });
+		if (view === "trash" && ownsAll) {
+			items.push({ separator: true });
+			items.push({ label: t("drive.restore"), icon: <RotateCcw size={16} />, onSelect: () => void bulkAct("restore", group).then((done) => { if (done) { toast.success(t("drive.bulkRestored", { count: done.count })); finish(done.removed); } }) });
+			items.push({ label: t("drive.deleteForever"), icon: <X size={16} />, danger: true, onSelect: () => void confirmDestructive(t("drive.confirmBulkDelete", { count: group.length })).then(async (confirmed) => { if (!confirmed) return; const done = await bulkAct("delete", group); if (done) { toast.success(t("drive.bulkDeleted", { count: done.count })); finish(done.removed); } }) });
+		} else if (view !== "trash" && canTrash) {
+			items.push({ separator: true }, {
+				label: t("drive.moveToTrash"), icon: <Trash2 size={16} />, danger: true,
+				onSelect: () => void bulkAct("trash", group).then((done) => {
+					if (!done) return;
+					finish(done.removed.length ? done.removed : group.map((entry) => entry.id));
+					if (done.failed > 0) toast.error(t("drive.bulkPartialFailed", { count: done.failed }));
+					showUndoToast(t("drive.bulkTrashed", { count: done.count }), t("drive.undo"), () => {
+						void bulkAct("restore", group).then((restored) => { if (restored) { toast.success(t("drive.bulkRestored", { count: restored.count })); void refresh(); } });
+					});
+				}),
+			});
+		}
+		return items;
+	}
 	function onItemContextMenu(event: MouseEvent, item: DriveItemDto) {
 		event.preventDefault();
 		event.stopPropagation();
+		// Right-clicking inside a multi-selection acts on the whole selection;
+		// right-clicking anything else selects just that item first (Windows-style).
+		if (selectedIds.has(item.id) && selectedItems.length > 1) {
+			openContextMenu({ x: event.clientX, y: event.clientY, items: selectionContextItems(selectedItems), label: t("drive.selected", { count: selectedItems.length }) });
+			return;
+		}
+		setSelectedIds(selectableIds.has(item.id) ? new Set([item.id]) : new Set());
 		openContextMenu({ x: event.clientX, y: event.clientY, items: itemContextItems(item), label: driveDisplayName(item) });
 	}
 	// Right-click on empty listing space: create/upload/select-all instead of
@@ -512,7 +594,20 @@ export default function DrivePage() {
 				{ label: t("drive.fileUpload"), icon: <UploadCloud size={16} />, onSelect: () => fileInput.current?.click() },
 			);
 		}
-		if (selectable.length > 0 && !allSelected) items.push({ label: t("drive.selectAll"), onSelect: () => setSelectedIds(new Set(selectable.map((item) => item.id))) });
+		if (selectable.length > 0 && !allSelected) items.push({ label: t("drive.selectAll"), shortcut: "Ctrl+A", onSelect: () => setSelectedIds(new Set(selectable.map((item) => item.id))) });
+		if (selectedItems.length > 0) items.push({ label: t("common.clearSelection"), onSelect: () => setSelectedIds(new Set()) });
+		if (items.length) items.push({ separator: true });
+		items.push(
+			{ label: t("drive.listView"), shortcut: viewMode === "list" ? "✓" : undefined, onSelect: () => setViewMode("list") },
+			{ label: t("drive.gridView"), shortcut: viewMode === "grid" ? "✓" : undefined, onSelect: () => setViewMode("grid") },
+			{ separator: true },
+			{ label: `${t("drive.sortBy")}: ${t("drive.name")}`, shortcut: sortKey === "name" ? "✓" : undefined, onSelect: () => toggleSort("name") },
+			{ label: `${t("drive.sortBy")}: ${t("drive.modified")}`, shortcut: sortKey === "updatedAt" ? "✓" : undefined, onSelect: () => toggleSort("updatedAt") },
+			{ label: `${t("drive.sortBy")}: ${t("drive.fileSize")}`, shortcut: sortKey === "size" ? "✓" : undefined, onSelect: () => toggleSort("size") },
+			{ separator: true },
+			{ label: t("contextMenu.reload"), icon: <RefreshCw size={16} />, onSelect: () => void refresh() },
+		);
+		if (view === "trash" && sorted.length > 0) items.push({ label: t("drive.emptyTrashAction"), icon: <Trash2 size={16} />, danger: true, onSelect: () => void emptyTrash() });
 		if (!items.length) return;
 		event.preventDefault();
 		event.stopPropagation();

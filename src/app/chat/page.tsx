@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { Copy, Plus, Trash2 } from "@/components/icons";
+import { AtSign, Copy, ExternalLink, Link2, Plus, Reply, Trash2 } from "@/components/icons";
 import { openContextMenu } from "@/components/context-menu";
 import { ChatMentionInput, ChatRichMessageText } from "@/components/workspace/chat-mention-input";
 import { WorkspaceImagePicker, imageFileFromClipboard, uploadImageFileToWorkspaceMedia } from "@/components/workspace/workspace-image-picker";
@@ -168,6 +168,22 @@ export default function WorkspaceChatPage() {
 		await loadMessages(activeRoom.id);
 	}
 
+
+	const roomContextMenu = (r: ChatRoom) => (event: React.MouseEvent) => {
+		event.preventDefault();
+		event.stopPropagation();
+		openContextMenu({
+			x: event.clientX,
+			y: event.clientY,
+			label: r.name,
+			items: [
+				{ label: t("contextMenu.open"), icon: <ExternalLink size={15} />, onSelect: () => { setActiveRoom(r); setMobileMenuOpen(false); } },
+				{ label: t("contextMenu.copyName"), icon: <Copy size={15} />, onSelect: () => void navigator.clipboard?.writeText(r.name).catch(() => undefined) },
+				{ separator: true },
+				{ label: "New Space / DM", icon: <Plus size={15} />, onSelect: () => setShowNewRoom(true) },
+			],
+		});
+	};
 	const spaces = rooms.filter((r) => r.kind === "space");
 	const dms = rooms.filter((r) => r.kind === "dm");
 
@@ -272,6 +288,7 @@ export default function WorkspaceChatPage() {
 									setActiveRoom(r);
 									setMobileMenuOpen(false);
 								}}
+								onContextMenu={roomContextMenu(r)}
 								className={`flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-sm ${
 									activeRoom?.id === r.id ? "bg-emerald-50 font-semibold text-emerald-900" : "text-neutral-700 hover:bg-neutral-100"
 								}`}
@@ -295,6 +312,7 @@ export default function WorkspaceChatPage() {
 									setActiveRoom(r);
 									setMobileMenuOpen(false);
 								}}
+								onContextMenu={roomContextMenu(r)}
 									className={`flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-sm ${
 										activeRoom?.id === r.id ? "bg-emerald-50 font-semibold text-emerald-900" : "text-neutral-700 hover:bg-neutral-100"
 									}`}
@@ -332,7 +350,21 @@ export default function WorkspaceChatPage() {
 											y: event.clientY,
 											label: m.authorName,
 											items: [
+												// No reply/react/edit/pin backend: reply quotes into the
+												// draft and mention inserts the real @[user:…] token.
+												{ label: t("contextMenu.reply"), icon: <Reply size={15} />, onSelect: () => setDraft((cur) => `${m.body.split("\n").map((line) => `> ${line}`).join("\n")}\n${cur}`) },
+												...(users.find((u) => u.name === m.authorName)
+													? [{ label: t("contextMenu.mentionAuthor"), icon: <AtSign size={15} />, onSelect: () => { const author = users.find((u) => u.name === m.authorName)!; setDraft((cur) => `@[user:${author.id}|${author.name}] ${cur}`); } }]
+													: []),
 												{ label: t("chat.copyMessage"), icon: <Copy size={15} />, onSelect: () => void navigator.clipboard?.writeText(m.body).catch(() => undefined) },
+												...(m.attachmentUrl
+													? [
+															{ separator: true } as const,
+															{ label: t("contextMenu.openAttachment"), icon: <ExternalLink size={15} />, onSelect: () => window.open(m.attachmentUrl!, "_blank", "noopener") },
+															{ label: t("contextMenu.downloadAttachment"), icon: <Download size={15} />, onSelect: () => { const a = document.createElement("a"); a.href = m.attachmentUrl!; a.download = ""; document.body.appendChild(a); a.click(); a.remove(); } },
+															{ label: t("contextMenu.copyAttachmentLink"), icon: <Link2 size={15} />, onSelect: () => void navigator.clipboard?.writeText(new URL(m.attachmentUrl!, window.location.origin).href).catch(() => undefined) },
+														]
+													: []),
 												...(m.canDelete
 													? [{ separator: true } as const, { label: t("chat.deleteMessage"), icon: <Trash2 size={15} />, danger: true, onSelect: () => void deleteMsg(m.id) }]
 													: []),

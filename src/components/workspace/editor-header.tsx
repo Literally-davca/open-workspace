@@ -937,7 +937,7 @@ export function WorkspaceEditorHeader({
 		<>
 			<header
 				ref={headerRef}
-				className="ep-no-print sticky top-0 z-30 shrink-0 border-b border-line bg-surface px-3 pb-2 pt-2 shadow-[0_1px_6px_rgba(60,64,67,0.08)] sm:px-4 lg:pr-[calc(var(--ep-right-rail-width)+0.5rem)] transition-[padding-right] duration-200 motion-reduce:transition-none"
+				className="ep-no-print sticky top-0 z-30 shrink-0 border-b border-line bg-surface px-3 pb-2 pt-2 shadow-[0_1px_6px_rgba(60,64,67,0.08)] sm:px-4 lg:pr-[calc(var(--ep-right-rail-width)+var(--ep-assistant-offset,0px)+0.5rem)] transition-[padding-right] duration-200 motion-reduce:transition-none"
 			>
 				<div className="flex flex-wrap items-start justify-between gap-x-2 gap-y-1 sm:gap-x-3 xl:flex-nowrap">
 					<div className="flex min-w-0 flex-1 basis-52 items-start gap-2 sm:gap-2.5">

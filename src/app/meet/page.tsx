@@ -9,6 +9,8 @@ import {
 	Calendar04 as Calendar,
 	Check,
 	Copy,
+	ExternalLink,
+	Link2,
 	Pencil,
 	Plus,
 	ShieldCheck,
@@ -19,6 +21,7 @@ import {
 } from "@/components/icons";
 import { useLanguage } from "@/components/language-provider";
 import { confirmDestructive } from "@/components/ui/confirm-dialog";
+import { openContextMenu } from "@/components/context-menu";
 import { WORKSPACE_APP_ICONS } from "@/lib/apps/workspace-icons";
 import { authFetch } from "@/lib/auth/client";
 
@@ -148,9 +151,10 @@ export default function MeetLobbyPage() {
 	}
 
 	function copyText(key: string, text: string) {
-		void navigator.clipboard.writeText(text);
-		setCopiedKey(key);
-		setTimeout(() => setCopiedKey((curr) => (curr === key ? null : curr)), 1800);
+		void navigator.clipboard?.writeText(text).then(() => {
+			setCopiedKey(key);
+			setTimeout(() => setCopiedKey((curr) => (curr === key ? null : curr)), 1800);
+		}).catch(() => undefined);
 	}
 
 	async function submitSchedule(e: React.FormEvent) {
@@ -324,7 +328,31 @@ export default function MeetLobbyPage() {
 							{rooms.map((r) => {
 								const link = origin ? `${origin}/meet/${r.code}` : `/meet/${r.code}`;
 								return (
-									<div key={r.code} className="flex flex-wrap items-center justify-between gap-3 px-4 py-3">
+									<div
+										key={r.code}
+										className="flex flex-wrap items-center justify-between gap-3 px-4 py-3"
+										onContextMenu={(event) => {
+											if ((event.target as Element).closest("input, textarea, [contenteditable]")) return;
+											event.preventDefault();
+											event.stopPropagation();
+											openContextMenu({
+												x: event.clientX,
+												y: event.clientY,
+												label: r.title,
+												items: [
+													{ label: t("meet.lobby.join"), icon: <Video size={15} />, onSelect: () => router.push(`/meet/${r.code}`) },
+													{ label: t("contextMenu.openInNewTab"), icon: <ExternalLink size={15} />, onSelect: () => window.open(link, "_blank", "noopener") },
+													{ separator: true },
+													{ label: t("meet.lobby.copyLink"), icon: <Link2 size={15} />, onSelect: () => copyText(`link-${r.code}`, link) },
+													{ label: t("meet.lobby.copyCode"), icon: <Copy size={15} />, onSelect: () => copyText(`code-${r.code}`, r.code) },
+													{ label: t("contextMenu.copyName"), icon: <Copy size={15} />, onSelect: () => copyText(`name-${r.code}`, r.title) },
+													{ separator: true },
+													{ label: t("meet.lobby.renameMeeting"), icon: <Pencil size={15} />, onSelect: () => { setRenamingCode(r.code); setRenameDraft(r.title); } },
+													{ label: t("meet.lobby.deleteMeeting"), icon: <Trash2 size={15} />, danger: true, onSelect: () => void deleteRoom(r) },
+												],
+											});
+										}}
+									>
 										<div className="min-w-0 flex-1">
 											{renamingCode === r.code ? (
 												<form
@@ -494,9 +522,10 @@ export default function MeetLobbyPage() {
 
 						<form onSubmit={submitSchedule} className="space-y-3.5 text-sm">
 							<div>
-								<label className="mb-1 block text-xs font-medium text-fg-secondary">{t("meet.lobby.meetingTitle")}</label>
+								<label htmlFor="meet-sched-title" className="mb-1 block text-xs font-medium text-fg-secondary">{t("meet.lobby.meetingTitle")}</label>
 								<input
 									required
+									id="meet-sched-title"
 									value={schedTitle}
 									onChange={(e) => setSchedTitle(e.target.value)}
 									placeholder={t("meet.lobby.meetingTitlePlaceholder")}
@@ -505,18 +534,21 @@ export default function MeetLobbyPage() {
 							</div>
 							<div className="grid gap-3 sm:grid-cols-2">
 								<div>
-									<label className="mb-1 block text-xs font-medium text-fg-secondary">{t("meet.lobby.start")}</label>
+									<label htmlFor="meet-sched-start" className="mb-1 block text-xs font-medium text-fg-secondary">{t("meet.lobby.start")}</label>
 									<input
 										type="datetime-local"
 										required
+										id="meet-sched-start"
 										value={schedStart}
 										onChange={(e) => setSchedStart(e.target.value)}
 										className="h-10 w-full rounded-lg border border-line bg-canvas px-3 text-sm outline-none focus:border-emerald-600"
 									/>
 								</div>
 								<div>
-									<label className="mb-1 block text-xs font-medium text-fg-secondary">{t("meet.lobby.duration")}</label>
+									<label htmlFor="meet-sched-duration" className="mb-1 block text-xs font-medium text-fg-secondary">{t("meet.lobby.duration")}</label>
 									<select
+										id="meet-sched-duration"
+										aria-label={t("meet.lobby.duration")}
 										value={schedDurationMin}
 										onChange={(e) => setSchedDurationMin(Number(e.target.value))}
 										className="h-10 w-full rounded-lg border border-line bg-canvas px-3 text-sm outline-none focus:border-emerald-600"
@@ -531,10 +563,11 @@ export default function MeetLobbyPage() {
 								</div>
 							</div>
 							<div>
-								<label className="mb-1 block text-xs font-medium text-fg-secondary">
+								<label htmlFor="meet-sched-attendees" className="mb-1 block text-xs font-medium text-fg-secondary">
 									{t("meet.lobby.attendees")}
 								</label>
 								<input
+									id="meet-sched-attendees"
 									value={schedAttendees}
 									onChange={(e) => setSchedAttendees(e.target.value)}
 									placeholder="jana@firma.cz, petr@firma.cz"
@@ -542,9 +575,10 @@ export default function MeetLobbyPage() {
 								/>
 							</div>
 							<div>
-								<label className="mb-1 block text-xs font-medium text-fg-secondary">{t("meet.lobby.noteOptional")}</label>
+								<label htmlFor="meet-sched-note" className="mb-1 block text-xs font-medium text-fg-secondary">{t("meet.lobby.noteOptional")}</label>
 								<textarea
 									rows={2}
+									id="meet-sched-note"
 									value={schedDescription}
 									onChange={(e) => setSchedDescription(e.target.value)}
 									placeholder={t("meet.lobby.agendaPlaceholder")}

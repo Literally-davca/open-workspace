@@ -6,7 +6,8 @@ import { driveItems } from "@/db/schema";
 import { getCurrentUser } from "@/lib/auth/cookies";
 import { getEnv } from "@/lib/cloudflare";
 import { getPublicOrigin } from "@/lib/auth/oidc";
-import { getDriveItem, getDriveRole } from "@/lib/drive/access";
+import { getDriveChain, getDriveItem, getDriveRole } from "@/lib/drive/access";
+import { getSharedDriveForChain, sharedDriveRoleFor } from "@/lib/drive/shared-drives";
 import { createWopiToken, getCollaboraUrl, isWopiConfigured } from "@/lib/drive/collabora";
 import { canEditDrive, driveObjectKey } from "@/lib/drive/utils";
 import { decryptDriveBytes, encryptDriveBytes, getDriveEncryptionPolicy, isDriveEncryptionError, shouldEncryptDriveForUser } from "@/lib/drive/encryption";
@@ -111,12 +112,29 @@ async function resolveFileActor(env: CloudflareEnv, request: Request, id: string
 		}
 		const role = await getDriveRole(db, user.id, item);
 		if (role) return { user, share: null, item, role };
+		// Shared-drive membership is the other grant: the root share row
+		// normally mirrors it (members route / drive creation), but a
+		// drive whose root folder was backfilled later, or restored from
+		// a backup, can list for its members while every file inside
+		// 403s here. Membership alone must open the editor, with the
+		// same viewer/editor split WebDAV applies. Trashed items and
+		// trashed ancestors stay closed, as getDriveRole has it.
+		if (!item.trashedAt) {
+			const chain = await getDriveChain(db, item).catch(() => []);
+			if (chain.length && !chain.some((entry) => entry.trashedAt)) {
+				const drive = await getSharedDriveForChain(env.DB, chain.map((entry) => entry.id));
+				const sharedRole = drive ? sharedDriveRoleFor(drive, user.id) : null;
+				if (sharedRole) {
+					return { user, share: null, item, role: sharedRole === "viewer" ? "view" : "edit" };
+				}
+			}
+		}
 	}
 	const share = await resolveShareEditorSession(db, request, id);
 	if (share) return { user: null, share, item: share.item, role: share.permission === "edit" ? "edit" : share.permission === "suggest" ? "comment" : "view" };
 	return {
 		error: user
-			? NextResponse.json({ error: "Forbidden" }, { status: 403 })
+			? NextResponse.json({ error: "Forbidden", code: "forbidden" }, { status: 403 })
 			: NextResponse.json({ error: "Unauthorized" }, { status: 401 }),
 	};
 }
@@ -128,7 +146,7 @@ export async function GET(request: Request, { params }: Params) {
 	if ("error" in actor) return actor.error;
 	const { user, share, item, role } = actor;
 	if (await isQuarantined(env, item.id)) {
-		return NextResponse.json({ error: "This file is quarantined by the antivirus scan. An administrator can release it in Admin → Scanning." }, { status: 403 });
+		return NextResponse.json({ error: "This file is quarantined by the antivirus scan. An administrator can release it in Admin → Scanning.", code: "quarantined" }, { status: 403 });
 	}
 	if (item.size > MAX_WORKSPACE_FILE_BYTES) {
 		return NextResponse.json({ error: "This file is too large to open in the workspace editor; download it from Drive instead." }, { status: 413 });
@@ -140,7 +158,7 @@ export async function GET(request: Request, { params }: Params) {
 	// here and keep working under their own module's page gate.
 	const classifiedKind = classifyDriveFile(item.name, item.contentType);
 	if (classifiedKind && !(await isWorkspaceModuleEnabled(env.DB, WORKSPACE_KIND_MODULE[classifiedKind]))) {
-		return NextResponse.json({ error: "This module is disabled" }, { status: 403 });
+		return NextResponse.json({ error: "This module is disabled", code: "module_disabled" }, { status: 403 });
 	}
 	// Lightweight version probe for the editors' polling fallback when the
 	// collab WebSocket is unavailable: no content read, just the revision.

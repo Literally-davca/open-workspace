@@ -11,6 +11,8 @@ import { tracksAccountIdentity } from "@mailflare/plugin-sdk/host/lib/profile/id
 import { syncPersonalIdentity } from "@mailflare/plugin-sdk/host/lib/profile/sync";
 import type { MailboxAvatarRouteParams } from "./types";
 import { mailboxAvatarKeyFor } from "./utils";
+import { RequestBodyTooLargeError } from "@mailflare/plugin-sdk/host/lib/http/errors";
+import { readFormDataBody } from "@mailflare/plugin-sdk/host/lib/http/request";
 import { appGate } from "@mailflare/plugin-sdk/host/lib/apps/gate";
 
 async function getHandler(request: Request, { params }: MailboxAvatarRouteParams) {
@@ -55,8 +57,11 @@ async function postHandler(request: Request, { params }: MailboxAvatarRouteParam
 
 	let form: FormData;
 	try {
-		form = await request.formData();
-	} catch {
+		form = await readFormDataBody(request, 2 * 1024 * 1024);
+	} catch (error) {
+		if (error instanceof RequestBodyTooLargeError) {
+			return NextResponse.json({ error: "Avatar image is too large" }, { status: 413 });
+		}
 		return NextResponse.json({ error: "Expected multipart form data" }, { status: 400 });
 	}
 	const images = getOptimizedAvatarFiles(form);

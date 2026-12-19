@@ -10,7 +10,7 @@ import { sendSystemEmail } from "@/lib/email/system-mail";
 import { readJsonBody } from "@/lib/http/request";
 import { newId } from "@/lib/ids";
 import { generateRoomCode, sanitizeRoomCode } from "@/lib/workspace/livekit";
-import { listUserMeetRooms, upsertMeetRoom } from "@/lib/workspace/meet-rooms";
+import { getMeetRoom, listUserMeetRooms, upsertMeetRoom } from "@/lib/workspace/meet-rooms";
 import { isWorkspaceModuleEnabled } from "@/lib/workspace/modules";
 
 const createRoomSchema = z.object({
@@ -75,6 +75,16 @@ export async function POST(request: Request) {
 		code = parsed.data.code ? sanitizeRoomCode(parsed.data.code) : generateRoomCode();
 	} catch {
 		return NextResponse.json({ error: "Invalid room code" }, { status: 400 });
+	}
+
+	// A client-supplied code must not take over someone else's room:
+	// upsertMeetRoom would rewrite its title/guests/lobby/schedule and the
+	// invites below would go out as if the caller hosted it. Same host
+	// check as PATCH /rooms/[code]; checked before any calendar/invite
+	// side effects.
+	const existingRoom = await getMeetRoom(env.DB, code);
+	if (existingRoom && existingRoom.hostUserId !== user.id && user.role !== "admin") {
+		return NextResponse.json({ error: "A meeting with this code already exists and belongs to another host" }, { status: 403 });
 	}
 
 	const startDate = parsed.data.scheduledStart ? new Date(parsed.data.scheduledStart) : null;

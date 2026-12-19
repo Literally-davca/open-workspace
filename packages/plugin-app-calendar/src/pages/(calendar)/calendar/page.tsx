@@ -7,7 +7,9 @@ import type { DragEvent, PointerEvent as ReactPointerEvent } from "react";
 import { createPortal } from "react-dom";
 import toast from "react-hot-toast";
 import { AppToaster } from "@mailflare/plugin-sdk/host/components/app-toaster";
-import { AlignLeft, Check, ChevronDown, ChevronLeft, ChevronRight, Clock3, MapPin, Palette, Bell, Plus, Trash2, UsersRound, X } from "@mailflare/plugin-sdk/host/components/icons";
+import { openContextMenu } from "@mailflare/plugin-sdk/host/components/context-menu";
+import type { ContextMenuItem } from "@mailflare/plugin-sdk/host/components/context-menu";
+import { AlignLeft, Check, ChevronDown, ChevronLeft, ChevronRight, Clock3, Copy, Link2, MapPin, Palette, Bell, Pencil, Plus, RefreshCw, Trash2, UsersRound, X } from "@mailflare/plugin-sdk/host/components/icons";
 import * as DropdownMenu from "@radix-ui/react-dropdown-menu";
 import { Button, Checkbox, Input, Radio, Select, Textarea } from "@mailflare/plugin-sdk/host/design-system";
 import { RouteLoadingBarPortal } from "@mailflare/plugin-sdk/host/components/route-loading-bar-portal";
@@ -455,8 +457,9 @@ export default function CalendarPage() {
     }
   }
 
-  async function deleteEvent(id: string) {
-    const recurring = editing && editing.repeat !== "none";
+  async function deleteEvent(event: CalendarEvent) {
+    const id = event.id;
+    const recurring = event.repeat !== "none";
     if (!await confirmDestructive(recurring ? t("calendar.deleteFuture") : t("calendar.deleteEvent"))) return;
     setPendingAction(id);
     try {
@@ -466,7 +469,7 @@ export default function CalendarPage() {
       const response = await authFetch(`/api/calendar/events/${id}`, { method: "DELETE", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ effectiveFrom, from }) });
       if (response.ok) {
         setEventsVersion((version) => version + 1);
-        setClosingEventEditor(true);
+        if (editing?.id === id) setClosingEventEditor(true);
       } else {
         const result = (await response.json()) as { error?: string };
         toast.error(result.error ?? t("calendar.deleteFailed"));
@@ -509,6 +512,95 @@ export default function CalendarPage() {
     setGuests(JSON.parse(event.attendees || "[]").join(", "));
     setClosingEventEditor(false);
     setAdding(true);
+  }
+
+  // RSVP straight from the context menu; same endpoints as InviteResponseDialog.
+  async function respondToInvite(event: CalendarEvent, answer: "accepted" | "tentative" | "declined") {
+    if (!event.inviteMessageId) return;
+    const internal = event.inviteMessageId.startsWith("internal:");
+    const seriesId = event.id.includes("@") ? event.id.slice(0, event.id.lastIndexOf("@")) : event.id;
+    try {
+      const response = await authFetch(internal ? `/api/calendar/events/${seriesId}/rsvp` : `/api/messages/${event.inviteMessageId}/invite`, {
+        method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ response: answer }),
+      });
+      if (!response.ok) throw new Error("rsvp failed");
+      toast.success(answer === "declined" ? t("invite.declined") : t("invite.added"));
+      setEventsVersion((version) => version + 1);
+    } catch {
+      toast.error(t("invite.failed"));
+    }
+  }
+  function duplicateEvent(event: CalendarEvent) {
+    if (isPendingInvite(event)) return;
+    // Prefilled new-event editor: same fields, saved as a fresh event.
+    editEvent(event);
+    setEditing(null);
+    setVideoCall(false);
+    videoRequestId.current = null;
+  }
+  function onEventContextMenu(event: CalendarEvent, mouseEvent: React.MouseEvent) {
+    mouseEvent.preventDefault();
+    mouseEvent.stopPropagation();
+    const items: ContextMenuItem[] = [];
+    if (isPendingInvite(event)) {
+      items.push(
+        { label: t("invite.accept"), icon: <Check size={16} />, onSelect: () => void respondToInvite(event, "accepted") },
+        { label: t("invite.maybe"), onSelect: () => void respondToInvite(event, "tentative") },
+        { label: t("invite.decline"), icon: <X size={16} />, onSelect: () => void respondToInvite(event, "declined") },
+      );
+      if (event.inviteMessageId && !event.inviteMessageId.startsWith("internal:")) {
+        items.push({ label: t("invite.openMessage"), onSelect: () => router.push(`/inbox/${event.inviteMessageId}`) });
+      }
+    } else {
+      items.push(
+        { label: t("calendar.editEvent"), icon: <Pencil size={16} />, onSelect: () => editEvent(event) },
+        { label: t("contextMenu.duplicate"), icon: <Copy size={16} />, onSelect: () => duplicateEvent(event) },
+      );
+      if (event.inviteMessageId?.startsWith("internal:")) {
+        items.push(
+          { separator: true },
+          { label: t("invite.accept"), icon: <Check size={16} />, shortcut: event.responseStatus === "accepted" ? "✓" : undefined, onSelect: () => void respondToInvite(event, "accepted") },
+          { label: t("invite.maybe"), shortcut: event.responseStatus === "tentative" ? "✓" : undefined, onSelect: () => void respondToInvite(event, "tentative") },
+          { label: t("invite.decline"), icon: <X size={16} />, shortcut: event.responseStatus === "declined" ? "✓" : undefined, onSelect: () => void respondToInvite(event, "declined") },
+        );
+      }
+    }
+    items.push(
+      { separator: true },
+      { label: t("contextMenu.copyLink"), icon: <Link2 size={16} />, onSelect: () => void navigator.clipboard?.writeText(new URL(`/calendar?event=${encodeURIComponent(event.id)}`, window.location.origin).href).catch(() => undefined) },
+      { label: t("contextMenu.copyText"), icon: <Copy size={16} />, onSelect: () => void navigator.clipboard?.writeText(`${event.title} · ${formatEventRange(event)}${event.location ? ` · ${event.location}` : ""}`).catch(() => undefined) },
+    );
+    if (!isPendingInvite(event)) {
+      items.push({ separator: true }, { label: t("common.delete"), icon: <Trash2 size={16} />, danger: true, onSelect: () => void deleteEvent(event) });
+    }
+    openContextMenu({ x: mouseEvent.clientX, y: mouseEvent.clientY, items, label: event.title });
+  }
+  function openNewAllDayEvent(day: Date) {
+    openNewEvent(day);
+    setStartsAt(`${dateKey(day)}T00:00`);
+    setEndsAt(`${dateKey(addDays(day, 1))}T00:00`);
+    setAllDay(true);
+  }
+  // Right-click on empty grid space: new event here, view switch, refresh.
+  function onCellContextMenu(day: Date, mouseEvent: React.MouseEvent, startAt?: Date) {
+    mouseEvent.preventDefault();
+    mouseEvent.stopPropagation();
+    openContextMenu({
+      x: mouseEvent.clientX, y: mouseEvent.clientY,
+      label: formatUserDate(day, { dateStyle: "full" }),
+      items: [
+        { label: t("calendar.newEvent"), icon: <Plus size={16} />, onSelect: () => openNewEvent(day, startAt) },
+        { label: `${t("calendar.newEvent")} (${t("calendar.allDay")})`, icon: <Plus size={16} />, onSelect: () => openNewAllDayEvent(day) },
+        { label: t("contextMenu.openDay"), onSelect: () => { setVisibleDate(day); setView("day"); } },
+        { separator: true },
+        ...(["month", "week", "day"] as const).map((option) => ({
+          label: t(`calendar.${option}`), shortcut: view === option ? "✓" : undefined, onSelect: () => chooseView(option),
+        })),
+        { separator: true },
+        { label: t("calendar.today"), onSelect: () => setVisibleDate(new Date()) },
+        { label: t("contextMenu.reload"), icon: <RefreshCw size={16} />, onSelect: () => setEventsVersion((version) => version + 1) },
+      ],
+    });
   }
 
   async function saveEventTimes(event: CalendarEvent, startsAt: Date, endsAt: Date) {
@@ -638,9 +730,10 @@ export default function CalendarPage() {
     setDragPreview(null);
   }
 
-  const handlers = useRef({ editEvent, startResize, updateResize, finishResize, cancelResize });
-  handlers.current = { editEvent, startResize, updateResize, finishResize, cancelResize };
+  const handlers = useRef({ editEvent, startResize, updateResize, finishResize, cancelResize, onEventContextMenu });
+  handlers.current = { editEvent, startResize, updateResize, finishResize, cancelResize, onEventContextMenu };
   const onEditEvent = useCallback((event: CalendarEvent) => handlers.current.editEvent(event), []);
+  const onEventContextMenuStable = useCallback((event: CalendarEvent, mouseEvent: React.MouseEvent) => handlers.current.onEventContextMenu(event, mouseEvent), []);
   const onResizeStart = useCallback((pointerEvent: ReactPointerEvent<HTMLButtonElement>, event: CalendarEvent, day: Date, edge: EventResizeEdge) => handlers.current.startResize(pointerEvent, event, day, edge), []);
   const onResizeMove = useCallback((pointerEvent: ReactPointerEvent<HTMLButtonElement>) => handlers.current.updateResize(pointerEvent), []);
   const onResizeEnd = useCallback((pointerEvent: ReactPointerEvent<HTMLButtonElement>) => handlers.current.finishResize(pointerEvent), []);
@@ -699,6 +792,7 @@ export default function CalendarPage() {
                     return (
                       <button key={dateKey(day)} type="button" aria-label={formatUserDate(day, { weekday: "long", month: "long", day: "numeric", year: "numeric" })} aria-pressed={selected}
                         onClick={() => { setVisibleDate(day); setMonthPickerOpen(false); }}
+                        onContextMenu={(event) => { setMonthPickerOpen(false); onCellContextMenu(day, event); }}
                         className={clsx("mx-auto my-0.5 flex h-11 w-11 items-center justify-center rounded-full text-base font-medium hover:bg-neutral-200/80",
                           selected ? "bg-blue-600 text-white hover:bg-blue-600" : isToday ? "bg-neutral-200 text-neutral-900" : outsideMonth ? "text-neutral-500" : "text-neutral-900")}>
                         {formatUserDate(day, { day: "numeric" })}
@@ -736,13 +830,14 @@ export default function CalendarPage() {
         </div>,
         headerTarget,
       )}
-      <UpcomingSidebar events={events} onSelect={editEvent} />
+      <UpcomingSidebar events={events} onSelect={editEvent} onEventContextMenu={onEventContextMenuStable} />
 
       <section aria-busy={loading} className="min-h-0 min-w-0 flex-1 rounded-t-3xl bg-white flex flex-col overflow-hidden">
         <div className="min-h-0 min-w-0 flex-1 overflow-auto overscroll-contain">
           {view === "month" ? (
             <MonthGrid month={visibleDate} today={today} events={events} currentTime={currentTime}
-              onSelectDay={(day) => openNewEvent(day)} onOpenDay={(day) => { setVisibleDate(day); setView("day"); }} onEdit={onEditEvent} />
+              onSelectDay={(day) => openNewEvent(day)} onOpenDay={(day) => { setVisibleDate(day); setView("day"); }} onEdit={onEditEvent}
+              onEventContextMenu={onEventContextMenuStable} onCellContextMenu={(day, mouseEvent) => onCellContextMenu(day, mouseEvent)} />
           ) : (
           <div className={clsx("w-full", view === "week" ? "min-w-190" : "min-w-90")}>
             <div className="sticky top-0 z-30 grid h-14 border-b border-neutral-200 bg-white" style={{ gridTemplateColumns: `64px repeat(${days.length}, minmax(0, 1fr))` }}>
@@ -759,11 +854,15 @@ export default function CalendarPage() {
           <div className="grid" style={{ gridTemplateColumns: `64px repeat(${days.length}, minmax(0, 1fr))`, height: (CALENDAR_END_HOUR - CALENDAR_START_HOUR) * CALENDAR_HOUR_HEIGHT }}>
             <div className="relative">
               {Array.from({ length: CALENDAR_END_HOUR - CALENDAR_START_HOUR }, (_, index) => (
-                <span key={index} className={`absolute right-3 text-xs text-neutral-700 ${index === 0 ? "" : "-translate-y-1/2"}`} style={{ top: index * CALENDAR_HOUR_HEIGHT }}>{index % 2 == 0 ? null : formatHour(CALENDAR_START_HOUR + index)}</span>
+                <span key={index} className={`absolute right-3 text-xs text-neutral-700 ${index === 0 ? "" : "-translate-y-1/2"}`} style={{ top: index * CALENDAR_HOUR_HEIGHT }}>{formatHour(CALENDAR_START_HOUR + index)}</span>
               ))}
             </div>
             {days.map((day) => (
               <div key={dateKey(day)} className={"relative border-l border-neutral-100"}
+                onContextMenu={(event) => {
+                  if ((event.target as Element).closest("[data-calendar-event]")) return;
+                  onCellContextMenu(day, event, dropStartForPosition(day, event.clientY - event.currentTarget.getBoundingClientRect().top));
+                }}
                 onDragOver={(event) => {
                   if (!draggedEvent) return;
                   event.preventDefault();
@@ -780,7 +879,7 @@ export default function CalendarPage() {
                 style={{ backgroundImage: "linear-gradient(to bottom, transparent calc(100% - 1px), var(--color-neutral-100) calc(100% - 1px))", backgroundSize: `100% ${CALENDAR_HOUR_HEIGHT}px` }}>
                 <button type="button" aria-label={t("calendar.addEventOn", { date: formatUserDate(day, { dateStyle: "short" }) })} onClick={(event) => openNewEvent(day, dropStartForPosition(day, event.nativeEvent.offsetY))} className="absolute inset-0 z-0 cursor-crosshair" />
                 <DayEvents day={day} events={events} currentTime={currentTime} busy={busy} activeEventId={activeEventId}
-                  onEdit={onEditEvent} onDragStart={onEventDragStart} onDragEnd={onEventDragEnd}
+                  onEdit={onEditEvent} onContextMenu={onEventContextMenuStable} onDragStart={onEventDragStart} onDragEnd={onEventDragEnd}
                   onResizeStart={onResizeStart} onResizeMove={onResizeMove} onResizeEnd={onResizeEnd} onResizeCancel={onResizeCancel} />
                 {dragPreview && previewEvent && previewPosition && dateKey(dragPreview.day) === dateKey(day) && (
                   <div className={`pointer-events-none absolute left-1 right-1 z-20 rounded-lg border-2 border-dashed border-white ${new Date(previewEvent.endsAt).getTime() <= currentTime ? PAST_EVENT_COLOR_CLASSES[normalizeCalendarColor(previewEvent.color)] : EVENT_COLOR_CLASSES[normalizeCalendarColor(previewEvent.color)]}`}
@@ -810,7 +909,7 @@ export default function CalendarPage() {
 
       {adding && createPortal(
         <div className={clsx("dialog-overlay fixed inset-0 z-[120] flex items-center justify-center bg-black/35 p-4 dark:bg-black/55", closingEventEditor && "pointer-events-none")} data-state={closingEventEditor ? "closed" : "open"}>
-          <DialogFrame label={editing ? t("calendar.editEvent") : t("calendar.createEvent")} onClose={() => { if (pendingAction !== "save") setClosingEventEditor(true); }} className="dialog-content max-h-[calc(100dvh-2rem)] w-full max-w-xl overflow-y-auto rounded-2xl bg-white p-5 shadow-2xl sm:p-6" data-state={closingEventEditor ? "closed" : "open"}
+          <DialogFrame label={editing ? t("calendar.editEvent") : t("calendar.createEvent")} onClose={() => { if (pendingAction !== "save") setClosingEventEditor(true); }} className="dialog-content max-h-[calc(100dvh-2rem)] w-full max-w-xl overflow-y-auto overscroll-contain rounded-2xl bg-white p-5 shadow-2xl [scroll-padding-bottom:6rem] sm:p-6" data-state={closingEventEditor ? "closed" : "open"}
             onAnimationEnd={(event) => {
               if (!closingEventEditor || event.target !== event.currentTarget) return;
               setAdding(false);
@@ -828,24 +927,28 @@ export default function CalendarPage() {
                 <div className="min-w-0" onBlur={(event) => {
                   if (!event.currentTarget.contains(event.relatedTarget)) setDurationOptionsOpen(false);
                 }}>
-                  <div className="flex flex-wrap items-center gap-2">
-                    <DateField value={dayKey(startsAt)} onChange={(event) => chooseStartDate(event.target.value)} aria-label={t("calendar.fromLabel")} containerClassName="min-w-44 flex-1" className={eventBoxClass} />
-                    {allDay ? (
-                      <>
-                        <span aria-hidden="true" className="text-neutral-500">–</span>
+                  {/* From row, then To row: date+time together per end, so the
+                      end date no longer trails after both times on a wrap. */}
+                  <div className="flex flex-col gap-2">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span aria-hidden="true" className="w-8 shrink-0 text-sm text-neutral-500">{t("calendar.from")}</span>
+                      <DateField value={dayKey(startsAt)} onChange={(event) => chooseStartDate(event.target.value)} aria-label={t("calendar.fromLabel")} containerClassName="min-w-44 flex-1" className={eventBoxClass} />
+                      {!allDay && <TimeField value={startsAt.slice(11, 16)} onFocus={() => setDurationOptionsOpen(true)} onChange={(event) => { if (event.target.value) setStartsAt(`${dayKey(startsAt)}T${event.target.value}`); }} aria-label={t("calendar.fromLabel")} containerClassName="min-w-28 flex-1" className={eventBoxClass} />}
+                    </div>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span aria-hidden="true" className="w-8 shrink-0 text-sm text-neutral-500">{t("calendar.to")}</span>
+                      {allDay ? (
                         <DateField min={dayKey(startsAt)} value={allDayLastDay} onChange={(event) => { if (event.target.value && event.target.value >= dayKey(startsAt)) setEndsAt(`${shiftDay(event.target.value, 1)}T00:00`); }} aria-label={t("calendar.toLabel")} containerClassName="min-w-44 flex-1" className={eventBoxClass} />
-                      </>
-                    ) : (
-                      <>
-                        <TimeField value={startsAt.slice(11, 16)} onFocus={() => setDurationOptionsOpen(true)} onChange={(event) => { if (event.target.value) setStartsAt(`${dayKey(startsAt)}T${event.target.value}`); }} aria-label={t("calendar.fromLabel")} containerClassName="min-w-28 flex-1" className={eventBoxClass} />
-                        <span aria-hidden="true" className="text-neutral-500">–</span>
-                        <TimeField value={endsAt.slice(11, 16)} onFocus={() => setDurationOptionsOpen(true)} onChange={(event) => { if (event.target.value) setEndsAt(`${dayKey(endsAt)}T${event.target.value}`); }} aria-label={t("calendar.toLabel")} containerClassName="min-w-28 flex-1" className={eventBoxClass} />
-                        {/* End date too: a timed event can end on a later day
-                            (e.g. the 24 h preset), and with only an end time
-                            that day was invisible and uneditable. */}
-                        <DateField min={dayKey(startsAt)} value={dayKey(endsAt)} onChange={(event) => { if (event.target.value) setEndsAt(`${event.target.value}T${endsAt.slice(11, 16)}`); }} aria-label={t("calendar.toLabel")} containerClassName="min-w-44 flex-1" className={eventBoxClass} />
-                      </>
-                    )}
+                      ) : (
+                        <>
+                          {/* End date too: a timed event can end on a later day
+                              (e.g. the 24 h preset), and with only an end time
+                              that day was invisible and uneditable. */}
+                          <DateField min={dayKey(startsAt)} value={dayKey(endsAt)} onChange={(event) => { if (event.target.value) setEndsAt(`${event.target.value}T${endsAt.slice(11, 16)}`); }} aria-label={t("calendar.toLabel")} containerClassName="min-w-44 flex-1" className={eventBoxClass} />
+                          <TimeField value={endsAt.slice(11, 16)} onFocus={() => setDurationOptionsOpen(true)} onChange={(event) => { if (event.target.value) setEndsAt(`${dayKey(endsAt)}T${event.target.value}`); }} aria-label={t("calendar.toLabel")} containerClassName="min-w-28 flex-1" className={eventBoxClass} />
+                        </>
+                      )}
+                    </div>
                   </div>
                   <label className="flex w-fit items-center gap-3 px-2 pt-2 text-sm text-neutral-700">
                     <Checkbox checked={allDay} onChange={(event) => chooseAllDay(event.target.checked)} />
@@ -935,12 +1038,12 @@ export default function CalendarPage() {
               </div>
               <div className="grid grid-cols-[24px_minmax(0,1fr)] items-start gap-3">
                 <AlignLeft aria-hidden="true" className="mt-2 h-5 w-5 text-neutral-600" />
-                <Textarea value={description} onChange={(event) => setDescription(event.target.value)} placeholder={t("calendar.addDescription")} aria-label={t("calendar.description")} rows={Math.max(1, description.split("\n").length)} className={clsx("min-h-9 border-transparent bg-transparent px-2 py-2 shadow-none hover:bg-white/60 focus:min-h-24 focus:resize-y focus:border-blue-600 focus:bg-white focus-visible:ring-0", description ? "min-h-24 resize-y" : "resize-none")} />
+                <Textarea value={description} onChange={(event) => setDescription(event.target.value)} placeholder={t("calendar.addDescription")} aria-label={t("calendar.description")} rows={Math.max(1, description.split("\n").length)} className={clsx("max-h-48 min-h-9 scroll-mb-24 overflow-y-auto border-transparent bg-transparent px-2 py-2 shadow-none hover:bg-white/60 focus:min-h-24 focus:resize-y focus:border-blue-600 focus:bg-white focus-visible:ring-0", description ? "min-h-24 resize-y" : "resize-none")} />
               </div>
-              <div className="sticky bottom-0 z-10 -mx-5 grid grid-cols-[24px_minmax(0,1fr)] gap-3 bg-white/95 px-5 -mb-5 pb-5 pt-3 shadow-[0_-10px_18px_-14px_rgba(0,0,0,0.35)] backdrop-blur-sm sm:-mx-6 sm:-mb-6 sm:px-6 sm:pb-6">
+              <div className="sticky -bottom-5 z-10 -mx-5 grid grid-cols-[24px_minmax(0,1fr)] gap-3 bg-white/95 px-5 pb-5 pt-3 shadow-[0_-10px_18px_-14px_rgba(0,0,0,0.35)] backdrop-blur-sm sm:-bottom-6 sm:-mx-6 sm:px-6 sm:pb-6">
                 <div />
                 <div className="flex justify-between gap-2">
-                  <div>{editing && <Button variant="ghost" disabled={pendingAction !== null} onClick={() => void deleteEvent(editing.id)} className="px-2 text-red-600 hover:bg-red-50"><Trash2 className="h-4 w-4" />{t("common.delete")}</Button>}</div>
+                  <div>{editing && <Button variant="ghost" disabled={pendingAction !== null} onClick={() => void deleteEvent(editing)} className="px-2 text-red-600 hover:bg-red-50"><Trash2 className="h-4 w-4" />{t("common.delete")}</Button>}</div>
                   <Button onClick={() => void addEvent()} disabled={!title.trim() || !parseUserDateTimeLocal(startsAt) || !parseUserDateTimeLocal(endsAt) || parseUserDateTimeLocal(endsAt)! <= parseUserDateTimeLocal(startsAt)! || (repeat === "weekdays" && repeatDays.length === 0) || (repeat === "monthly" && monthlyMode === "weekday" && (repeatWeekday == null || repeatWeek == null)) || pendingAction === "save"} className="rounded-full bg-blue-600 px-6 text-white hover:bg-blue-700">
                     {pendingAction === "save" ? t("common.saving") : t("settings.autoReply.save")}
                   </Button>

@@ -175,7 +175,7 @@ export function SharedDrivesClient() {
 						<Link href="/drive" className="hidden whitespace-nowrap rounded-full border border-line px-3.5 py-1.5 text-xs font-medium text-fg-body hover:bg-surface-muted sm:inline-flex">
 							{t("sharedDrives.myDrive")}
 						</Link>
-						<Link href="/editor" className="ep-fab whitespace-nowrap px-3.5 py-1.5 text-xs font-semibold max-sm:hidden">
+						<Link href="/docs" className="ep-fab whitespace-nowrap px-3.5 py-1.5 text-xs font-semibold max-sm:hidden">
 							{t("sharedDrives.newDocument")}
 						</Link>
 					</>

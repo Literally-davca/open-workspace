@@ -86,9 +86,9 @@ const ACCENT_ACTIVE: Record<EditorRibbonAccent, string> = {
 };
 
 const ACCENT_TAB: Record<EditorRibbonAccent, string> = {
-	blue: "border-blue-600 text-blue-700 dark:border-blue-400 dark:text-blue-200",
-	emerald: "border-emerald-600 text-emerald-700 dark:border-emerald-400 dark:text-emerald-200",
-	amber: "border-amber-500 text-amber-800 dark:border-amber-400 dark:text-amber-200",
+	blue: "text-blue-700 dark:text-blue-200",
+	emerald: "text-emerald-700 dark:text-emerald-200",
+	amber: "text-amber-800 dark:text-amber-200",
 };
 
 /**
@@ -169,12 +169,12 @@ export function EditorToolbarModeToggle({
 				aria-haspopup="menu"
 				aria-expanded={open}
 				title={cs ? "Možnosti zobrazení pásu karet" : "Ribbon display options"}
-				className="inline-flex h-7 w-7 items-center justify-center rounded-lg border border-line/80 bg-surface-subtle text-fg-muted transition-colors hover:bg-surface-muted hover:text-fg"
+				className="inline-flex h-7 w-7 items-center justify-center rounded-lg border border-line/80 bg-surface-subtle text-fg-muted transition-[background-color,color,scale] duration-150 ease-[var(--ep-ease-out)] hover:bg-surface-muted hover:text-fg active:scale-[0.97] motion-reduce:transition-none"
 			>
 				{mode === "hidden" || mode === "tabs-only" ? (
-					<ChevronDown size={14} className={`transition-transform ${open ? "rotate-180" : ""}`} />
+					<ChevronDown size={14} className={`transition-transform duration-150 ease-[var(--ep-ease-in-out)] motion-reduce:transition-none ${open ? "rotate-180" : ""}`} />
 				) : (
-					<ChevronUp size={14} className={`transition-transform ${open ? "rotate-180" : ""}`} />
+					<ChevronUp size={14} className={`transition-transform duration-150 ease-[var(--ep-ease-in-out)] motion-reduce:transition-none ${open ? "rotate-180" : ""}`} />
 				)}
 			</button>
 
@@ -183,7 +183,7 @@ export function EditorToolbarModeToggle({
 					ref={menuRef}
 					role="menu"
 					style={{ right: pos.right, top: pos.top }}
-					className="ep-popover-in fixed z-[350] w-64 overflow-hidden rounded-2xl border border-line bg-surface p-1.5 shadow-2xl"
+					className="ep-popover-in ep-menu-stagger origin-top-right fixed z-[350] w-64 overflow-hidden rounded-2xl border border-line bg-surface p-1.5 shadow-2xl"
 				>
 					<p className="px-2.5 py-1.5 text-[10px] font-semibold uppercase tracking-wide text-fg-muted">
 						{cs ? "Zobrazení pásu karet" : "Ribbon display"}
@@ -200,7 +200,7 @@ export function EditorToolbarModeToggle({
 									onChange(opt.value);
 									setOpen(false);
 								}}
-								className={`flex w-full items-start gap-2 rounded-xl px-2.5 py-2 text-left transition-colors ${
+								className={`flex w-full items-start gap-2 rounded-xl px-2.5 py-2 text-left transition-[background-color,color,scale] duration-150 ease-[var(--ep-ease-out)] active:scale-[0.97] motion-reduce:transition-none ${
 									active ? "bg-accent/10 text-accent" : "text-fg hover:bg-surface-muted"
 								}`}
 							>
@@ -253,18 +253,18 @@ export function RibbonButton({
 			title={title ?? label}
 			className={
 				large
-					? `flex min-w-12 shrink-0 flex-col items-center justify-center gap-1 rounded-xl px-2 py-1.5 text-[11px] font-medium leading-tight transition-all duration-150 disabled:opacity-40 ${
+					? `group flex min-w-12 shrink-0 flex-col items-center justify-center gap-1 rounded-xl px-2 py-1.5 text-[11px] font-medium leading-tight transition-[background-color,color,box-shadow,scale] duration-150 ease-[var(--ep-ease-out)] active:scale-[0.97] motion-reduce:transition-none disabled:opacity-40 ${
 							active
 								? `${ACCENT_ACTIVE[accent]} shadow-2xs`
 								: "text-fg-body hover:bg-surface hover:text-fg hover:shadow-2xs"
 						}`
-					: `inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-lg px-1.5 py-1 text-xs font-medium transition-colors disabled:opacity-40 ${
+					: `inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-lg px-1.5 py-1 text-xs font-medium transition-[background-color,color,scale] duration-150 ease-[var(--ep-ease-out)] active:scale-[0.97] motion-reduce:transition-none disabled:opacity-40 ${
 							active ? ACCENT_ACTIVE[accent] : "text-fg-body hover:bg-surface hover:text-fg"
 						}`
 			}
 		>
 			{glyph && (
-				<span aria-hidden="true" className={large ? "flex h-5 items-center text-base leading-none" : "flex items-center"}>
+				<span aria-hidden="true" className={large ? "flex h-5 items-center text-base leading-none transition-transform duration-150 ease-[var(--ep-ease-out)] group-hover:scale-110 motion-reduce:transition-none" : "flex items-center"}>
 					{glyph}
 				</span>
 			)}
@@ -407,23 +407,8 @@ export function EditorRibbon({
 			role="toolbar"
 			aria-label={label}
 			data-ow-highlight="editor-ribbon"
-			className="relative max-w-full overflow-visible rounded-2xl border border-line bg-surface shadow-2xs"
+			className="ep-ribbon-in relative max-w-full overflow-visible rounded-2xl border border-line bg-surface shadow-2xs"
 		>
-			<style>{`
-				@keyframes owRibbonSlideLeft {
-					from { opacity: 0; transform: translateX(10px); }
-					to { opacity: 1; transform: translateX(0); }
-				}
-				@keyframes owRibbonSlideRight {
-					from { opacity: 0; transform: translateX(-10px); }
-					to { opacity: 1; transform: translateX(0); }
-				}
-				.ow-ribbon-anim-left { animation: owRibbonSlideLeft 160ms cubic-bezier(0.2, 0.8, 0.2, 1); }
-				.ow-ribbon-anim-right { animation: owRibbonSlideRight 160ms cubic-bezier(0.2, 0.8, 0.2, 1); }
-				@media (prefers-reduced-motion: reduce) {
-					.ow-ribbon-anim-left, .ow-ribbon-anim-right { animation: none; }
-				}
-			`}</style>
 			<div className={`flex items-center gap-2 px-2.5 pt-1 ${showPanel ? "border-b border-line" : ""}`}>
 				<div role="tablist" aria-label={label} className="ep-scroll-x flex min-w-0 flex-1 flex-nowrap items-end gap-0.5 overflow-x-auto">
 					{tabs.map((tab, idx) => {
@@ -434,11 +419,12 @@ export function EditorRibbon({
 								type="button"
 								role="tab"
 								aria-selected={isSelected}
+								data-selected={isSelected || undefined}
 								onClick={() => selectTab(tab.id, idx)}
-								className={`relative shrink-0 whitespace-nowrap rounded-t-lg border-b-2 px-3 py-1.5 text-[13px] transition-all duration-150 ${
+								className={`ep-ribbon-tab relative shrink-0 whitespace-nowrap rounded-t-lg px-3 py-1.5 text-[13px] transition-[background-color,color,scale] duration-150 ease-[var(--ep-ease-out)] active:scale-[0.97] motion-reduce:transition-none ${
 									isSelected
 										? `bg-surface-subtle/70 font-semibold ${ACCENT_TAB[accent]}`
-										: "border-transparent text-fg-body hover:bg-surface-muted/70 hover:text-fg"
+										: "text-fg-body hover:bg-surface-muted/70 hover:text-fg"
 								}`}
 							>
 								{tab.label}
@@ -452,7 +438,7 @@ export function EditorRibbon({
 			{showPanel && (
 				<div
 					className={`relative rounded-b-2xl ${
-						mode === "tabs-only" ? "absolute inset-x-0 top-full z-40 border border-t-0 border-line bg-surface shadow-xl" : ""
+						mode === "tabs-only" ? "ep-ribbon-panel-in absolute inset-x-0 top-full z-40 border border-t-0 border-line bg-surface shadow-xl" : ""
 					}`}
 				>
 					<div
@@ -461,10 +447,10 @@ export function EditorRibbon({
 						role="tabpanel"
 						aria-label={activeTab.label}
 						className={`ep-ribbon-scroll overflow-x-auto rounded-b-2xl bg-surface-subtle/60 ${
-							slideDir === "left" ? "ow-ribbon-anim-left" : slideDir === "right" ? "ow-ribbon-anim-right" : ""
+							slideDir === "left" ? "ep-ribbon-slide-left" : slideDir === "right" ? "ep-ribbon-slide-right" : ""
 						}`}
 					>
-						<div className="flex min-h-[92px] w-max min-w-full items-stretch py-1">
+						<div className="ep-ribbon-groups flex min-h-[92px] w-max min-w-full items-stretch py-1">
 							{activeTab.groups.map((group) => (
 								<div
 									key={group.id}
@@ -494,7 +480,7 @@ export function EditorRibbon({
 								onClick={() => scrollPanel(-1)}
 								aria-label={cs ? "Posunout pás nástrojů doleva" : "Scroll ribbon left"}
 								title={cs ? "Další nástroje vlevo" : "More tools to the left"}
-								className="absolute left-1 top-1/2 z-10 flex h-7 w-7 -translate-y-1/2 items-center justify-center rounded-full border border-line bg-surface text-fg-muted shadow-md transition-all duration-150 hover:scale-105 hover:text-fg motion-reduce:transition-none motion-reduce:hover:scale-100"
+								className="absolute left-1 top-1/2 z-10 flex h-7 w-7 -translate-y-1/2 items-center justify-center rounded-full border border-line bg-surface text-fg-muted shadow-md transition-all duration-150 ease-[var(--ep-ease-out)] hover:scale-105 hover:text-fg active:scale-[0.97] motion-reduce:transition-none motion-reduce:hover:scale-100"
 							>
 								<ChevronLeft size={14} />
 							</button>
@@ -508,7 +494,7 @@ export function EditorRibbon({
 								onClick={() => scrollPanel(1)}
 								aria-label={cs ? "Posunout pás nástrojů doprava" : "Scroll ribbon right"}
 								title={cs ? "Další nástroje vpravo" : "More tools to the right"}
-								className="absolute right-1 top-1/2 z-10 flex h-7 w-7 -translate-y-1/2 items-center justify-center rounded-full border border-line bg-surface text-fg-muted shadow-md transition-all duration-150 hover:scale-105 hover:text-fg motion-reduce:transition-none motion-reduce:hover:scale-100"
+								className="absolute right-1 top-1/2 z-10 flex h-7 w-7 -translate-y-1/2 items-center justify-center rounded-full border border-line bg-surface text-fg-muted shadow-md transition-all duration-150 ease-[var(--ep-ease-out)] hover:scale-105 hover:text-fg active:scale-[0.97] motion-reduce:transition-none motion-reduce:hover:scale-100"
 							>
 								<ChevronRight size={14} />
 							</button>

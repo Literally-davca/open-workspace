@@ -14,6 +14,7 @@ import type { MailboxRouteParams } from "@mailflare/plugin-sdk/host/app/api/mail
 import { getMailboxUpdateValues, selectMailboxById } from "@mailflare/plugin-sdk/host/app/api/mailboxes/[id]/utils";
 import { canManageUserAccount } from "@mailflare/plugin-sdk/host/lib/auth/admin";
 import { hasValidSessionMutationOrigin } from "@mailflare/plugin-sdk/host/lib/auth/origin";
+import { readJsonBody } from "@mailflare/plugin-sdk/host/lib/http/request";
 import { appGate } from "@mailflare/plugin-sdk/host/lib/apps/gate";
 
 async function getHandler(request: Request, { params }: MailboxRouteParams) {
@@ -51,7 +52,7 @@ async function patchHandler(request: Request, { params }: MailboxRouteParams) {
 	const env = getEnv();
 	const user = await requireUser(env, request);
 	if (!hasValidSessionMutationOrigin(request)) return NextResponse.json({ error: "Invalid origin" }, { status: 403 });
-	const parsed = updateMailboxSchema.safeParse(await request.json());
+	const parsed = updateMailboxSchema.safeParse(await readJsonBody(request, 64 * 1024).catch(() => null));
 
 	if (!parsed.success) {
 		return NextResponse.json({ error: parsed.error.flatten() }, { status: 400 });

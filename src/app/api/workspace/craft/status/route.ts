@@ -4,6 +4,7 @@ import { NextResponse } from "next/server";
 import { requireUser } from "@/lib/auth/cookies";
 import { getEnv } from "@/lib/cloudflare";
 import { CRAFT_APP_LIST, type CraftAppId } from "@/lib/workspace/craft-apps";
+import { getEnabledModulesMap } from "@/lib/workspace/modules";
 
 /**
  * A bundle counts as installed only when its entry page AND a script/WASM
@@ -35,10 +36,19 @@ export async function GET(request: Request) {
 		return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 	}
 
+	// Only enabled craft modules report bundle state; with none enabled
+	// the endpoint is closed like the studio pages themselves.
+	const modules = await getEnabledModulesMap(env.DB);
+	const enabledApps = CRAFT_APP_LIST.filter((app) => modules[app.moduleId]);
+	if (enabledApps.length === 0) {
+		return NextResponse.json({ error: "This module is disabled" }, { status: 403 });
+	}
 	const bundlesRoot = path.join(process.cwd(), "public", "craft-bundles");
 	const installed: Record<CraftAppId, boolean> = {} as Record<CraftAppId, boolean>;
 	for (const app of CRAFT_APP_LIST) {
-		installed[app.id] = bundleComplete(path.join(bundlesRoot, app.id));
+		installed[app.id] = modules[app.moduleId]
+			? bundleComplete(path.join(bundlesRoot, app.id))
+			: false;
 	}
 
 	return NextResponse.json({ installed }, { headers: { "Cache-Control": "no-store" } });

@@ -8,6 +8,7 @@ import { getEnv } from "@mailflare/plugin-sdk/host/lib/cloudflare";
 import { isMissingColumnError, isMissingTableError } from "@mailflare/plugin-sdk/host/lib/database-errors";
 import { getMailboxAccessLevel } from "@mailflare/plugin-sdk/host/lib/mailboxes/access";
 import { backfillPatchForModeChange, describeBackfill, parseModeBody } from "@mailflare/plugin-sdk/host/lib/promotions/mode-utils";
+import { readJsonBody } from "@mailflare/plugin-sdk/host/lib/http/request";
 import { appGate } from "@mailflare/plugin-sdk/host/lib/apps/gate";
 
 type Params = { params: Promise<{ id: string }> };
@@ -49,7 +50,7 @@ async function putHandler(request: Request, { params }: Params) {
 	const access = await getMailboxAccessLevel(db, auth.user, id);
 	if (!access?.canRead) return NextResponse.json({ error: "Mailbox not found" }, { status: 404 });
 	if (!access.canManage) return NextResponse.json({ error: "You cannot change this mailbox" }, { status: 403 });
-	const parsed = parseModeBody(await request.json().catch(() => null));
+	const parsed = parseModeBody(await readJsonBody(request, 16 * 1024).catch(() => null));
 	if ("error" in parsed) return NextResponse.json({ error: parsed.error }, { status: 400 });
 
 	try {

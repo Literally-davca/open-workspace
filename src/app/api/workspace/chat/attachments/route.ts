@@ -8,6 +8,8 @@ import {
 	isDriveEncryptionError,
 	shouldEncryptDriveForUser,
 } from "@/lib/drive/encryption";
+import { RequestBodyTooLargeError } from "@/lib/http/errors";
+import { readFormDataBody } from "@/lib/http/request";
 import { newId } from "@/lib/ids";
 import { scanAndRecord } from "@/lib/scanning/service";
 import { isWorkspaceModuleEnabled } from "@/lib/workspace/modules";
@@ -64,7 +66,15 @@ export async function POST(request: Request) {
 		return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 	}
 
-	const formData = await request.formData().catch(() => null);
+	let formData: FormData | null;
+	try {
+		formData = await readFormDataBody(request, MAX_CHAT_ATTACHMENT_BYTES + 64 * 1024);
+	} catch (error) {
+		if (error instanceof RequestBodyTooLargeError) {
+			return NextResponse.json({ error: "File must be between 1 byte and 25 MB" }, { status: 413 });
+		}
+		formData = null;
+	}
 	const file = formData?.get("file");
 	const roomId = typeof formData?.get("roomId") === "string" ? String(formData.get("roomId")).trim() : "";
 	if (!(file instanceof File) || !roomId) {

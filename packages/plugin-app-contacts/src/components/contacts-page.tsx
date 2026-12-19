@@ -2,7 +2,8 @@
 
 import { useEffect, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Download, Plus, Search, UsersRound } from "@mailflare/plugin-sdk/host/components/icons";
+import { Copy, Download, MailSend01, Plus, Search, UsersRound } from "@mailflare/plugin-sdk/host/components/icons";
+import { openContextMenu } from "@mailflare/plugin-sdk/host/components/context-menu";
 import { useLanguage } from "@mailflare/plugin-sdk/host/components/language-provider";
 import { useCompose } from "@mailflare/plugin-sdk/host/components/compose/compose-context";
 import { useSelectedMailbox } from "@mailflare/plugin-sdk/host/components/mailbox-provider";
@@ -151,7 +152,25 @@ export function ContactsPage() {
 					{(directory.data ?? []).length > 0 && (
 						<List>
 							{(directory.data ?? []).map((entry) => (
-								<div key={`${entry.kind}-${entry.id}`} className="flex items-center justify-between gap-3 px-4 py-3 text-sm">
+								<div
+									key={`${entry.kind}-${entry.id}`}
+									className="flex items-center justify-between gap-3 px-4 py-3 text-sm"
+									onContextMenu={(event) => {
+										event.preventDefault();
+										event.stopPropagation();
+										openContextMenu({
+											x: event.clientX,
+											y: event.clientY,
+											label: entry.name,
+											items: [
+												{ label: t("contacts.sendEmail", { name: entry.name }), icon: <MailSend01 size={15} />, onSelect: () => openComposer({ to: [formatEmailAddress(entry.email, entry.name)] }) },
+												{ separator: true },
+												{ label: t("contextMenu.copyEmail"), icon: <Copy size={15} />, onSelect: () => void navigator.clipboard?.writeText(entry.email).catch(() => undefined) },
+												{ label: t("contextMenu.copyName"), icon: <Copy size={15} />, onSelect: () => void navigator.clipboard?.writeText(entry.name).catch(() => undefined) },
+											],
+										});
+									}}
+								>
 									<div className="min-w-0">
 										<p className="truncate font-medium text-neutral-900">{entry.name}</p>
 										<p className="truncate text-xs text-neutral-500">{entry.email}</p>

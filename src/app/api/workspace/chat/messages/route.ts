@@ -49,11 +49,27 @@ async function createChatMessagesTable(db: D1Database) {
 		.catch(() => undefined);
 }
 
+// Attachments are only ever the URLs our own upload endpoints mint.
+// Anything else (external URLs, other API paths, javascript:) would be
+// rendered as a link/image in every room member's browser.
+const ATTACHMENT_URL_PREFIXES = ["/api/workspace/chat/attachments/", "/api/workspace/media/"] as const;
+
 const postMessageSchema = z.object({
 	roomId: z.string().min(1),
 	threadId: z.string().nullable().optional(),
 	body: z.string().trim().min(1).max(8000),
-	attachmentUrl: z.string().max(500).nullable().optional(),
+	attachmentUrl: z
+		.string()
+		.max(500)
+		.refine(
+			(value) =>
+				ATTACHMENT_URL_PREFIXES.some((prefix) => value.startsWith(prefix)) &&
+				!/[\s\\]/.test(value) &&
+				!value.includes(".."),
+			{ message: "attachmentUrl must be a chat attachment or workspace media URL" },
+		)
+		.nullable()
+		.optional(),
 });
 
 export async function GET(request: Request) {

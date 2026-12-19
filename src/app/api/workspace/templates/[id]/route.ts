@@ -4,6 +4,26 @@ import { requireUser } from "@/lib/auth/cookies";
 import { hasValidSessionMutationOrigin } from "@/lib/auth/origin";
 import { getEnv } from "@/lib/cloudflare";
 import { readJsonBody } from "@/lib/http/request";
+import { isTemplateKind } from "@/lib/workspace/templates";
+import { isWorkspaceModuleEnabled, WORKSPACE_KIND_MODULE } from "@/lib/workspace/modules";
+
+/**
+ * The template's kind decides which editor module owns it; a disabled
+ * module's templates cannot be renamed/shared/deleted through the API
+ * either (same gate as create/list). Foreign or missing ids stay 404.
+ */
+async function templateGateError(env: ReturnType<typeof getEnv>, id: string, userId: string) {
+	const row = await env.DB
+		.prepare(`SELECT kind FROM ep_workspace_templates WHERE id = ? AND owner_id = ? LIMIT 1`)
+		.bind(id, userId)
+		.first<{ kind: string }>()
+		.catch(() => null);
+	if (!row) return NextResponse.json({ error: "Template not found" }, { status: 404 });
+	if (isTemplateKind(row.kind) && !(await isWorkspaceModuleEnabled(env.DB, WORKSPACE_KIND_MODULE[row.kind]))) {
+		return NextResponse.json({ error: "This module is disabled" }, { status: 403 });
+	}
+	return null;
+}
 
 type Params = { params: Promise<{ id: string }> };
 
@@ -32,6 +52,8 @@ export async function PATCH(request: Request, { params }: Params) {
 	const parsed = updateTemplateSchema.safeParse(await readJsonBody(request, 16 * 1024).catch(() => null));
 	if (!parsed.success) return NextResponse.json({ error: "Invalid template payload" }, { status: 400 });
 	const { id } = await params;
+	const gateError = await templateGateError(env, id, user.id);
+	if (gateError) return gateError;
 	const sets: string[] = [];
 	const binds: unknown[] = [];
 	if (parsed.data.name !== undefined) {
@@ -68,6 +90,8 @@ export async function DELETE(request: Request, { params }: Params) {
 		return NextResponse.json({ error: "Invalid origin" }, { status: 403 });
 	}
 	const { id } = await params;
+	const gateError = await templateGateError(env, id, user.id);
+	if (gateError) return gateError;
 	const result = await env.DB
 		.prepare(`DELETE FROM ep_workspace_templates WHERE id = ? AND owner_id = ?`)
 		.bind(id, user.id)

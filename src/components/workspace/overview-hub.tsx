@@ -4,7 +4,7 @@ import Link from "next/link";
 import { confirmDestructive } from "@/design-system";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { ArrowRight, Copy, ExternalLink, Link2, List, MoreVertical, Pencil, Plus, Share2, Star, Trash2, X } from "@/components/icons";
+import { ArrowRight, Copy, Download, ExternalLink, Link2, List, MoreVertical, Pencil, Plus, Share2, Star, Trash2, X } from "@/components/icons";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
@@ -382,6 +382,11 @@ export function OverviewHub() {
 			items: [
 				{ icon: <ExternalLink size={16} />, label: t("drive.open"), onSelect: () => router.push(item.url) },
 				{
+					icon: <ExternalLink size={16} />,
+					label: t("contextMenu.openInNewTab"),
+					onSelect: () => window.open(new URL(item.url, window.location.origin).href, "_blank", "noopener"),
+				},
+				{
 					icon: <Link2 size={16} />,
 					label: t("drive.copyLink"),
 					onSelect: () =>
@@ -395,6 +400,26 @@ export function OverviewHub() {
 					: []),
 				{ icon: <Pencil size={16} />, label: t("drive.rename"), onSelect: () => setRenaming({ item, value: item.title, busy: false }) },
 				{ icon: <Share2 size={16} />, label: t("drive.share"), onSelect: () => shareCard(item) },
+				// Drive-backed kinds only: forms have no download/copy endpoint.
+				...(item.kind !== "form"
+					? [
+							{
+								icon: <Download size={16} />,
+								label: t("drive.download"),
+								onSelect: () => window.open(`/api/drive/items/${encodeURIComponent(item.id)}/content?download=1`, "_blank", "noopener"),
+							},
+							{ icon: <Copy size={16} />, label: t("drive.makeCopy"), onSelect: () => void copyCard(item) },
+						]
+					: []),
+				{
+					icon: <Copy size={16} />,
+					label: t("contextMenu.copyName"),
+					onSelect: () =>
+						void navigator.clipboard
+							.writeText(item.title)
+							.then(() => setNotice({ text: t("common.copied") }))
+							.catch(() => setActionError(t("drive.actionFailed"))),
+				},
 				{ separator: true },
 				{
 					icon: <Trash2 size={16} />,
@@ -404,6 +429,22 @@ export function OverviewHub() {
 				},
 			],
 		});
+	}
+
+	async function copyCard(item: RecentItem) {
+		setActionError(null);
+		try {
+			const res = await authFetch(`/api/drive/items/${encodeURIComponent(item.id)}/copy`, {
+				method: "POST",
+				headers: { "Content-Type": "application/json" },
+				body: JSON.stringify({ name: t("drive.copyOf", { name: item.title }) }),
+			});
+			if (!res.ok) throw new Error(`HTTP ${res.status}`);
+			setNotice({ text: t("common.copied") });
+			await reload();
+		} catch {
+			setActionError(t("drive.actionFailed"));
+		}
 	}
 
 	async function trashCard(item: RecentItem) {
@@ -720,11 +761,8 @@ export function OverviewHub() {
 										</span>
 										<span className="flex items-center gap-2.5 px-4 py-3">
 											<img src={KIND_ICON[item.kind]} alt="" className="h-6 w-6 shrink-0" />
-											<span className="min-w-0">
-												<span className="block truncate text-sm font-medium" title={item.title}>{item.title}</span>
-												<span className="block text-xs text-fg-muted" title={new Intl.DateTimeFormat(locale, { dateStyle: "medium", timeStyle: "short" }).format(item.updatedAt)}>
-													{t(KIND_LABEL_KEY[item.kind])} · {relativeDate(item.updatedAt, locale)}
-												</span>
+											<span className="min-w-0 truncate text-xs text-fg-muted" title={new Intl.DateTimeFormat(locale, { dateStyle: "medium", timeStyle: "short" }).format(item.updatedAt)}>
+												{t(KIND_LABEL_KEY[item.kind])} · {relativeDate(item.updatedAt, locale)}
 											</span>
 										</span>
 									</Link>

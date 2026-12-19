@@ -3,7 +3,8 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
-import { Check, Copy, Trash2 } from "@/components/icons";
+import { Check, Copy, ExternalLink, Link2, Pencil, Trash2 } from "@/components/icons";
+import { openContextMenu } from "@/components/context-menu";
 import { useLanguage } from "@/components/language-provider";
 import { AppHeader, HeaderPaletteSearch } from "@/components/app-header";
 import type { TranslationKey } from "@/lib/i18n/types";
@@ -91,9 +92,10 @@ export default function FormsHubPage() {
 
 	function copyPublicLink(id: string) {
 		const url = `${window.location.origin}/f/${id}`;
-		void navigator.clipboard.writeText(url);
-		setCopiedId(id);
-		setTimeout(() => setCopiedId((cur) => (cur === id ? null : cur)), 1800);
+		void navigator.clipboard?.writeText(url).then(() => {
+			setCopiedId(id);
+			setTimeout(() => setCopiedId((cur) => (cur === id ? null : cur)), 1800);
+		}).catch(() => undefined);
 	}
 
 	return (
@@ -150,7 +152,29 @@ export default function FormsHubPage() {
 				) : (
 					<div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
 						{forms.map((form) => (
-							<div key={form.id} className="flex flex-col justify-between overflow-hidden rounded-2xl border border-line bg-surface shadow-2xs transition-shadow hover:shadow-md">
+							<div
+								key={form.id}
+								className="flex flex-col justify-between overflow-hidden rounded-2xl border border-line bg-surface shadow-2xs transition-shadow hover:shadow-md"
+								onContextMenu={(event) => {
+									event.preventDefault();
+									event.stopPropagation();
+									openContextMenu({
+										x: event.clientX,
+										y: event.clientY,
+										label: form.title,
+										items: [
+											{ label: t("common.edit"), icon: <Pencil size={15} />, onSelect: () => router.push(`/forms/${form.id}`) },
+											{ label: t("contextMenu.openInNewTab"), icon: <ExternalLink size={15} />, onSelect: () => window.open(`/forms/${form.id}`, "_blank", "noopener") },
+											{ label: t("drive.preview"), icon: <ExternalLink size={15} />, onSelect: () => window.open(`/f/${form.id}`, "_blank", "noopener") },
+											{ separator: true },
+											{ label: t("contextMenu.copyLink"), icon: <Link2 size={15} />, onSelect: () => copyPublicLink(form.id) },
+											{ label: t("contextMenu.copyName"), icon: <Copy size={15} />, onSelect: () => void navigator.clipboard?.writeText(form.title).catch(() => undefined) },
+											{ separator: true },
+											{ label: t("common.delete"), icon: <Trash2 size={15} />, danger: true, onSelect: () => void deleteForm(form.id, form.title) },
+										],
+									});
+								}}
+							>
 								<div className="h-2 w-full" style={{ backgroundColor: form.themeColor || "#7c3aed" }} />
 								<div className="flex-1 p-4">
 									<Link href={`/forms/${form.id}`} className="block">

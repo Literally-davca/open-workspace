@@ -2,7 +2,8 @@
 
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { ArrowDown, ArrowUp, ChevronLeft, ChevronRight, Clock, Copy, Download, Image as ImageIcon, MessageCircle, Play, Plus, Presentation, Printer, Trash2, X } from "@/components/icons";
+import { ArrowDown, ArrowUp, ChevronLeft, ChevronRight, Clock, Copy, Download, Image as ImageIcon, MessageCircle, Play, Plus, Presentation, Printer, RotateCw, Trash2, X } from "@/components/icons";
+import { openContextMenu } from "@/components/context-menu";
 import { useLanguage } from "@/components/language-provider";
 import { useBranding } from "@/components/branding-provider";
 import { EditorToolbar, EditorToolbarSeparator, WorkspaceEditorHeader, type EditorMenuGroup } from "@/components/workspace/editor-header";
@@ -137,9 +138,11 @@ function ShapeView({
 	remoteColor,
 	onPointerDown,
 	onResizePointerDown,
+	onContextMenu,
 }: {
 	shape: SlideShape;
 	selected?: boolean;
+	onContextMenu?: (e: React.MouseEvent) => void;
 	/** A co-editing peer has this shape selected: outline in their colour. */
 	remoteColor?: string;
 	onPointerDown?: (e: React.PointerEvent) => void;
@@ -152,6 +155,7 @@ function ShapeView({
 			tabIndex={onPointerDown ? 0 : undefined}
 			aria-label={t(SHAPE_LABEL_KEYS[shape.kind])}
 			onPointerDown={onPointerDown}
+			onContextMenu={onContextMenu}
 			className={`absolute ${onPointerDown ? "pointer-events-auto cursor-move touch-none" : "pointer-events-none"} ${selected ? "outline-2 outline-offset-2 outline-amber-500" : ""}`}
 			style={{
 				left: `${shape.x}%`,
@@ -621,7 +625,7 @@ export function SlidesEditor({ fileId }: { fileId: string }) {
 	);
 
 	const addSlide = useCallback(() => {
-		const created = newSlide(t("slides.slideNumber", { number: slidesRef.current.length + 1 }), activeSlide.bg);
+		const created = newSlide("", activeSlide.bg);
 		const next = [...slidesRef.current.slice(0, activeIndex + 1), created, ...slidesRef.current.slice(activeIndex + 1)];
 		setSlides(next);
 		setActiveIndex(activeIndex + 1);
@@ -1642,7 +1646,7 @@ export function SlidesEditor({ fileId }: { fileId: string }) {
 					{error}
 				</div>
 			) : mode === "collabora" && meta?.collaboraUrl ? (
-				<main className="relative min-h-0 flex-1 lg:pr-(--ep-right-rail-width) transition-[padding-right] duration-200 motion-reduce:transition-none">
+				<main className="relative min-h-0 flex-1 lg:pr-[calc(var(--ep-right-rail-width)+var(--ep-assistant-offset,0px))] transition-[padding-right] duration-200 motion-reduce:transition-none">
 					<div className="flex items-center justify-between border-b border-line bg-surface-subtle px-4 py-1.5 text-xs text-fg-muted">
 						<span>{t("slides.collaboraProxy")}</span>
 						<div className="flex items-center gap-2">
@@ -1672,7 +1676,7 @@ export function SlidesEditor({ fileId }: { fileId: string }) {
 					/>
 				</main>
 			) : (
-				<div className="flex min-h-0 flex-1 overflow-hidden lg:pr-(--ep-right-rail-width) transition-[padding-right] duration-200 motion-reduce:transition-none">
+				<div className="flex min-h-0 flex-1 overflow-hidden lg:pr-[calc(var(--ep-right-rail-width)+var(--ep-assistant-offset,0px))] transition-[padding-right] duration-200 motion-reduce:transition-none">
 					{/* Left slide filmstrip */}
 					<aside className="flex w-[5.5rem] shrink-0 flex-col border-r border-line bg-surface-subtle sm:w-52">
 						<div className="flex items-center justify-between gap-1 border-b border-line px-2 py-2 sm:px-3">
@@ -1698,6 +1702,25 @@ export function SlidesEditor({ fileId }: { fileId: string }) {
 										key={s.id}
 										type="button"
 										onClick={() => setActiveIndex(idx)}
+										onContextMenu={(event) => {
+											event.preventDefault(); event.stopPropagation();
+											const canEdit = Boolean(meta?.canWrite);
+											openContextMenu({ x: event.clientX, y: event.clientY, label: s.title || t("slides.untitledSlide"), items: [
+												{ label: t("contextMenu.open"), icon: <Presentation size={15} />, onSelect: () => setActiveIndex(idx) },
+												{ label: t("slides.presentFromCurrent"), icon: <Play size={15} />, onSelect: () => presentFrom(idx) },
+												{ label: t("slides.commentOnSlide"), icon: <MessageCircle size={15} />, onSelect: () => setPendingAnchor({ anchor: { kind: "slide", slideId: s.id, slideIndex: idx, quote: s.title.trim() || undefined }, nonce: Date.now() }) },
+												{ label: t("contextMenu.copyName"), icon: <Copy size={15} />, onSelect: () => void navigator.clipboard?.writeText(s.title).catch(() => undefined) },
+												...(canEdit ? [
+													{ separator: true } as const,
+													{ label: t("slides.duplicateSlide"), icon: <Copy size={15} />, onSelect: () => { const copy: SlideItem = { ...s, id: `slide-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`, shapes: s.shapes?.map((shape) => ({ ...shape, id: `shape-${Date.now()}-${Math.random().toString(36).slice(2, 7)}` })), charts: s.charts?.map((c) => ({ ...c, id: `linked-${Date.now()}-${Math.random().toString(36).slice(2, 7)}` })) }; const next = [...slidesRef.current.slice(0, idx + 1), copy, ...slidesRef.current.slice(idx + 1)]; setSlides(next); slidesRef.current = next; setActiveIndex(idx + 1); scheduleSave(next); } },
+													{ label: t("slides.moveSlideUp"), icon: <ArrowUp size={15} />, disabled: idx === 0, onSelect: () => { const next = [...slidesRef.current]; [next[idx - 1], next[idx]] = [next[idx]!, next[idx - 1]!]; setSlides(next); slidesRef.current = next; setActiveIndex(idx - 1); scheduleSave(next); } },
+													{ label: t("slides.moveSlideDown"), icon: <ArrowDown size={15} />, disabled: idx >= slidesRef.current.length - 1, onSelect: () => { const next = [...slidesRef.current]; [next[idx + 1], next[idx]] = [next[idx]!, next[idx + 1]!]; setSlides(next); slidesRef.current = next; setActiveIndex(idx + 1); scheduleSave(next); } },
+													{ label: t("slides.newSlide"), icon: <Plus size={15} />, onSelect: () => { const created = newSlide("", s.bg); const next = [...slidesRef.current.slice(0, idx + 1), created, ...slidesRef.current.slice(idx + 1)]; setSlides(next); slidesRef.current = next; setActiveIndex(idx + 1); scheduleSave(next); } },
+													{ separator: true } as const,
+													{ label: t("slides.deleteSlide"), icon: <Trash2 size={15} />, danger: true, disabled: slidesRef.current.length <= 1, onSelect: () => { const next = slidesRef.current.filter((_, i) => i !== idx); setSlides(next); slidesRef.current = next; setActiveIndex(Math.max(0, Math.min(idx, next.length - 1))); scheduleSave(next); } },
+												] : []),
+											] });
+										}}
 										className={`group flex w-full items-start gap-2 rounded-xl p-1.5 text-left transition-colors ${selected ? "bg-amber-500/15 ring-2 ring-amber-500" : "hover:bg-surface-muted"}`}
 									>
 										<span className="hidden w-4 shrink-0 pt-0.5 text-right text-[11px] font-medium text-fg-muted sm:block">{idx + 1}</span>
@@ -1738,6 +1761,31 @@ export function SlidesEditor({ fileId }: { fileId: string }) {
 								onPointerDown={(e) => {
 									if (e.target === e.currentTarget) setSelectedShapeId(null);
 								}}
+								onContextMenu={(event) => {
+									// Title/body/notes text fields keep the native menu.
+									if ((event.target as Element).closest("input, textarea, [contenteditable]")) return;
+									event.preventDefault(); event.stopPropagation();
+									const canEdit = Boolean(meta?.canWrite);
+									const img = (event.target as Element).closest<HTMLImageElement>("img[src]");
+									openContextMenu({ x: event.clientX, y: event.clientY, label: activeSlide.title || t("slides.untitledSlide"), items: [
+										...(img?.src ? [
+											{ label: t("contextMenu.openImage"), icon: <ImageIcon size={15} />, onSelect: () => window.open(img.src, "_blank", "noopener") },
+											{ label: t("contextMenu.copyImageUrl"), icon: <Copy size={15} />, onSelect: () => void navigator.clipboard?.writeText(img.src).catch(() => undefined) },
+											...(canEdit ? [{ label: t("contextMenu.deleteImage"), icon: <Trash2 size={15} />, danger: true, onSelect: () => updateActiveSlide({ imageUrl: undefined }) }] : []),
+											{ separator: true } as const,
+										] : []),
+										{ label: t("slides.presentFromCurrent"), icon: <Play size={15} />, onSelect: () => presentFrom(activeIndex) },
+										{ label: t("slides.commentOnSlide"), icon: <MessageCircle size={15} />, onSelect: commentOnSlide },
+										...(canEdit ? [
+											{ separator: true } as const,
+											{ label: t("slides.newSlide"), icon: <Plus size={15} />, onSelect: addSlide },
+											{ label: t("slides.duplicateSlide"), icon: <Copy size={15} />, onSelect: duplicateSlide },
+											{ label: t("docs.insertImage"), icon: <ImageIcon size={15} />, onSelect: promptImage },
+											{ separator: true } as const,
+											{ label: t("slides.deleteSlide"), icon: <Trash2 size={15} />, danger: true, disabled: slides.length <= 1, onSelect: deleteSlide },
+										] : []),
+									] });
+								}}
 								className={`relative flex aspect-video w-full max-w-4xl flex-col overflow-hidden rounded-xl border border-line p-3 shadow-xl sm:p-12 ${theme.canvas} ${activeSlide.layout === "centered" || activeSlide.layout === "title-only" ? "justify-center" : "justify-between"}`}
 								style={{ color: theme.bodyColor }}
 							>
@@ -1754,6 +1802,20 @@ export function SlidesEditor({ fileId }: { fileId: string }) {
 											}
 											onPointerDown={meta?.canWrite ? startShapeDrag(shape, "move") : undefined}
 											onResizePointerDown={meta?.canWrite ? startShapeDrag(shape, "resize") : undefined}
+											onContextMenu={(event) => {
+												event.preventDefault(); event.stopPropagation();
+												setSelectedShapeId(shape.id);
+												selectedShapeIdRef.current = shape.id;
+												const canEdit = Boolean(meta?.canWrite);
+												openContextMenu({ x: event.clientX, y: event.clientY, label: t(SHAPE_LABEL_KEYS[shape.kind]), items: canEdit ? [
+													{ label: t("slides.shapeDuplicate"), icon: <Copy size={15} />, onSelect: duplicateSelectedShape },
+													{ label: t("slides.shapeBringForward"), icon: <ArrowUp size={15} />, onSelect: () => moveSelectedShapeLayer(1) },
+													{ label: t("slides.shapeSendBackward"), icon: <ArrowDown size={15} />, onSelect: () => moveSelectedShapeLayer(-1) },
+													{ label: t("slides.shapeRotate"), icon: <RotateCw size={15} />, onSelect: rotateSelectedShape },
+													{ separator: true },
+													{ label: t("slides.shapeDelete"), icon: <Trash2 size={15} />, danger: true, onSelect: deleteSelectedShape },
+												] : [{ label: t("contextMenu.copyName"), icon: <Copy size={15} />, onSelect: () => void navigator.clipboard?.writeText(t(SHAPE_LABEL_KEYS[shape.kind])).catch(() => undefined) }] });
+											}}
 										/>
 									))}
 								</div>

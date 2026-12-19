@@ -18,9 +18,11 @@ type MonthGridProps = {
 	onSelectDay: (day: Date) => void;
 	onOpenDay: (day: Date) => void;
 	onEdit: (event: CalendarEvent) => void;
+	onEventContextMenu?: (event: CalendarEvent, mouseEvent: React.MouseEvent) => void;
+	onCellContextMenu?: (day: Date, mouseEvent: React.MouseEvent) => void;
 };
 
-export function MonthGrid({ month, today, events, currentTime, onSelectDay, onOpenDay, onEdit }: MonthGridProps) {
+export function MonthGrid({ month, today, events, currentTime, onSelectDay, onOpenDay, onEdit, onEventContextMenu, onCellContextMenu }: MonthGridProps) {
 	const { t } = useLanguage();
 	const dates = useMemo(() => monthGridDates(month), [month]);
 	const monthKey = dateKey(month).slice(0, 7);
@@ -53,7 +55,7 @@ export function MonthGrid({ month, today, events, currentTime, onSelectDay, onOp
 					const outside = key.slice(0, 7) !== monthKey;
 					const extra = list.length - MAX_VISIBLE;
 					return (
-						<div key={key} className="relative min-h-0 overflow-hidden border-b border-l border-neutral-100 p-1">
+						<div key={key} onContextMenu={(mouseEvent) => { if (!(mouseEvent.target as Element).closest("[data-calendar-event]")) onCellContextMenu?.(day, mouseEvent); }} className="relative min-h-0 overflow-hidden border-b border-l border-neutral-100 p-1">
 							<button type="button" aria-label={t("calendar.addEventOn", { date: formatUserDate(day, { dateStyle: "short" }) })} onClick={() => onSelectDay(day)} className="absolute inset-0 z-0 cursor-pointer" />
 							<button type="button" onClick={() => onOpenDay(day)} className={clsx("relative z-10 mx-auto mb-1 flex h-7 w-7 items-center justify-center rounded-full text-sm font-medium hover:bg-neutral-100",
 								key === todayKey ? "bg-blue-600 text-white hover:bg-blue-600" : outside ? "text-neutral-400" : "text-neutral-800")}>
@@ -64,7 +66,7 @@ export function MonthGrid({ month, today, events, currentTime, onSelectDay, onOp
 									const color = normalizeCalendarColor(event.color);
 									const past = new Date(event.endsAt).getTime() <= currentTime;
 									return (
-										<button key={`${event.id}-${event.startsAt}`} type="button" onClick={() => onEdit(event)} title={`${event.title} · ${formatEventRange(event)}`}
+										<button key={`${event.id}-${event.startsAt}`} type="button" data-calendar-event={event.id} onClick={() => onEdit(event)} onContextMenu={(mouseEvent) => onEventContextMenu?.(event, mouseEvent)} title={`${event.title} · ${formatEventRange(event)}`}
 											className={clsx("block w-full truncate rounded px-1.5 py-0.5 text-left text-[11px] font-medium hover:brightness-95", isPendingInvite(event) ? PENDING_EVENT_CLASSES : past ? PAST_EVENT_COLOR_CLASSES[color] : EVENT_COLOR_CLASSES[color])}>
 											{event.title}
 										</button>

@@ -791,9 +791,10 @@ export default function MeetRoomPage() {
 					<button
 						type="button"
 						onClick={() => {
-							void navigator.clipboard.writeText(room);
-							setCopiedCode(true);
-							setTimeout(() => setCopiedCode(false), 1800);
+							void navigator.clipboard?.writeText(room).then(() => {
+								setCopiedCode(true);
+								setTimeout(() => setCopiedCode(false), 1800);
+							}).catch(() => undefined);
 						}}
 						title={`Zkopírovat kód schůzky (${room})`}
 						className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-full bg-white/10 px-3 py-1.5 text-xs font-medium transition-[transform,background-color] duration-150 hover:bg-white/20 active:scale-[0.97]"
@@ -807,9 +808,10 @@ export default function MeetRoomPage() {
 					<button
 						type="button"
 						onClick={() => {
-							void navigator.clipboard.writeText(shareUrl);
-							setCopiedLink(true);
-							setTimeout(() => setCopiedLink(false), 1800);
+							void navigator.clipboard?.writeText(shareUrl).then(() => {
+								setCopiedLink(true);
+								setTimeout(() => setCopiedLink(false), 1800);
+							}).catch(() => undefined);
 						}}
 						className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-full bg-white/10 px-3.5 py-1.5 text-xs font-medium transition-[transform,background-color] duration-150 ease-[var(--ep-ease-out)] hover:bg-white/20 active:scale-[0.97]"
 					>

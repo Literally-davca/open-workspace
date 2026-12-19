@@ -5,9 +5,20 @@ import { confirmDestructive, alertDialog } from "@mailflare/plugin-sdk/host/comp
 import { useRouter } from "next/navigation";
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { MouseEvent } from "react";
-import { Archive, Calendar04, ChevronDown, ChevronLeft, ChevronRight, ListFilter, Mail, MailOpen, Star, Trash2 } from "@mailflare/plugin-sdk/host/components/icons";
+import { Archive, ArchiveRestore, Calendar04, CalendarPlus2, CheckSquare2, ChevronDown, ChevronLeft, ChevronRight, Clock, Copy, ExternalLink, ListFilter, Mail, MailOpen, RefreshCw, Reply, ReplyAll, Forward, ShieldAlert, ShieldCheck, Star, Tag, Trash2, Undo2, X } from "@mailflare/plugin-sdk/host/components/icons";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@mailflare/plugin-sdk/host/design-system";
 import { useLanguage } from "@mailflare/plugin-sdk/host/components/language-provider";
+import { openContextMenu } from "@mailflare/plugin-sdk/host/components/context-menu";
+import type { ContextMenuItem } from "@mailflare/plugin-sdk/host/components/context-menu";
+import toast from "react-hot-toast";
+import { useComposeOptional } from "@mailflare/plugin-sdk/host/components/compose/compose-context";
+import { getReplyRecipients, getReplyThreading, hasAdditionalRecipients, prepareForwardDraft, prepareReplyDraft } from "@mailflare/plugin-sdk/host/components/message-actions/utils";
+import { fetchMessageDetail, getOwnAddressForMessage } from "../../lib/email/reader/utils";
+import { MessageLabelsDialog } from "../labels/message-labels-dialog";
+import { refreshMessageViews } from "@mailflare/plugin-sdk/host/hooks/message-refresh";
+import { useVisibleApps } from "@mailflare/plugin-sdk/host/plugins/use-visible-apps";
+import { useMailboxFolders } from "./use-mailbox-folders";
+import { authFetch } from "@mailflare/plugin-sdk/host/lib/auth/client";
 import { useBranding } from "@mailflare/plugin-sdk/host/components/branding-provider";
 import { Button } from "@mailflare/plugin-sdk/host/components/ui/button";
 import { Checkbox } from "@mailflare/plugin-sdk/host/components/ui/checkbox";
@@ -34,7 +45,7 @@ import type { MessageListPageData } from "./message-list-pages-types";
 import { getEmptyPageOffset } from "./page-offset";
 import { SwipeableRow } from "./swipeable-row";
 import { MessageListRowActions } from "./message-list-row-actions";
-import { dispatchMessageCountsDelta, toggleMessageStar } from "./message-list-row-actions-utils";
+import { dispatchMessageCountsDelta, getSnoozePresets, isMessageSnoozed, snoozeMessage, toggleMessageStar, unsnoozeMessage } from "./message-list-row-actions-utils";
 import { useMessageNavigation } from "./message-navigation";
 import { rememberOpenedUnreadMessage } from "./message-detail-navigation-utils";
 import { useConversationView } from "@mailflare/plugin-sdk/host/components/messages/use-conversation-view";
@@ -132,8 +143,25 @@ function MessageListRowComponent({
 	promotionMode,
 	canMovePromotions = false,
 	density = "default",
-}: MessageListRowProps & { density?: MessageListDensity }) {
+	ownAddresses = [],
+	canAddToTasks = false,
+	canAddToCalendar = false,
+	selectionCount = 0,
+	onSelectOnly,
+	onSelectionContextMenu,
+}: MessageListRowProps & {
+	density?: MessageListDensity;
+	ownAddresses?: string[];
+	canAddToTasks?: boolean;
+	canAddToCalendar?: boolean;
+	selectionCount?: number;
+	onSelectOnly?: (messageId: string) => void;
+	onSelectionContextMenu?: (event: MouseEvent) => void;
+}) {
 	const { t } = useLanguage();
+	const router = useRouter();
+	const openPreparedDraft = useComposeOptional()?.openPreparedDraft;
+	const [labelsOpen, setLabelsOpen] = useState(false);
 	const [read, setRead] = useState(message.read);
 	const [threadUnread, setThreadUnread] = useState(message.threadUnread);
 	const [starred, setStarred] = useState(message.starred);
@@ -194,6 +222,133 @@ function MessageListRowComponent({
 		? <span className="ms-2 inline-flex shrink-0 items-center rounded-md bg-amber-50 px-1.5 text-[11px] font-medium leading-5 text-amber-800 ring-1 ring-inset ring-amber-200">{t("promotions.chip")}</span>
 		: null;
 
+	// Reply/forward from the list: fetch the full message first so the quote
+	// is the real body, then reuse the reader's draft preparation.
+	async function replyFromList(mode: "reply" | "replyAll" | "forward") {
+		try {
+			const detail = await fetchMessageDetail(message.id, true);
+			const full = detail.message;
+			if (!full) throw new Error(t("message.notFound"));
+			const ownAddress = getOwnAddressForMessage(full, ownAddresses);
+			if (mode === "forward") {
+				openPreparedDraft?.(prepareForwardDraft({
+					mailboxId: full.mailboxId ?? message.mailboxId,
+					ownAddress,
+					message: full,
+					bodyText: detail.body?.textBody,
+					bodyHtml: detail.body?.htmlBody,
+				}));
+			} else {
+				openPreparedDraft?.(prepareReplyDraft({
+					mailboxId: full.mailboxId ?? message.mailboxId,
+					senderAddress: full.fromAddr,
+					ownAddress,
+					subject: full.subject,
+					bodyText: detail.body?.textBody,
+					bodyHtml: detail.body?.htmlBody,
+					sentAt: full.createdAt,
+					recipients: getReplyRecipients(full, ownAddresses, mode),
+					threading: getReplyThreading(full),
+				}));
+			}
+		} catch (error) {
+			void alertDialog(error instanceof Error && error.message ? error.message : t("message.error.reply"));
+		}
+	}
+	async function addToTasksOrCalendar(kind: "task" | "event") {
+		const title = (message.subject ?? "").trim() || t("list.noSubject");
+		try {
+			if (kind === "task") {
+				const response = await authFetch("/api/workspace/tasks", {
+					method: "POST", headers: { "Content-Type": "application/json" },
+					body: JSON.stringify({ title: title.slice(0, 300), notes: party, sourceUrl: href.slice(0, 500) }),
+				});
+				if (!response.ok) throw new Error();
+				toast.success(t("thread.taskCreated"));
+			} else {
+				const startsAt = new Date();
+				startsAt.setMinutes(0, 0, 0);
+				startsAt.setHours(startsAt.getHours() + 1);
+				const response = await authFetch("/api/calendar/events", {
+					method: "POST", headers: { "Content-Type": "application/json" },
+					body: JSON.stringify({
+						title: title.slice(0, 300),
+						startsAt: startsAt.toISOString(),
+						endsAt: new Date(startsAt.getTime() + 30 * 60_000).toISOString(),
+						description: [party, new URL(href, window.location.origin).href].filter(Boolean).join("\n"),
+					}),
+				});
+				if (!response.ok) throw new Error();
+				toast.success(t("thread.eventCreated"));
+			}
+		} catch {
+			toast.error(t(kind === "task" ? "thread.taskCreateFailed" : "thread.eventCreateFailed"));
+		}
+	}
+	function onRowContextMenu(event: MouseEvent) {
+		event.preventDefault();
+		event.stopPropagation();
+		// Inside a multi-selection the menu acts on the whole selection;
+		// anywhere else right-click selects just this row first.
+		if (selected && selectionCount > 1 && onSelectionContextMenu) { onSelectionContextMenu(event); return; }
+		if (!selected) onSelectOnly?.(message.id);
+		const folder = config.folder;
+		const items: ContextMenuItem[] = [];
+		if (folder === "drafts") {
+			items.push(
+				{ label: t("contextMenu.open"), onSelect: () => router.push(href) },
+				{ label: t("contextMenu.openInNewTab"), icon: <ExternalLink size={16} />, onSelect: () => window.open(href, "_blank", "noopener") },
+				{ label: t("contextMenu.copyLink"), icon: <Copy size={16} />, onSelect: () => void navigator.clipboard?.writeText(new URL(href, window.location.origin).href).catch(() => undefined) },
+			);
+			openContextMenu({ x: event.clientX, y: event.clientY, items, label: message.subject ?? t("list.noSubject") });
+			return;
+		}
+		items.push({ label: t("message.reply"), icon: <Reply size={16} />, shortcut: "R", onSelect: () => void replyFromList("reply") });
+		if (hasAdditionalRecipients(message, ownAddresses)) items.push({ label: t("message.replyAll"), icon: <ReplyAll size={16} />, onSelect: () => void replyFromList("replyAll") });
+		items.push({ label: t("message.forward"), icon: <Forward size={16} />, onSelect: () => void replyFromList("forward") });
+		items.push({ separator: true });
+		if (folder === "archived") items.push({ label: t("common.unarchive"), icon: <ArchiveRestore size={16} />, onSelect: () => void runRowAction("inbox").catch(() => undefined) });
+		else if (folder === "spam") items.push({ label: t("common.notSpam"), icon: <ShieldCheck size={16} />, onSelect: () => void runRowAction("inbox").catch(() => undefined) });
+		else if (folder === "trash") items.push({ label: t("common.restore"), icon: <Undo2 size={16} />, onSelect: () => void runRowAction("inbox").catch(() => undefined) });
+		else if (folder === "snoozed") items.push({ label: t("common.unsnooze"), icon: <Clock size={16} />, onSelect: () => void unsnoozeMessage(message.id).then(() => onSnoozeChange?.(message.id, false)).catch(() => undefined) });
+		else items.push({ label: t("common.archive"), icon: <Archive size={16} />, shortcut: "E", onSelect: () => void runRowAction("archive").catch(() => undefined) });
+		if (folder !== "spam" && folder !== "trash") items.push({
+			label: read ? t("common.markUnread") : t("common.markRead"),
+			icon: read ? <Mail size={16} /> : <MailOpen size={16} />,
+			onSelect: () => void runRowAction(read ? "unread" : "read").catch(() => undefined),
+		});
+		items.push({
+			label: starred ? t("tasks.unstar") : t("message.star"), icon: <Star size={16} className={starred ? "fill-amber-400 text-amber-500" : ""} />,
+			onSelect: () => void toggleMessageStar(message.id, !starred).then((result) => setStarred(result.starred)).catch(() => alertDialog(t("message.error.star"))),
+		});
+		if (folder === "inbox" && !config.folderId) {
+			const snoozed = isMessageSnoozed(message.snoozedUntil);
+			items.push(snoozed
+				? { label: t("common.unsnooze"), icon: <Clock size={16} />, onSelect: () => void unsnoozeMessage(message.id).then(() => onSnoozeChange?.(message.id, false)).catch(() => undefined) }
+				: { label: `${t("common.snooze")}: ${t(getSnoozePresets()[0].labelKey)}`, icon: <Clock size={16} />, onSelect: () => void snoozeMessage(message.id, getSnoozePresets()[0].value).then(() => onSnoozeChange?.(message.id, true)).catch(() => undefined) });
+		}
+		if (message.mailboxId) items.push({ label: `${t("navigation.folders")}…`, icon: <Tag size={16} />, onSelect: () => setLabelsOpen(true) });
+		if (canAddToTasks || canAddToCalendar) {
+			items.push({ separator: true });
+			if (canAddToTasks) items.push({ label: t("thread.addToTasks"), icon: <CheckSquare2 size={16} />, onSelect: () => void addToTasksOrCalendar("task") });
+			if (canAddToCalendar) items.push({ label: t("thread.addToCalendar"), icon: <CalendarPlus2 size={16} />, onSelect: () => void addToTasksOrCalendar("event") });
+		}
+		items.push({ separator: true });
+		if (folder !== "spam" && folder !== "trash") items.push({
+			label: t("common.reportSpam"), icon: <ShieldAlert size={16} />,
+			onSelect: () => void runBulkMessageAction(getRowMessageIds(message), "spam", true).catch(() => alertDialog(t("actions.error.update"))),
+		});
+		if (folder === "spam" || folder === "trash") items.push({
+			label: t("common.deleteForever"), icon: <Trash2 size={16} />, danger: true,
+			onSelect: () => void confirmDestructive(t("delete.confirm", { count: message.threadMessageIds?.length ?? 1 })).then((confirmed) => { if (confirmed) void runRowAction("delete").catch(() => undefined); }),
+		});
+		else items.push({ label: t("common.trash"), icon: <Trash2 size={16} />, danger: true, onSelect: () => void runRowAction("trash").catch(() => undefined) });
+		openContextMenu({ x: event.clientX, y: event.clientY, items, label: message.subject ?? t("list.noSubject") });
+	}
+	const labelsDialog = message.mailboxId ? (
+		<MessageLabelsDialog messageId={message.id} mailboxId={message.mailboxId} open={labelsOpen} onOpenChange={setLabelsOpen} />
+	) : null;
+
 	const swipeable = compact && (config.folder === "inbox" || config.folder === "snoozed") && message.direction === "inbound";
 
 	function onMessageNavigate(event: MouseEvent<HTMLAnchorElement>) {
@@ -218,6 +373,7 @@ function MessageListRowComponent({
 	if (compact) {
 		const compactRow = (
 			<div
+				onContextMenu={onRowContextMenu}
 				role={swipeable ? undefined : "listitem"}
 				className={`group relative grid grid-cols-[20px_minmax(0,1fr)] gap-3 border-l-2 px-4 ${density === "comfortable" ? "py-4" : density === "compact" ? "py-2" : "py-3"} bg-(--row-bg) transition-colors ${active || opening
 					? "border-l-blue-600 [--row-bg:var(--color-blue-50)]"
@@ -293,8 +449,8 @@ function MessageListRowComponent({
 				)}
 			</div>
 		);
-		if (!swipeable) return compactRow;
-		return (
+		if (!swipeable) return <>{compactRow}{labelsDialog}</>;
+		return (<>
 			<SwipeableRow
 				role="listitem"
 				startAction={{
@@ -312,7 +468,8 @@ function MessageListRowComponent({
 			>
 				{compactRow}
 			</SwipeableRow>
-		);
+			{labelsDialog}
+		</>);
 	}
 
 	const className =
@@ -381,7 +538,7 @@ function MessageListRowComponent({
 
 	if (config.folder === "drafts") {
 		return (
-			<div role="listitem" className={className}>
+			<div role="listitem" onContextMenu={onRowContextMenu} className={className}>
 				<Checkbox
 					checked={selected}
 					onChange={(event) => onSelectedChange(message.id, event.target.checked)}
@@ -393,9 +550,10 @@ function MessageListRowComponent({
 		);
 	}
 
-	return (
+	return (<>
 		<div
 			role="listitem"
+			onContextMenu={onRowContextMenu}
 			className={className}
 			draggable={draggable}
 			onDragStart={(event) => {
@@ -422,7 +580,8 @@ function MessageListRowComponent({
 				/>
 			)}
 		</div>
-	);
+		{labelsDialog}
+	</>);
 }
 
 const MessageListRow = memo(MessageListRowComponent);
@@ -539,6 +698,8 @@ export function MessageFolderPage({
 		if (scrollElement) scrollElement.scrollTop = 0;
 	}, [viewKey, scrollElement]);
 	const { mailboxes: accessibleMailboxes } = useSelectedMailbox();
+	const visibleApps = useVisibleApps();
+	const mailboxFolders = useMailboxFolders(selectedMailbox?.id);
 	const getPromotionMode = useCallback((message: Message): "show" | "separate" | undefined => counts.promotionModes?.[message.mailboxId ?? ""], [counts.promotionModes]);
 	// Only received mail in Inbox or Promotions moves between them, in mailboxes with Promotions on that the user manages.
 	const canMovePromotions = useCallback((message: Message) => (config.folder === "promotions" || (config.folder === "inbox" && !config.folderId)) && canMoveCategory({
@@ -798,6 +959,62 @@ export function MessageFolderPage({
 		/>
 	);
 
+	const ownAddressesByMailbox = useMemo(() => {
+		const map = new Map<string, string[]>();
+		for (const mailbox of accessibleMailboxes) {
+			map.set(mailbox.id, mailbox.senderAddresses?.length ? mailbox.senderAddresses : [`${mailbox.localPart}@${mailbox.hostname}`]);
+		}
+		if (selectedMailbox) map.set("", map.get(selectedMailbox.id) ?? []);
+		return map;
+	}, [accessibleMailboxes, selectedMailbox]);
+	const selectOnly = useCallback((messageId: string) => {
+		const message = messages.find((item) => item.id === messageId);
+		if (message) setSelectedMessages([{ id: message.id, read: message.read && !(message.threadUnread ?? 0), threadMessageIds: message.threadMessageIds }]);
+	}, [messages, setSelectedMessages]);
+
+	// Right-click inside a multi-selection: the bulk toolbar's actions.
+	const selectionContextMenuRef = useRef<(event: MouseEvent) => void>(() => undefined);
+	const onSelectionContextMenu = useCallback((event: MouseEvent) => selectionContextMenuRef.current(event), []);
+	selectionContextMenuRef.current = (event: MouseEvent) => {
+		const folder = config.folder;
+		const items: ContextMenuItem[] = [];
+		if (folder === "archived") items.push({ label: t("common.unarchive"), icon: <ArchiveRestore size={16} />, onSelect: () => void runSelectedActionReportingErrors("inbox") });
+		else if (folder !== "spam" && folder !== "trash") items.push({ label: t("common.archive"), icon: <Archive size={16} />, onSelect: () => void runSelectedActionReportingErrors("archive") });
+		items.push({
+			label: hasUnreadSelection ? t("common.markRead") : t("common.markUnread"),
+			icon: hasUnreadSelection ? <MailOpen size={16} /> : <Mail size={16} />,
+			onSelect: () => void runSelectedActionReportingErrors(hasUnreadSelection ? "read" : "unread"),
+		});
+		for (const labelFolder of mailboxFolders.slice(0, 4)) {
+			items.push({ label: t("contextMenu.moveTo", { name: labelFolder.name }), icon: <Tag size={16} style={{ color: labelFolder.color }} />, onSelect: () => void runSelectedActionReportingErrors("folder", labelFolder.id) });
+		}
+		items.push({ separator: true });
+		if (folder === "spam") items.push({ label: t("common.notSpam"), icon: <ShieldCheck size={16} />, onSelect: () => void runSelectedActionReportingErrors("inbox") });
+		else if (folder !== "trash") items.push({ label: t("common.reportSpam"), icon: <ShieldAlert size={16} />, onSelect: () => void runSelectedActionReportingErrors("spam") });
+		if (folder === "trash") items.push({ label: t("common.restore"), icon: <Undo2 size={16} />, onSelect: () => void runSelectedActionReportingErrors("inbox") });
+		if (folder === "spam" || folder === "trash") items.push({ label: t("common.deleteForever"), icon: <Trash2 size={16} />, danger: true, onSelect: () => void runSelectedActionReportingErrors("delete") });
+		else items.push({ label: t("common.trash"), icon: <Trash2 size={16} />, danger: true, onSelect: () => void runSelectedActionReportingErrors("trash") });
+		items.push({ label: t("common.clearSelection"), icon: <X size={16} />, onSelect: () => setSelectedMessages([]) });
+		openContextMenu({ x: event.clientX, y: event.clientY, items, label: t("common.selectedCount", { count: selectedIds.length }) });
+	};
+
+	// Right-click on empty list space: quick select + refresh (+ empty folder).
+	function onListContextMenu(event: MouseEvent) {
+		if ((event.target as Element).closest("[role='listitem']")) return;
+		event.preventDefault();
+		const items: ContextMenuItem[] = [
+			{ label: `${t("list.quickSelect")}: ${t("list.quickSelectAll")}`, onSelect: () => quickSelect("all") },
+			{ label: `${t("list.quickSelect")}: ${t("list.quickSelectUnread")}`, onSelect: () => quickSelect("unread") },
+			{ label: `${t("list.quickSelect")}: ${t("list.quickSelectRead")}`, onSelect: () => quickSelect("read") },
+			{ label: `${t("list.quickSelect")}: ${t("list.quickSelectStarred")}`, onSelect: () => quickSelect("starred") },
+			{ label: `${t("list.quickSelect")}: ${t("list.quickSelectNone")}`, onSelect: () => quickSelect("none") },
+			{ separator: true },
+			{ label: t("list.refresh"), icon: <RefreshCw size={16} />, onSelect: () => void refreshMessageViews().catch(() => setActionError(t("list.refreshFailed"))) },
+		];
+		if (permanentDeleteFolder && total > 0) items.push({ label: getEmptyFolderLabel(permanentDeleteFolder, t), icon: <Trash2 size={16} />, danger: true, onSelect: () => void emptyFolder() });
+		openContextMenu({ x: event.clientX, y: event.clientY, items, label: title });
+	}
+
 	const renderRow = (message: Message) => (
 		<MessageListRow
 			key={message.id}
@@ -818,6 +1035,12 @@ export function MessageFolderPage({
 			todayKey={todayKey}
 			promotionMode={getPromotionMode(message)}
 			canMovePromotions={canMovePromotions(message)}
+ownAddresses={ownAddressesByMailbox.get(message.mailboxId ?? "") ?? ownAddressesByMailbox.get("") ?? []}
+			canAddToTasks={visibleApps?.some((app) => app.id === "app-tasks") ?? false}
+			canAddToCalendar={visibleApps?.some((app) => app.id === "app-calendar") ?? false}
+			selectionCount={selectedIds.length}
+			onSelectOnly={selectOnly}
+			onSelectionContextMenu={onSelectionContextMenu}
 		/>
 	);
 
@@ -997,7 +1220,7 @@ export function MessageFolderPage({
 				</p>
 			)}
 
-			<div ref={setScrollElement} className="min-h-0 flex-1 overflow-y-auto overscroll-contain scrollbar-gutter-stable">
+			<div ref={setScrollElement} onContextMenu={onListContextMenu} className="min-h-0 flex-1 overflow-y-auto overscroll-contain scrollbar-gutter-stable">
 				{config.folder === "inbox" && !config.folderId && !config.labelId && (lazy || offset === 0) && !mailboxesLoading && <DueFollowUps mailboxId={selectedMailbox?.id} />}
 				<div role="list" aria-label={title} className="divide-y divide-neutral-100">
 					{lazy ? (

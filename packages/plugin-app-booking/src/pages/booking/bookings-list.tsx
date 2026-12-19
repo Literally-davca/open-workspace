@@ -6,6 +6,8 @@ import { Badge, Button, confirmDestructive, EmptyState, List, ListRow, SectionHe
 import { useLanguage } from "@mailflare/plugin-sdk/host/components/language-provider";
 import { authFetch } from "@mailflare/plugin-sdk/host/lib/auth/client";
 import { getUserTimeZone } from "@mailflare/plugin-sdk/host/lib/time/utils";
+import { Copy, Mail, Trash2 } from "@mailflare/plugin-sdk/host/components/icons";
+import { openContextMenu } from "@mailflare/plugin-sdk/host/components/context-menu";
 
 type Booking = {
 	id: string;
@@ -68,7 +70,18 @@ export function BookingsList() {
 			) : (
 				<List>
 					{bookings.map((booking) => (
-						<ListRow key={booking.id} className="flex-wrap items-center gap-3">
+						<ListRow key={booking.id} className="flex-wrap items-center gap-3" onContextMenu={(e) => {
+						e.preventDefault(); e.stopPropagation();
+						const details = `${booking.eventName} · ${format.format(new Date(booking.startsAt))} – ${format.format(new Date(booking.endsAt))}\n${booking.guestName} <${booking.guestEmail}>${booking.otherGuests.length ? `\n${booking.otherGuests.join(", ")}` : ""}${booking.notes ? `\n${booking.notes}` : ""}`;
+						openContextMenu({ x: e.clientX, y: e.clientY, label: booking.guestName, items: [
+							{ label: t("contextMenu.copyEmail"), icon: <Mail size={15} />, onSelect: () => void navigator.clipboard?.writeText(booking.guestEmail).catch(() => undefined) },
+							{ label: t("contextMenu.copyDetails"), icon: <Copy size={15} />, onSelect: () => void navigator.clipboard?.writeText(details).catch(() => undefined) },
+							...(booking.status !== "cancelled" && new Date(booking.endsAt) > new Date() ? [
+								{ separator: true } as const,
+								{ label: t("booking.cancelBooking"), icon: <Trash2 size={15} />, danger: true, disabled: busyId === booking.id, onSelect: () => void cancel(booking) },
+							] : []),
+						] });
+					}}>
 							<div className="min-w-0 flex-1">
 								<p className="truncate text-sm font-semibold text-fg">{booking.guestName} <span className="font-normal text-fg-muted">({booking.guestEmail})</span></p>
 								<p className="text-sm text-fg-muted">{booking.eventName} · {format.format(new Date(booking.startsAt))}</p>

@@ -2,7 +2,8 @@
 
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Users } from "@/components/icons";
+import { Copy, Download, ExternalLink, Link2, RefreshCw, Users } from "@/components/icons";
+import { openContextMenu, type ContextMenuItem } from "@/components/context-menu";
 import { useLanguage } from "@/components/language-provider";
 import type { TranslationKey } from "@/lib/i18n/types";
 import { WorkspaceEditorHeader, type EditorMenuGroup } from "@/components/workspace/editor-header";
@@ -239,7 +240,32 @@ export function CraftStudio({ appId, fileId }: { appId: CraftAppId; fileId?: str
 	);
 
 	return (
-		<div className="flex h-dvh flex-col bg-canvas text-fg">
+		<div
+			className="flex h-dvh flex-col bg-canvas text-fg"
+			onContextMenu={(event) => {
+				// The WASM canvas lives in an iframe and keeps its own menu;
+				// this covers the studio chrome around it. Text fields native.
+				if ((event.target as Element).closest("input, textarea, select, [contenteditable]")) return;
+				event.preventDefault();
+				event.stopPropagation();
+				const items: ContextMenuItem[] = [
+					...(fileId
+						? [
+								{ label: t("workspace.craft.downloadFromDrive"), icon: <Download size={15} />, onSelect: () => window.open(`/api/drive/items/${encodeURIComponent(fileId)}/content?download=1`, "_blank", "noopener") },
+								...(app.nativeFallbackPath
+									? [{ label: t("workspace.craft.switchNative"), icon: <ExternalLink size={15} />, onSelect: () => { window.location.href = app.nativeFallbackPath!(fileId); } }]
+									: []),
+								{ label: t("contextMenu.copyLink"), icon: <Link2 size={15} />, onSelect: () => void navigator.clipboard?.writeText(window.location.href).catch(() => undefined) },
+								{ label: t("contextMenu.copyName"), icon: <Copy size={15} />, onSelect: () => void navigator.clipboard?.writeText(title).catch(() => undefined) },
+								{ separator: true } as const,
+							]
+						: []),
+					{ label: t("workspace.craft.reloadEngine"), icon: <RefreshCw size={15} />, onSelect: () => setIframeKey((k) => k + 1) },
+					{ label: t("workspace.palette.openDriveAction"), icon: <ExternalLink size={15} />, onSelect: () => { window.location.href = "/drive"; } },
+				];
+				openContextMenu({ x: event.clientX, y: event.clientY, label: title, items });
+			}}
+		>
 			{fileId ? (
 				<WorkspaceEditorHeader
 					fileId={fileId}

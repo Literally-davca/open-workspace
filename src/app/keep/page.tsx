@@ -1,8 +1,9 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Archive, Bell, CheckSquare2, ChevronDown, ChevronRight, Image, Menu, Pencil, Plus, RotateCcw, Tag, Trash2, X } from "@/components/icons";
+import { Archive, Bell, CheckSquare2, ChevronDown, ChevronRight, Copy, Image, Menu, Palette, Pencil, Plus, RefreshCw, RotateCcw, Tag, Trash2, X } from "@/components/icons";
 import { useLanguage } from "@/components/language-provider";
+import { openContextMenu, type ContextMenuItem } from "@/components/context-menu";
 import { Select, Checkbox, DateTimeField } from "@/design-system";
 import { AppHeader } from "@/components/app-header";
 import { HeaderSearch } from "@/components/header-search";
@@ -258,6 +259,7 @@ export default function KeepPage() {
 	const [layoutMode, setLayoutMode] = useState<"grid" | "list">("grid");
 	const [notes, setNotes] = useState<KeepNote[]>([]);
 	const [loading, setLoading] = useState(true);
+	const [error, setError] = useState<string | null>(null);
 	const [searchQuery, setSearchQuery] = useState("");
 	const [savedLabels, setSavedLabels] = useState<string[]>([]);
 	const [editLabelsOpen, setEditLabelsOpen] = useState(false);
@@ -308,19 +310,34 @@ export default function KeepPage() {
 		}
 	}, []);
 
-	const reload = useCallback(async () => {
+	const reload = useCallback(async (notifyPanel = true) => {
 		setLoading(true);
 		try {
 			const queryView = activeLabel ? "notes" : view;
 			const res = await authFetch(`/api/workspace/keep?view=${encodeURIComponent(queryView)}`);
-			if (res.ok) setNotes(((await res.json()) as { notes?: KeepNote[] }).notes ?? []);
+			if (!res.ok) throw new Error("load failed");
+			setNotes(((await res.json()) as { notes?: KeepNote[] }).notes ?? []);
+			setError(null);
+			// The companion side panel caches notes; tell it to refetch so it
+			// never shows notes deleted/edited here. Suppressed when this
+			// reload was itself triggered by that event (no ping-pong).
+			if (notifyPanel) window.dispatchEvent(new Event("ep:keep-changed"));
+		} catch {
+			setError(t("keep.errorLoad"));
 		} finally {
 			setLoading(false);
 		}
-	}, [activeLabel, view]);
+	}, [activeLabel, t, view]);
 
 	useEffect(() => {
 		void reload();
+	}, [reload]);
+
+	// Notes changed from the companion side panel while this page is open.
+	useEffect(() => {
+		const onKeepChanged = () => void reload(false);
+		window.addEventListener("ep:keep-changed", onKeepChanged);
+		return () => window.removeEventListener("ep:keep-changed", onKeepChanged);
 	}, [reload]);
 
 	const allLabels = useMemo(() => {
@@ -351,16 +368,18 @@ export default function KeepPage() {
 				imageKey: createImageKey,
 			}),
 		});
-		if (res.ok) {
-			setTitle("");
-			setContent("");
-			setColor("default");
-			setCreateLabels([]);
-			setCreateReminder("");
-			setCreateImageKey(null);
-			setComposerOpen(false);
-			await reload();
+		if (!res.ok) {
+			setError(t("keep.errorSave"));
+			return;
 		}
+		setTitle("");
+		setContent("");
+		setColor("default");
+		setCreateLabels([]);
+		setCreateReminder("");
+		setCreateImageKey(null);
+		setComposerOpen(false);
+		await reload();
 	}
 
 	function openEditor(note: KeepNote) {
@@ -393,15 +412,19 @@ export default function KeepPage() {
 						imageKey: editImageKey,
 					}),
 				});
-				if (res.ok) {
-					if (closeAfter) setEditing(null);
-					await reload();
+				if (!res.ok) {
+					setError(t("keep.errorSave"));
+					return;
 				}
+				if (closeAfter) setEditing(null);
+				await reload();
+			} catch {
+				setError(t("keep.errorSave"));
 			} finally {
 				setSavingEdit(false);
 			}
 		},
-		[editColor, editContent, editImageKey, editNoteLabels, editPinned, editReminder, editTitle, editing, reload, savingEdit],
+		[editColor, editContent, editImageKey, editNoteLabels, editPinned, editReminder, editTitle, editing, reload, savingEdit, t],
 	);
 
 	useEffect(() => {
@@ -418,18 +441,26 @@ export default function KeepPage() {
 
 	async function patchNote(id: string, body: Record<string, unknown>, e?: React.MouseEvent) {
 		e?.stopPropagation();
-		await authFetch("/api/workspace/keep", {
+		const res = await authFetch("/api/workspace/keep", {
 			method: "PUT",
 			headers: { "Content-Type": "application/json" },
 			body: JSON.stringify({ id, ...body }),
-		});
+		}).catch(() => null);
+		if (!res?.ok) {
+			setError(t("keep.errorSave"));
+			return;
+		}
 		if (editing?.id === id && (body.archived || body.trashed)) setEditing(null);
 		await reload();
 	}
 
 	async function deleteForever(id: string, e?: React.MouseEvent) {
 		e?.stopPropagation();
-		await authFetch(`/api/workspace/keep?id=${encodeURIComponent(id)}`, { method: "DELETE" });
+		const res = await authFetch(`/api/workspace/keep?id=${encodeURIComponent(id)}`, { method: "DELETE" }).catch(() => null);
+		if (!res?.ok) {
+			setError(t("keep.errorSave"));
+			return;
+		}
 		if (editing?.id === id) setEditing(null);
 		await reload();
 	}
@@ -443,11 +474,15 @@ export default function KeepPage() {
 		else return;
 		const nextContent = lines.join("\n");
 		setNotes((prev) => prev.map((item) => (item.id === n.id ? { ...item, content: nextContent } : item)));
-		await authFetch("/api/workspace/keep", {
+		const res = await authFetch("/api/workspace/keep", {
 			method: "PUT",
 			headers: { "Content-Type": "application/json" },
 			body: JSON.stringify({ id: n.id, content: nextContent }),
-		});
+		}).catch(() => null);
+		if (!res?.ok) {
+			await reload();
+			setError(t("keep.errorSave"));
+		}
 	}
 
 	const filtered = useMemo(() => {
@@ -466,11 +501,93 @@ export default function KeepPage() {
 			? "mx-auto max-w-2xl space-y-3"
 			: "columns-1 gap-4 space-y-4 sm:columns-2 lg:columns-3 xl:columns-4";
 
+	async function duplicateNote(n: KeepNote) {
+		const res = await authFetch("/api/workspace/keep", {
+			method: "POST",
+			headers: { "Content-Type": "application/json" },
+			body: JSON.stringify({
+				title: n.title, content: n.content, color: n.color, pinned: n.pinned,
+				labels: n.labels ?? [], reminderAt: n.reminderAt, imageKey: n.imageKey,
+			}),
+		}).catch(() => null);
+		if (!res?.ok) {
+			setError(t("keep.errorSave"));
+			return;
+		}
+		await reload();
+	}
+
+	// Right-click menu for a note card; same handlers as the card buttons and
+	// the editor (exact reminder time / new labels stay in the editor).
+	const noteContextMenu = (n: KeepNote) => (event: React.MouseEvent) => {
+		event.preventDefault();
+		event.stopPropagation();
+		const items: ContextMenuItem[] = [];
+		if (view === "trash") {
+			items.push(
+				{ label: t("common.restore"), icon: <RotateCcw size={16} />, onSelect: () => void patchNote(n.id, { trashed: false }) },
+				{ label: t("contextMenu.copyText"), icon: <Copy size={16} />, onSelect: () => void navigator.clipboard?.writeText([n.title, n.content].filter(Boolean).join("\n")).catch(() => undefined) },
+				{ separator: true },
+				{ label: t("common.deleteForever"), icon: <Trash2 size={16} />, danger: true, onSelect: () => void deleteForever(n.id) },
+			);
+			openContextMenu({ x: event.clientX, y: event.clientY, items, label: n.title || t("keep.untitled") });
+			return;
+		}
+		const colors = Object.keys(COLOR_DOTS);
+		const nextColor = colors[(colors.indexOf(n.color) + 1) % colors.length] ?? "default";
+		const tomorrow = new Date(Date.now() + 86_400_000);
+		const tomorrowKey = `${tomorrow.getFullYear()}-${String(tomorrow.getMonth() + 1).padStart(2, "0")}-${String(tomorrow.getDate()).padStart(2, "0")}T09:00`;
+		items.push(
+			{ label: t("contextMenu.open"), icon: <Pencil size={16} />, onSelect: () => openEditor(n) },
+			{ label: n.pinned ? t("contextMenu.unpin") : t("keep.pin"), onSelect: () => void patchNote(n.id, { pinned: !n.pinned }) },
+			{ label: t("contextMenu.duplicate"), icon: <Copy size={16} />, onSelect: () => void duplicateNote(n) },
+			{ separator: true },
+			{
+				label: t("keep.color", { color: t(COLOR_NAME_KEYS[nextColor] ?? "keep.color.default") }),
+				icon: <Palette size={16} />,
+				onSelect: () => void patchNote(n.id, { color: nextColor }),
+			},
+			...allLabels.slice(0, 3).map((label) => ({
+				label,
+				icon: <Tag size={16} />,
+				shortcut: (n.labels ?? []).includes(label) ? "✓" : undefined,
+				onSelect: () => void patchNote(n.id, {
+					labels: (n.labels ?? []).includes(label)
+						? (n.labels ?? []).filter((entry) => entry !== label)
+						: [...(n.labels ?? []), label],
+				}),
+			})),
+			{ separator: true },
+			n.reminderAt
+				? { label: `${t("keep.reminder")}: ${t("contextMenu.clearDueDate")}`, icon: <Bell size={16} />, onSelect: () => void patchNote(n.id, { reminderAt: null }) }
+				: { label: `${t("keep.reminder")}: ${t("tasks.dueTomorrow")}`, icon: <Bell size={16} />, onSelect: () => void patchNote(n.id, { reminderAt: tomorrowKey }) },
+			{
+				label: n.archived ? t("common.unarchive") : t("common.archive"),
+				icon: <Archive size={16} />,
+				onSelect: () => void patchNote(n.id, { archived: !n.archived }),
+			},
+			{ separator: true },
+			{ label: t("keep.moveToTrash"), icon: <Trash2 size={16} />, danger: true, onSelect: () => void patchNote(n.id, { trashed: true }) },
+		);
+		openContextMenu({ x: event.clientX, y: event.clientY, items, label: n.title || t("keep.untitled") });
+	};
+
 	const renderCard = (n: KeepNote) => (
 		<article
 			key={n.id}
+			data-keep-note={n.id}
+			tabIndex={0}
+			aria-label={n.title || t("keep.untitled")}
+			onContextMenu={noteContextMenu(n)}
 			onClick={() => openEditor(n)}
-			className={`group break-inside-avoid cursor-pointer overflow-hidden rounded-2xl border shadow-2xs transition-[transform,box-shadow] duration-150 ease-[var(--ep-ease-out)] [@media(hover:hover)]:hover:-translate-y-0.5 [@media(hover:hover)]:hover:shadow-md ${COLOR_STYLES[n.color] ?? COLOR_STYLES.default}`}
+			onKeyDown={(e) => {
+				if (e.target !== e.currentTarget) return;
+				if (e.key === "Enter" || e.key === " ") {
+					e.preventDefault();
+					openEditor(n);
+				}
+			}}
+			className={`group break-inside-avoid cursor-pointer overflow-hidden rounded-2xl border shadow-2xs focus-visible:outline-2 focus-visible:outline-focus transition-[transform,box-shadow] duration-150 ease-[var(--ep-ease-out)] [@media(hover:hover)]:hover:-translate-y-0.5 [@media(hover:hover)]:hover:shadow-md ${COLOR_STYLES[n.color] ?? COLOR_STYLES.default}`}
 		>
 			{n.imageKey && (
 				<img
@@ -638,6 +755,18 @@ export default function KeepPage() {
 									key={lbl}
 									type="button"
 									onClick={() => { setView("notes"); setActiveLabel(lbl); }}
+								onContextMenu={(event) => {
+									event.preventDefault();
+									openContextMenu({
+										x: event.clientX, y: event.clientY, label: lbl,
+										items: [
+											{ label: t("contextMenu.open"), onSelect: () => { setView("notes"); setActiveLabel(lbl); } },
+											{ label: t("keep.editLabels"), icon: <Pencil size={16} />, onSelect: () => setEditLabelsOpen(true) },
+											{ separator: true },
+											{ label: t("keep.deleteLabel", { label: lbl }), icon: <Trash2 size={16} />, danger: true, onSelect: () => persistSavedLabels(allLabels.filter((x) => x !== lbl)) },
+										],
+									});
+								}}
 									className={navItemClass(activeLabel === lbl)}
 								>
 									<Tag size={16} />
@@ -660,16 +789,44 @@ export default function KeepPage() {
 					</aside>
 				)}
 
-				<main className="min-w-0 flex-1 px-4 py-6 sm:px-8">
+				<main
+					className="min-w-0 flex-1 px-4 py-6 sm:px-8"
+					onContextMenu={(event) => {
+						if ((event.target as Element).closest("[data-keep-note], [data-keep-composer], input, textarea, select, [contenteditable], button, a")) return;
+						event.preventDefault();
+						openContextMenu({
+							x: event.clientX, y: event.clientY, label: activeLabel ?? t("apps.keep"),
+							items: [
+								...(view !== "archive" && view !== "trash" ? [
+									{ label: t("contextMenu.newNote"), icon: <Plus size={16} />, onSelect: () => setComposerOpen(true) },
+									{ label: t("keep.newChecklistNote"), icon: <CheckSquare2 size={16} />, onSelect: () => { setContent("- [ ] "); setComposerOpen(true); requestAnimationFrame(() => createTextareaRef.current?.focus()); } },
+									{ label: t("keep.newNoteWithImage"), icon: <Image size={16} />, onSelect: () => { setComposerOpen(true); setImagePickerTarget("create"); } },
+									{ separator: true } as ContextMenuItem,
+								] : []),
+								{ label: t("keep.gridView"), shortcut: layoutMode === "grid" ? "✓" : undefined, onSelect: () => setLayoutMode("grid") },
+								{ label: t("keep.listView"), shortcut: layoutMode === "list" ? "✓" : undefined, onSelect: () => setLayoutMode("list") },
+								{ label: t("keep.editLabels"), icon: <Tag size={16} />, onSelect: () => setEditLabelsOpen(true) },
+								{ separator: true },
+								{ label: t("contextMenu.reload"), icon: <RefreshCw size={16} />, onSelect: () => void reload() },
+							],
+						});
+					}}
+				>
+					{error && (
+						<div role="alert" className="mx-auto mb-4 flex max-w-xl items-center justify-between gap-3 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700 dark:border-red-900/50 dark:bg-red-950/30 dark:text-red-300">
+							<span>{error}</span>
+							<button type="button" onClick={() => setError(null)} aria-label={t("navigation.close")} className="shrink-0 rounded-full p-1 hover:bg-red-100 dark:hover:bg-red-900/40"><X size={14} /></button>
+						</div>
+					)}
 					{/* Google Keep collapsed-by-default Create Bar */}
 					{view !== "archive" && view !== "trash" && (
-						<div className="mx-auto mb-8 max-w-xl">
+						<div data-keep-composer className="mx-auto mb-8 max-w-xl">
 							{!composerOpen ? (
 								<div
 									onClick={() => setComposerOpen(true)}
 									className="flex cursor-text items-center justify-between gap-2 rounded-xl border border-line bg-surface px-4 py-3 shadow-sm transition-shadow hover:shadow-md"
 								>
-									<span className="text-sm text-fg-muted">{t("keep.takeNote")}</span>
+									<button type="button" onClick={() => setComposerOpen(true)} className="min-w-0 flex-1 cursor-text text-left text-sm text-fg-muted focus-visible:outline-2 focus-visible:outline-focus">{t("keep.takeNote")}</button>
 									<div className="flex items-center gap-1" onClick={(e) => e.stopPropagation()}>
 										<button
 											type="button"

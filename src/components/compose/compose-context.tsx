@@ -65,6 +65,11 @@ export function useCompose() {
 	return ctx;
 }
 
+/** For surfaces that also render outside the mail shell (no provider). */
+export function useComposeOptional() {
+	return useContext(ComposeContext);
+}
+
 export function ComposeProvider({ children }: { children: ReactNode }) {
 	const [open, setOpen] = useState(false);
 	const [draftId, setDraftId] = useState<string | null>(null);

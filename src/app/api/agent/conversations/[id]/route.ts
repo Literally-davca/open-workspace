@@ -15,7 +15,14 @@ export async function GET(request: Request, { params }: Params) {
 	const { id } = await params;
 	const mailboxId = new URL(request.url).searchParams.get("mailboxId") ?? "";
 	try { return Response.json({ messages: await getAgentChatHistory({ env, user, mailboxId, origin: "chat" }, id) }); }
-	catch { return Response.json({ error: "Conversation not found" }, { status: 404 }); }
+	catch (error) {
+		const message = error instanceof Error ? error.message : "";
+		if (message === "Conversation not found" || message === "Mailbox not found") {
+			return Response.json({ error: message }, { status: 404 });
+		}
+		console.error("Failed to load agent conversation:", error);
+		return Response.json({ error: "Failed to load conversation" }, { status: 500 });
+	}
 }
 
 export async function DELETE(request: Request, { params }: Params) {

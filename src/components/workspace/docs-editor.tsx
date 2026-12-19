@@ -14,7 +14,8 @@ import { TableRow } from "@tiptap/extension-table-row";
 import { TableCell } from "@tiptap/extension-table-cell";
 import { TableHeader } from "@tiptap/extension-table-header";
 import Placeholder from "@tiptap/extension-placeholder";
-import { Bold, ChevronLeft, Copy, Italic, Link2, List, ListChecks, ListOrdered, Menu, MessageCircle, Printer, Quote, RemoveFormatting, Search, Strikethrough, Underline as UnderlineIcon, Undo2, Repeat2 } from "@/components/icons";
+import { Bold, ChevronLeft, Copy, ExternalLink, Image as ImageIcon, Italic, Link2, List, ListChecks, ListOrdered, Menu, MessageCircle, Pencil, Plus, Printer, Quote, RemoveFormatting, Search, Strikethrough, Trash2, Underline as UnderlineIcon, Undo2, Repeat2 } from "@/components/icons";
+import { openContextMenu, type ContextMenuItem } from "@/components/context-menu";
 import { useLanguage } from "@/components/language-provider";
 import { useBranding } from "@/components/branding-provider";
 import { Select, Checkbox } from "@/design-system";
@@ -1932,7 +1933,7 @@ export function DocsEditor({ fileId }: { fileId: string }) {
 			)}
 
 			{/* Main workspace: Collapsible Document Outline + Paper + Ruler */}
-			<div className="relative flex min-h-0 flex-1 lg:pr-(--ep-right-rail-width) transition-[padding-right] duration-200 motion-reduce:transition-none">
+			<div className="relative flex min-h-0 flex-1 lg:pr-[calc(var(--ep-right-rail-width)+var(--ep-assistant-offset,0px))] transition-[padding-right] duration-200 motion-reduce:transition-none">
 				{findOpen && editor && (
 					<FindReplaceBar
 						editor={editor}
@@ -2012,6 +2013,83 @@ export function DocsEditor({ fileId }: { fileId: string }) {
 										editor.chain().focus("end").run();
 									}
 								}}
+								onContextMenu={(event) => {
+									// Only image / link / table get a custom menu; plain text
+									// keeps the native menu (spellcheck, paste, …).
+									if (!editor) return;
+									const target = event.target as Element;
+									const img = target.closest<HTMLImageElement>("img[src]");
+									const link = target.closest<HTMLAnchorElement>("a[href]");
+									const table = target.closest("table");
+									if (!img && !link && !table) return;
+									event.preventDefault();
+									event.stopPropagation();
+									const canEdit = Boolean(meta?.canWrite) && mode === "editing";
+									const at = editor.view.posAtCoords({ left: event.clientX, top: event.clientY });
+									const pos = at?.pos ?? editor.state.selection.from;
+									const selectAt = () => editor.chain().focus().setTextSelection(pos).run();
+									let items: ContextMenuItem[];
+									let label: string | undefined;
+									if (img?.src) {
+										label = img.alt || undefined;
+										const nodePos = [pos, pos - 1, at?.inside ?? -1].find((candidate) => {
+											if (candidate < 0) return false;
+											const node = editor.state.doc.nodeAt(candidate);
+											return node?.type.name === "docImage" || node?.type.name === "image";
+										});
+										items = [
+											{ label: t("contextMenu.openImage"), icon: <ExternalLink size={15} />, onSelect: () => window.open(img.src, "_blank", "noopener") },
+											{ label: t("contextMenu.copyImageUrl"), icon: <Link2 size={15} />, onSelect: () => void navigator.clipboard?.writeText(img.src).catch(() => undefined) },
+											...(canEdit && nodePos !== undefined
+												? [
+														{ separator: true } as const,
+														{
+															label: t("contextMenu.replaceImage"),
+															icon: <ImageIcon size={15} />,
+															onSelect: () => {
+																const node = editor.state.doc.nodeAt(nodePos);
+																if (node) editor.chain().focus().setTextSelection({ from: nodePos, to: nodePos + node.nodeSize }).run();
+																setImagePickerOpen(true);
+															},
+														},
+														{
+															label: t("contextMenu.deleteImage"),
+															icon: <Trash2 size={15} />,
+															danger: true,
+															onSelect: () => {
+																const node = editor.state.doc.nodeAt(nodePos);
+																if (node) editor.chain().focus().deleteRange({ from: nodePos, to: nodePos + node.nodeSize }).run();
+															},
+														},
+													]
+												: []),
+										];
+									} else if (link?.href) {
+										label = link.textContent?.trim() || link.href;
+										items = [
+											{ label: t("contextMenu.openLink"), icon: <ExternalLink size={15} />, onSelect: () => window.open(link.href, "_blank", "noopener") },
+											{ label: t("contextMenu.copyLink"), icon: <Link2 size={15} />, onSelect: () => void navigator.clipboard?.writeText(link.href).catch(() => undefined) },
+											{ label: t("contextMenu.copyText"), icon: <Copy size={15} />, onSelect: () => void navigator.clipboard?.writeText(link.textContent ?? "").catch(() => undefined) },
+											...(canEdit
+												? [
+														{ separator: true } as const,
+														{ label: t("contextMenu.editLink"), icon: <Pencil size={15} />, onSelect: () => { selectAt(); promptLink(); } },
+														{ label: t("contextMenu.removeLink"), icon: <Trash2 size={15} />, danger: true, onSelect: () => editor.chain().focus().setTextSelection(pos).extendMarkRange("link").unsetLink().run() },
+													]
+												: []),
+										];
+									} else {
+										items = [
+											{ label: t("docs.tableAddRow"), icon: <Plus size={15} />, disabled: !canEdit, onSelect: () => { selectAt(); editor.chain().focus().addRowAfter().run(); } },
+											{ label: t("docs.tableAddColumn"), icon: <Plus size={15} />, disabled: !canEdit, onSelect: () => { selectAt(); editor.chain().focus().addColumnAfter().run(); } },
+											{ separator: true },
+											{ label: t("docs.tableDeleteRow"), icon: <Trash2 size={15} />, disabled: !canEdit, onSelect: () => { selectAt(); editor.chain().focus().deleteRow().run(); } },
+											{ label: t("docs.tableDeleteColumn"), icon: <Trash2 size={15} />, disabled: !canEdit, onSelect: () => { selectAt(); editor.chain().focus().deleteColumn().run(); } },
+											{ label: t("docs.tableDelete"), icon: <Trash2 size={15} />, danger: true, disabled: !canEdit, onSelect: () => { selectAt(); editor.chain().focus().deleteTable().run(); } },
+										];
+									}
+									openContextMenu({ x: event.clientX, y: event.clientY, label, items });
+								}}
 								className="ep-doc-paper min-h-[70dvh] cursor-text rounded-sm border border-line bg-surface px-5 py-8 shadow-sm sm:min-h-[1056px] sm:px-14 sm:py-12"
 								style={{ fontFamily: activeFontCss, fontSize: `${fontSize}px` }}
 							>
@@ -2042,7 +2120,7 @@ export function DocsEditor({ fileId }: { fileId: string }) {
 			)}
 
 			{/* Bottom status bar */}
-			<footer className="ep-no-print flex shrink-0 items-center justify-between gap-3 border-t border-line bg-surface px-3 py-1.5 text-[11px] text-fg-muted sm:px-4 lg:pr-[calc(var(--ep-right-rail-width)+0.5rem)] transition-[padding-right] duration-200 motion-reduce:transition-none">
+			<footer className="ep-no-print flex shrink-0 items-center justify-between gap-3 border-t border-line bg-surface px-3 py-1.5 text-[11px] text-fg-muted sm:px-4 lg:pr-[calc(var(--ep-right-rail-width)+var(--ep-assistant-offset,0px)+0.5rem)] transition-[padding-right] duration-200 motion-reduce:transition-none">
 				<div className="flex items-center gap-3">
 					<span>{t("docs.words", { count: wordCount })}</span>
 					<span>·</span>

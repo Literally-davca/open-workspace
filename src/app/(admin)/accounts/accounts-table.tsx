@@ -2,7 +2,8 @@
 
 import Link from "next/link";
 import * as DropdownMenu from "@radix-ui/react-dropdown-menu";
-import { MoreVertical, RotateCcw, Trash2 } from "@/components/icons";
+import { Check, Copy, ExternalLink, MoreVertical, RotateCcw, Trash2 } from "@/components/icons";
+import { openContextMenu } from "@/components/context-menu";
 import { useLanguage } from "@/components/language-provider";
 import { ProgressiveAvatarImage } from "@/components/progressive-avatar-image";
 import { Button } from "@/components/ui/button";
@@ -66,13 +67,42 @@ export function AccountsTable({ accounts, currentUserId, isPrimaryAdmin, loading
 			const rowClass = `${COLUMNS} px-5 py-3 border-b border-neutral-100 last:border-b-0`;
 			const checkbox = <Checkbox aria-label={t("accounts.selectOne", { name: account.name })} checked={selected.has(account.id)} disabled={!isSelectable(account)} onChange={(event) => toggle(account.id, event.target.checked)} />;
 			const restoreButton = !account.deletedAt ? <span /> : <span className="flex justify-end gap-1"><Button variant="ghost" size="sm" className="h-7 w-7 p-0" title={t("accounts.restore")} aria-label={t("accounts.restoreAccount", { name: account.name })} disabled={locked || restoringId === account.id} onClick={() => onRestore(account)}><RotateCcw className="h-4 w-4" /></Button><Button variant="ghost" size="sm" className="h-7 w-7 p-0 text-red-600" title={t("accounts.purgeNow")} aria-label={t("accounts.purgeAccount", { name: account.name })} disabled={locked} onClick={() => onPurgeNow(account)}><Trash2 className="h-4 w-4" /></Button></span>;
+			const rowContextMenu = (event: React.MouseEvent) => {
+				event.preventDefault();
+				event.stopPropagation();
+				openContextMenu({
+					x: event.clientX,
+					y: event.clientY,
+					label: account.name,
+					items: [
+						...(!account.deletedAt && !locked
+							? [
+									{ label: t("contextMenu.open"), icon: <ExternalLink size={15} />, onSelect: () => { window.location.href = `/accounts/${account.id}`; } },
+									{ label: t("contextMenu.openInNewTab"), icon: <ExternalLink size={15} />, onSelect: () => window.open(`/accounts/${account.id}`, "_blank", "noopener") },
+								]
+							: []),
+						{ label: t("contextMenu.copyEmail"), icon: <Copy size={15} />, onSelect: () => void navigator.clipboard?.writeText(account.email).catch(() => undefined) },
+						{ label: t("contextMenu.copyName"), icon: <Copy size={15} />, onSelect: () => void navigator.clipboard?.writeText(account.name).catch(() => undefined) },
+						...(isSelectable(account)
+							? [{ label: selected.has(account.id) ? t("contextMenu.deselect") : t("contextMenu.select"), icon: <Check size={15} />, onSelect: () => toggle(account.id, !selected.has(account.id)) }]
+							: []),
+						...(account.deletedAt
+							? [
+									{ separator: true } as const,
+									{ label: t("accounts.restore"), icon: <RotateCcw size={15} />, disabled: locked || restoringId === account.id, onSelect: () => onRestore(account) },
+									{ label: t("accounts.purgeNow"), icon: <Trash2 size={15} />, danger: true, disabled: locked, onSelect: () => onPurgeNow(account) },
+								]
+							: []),
+					],
+				});
+			};
 			if (account.deletedAt) {
-				return <div key={account.id} className={`${rowClass} opacity-80`}>{checkbox}<div className="contents">{identity}</div>{restoreButton}</div>;
+				return <div key={account.id} className={`${rowClass} opacity-80`} onContextMenu={rowContextMenu}>{checkbox}<div className="contents">{identity}</div>{restoreButton}</div>;
 			}
 			if (locked) {
-				return <div key={account.id} aria-disabled="true" title={t("accounts.lockedAdmin")} className={`${rowClass} cursor-not-allowed opacity-50`}>{checkbox}<div className="contents">{identity}</div>{restoreButton}</div>;
+				return <div key={account.id} aria-disabled="true" title={t("accounts.lockedAdmin")} className={`${rowClass} cursor-not-allowed opacity-50`} onContextMenu={rowContextMenu}>{checkbox}<div className="contents">{identity}</div>{restoreButton}</div>;
 			}
-			return <div key={account.id} className={`${rowClass} hover:bg-neutral-50`}>{checkbox}<Link href={`/accounts/${account.id}`} className="contents">{identity}</Link>{restoreButton}</div>;
+			return <div key={account.id} className={`${rowClass} hover:bg-neutral-50`} onContextMenu={rowContextMenu}>{checkbox}<Link href={`/accounts/${account.id}`} className="contents">{identity}</Link>{restoreButton}</div>;
 		})}
 	</div>;
 }

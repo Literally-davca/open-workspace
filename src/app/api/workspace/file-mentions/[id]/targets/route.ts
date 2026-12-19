@@ -5,6 +5,7 @@ import { getEnv } from "@/lib/cloudflare";
 import { getDriveItem, getDriveRole } from "@/lib/drive/access";
 import { decryptDriveBytes } from "@/lib/drive/encryption";
 import { classifyDriveFile, stripNativeFileMetadata, type SlideItem } from "@/lib/workspace/files";
+import { isWorkspaceModuleEnabled, WORKSPACE_KIND_MODULE } from "@/lib/workspace/modules";
 
 type Params = { params: Promise<{ id: string }> };
 
@@ -47,9 +48,21 @@ export async function GET(request: Request, { params }: Params) {
 	if (!docKind) {
 		return NextResponse.json({ targets: [] });
 	}
+	// Same editor-module gate as opening the file, and never pull a file
+	// larger than the editor itself would load (32 MB) into memory just
+	// to list its headings/sheets/slides.
+	if (!(await isWorkspaceModuleEnabled(env.DB, WORKSPACE_KIND_MODULE[docKind]))) {
+		return NextResponse.json({ error: "This module is disabled" }, { status: 403 });
+	}
+	if (item.size > 32 * 1024 * 1024) {
+		return NextResponse.json({ error: "File is too large" }, { status: 413 });
+	}
 
 	const obj = await env.BUCKET.get(item.r2Key);
 	if (!obj) return NextResponse.json({ targets: [] });
+	if (obj.size > 32 * 1024 * 1024 + 1024) {
+		return NextResponse.json({ error: "File is too large" }, { status: 413 });
+	}
 
 	const plain = decryptDriveBytes(new Uint8Array(await obj.arrayBuffer()), env);
 	const strippedBytes = stripNativeFileMetadata(item.name, item.contentType, plain);

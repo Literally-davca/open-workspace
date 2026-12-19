@@ -30,6 +30,8 @@ import { clearOfflineBackup, readOfflineBackup } from "@/lib/editor/offline-back
 import { diffWorkbook, type CollabOp } from "@/lib/editor/collab-ops";
 import { createUniverWorkbook, createXlsxFromWorkbookJson } from "@/lib/workspace/files";
 import { SheetChartView } from "@/components/workspace/sheet-chart-view";
+import { Copy, Settings2, Trash2 } from "@/components/icons";
+import { openContextMenu } from "@/components/context-menu";
 import { ChartCustomize } from "@/components/workspace/chart-customize";
 import { WorkspaceImagePicker, imageFileFromDrop, uploadImageFileToWorkspaceMedia, type PickedWorkspaceImage } from "@/components/workspace/workspace-image-picker";
 import { registerActiveEditor, unregisterActiveEditor, type EditorClientAction } from "@/lib/agent/editor-bridge";
@@ -1100,6 +1102,9 @@ export function SheetsEditor({ fileId }: { fileId: string }) {
 							scrollActiveRangeIntoViewRef.current();
 						}
 						if (cmd?.id?.includes("selection")) {
+							// Republish the assistant context chip now; the 1.5s
+							// interval below left it a cell behind (A2 vs A3).
+							window.dispatchEvent(new Event("ep:sheets-selection"));
 							try {
 								const sheet = apiRef.current?.getActiveWorkbook()?.getActiveSheet();
 								const range = sheet?.getActiveRange();
@@ -1334,8 +1339,13 @@ export function SheetsEditor({ fileId }: { fileId: string }) {
 		};
 		publish();
 		const timer = setInterval(publish, 1500);
+		// Selection commands republish immediately (rAF: after Univer applied
+		// the move), so the assistant chip never lags a cell behind.
+		const onSelection = () => requestAnimationFrame(publish);
+		window.addEventListener("ep:sheets-selection", onSelection);
 		return () => {
 			clearInterval(timer);
+			window.removeEventListener("ep:sheets-selection", onSelection);
 			unregisterActiveEditor(fileId);
 		};
 	}, [activeSelection, applyCharts, applySheetImages, fileId, handlePickedSheetImage, meta?.canWrite, title]);
@@ -1867,7 +1877,7 @@ export function SheetsEditor({ fileId }: { fileId: string }) {
 					{error}
 				</div>
 			) : (
-				<div className="relative flex min-h-0 w-full min-w-0 flex-1 lg:pr-(--ep-right-rail-width) transition-[padding-right] duration-200 motion-reduce:transition-none">
+				<div className="relative flex min-h-0 w-full min-w-0 flex-1 lg:pr-[calc(var(--ep-right-rail-width)+var(--ep-assistant-offset,0px))] transition-[padding-right] duration-200 motion-reduce:transition-none">
 					<div
 						ref={containerRef}
 						data-toolbar-mode={toolbarMode}
@@ -1913,7 +1923,49 @@ export function SheetsEditor({ fileId }: { fileId: string }) {
 								{t("sheets.chartsPanel")}
 							</h2>
 							{charts.map((chart) => (
-								<div key={chart.id} className="rounded-xl border border-line bg-surface-subtle p-2">
+								<div
+									key={chart.id}
+									className="rounded-xl border border-line bg-surface-subtle p-2"
+									onContextMenu={(event) => {
+										if ((event.target as Element).closest("input, textarea, select, [contenteditable]")) return;
+										event.preventDefault();
+										event.stopPropagation();
+										const card = event.currentTarget;
+										openContextMenu({
+											x: event.clientX,
+											y: event.clientY,
+											label: chart.title || t("sheets.chartUntitled"),
+											items: [
+												...(meta?.canWrite
+													? [
+															{
+																label: t("sheets.chartCustomize"),
+																icon: <Settings2 size={15} />,
+																onSelect: () => {
+																	const details = card.querySelector("details");
+																	if (details) details.open = true;
+																	card.scrollIntoView({ block: "nearest" });
+																},
+															},
+															{
+																label: t("contextMenu.duplicateChart"),
+																icon: <Copy size={15} />,
+																onSelect: () =>
+																	applyCharts([...chartsRef.current, { ...chart, id: `chart-${Date.now()}-${Math.random().toString(36).slice(2, 7)}` }]),
+															},
+														]
+													: []),
+												{ label: t("contextMenu.copyName"), icon: <Copy size={15} />, onSelect: () => void navigator.clipboard?.writeText(chart.title || t("sheets.chartUntitled")).catch(() => undefined) },
+												...(meta?.canWrite
+													? [
+															{ separator: true } as const,
+															{ label: t("sheets.chartDelete"), icon: <Trash2 size={15} />, danger: true, onSelect: () => applyCharts(chartsRef.current.filter((c) => c.id !== chart.id)) },
+														]
+													: []),
+											],
+										});
+									}}
+								>
 									<SheetChartView chart={chart} snapshot={snapshot} compact />
 									<div className="mt-1 flex items-center justify-end px-1">
 										<ChartDownloadButtons chart={chart} snapshot={snapshot} />

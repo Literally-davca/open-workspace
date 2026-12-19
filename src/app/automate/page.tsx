@@ -13,6 +13,8 @@ import {
 	ArrowDown,
 	ArrowUp,
 	Check,
+	Copy,
+	Pencil,
 	Play,
 	Plus,
 	RefreshCw,
@@ -21,8 +23,9 @@ import {
 	X,
 } from "@/components/icons";
 import { AppHeader, HeaderPaletteSearch } from "@/components/app-header";
+import { openContextMenu } from "@/components/context-menu";
 import { useLanguage } from "@/components/language-provider";
-import { Checkbox, confirmDestructive, Select, Switch } from "@/design-system";
+import { Checkbox, confirmDestructive, confirmDialog, Select, Switch } from "@/design-system";
 import { WORKSPACE_APP_ICONS } from "@/lib/apps/workspace-icons";
 import { authFetch } from "@/lib/auth/client";
 import {
@@ -199,6 +202,23 @@ export default function AutomatePage() {
 		setNotice("");
 	}, []);
 
+	// Leaving with unsaved changes warns first: browser-level navigation via
+	// beforeunload, in-app flow switches via confirmDiscard below.
+	useEffect(() => {
+		if (!dirty) return;
+		const onBeforeUnload = (event: BeforeUnloadEvent) => {
+			event.preventDefault();
+			event.returnValue = "";
+		};
+		window.addEventListener("beforeunload", onBeforeUnload);
+		return () => window.removeEventListener("beforeunload", onBeforeUnload);
+	}, [dirty]);
+
+	const confirmDiscard = useCallback(async () => {
+		if (!dirty) return true;
+		return confirmDialog(t("automate.discardConfirm"));
+	}, [dirty, t]);
+
 	const mutate = useCallback((change: (draft: Draft) => Draft) => {
 		setDraft((current) => (current ? change(current) : current));
 		setDirty(true);
@@ -298,6 +318,29 @@ export default function AutomatePage() {
 		}
 	}
 
+	async function runFlowNow(flow: Flow) {
+		const response = await authFetch(`/api/workspace/automate/${flow.id}/run`, { method: "POST" }).catch(() => null);
+		const data = (await response?.json().catch(() => ({}))) as { status?: string; error?: string };
+		if (response?.ok) {
+			setNotice(t("automate.runStarted", { status: statusLabel(data.status ?? "") }));
+			if (draft?.flowId === flow.id) await loadRuns(flow.id);
+			await load();
+		} else {
+			setError(data.error ?? t("automate.saveError"));
+		}
+	}
+
+	async function deleteFlowById(flow: Flow) {
+		if (flow.ownerId !== meId) return;
+		if (!(await confirmDestructive(t("automate.deleteConfirm")))) return;
+		const response = await authFetch(`/api/workspace/automate/${flow.id}`, { method: "DELETE" }).catch(() => null);
+		if (response?.ok) {
+			setFlows((current) => current.filter((item) => item.id !== flow.id));
+			if (draft?.flowId === flow.id) { setDraft(null); setRuns([]); }
+			await load();
+		}
+	}
+
 	async function rotateToken() {
 		if (!draft?.flowId) return;
 		const response = await authFetch(`/api/workspace/automate/${draft.flowId}`, {
@@ -311,6 +354,7 @@ export default function AutomatePage() {
 
 	async function proposeWithAi() {
 		if (!aiDescription.trim()) return;
+		if (!(await confirmDiscard())) return;
 		setAiBusy(true);
 		setError("");
 		try {
@@ -430,7 +474,7 @@ export default function AutomatePage() {
 				{/* ---------------------------------------------------------- list */}
 				<aside className="lg:w-80 lg:shrink-0">
 					<p className="mb-3 text-sm text-fg-muted">{t("automate.subtitle")}</p>
-					<button type="button" className={primaryButton} onClick={() => startDraft(t("automate.newFlow"), emptyDefinition())}>
+					<button type="button" className={primaryButton} onClick={() => void confirmDiscard().then((ok) => { if (ok) startDraft(t("automate.newFlow"), emptyDefinition()); })}>
 						<Plus size={14} /> {t("automate.newFlow")}
 					</button>
 
@@ -441,7 +485,15 @@ export default function AutomatePage() {
 							</h2>
 							<div className="space-y-3">
 								{approvals.map((approval) => (
-									<div key={approval.id} className="rounded-xl bg-surface-subtle p-3">
+									<div key={approval.id} className="rounded-xl bg-surface-subtle p-3" onContextMenu={(event) => {
+										event.preventDefault(); event.stopPropagation();
+										openContextMenu({ x: event.clientX, y: event.clientY, label: approval.title, items: [
+											{ label: t("automate.approve"), icon: <Check size={15} />, onSelect: () => void decide(approval, "approved") },
+											{ label: t("contextMenu.copyDetails"), icon: <Copy size={15} />, onSelect: () => void navigator.clipboard?.writeText([approval.title, approval.details].filter(Boolean).join("\n")).catch(() => undefined) },
+											{ separator: true },
+											{ label: t("automate.reject"), icon: <X size={15} />, danger: true, onSelect: () => void decide(approval, "rejected") },
+										] });
+									}}>
 										<p className="text-sm font-medium text-fg">{approval.title}</p>
 										<p className="text-xs text-fg-muted">
 											{approval.flowName} · {t("automate.approvalExpires", { date: formatDate(approval.expiresAt) })}
@@ -475,9 +527,28 @@ export default function AutomatePage() {
 									<div
 										key={flow.id}
 										className={`rounded-2xl border p-3 transition-colors ${active ? "border-accent bg-accent-tint" : "border-line bg-surface hover:bg-surface-subtle"}`}
+										onContextMenu={(event) => {
+											event.preventDefault();
+											event.stopPropagation();
+											const own = flow.ownerId === meId;
+											openContextMenu({
+												x: event.clientX, y: event.clientY, label: flow.name,
+												items: [
+													{ label: t("contextMenu.open"), icon: <Pencil size={15} />, onSelect: () => void confirmDiscard().then((ok) => { if (ok) openFlow(flow); }) },
+													...(own ? [{ label: t("automate.runTest"), icon: <Play size={15} />, onSelect: () => void runFlowNow(flow) }] : []),
+													{ label: t("contextMenu.copyName"), icon: <Copy size={15} />, onSelect: () => void navigator.clipboard?.writeText(flow.name).catch(() => undefined) },
+													...(own ? [
+														{ separator: true } as const,
+														{ label: flow.enabled ? t("automate.disabled") : t("automate.enabled"), icon: <Check size={15} />, onSelect: () => void toggleEnabled(flow, !flow.enabled) },
+														{ label: t("contextMenu.duplicate"), icon: <Copy size={15} />, onSelect: () => void confirmDiscard().then((ok) => { if (ok) startDraft(t("drive.copyOf", { name: flow.name }), flow.definition ?? emptyDefinition()); }) },
+														{ label: t("common.delete"), icon: <Trash2 size={15} />, danger: true, onSelect: () => void deleteFlowById(flow) },
+													] : []),
+												],
+											});
+										}}
 									>
 										<div className="flex items-start gap-2">
-											<button type="button" className="min-w-0 flex-1 text-left" onClick={() => openFlow(flow)}>
+											<button type="button" className="min-w-0 flex-1 text-left" onClick={() => void confirmDiscard().then((ok) => { if (ok) openFlow(flow); })}>
 												<span className="block truncate text-sm font-medium text-fg">{flow.name}</span>
 												<span className="block text-xs text-fg-muted">
 													{entry ? pick(entry) : flow.triggerType}
@@ -508,7 +579,7 @@ export default function AutomatePage() {
 									key={template.id}
 									type="button"
 									className="w-full rounded-2xl border border-line bg-surface p-3 text-left transition-[transform,background-color] duration-150 hover:bg-surface-subtle active:scale-[0.99]"
-									onClick={() => startDraft(cs ? template.flowNameCs : template.flowNameEn, template.definition)}
+									onClick={() => void confirmDiscard().then((ok) => { if (ok) startDraft(cs ? template.flowNameCs : template.flowNameEn, template.definition); })}
 								>
 									<span className="block text-sm font-medium text-fg">{pick(template)}</span>
 									<span className="block text-xs text-fg-muted">{cs ? template.descriptionCs : template.descriptionEn}</span>
@@ -550,7 +621,7 @@ export default function AutomatePage() {
 							<img src={WORKSPACE_APP_ICONS.automate} alt="" className="h-14 w-14" />
 							<p className="mt-4 max-w-md text-base font-medium text-fg">{t("automate.selectFlow")}</p>
 							<p className="mt-1 max-w-md text-sm text-fg-muted">{flows.length === 0 ? t("automate.emptyFlows") : t("automate.subtitle")}</p>
-							<button type="button" className={`${primaryButton} mt-5`} onClick={() => startDraft(t("automate.newFlow"), emptyDefinition())}>
+							<button type="button" className={`${primaryButton} mt-5`} onClick={() => void confirmDiscard().then((ok) => { if (ok) startDraft(t("automate.newFlow"), emptyDefinition()); })}>
 								<Plus size={14} /> {t("automate.newFlow")}
 							</button>
 						</div>
@@ -969,7 +1040,14 @@ export default function AutomatePage() {
 									{runs.length === 0 && <p className="text-sm text-fg-muted">{t("automate.noRuns")}</p>}
 									<div className="space-y-2">
 										{runs.map((run) => (
-											<div key={run.id} className="rounded-xl bg-surface-subtle p-3">
+											<div key={run.id} className="rounded-xl bg-surface-subtle p-3" onContextMenu={(event) => {
+												event.preventDefault(); event.stopPropagation();
+												openContextMenu({ x: event.clientX, y: event.clientY, label: `${statusLabel(run.status)} · ${formatDate(run.startedAt)}`, items: [
+													{ label: openRunId === run.id ? t("contextMenu.closePanel") : t("contextMenu.openPanel"), icon: <Pencil size={15} />, onSelect: () => setOpenRunId(openRunId === run.id ? null : run.id) },
+													{ label: t("contextMenu.copyDetails"), icon: <Copy size={15} />, onSelect: () => void navigator.clipboard?.writeText(JSON.stringify(run, null, 2)).catch(() => undefined) },
+													...(!draft.readOnly ? [{ separator: true } as const, { label: t("automate.retry"), icon: <RefreshCw size={15} />, onSelect: () => void retry(run) }] : []),
+												] });
+											}}>
 												<div className="flex flex-wrap items-center gap-2 text-sm">
 													<span
 														className={`rounded-full px-2 py-0.5 text-xs font-medium ${

@@ -670,8 +670,10 @@ export function extractSlidesFromPptx(bytes: Uint8Array, fallbackTitle = "Untitl
 				if (Array.isArray(parsed.slides) && parsed.slides.length > 0) {
 					return parsed.slides.map((s, idx) => ({
 						id: typeof s.id === "string" && s.id ? s.id : `slide-${idx + 1}`,
-						title: typeof s.title === "string" ? s.title : "",
-						body: typeof s.body === "string" ? s.body : "",
+						// Placeholder prompts are display text, never slide content:
+						// decks saved by older builds carry them as real text.
+						title: typeof s.title === "string" && !/^click to add( slide)? title\u2026?$/i.test(s.title.trim()) ? s.title : "",
+						body: typeof s.body === "string" && s.body.trim() !== "Click to add subtitle or bullet points" ? s.body : "",
 						notes: typeof s.notes === "string" ? s.notes : "",
 						bg: (["dark", "light", "blue", "emerald", "amber", "violet"].includes(s.bg) ? s.bg : "dark") as SlideBg,
 						imageUrl: typeof s.imageUrl === "string" ? s.imageUrl : undefined,
@@ -699,7 +701,7 @@ export function extractSlidesFromPptx(bytes: Uint8Array, fallbackTitle = "Untitl
 export function createMinimalPptxBytes(title = "Untitled presentation"): Uint8Array {
 	const cleanTitle = title.replace(/\.(openslides|pptx)$/i, "").trim() || "Untitled presentation";
 	return createPptxFromSlides(
-		[{ id: "slide-1", title: cleanTitle, body: "Click to add subtitle or bullet points", notes: "", bg: "dark" }],
+		[{ id: "slide-1", title: cleanTitle, body: "", notes: "", bg: "dark" }],
 		cleanTitle,
 	);
 }

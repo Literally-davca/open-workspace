@@ -62,6 +62,21 @@ const updateNoteSchema = z.object({
 	imageKey: z.string().max(300).nullable().optional(),
 });
 
+/**
+ * A note image is either a workspace-media URL minted by the media
+ * pipeline or a legacy bucket key under the caller's own prefix (served
+ * by /api/workspace/keep/image, which re-checks the prefix). External
+ * URLs or another user's key must not be stored: the note would render
+ * them as an <img> for its owner.
+ */
+function isAllowedKeepImageKey(imageKey: string | null | undefined, userId: string): boolean {
+	if (imageKey === null || imageKey === undefined) return true;
+	return (
+		imageKey.startsWith("/api/workspace/media/") ||
+		imageKey.startsWith(`keep-images/${userId}/`)
+	);
+}
+
 function parseLabels(raw: string | null | undefined): string[] {
 	if (!raw) return [];
 	try {
@@ -164,6 +179,9 @@ export async function POST(request: Request) {
 	if (!parsed.success) {
 		return NextResponse.json({ error: "Invalid note payload" }, { status: 400 });
 	}
+	if (!isAllowedKeepImageKey(parsed.data.imageKey, user.id)) {
+		return NextResponse.json({ error: "Invalid note image" }, { status: 400 });
+	}
 
 	const id = newId("knt");
 	const now = Date.now();
@@ -231,6 +249,9 @@ export async function PUT(request: Request) {
 	const parsed = updateNoteSchema.safeParse(rawBody);
 	if (!parsed.success) {
 		return NextResponse.json({ error: "Invalid note update" }, { status: 400 });
+	}
+	if (!isAllowedKeepImageKey(parsed.data.imageKey, user.id)) {
+		return NextResponse.json({ error: "Invalid note image" }, { status: 400 });
 	}
 
 	const existing = await env.DB

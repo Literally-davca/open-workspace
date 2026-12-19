@@ -14,6 +14,7 @@ import { getDomainProvisioningError } from "@/lib/domains/errors";
 import { mtaStsBlockedResponse } from "@/lib/deliverability/mta-sts-block-response";
 import { hasValidSessionMutationOrigin } from "@/lib/auth/origin";
 import { getDomainPlatform } from "@/lib/domains/platform";
+import { readJsonBody } from "@/lib/http/request";
 
 export async function GET(request: NextRequest) {
 	const env = getEnv();
@@ -72,7 +73,7 @@ export async function POST(request: Request) {
 	const user = await requireUser(env, request);
 	if (!canManageDomains(user)) return NextResponse.json({ error: "Forbidden" }, { status: 403 });
 	if (!hasValidSessionMutationOrigin(request)) return NextResponse.json({ error: "Invalid origin" }, { status: 403 });
-	const parsed = addDomainSchema.safeParse(await request.json());
+	const parsed = addDomainSchema.safeParse(await readJsonBody(request, 16 * 1024).catch(() => null));
 	if (!parsed.success) {
 		return NextResponse.json({ error: parsed.error.flatten() }, { status: 400 });
 	}

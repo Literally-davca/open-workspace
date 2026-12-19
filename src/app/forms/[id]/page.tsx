@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
 import { ArrowDown, ArrowUp, Check, Copy, Download, Image as ImageIcon, Plus, Trash2 } from "@/components/icons";
+import { openContextMenu } from "@/components/context-menu";
 import { WorkspaceImagePicker } from "@/components/workspace/workspace-image-picker";
 import { useLanguage } from "@/components/language-provider";
 import { Select, Checkbox } from "@/design-system";
@@ -206,9 +207,10 @@ export default function FormBuilderPage() {
 						<button
 							type="button"
 							onClick={() => {
-								void navigator.clipboard.writeText(publicUrl);
-								setCopied(true);
-								setTimeout(() => setCopied(false), 1800);
+								void navigator.clipboard?.writeText(publicUrl).then(() => {
+									setCopied(true);
+									setTimeout(() => setCopied(false), 1800);
+								}).catch(() => undefined);
 							}}
 							className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-full border border-line px-3 py-1.5 text-xs font-medium text-fg-body hover:bg-surface-muted"
 						>
@@ -314,7 +316,38 @@ export default function FormBuilderPage() {
 
 						{/* Questions */}
 						{form.fields.map((field, idx) => (
-							<div key={field.id} className="rounded-2xl border border-line bg-surface p-5 shadow-2xs">
+							<div
+								key={field.id}
+								className="rounded-2xl border border-line bg-surface p-5 shadow-2xs"
+								onContextMenu={(event) => {
+									// Text fields keep the native menu (spellcheck/paste).
+									if ((event.target as Element).closest("input, textarea, select, [contenteditable]")) return;
+									event.preventDefault();
+									event.stopPropagation();
+									openContextMenu({
+										x: event.clientX,
+										y: event.clientY,
+										label: field.label,
+										items: [
+											{ label: t("forms.duplicateQuestion"), icon: <Copy size={15} />, onSelect: () => duplicateField(idx) },
+											{ label: t("forms.moveUp"), icon: <ArrowUp size={15} />, disabled: idx === 0, onSelect: () => moveField(idx, -1) },
+											{ label: t("forms.moveDown"), icon: <ArrowDown size={15} />, disabled: idx >= form.fields.length - 1, onSelect: () => moveField(idx, 1) },
+											{ separator: true },
+											{ label: field.required ? t("contextMenu.markOptional") : t("contextMenu.markRequired"), icon: <Check size={15} />, onSelect: () => updateField(idx, { required: !field.required }) },
+											...(field.type === "multiple_choice" || field.type === "checkboxes" || field.type === "dropdown"
+												? [{ label: t("forms.addOption"), icon: <Plus size={15} />, onSelect: () => updateField(idx, { options: [...(field.options ?? []), t("forms.option", { number: (field.options?.length ?? 0) + 1 })] }) }]
+												: []),
+											{ label: t("docs.insertImage"), icon: <ImageIcon size={15} />, onSelect: () => setImagePickerFieldIdx(idx) },
+											...(field.imageUrl
+												? [{ label: t("contextMenu.deleteImage"), icon: <Trash2 size={15} />, onSelect: () => updateField(idx, { imageUrl: undefined }) }]
+												: []),
+											{ label: t("forms.addQuestion"), icon: <Plus size={15} />, onSelect: addQuestion },
+											{ separator: true },
+											{ label: t("forms.deleteQuestion"), icon: <Trash2 size={15} />, danger: true, disabled: form.fields.length <= 1, onSelect: () => deleteField(idx) },
+										],
+									});
+								}}
+							>
 								<div className="flex flex-wrap items-center gap-3">
 									<input
 										value={field.label}
@@ -515,7 +548,23 @@ export default function FormBuilderPage() {
 											) : summary.kind === "text" ? (
 												<ul className="mt-3 space-y-2">
 													{summary.entries.map((entry, i) => (
-														<li key={i} className="flex items-start justify-between gap-3 rounded-lg bg-surface-subtle px-3 py-2 text-sm text-fg">
+														<li
+														key={i}
+														className="flex items-start justify-between gap-3 rounded-lg bg-surface-subtle px-3 py-2 text-sm text-fg"
+														onContextMenu={(event) => {
+															event.preventDefault();
+															event.stopPropagation();
+															openContextMenu({
+																x: event.clientX,
+																y: event.clientY,
+																label: field.label,
+																items: [
+																	{ label: t("contextMenu.copyText"), icon: <Copy size={15} />, onSelect: () => void navigator.clipboard?.writeText(entry.text).catch(() => undefined) },
+																	{ label: t("forms.exportCsv"), icon: <Download size={15} />, onSelect: exportCsv },
+																],
+															});
+														}}
+													>
 															<span className="min-w-0 break-words">{entry.text}</span>
 															<span className="shrink-0 text-[11px] text-fg-muted">{new Date(entry.submittedAt).toLocaleDateString(locale)}</span>
 														</li>
@@ -563,7 +612,23 @@ export default function FormBuilderPage() {
 									</thead>
 									<tbody className="divide-y divide-line">
 										{responses.map((r) => (
-											<tr key={r.id}>
+											<tr
+												key={r.id}
+												onContextMenu={(event) => {
+													event.preventDefault();
+													event.stopPropagation();
+													const text = form.fields.map((f) => `${f.label}: ${Array.isArray(r.answers[f.id]) ? (r.answers[f.id] as string[]).join(", ") : (r.answers[f.id] || "—")}`).join("\n");
+													openContextMenu({
+														x: event.clientX,
+														y: event.clientY,
+														label: new Date(r.submittedAt).toLocaleString(locale),
+														items: [
+															{ label: t("contextMenu.copyResponse"), icon: <Copy size={15} />, onSelect: () => void navigator.clipboard?.writeText(text).catch(() => undefined) },
+															{ label: t("forms.exportCsv"), icon: <Download size={15} />, onSelect: exportCsv },
+														],
+													});
+												}}
+											>
 												<td className="whitespace-nowrap px-4 py-2.5 text-fg-muted">{new Date(r.submittedAt).toLocaleString(locale)}</td>
 												{form.fields.map((f) => {
 													const v = r.answers[f.id];

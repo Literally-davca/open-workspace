@@ -26,8 +26,10 @@ test("workspace fonts module self-hosts bank fonts without external browser CDN"
 test("editor ribbon supports 4 display modes and reduced-motion tab animations", async () => {
 	const src = await readFile("src/components/workspace/editor-ribbon.tsx", "utf8");
 	assert.match(src, /"compact" \| "ribbon" \| "tabs-only" \| "hidden"/);
-	assert.match(src, /owRibbonSlideLeft/);
-	assert.match(src, /prefers-reduced-motion: reduce/);
+	assert.match(src, /ep-ribbon-slide-/);
+	const css = await readFile("src/app/globals.css", "utf8");
+	assert.match(css, /@keyframes ep-ribbon-slide-left/);
+	assert.match(css, /prefers-reduced-motion: reduce/);
 });
 
 test("editor color picker supports 2D HSV picker, EyeDropper, document colors, and gradients", async () => {

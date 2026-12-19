@@ -6,8 +6,10 @@ import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import clsx from "clsx";
 import * as DropdownMenu from "@radix-ui/react-dropdown-menu";
 import toast from "react-hot-toast";
-import { ChevronRight, Clock, Folder, FolderPlus, Server, Link2, Paperclip, Plus, Star, Trash2, UploadCloud, UsersRound, Wrench } from "@mailflare/plugin-sdk/host/components/icons";
+import { ChevronRight, Clock, ExternalLink, Folder, FolderPlus, Pencil, Server, Link2, Paperclip, Plus, RefreshCw, Star, Trash2, UploadCloud, UsersRound, Wrench } from "@mailflare/plugin-sdk/host/components/icons";
 import { useLanguage } from "@mailflare/plugin-sdk/host/components/language-provider";
+import { openContextMenu } from "@mailflare/plugin-sdk/host/components/context-menu";
+import type { ContextMenuItem } from "@mailflare/plugin-sdk/host/components/context-menu";
 import { Button } from "@mailflare/plugin-sdk/host/components/ui/button";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@mailflare/plugin-sdk/host/components/ui/dialog";
 import { Input } from "@mailflare/plugin-sdk/host/components/ui/input";
@@ -75,6 +77,8 @@ export function DriveNav({ onNavigate }: { onNavigate?: () => void }) {
 	const [creatingDocKind, setCreatingDocKind] = useState<string | null>(null);
 	const compact = minimal && !mobile;
 	const [creating, setCreating] = useState(false);
+	const [folderParentId, setFolderParentId] = useState<string | null>(null);
+	const [renamingFolder, setRenamingFolder] = useState<FolderNode | null>(null);
 	const [folderName, setFolderName] = useState("");
 	const [saving, setSaving] = useState(false);
 	// The sidebar entry items are being dragged over: "my", "trash" or a folder id.
@@ -210,11 +214,15 @@ export function DriveNav({ onNavigate }: { onNavigate?: () => void }) {
 		if (!name || saving) return;
 		setSaving(true);
 		try {
-			const response = await authFetch("/api/drive/items", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name }) });
+			const response = renamingFolder
+				? await authFetch(`/api/drive/items/${renamingFolder.id}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name }) })
+				: await authFetch("/api/drive/items", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name, parentId: folderParentId }) });
 			const data = await response.json().catch(() => ({})) as { error?: string };
 			if (!response.ok) throw new Error(data.error);
-			toast.success(t("drive.folderCreated"));
+			if (!renamingFolder) toast.success(t("drive.folderCreated"));
 			setCreating(false);
+			setRenamingFolder(null);
+			setFolderParentId(null);
 			setFolderName("");
 			if (!foldersOpen) toggleFolders();
 			void loadFolders();
@@ -245,6 +253,23 @@ export function DriveNav({ onNavigate }: { onNavigate?: () => void }) {
 		{ key: "trash", href: "/drive?view=trash", label: t("drive.trash"), icon: Trash2 },
 	];
 	const percent = storage?.limit ? Math.min(100, Math.round((storage.used / storage.limit) * 100)) : 0;
+
+	// Right-click menus for the sidebar: open / new tab / copy link everywhere,
+	// plus the actions each entry already has (manage members, rename, …).
+	const linkMenu = (href: string, label: string, extra: ContextMenuItem[] = []) => (event: React.MouseEvent) => {
+		event.preventDefault();
+		event.stopPropagation();
+		openContextMenu({
+			x: event.clientX, y: event.clientY, label,
+			items: [
+				{ label: t("contextMenu.open"), onSelect: () => { onNavigate?.(); router.push(href); } },
+				{ label: t("contextMenu.openInNewTab"), icon: <ExternalLink size={16} />, onSelect: () => window.open(href, "_blank", "noopener") },
+				{ label: t("contextMenu.copyLink"), icon: <Link2 size={16} />, onSelect: () => void navigator.clipboard?.writeText(new URL(href, window.location.origin).href).catch(() => undefined) },
+				...(extra.length ? [{ separator: true } as ContextMenuItem, ...extra] : []),
+			],
+		});
+	};
+	const openFolderDialog = (parentId: string | null) => { setRenamingFolder(null); setFolderParentId(parentId); setFolderName(""); setCreating(true); };
 
 	return (
 		<div className="flex min-h-0 flex-1 flex-col">
@@ -287,7 +312,7 @@ export function DriveNav({ onNavigate }: { onNavigate?: () => void }) {
 						// Attachments takes trashed attachments back.
 						const target: DriveDropTarget | null = key === "my" ? { kind: "folder", id: null } : key === "trash" ? { kind: "trash" } : key === "attachments" ? { kind: "attachments" } : null;
 						return (
-							<Link key={key} href={href} onClick={onNavigate} {...(target ? dropProps(key, target) : {})} aria-current={active ? "page" : undefined} title={compact ? label : undefined} className={clsx("flex h-10 items-center gap-3 rounded-full text-sm [@media(max-height:640px)]:h-9", compact ? "w-10 justify-center" : "px-4", dropKey === key ? dropHighlight : active ? "bg-blue-100 font-medium text-blue-900" : "text-neutral-700 hover:bg-neutral-200/60")}>
+							<Link key={key} href={href} onClick={onNavigate} onContextMenu={linkMenu(href, label, key === "my" ? [{ label: t("drive.newFolder"), icon: <FolderPlus size={16} />, onSelect: () => openFolderDialog(null) }, { label: t("drive.fileUpload"), icon: <UploadCloud size={16} />, onSelect: () => window.dispatchEvent(new Event(DRIVE_UPLOAD_EVENT)) }] : [])} {...(target ? dropProps(key, target) : {})} aria-current={active ? "page" : undefined} title={compact ? label : undefined} className={clsx("flex h-10 items-center gap-3 rounded-full text-sm [@media(max-height:640px)]:h-9", compact ? "w-10 justify-center" : "px-4", dropKey === key ? dropHighlight : active ? "bg-blue-100 font-medium text-blue-900" : "text-neutral-700 hover:bg-neutral-200/60")}>
 								<Icon size={16} />{!compact && label}
 							</Link>
 						);
@@ -296,6 +321,7 @@ export function DriveNav({ onNavigate }: { onNavigate?: () => void }) {
 				<Link
 					href="/drive/pdf-tools"
 					onClick={onNavigate}
+					onContextMenu={linkMenu("/drive/pdf-tools", t("pdfTools.title"))}
 					aria-current={pathname === "/drive/pdf-tools" ? "page" : undefined}
 					title={compact ? t("pdfTools.title") : undefined}
 					className={clsx("mt-1 flex h-10 items-center gap-3 rounded-full text-sm [@media(max-height:640px)]:h-9", compact ? "w-10 justify-center" : "px-4", pathname === "/drive/pdf-tools" ? "bg-blue-100 font-medium text-blue-900" : "text-neutral-700 hover:bg-neutral-200/60")}
@@ -305,7 +331,7 @@ export function DriveNav({ onNavigate }: { onNavigate?: () => void }) {
 				{!compact && (
 					<div className="mt-3">
 						<div className="flex items-center gap-1">
-							<button type="button" onClick={toggleSharedDrives} aria-expanded={sharedDrivesOpen} className="flex h-9 min-w-0 flex-1 items-center gap-2 rounded-full px-4 text-xs font-semibold uppercase tracking-wide text-neutral-500 hover:bg-neutral-200/60">
+							<button type="button" onClick={toggleSharedDrives} onContextMenu={(event) => { if (!canCreateSharedDrive) return; event.preventDefault(); openContextMenu({ x: event.clientX, y: event.clientY, label: t("drive.sharedDrives"), items: [{ label: t("drive.newSharedDrive"), icon: <Plus size={16} />, onSelect: () => { setSharedDriveName(""); setSharedDriveDesc(""); setCreatingShared(true); } }] }); }} aria-expanded={sharedDrivesOpen} className="flex h-9 min-w-0 flex-1 items-center gap-2 rounded-full px-4 text-xs font-semibold uppercase tracking-wide text-neutral-500 hover:bg-neutral-200/60">
 								<ChevronRight size={14} className={clsx("transition-transform", sharedDrivesOpen && "rotate-90")} />{t("drive.sharedDrives")}
 							</button>
 							{canCreateSharedDrive && (
@@ -320,6 +346,11 @@ export function DriveNav({ onNavigate }: { onNavigate?: () => void }) {
 										<Link
 											href={`/drive?folder=${encodeURIComponent(drive.id)}`}
 											onClick={onNavigate}
+											onContextMenu={linkMenu(`/drive?folder=${encodeURIComponent(drive.id)}`, drive.name, canCreateSharedDrive ? [
+												{ label: t("drive.manageMembers"), icon: <UsersRound size={16} />, onSelect: () => setManagingDrive(drive) },
+												{ separator: true },
+												{ label: t("common.delete"), icon: <Trash2 size={16} />, danger: true, onSelect: () => void deleteSharedDriveById(drive.id) },
+											] : [])}
 											aria-current={activeFolder === drive.id ? "page" : undefined}
 											className={clsx("flex h-8 min-w-0 flex-1 items-center gap-2 rounded-full pl-4 pr-2 text-sm", activeFolder === drive.id ? "bg-blue-100 font-medium text-blue-900" : "text-neutral-700 hover:bg-neutral-200/60")}
 										>
@@ -346,17 +377,17 @@ export function DriveNav({ onNavigate }: { onNavigate?: () => void }) {
 				{!compact && (
 					<div className="mt-3">
 						<div className="flex items-center gap-1">
-							<button type="button" onClick={toggleFolders} aria-expanded={foldersOpen} aria-label={t("drive.foldersToggle")} className="flex h-9 min-w-0 flex-1 items-center gap-2 rounded-full px-4 text-xs font-semibold uppercase tracking-wide text-neutral-500 hover:bg-neutral-200/60">
+							<button type="button" onClick={toggleFolders} onContextMenu={(event) => { event.preventDefault(); openContextMenu({ x: event.clientX, y: event.clientY, label: t("drive.folders"), items: [{ label: t("drive.newFolder"), icon: <FolderPlus size={16} />, onSelect: () => openFolderDialog(null) }, { label: t("contextMenu.reload"), icon: <RefreshCw size={16} />, onSelect: () => void loadFolders() }] }); }} aria-expanded={foldersOpen} aria-label={t("drive.foldersToggle")} className="flex h-9 min-w-0 flex-1 items-center gap-2 rounded-full px-4 text-xs font-semibold uppercase tracking-wide text-neutral-500 hover:bg-neutral-200/60">
 								<ChevronRight size={14} className={clsx("transition-transform", foldersOpen && "rotate-90")} />{t("drive.folders")}
 							</button>
-							<button type="button" onClick={() => { setFolderName(""); setCreating(true); }} aria-label={t("drive.newFolder")} title={t("drive.newFolder")} className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-neutral-500 hover:bg-neutral-200/60 hover:text-neutral-800"><Plus size={16} /></button>
+							<button type="button" onClick={() => openFolderDialog(null)} aria-label={t("drive.newFolder")} title={t("drive.newFolder")} className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-neutral-500 hover:bg-neutral-200/60 hover:text-neutral-800"><Plus size={16} /></button>
 						</div>
 						{foldersOpen && (
 							<ul className="mt-0.5 space-y-0.5">
 								{rows.length === 0 && <li className="px-4 py-1.5 text-xs text-neutral-500">{t("drive.noFolders")}</li>}
 								{rows.map((folder) => (
 									<li key={folder.id}>
-										<Link href={`/drive?folder=${encodeURIComponent(folder.id)}`} onClick={onNavigate} {...dropProps(folder.id, { kind: "folder", id: folder.id })} aria-current={activeFolder === folder.id ? "page" : undefined} style={{ paddingLeft: 16 + folder.depth * 14 }} className={clsx("flex h-8 items-center gap-2 rounded-full pr-3 text-sm", dropKey === folder.id ? dropHighlight : activeFolder === folder.id ? "bg-blue-100 font-medium text-blue-900" : "text-neutral-700 hover:bg-neutral-200/60")}>
+										<Link href={`/drive?folder=${encodeURIComponent(folder.id)}`} onClick={onNavigate} onContextMenu={linkMenu(`/drive?folder=${encodeURIComponent(folder.id)}`, folder.name, [{ label: t("drive.newFolder"), icon: <FolderPlus size={16} />, onSelect: () => openFolderDialog(folder.id) }, { label: t("drive.rename"), icon: <Pencil size={16} />, onSelect: () => { setFolderParentId(null); setRenamingFolder(folder); setFolderName(folder.name); setCreating(true); } }])} {...dropProps(folder.id, { kind: "folder", id: folder.id })} aria-current={activeFolder === folder.id ? "page" : undefined} style={{ paddingLeft: 16 + folder.depth * 14 }} className={clsx("flex h-8 items-center gap-2 rounded-full pr-3 text-sm", dropKey === folder.id ? dropHighlight : activeFolder === folder.id ? "bg-blue-100 font-medium text-blue-900" : "text-neutral-700 hover:bg-neutral-200/60")}>
 											<Folder size={14} className="shrink-0 text-amber-500" /><span className="truncate">{folder.name}</span>
 										</Link>
 									</li>
@@ -368,7 +399,7 @@ export function DriveNav({ onNavigate }: { onNavigate?: () => void }) {
 			</div>
 			{!compact && (
 				<div className="shrink-0 border-t border-neutral-200/70 px-4 py-3 [@media(max-height:640px)]:py-2">
-					<Link href="/drive?view=storage" onClick={onNavigate} aria-current={view === "storage" ? "page" : undefined} className="mb-1 block rounded-lg px-1 py-1 hover:bg-neutral-200/60">
+					<Link href="/drive?view=storage" onClick={onNavigate} onContextMenu={linkMenu("/drive?view=storage", t("drive.storage"))} aria-current={view === "storage" ? "page" : undefined} className="mb-1 block rounded-lg px-1 py-1 hover:bg-neutral-200/60">
 						<span className="mb-1 block text-xs font-medium text-neutral-700">{t("drive.storage")}</span>
 					{storage && (
 						storage.limit ? (
@@ -384,9 +415,9 @@ export function DriveNav({ onNavigate }: { onNavigate?: () => void }) {
 					<PoweredBy className="[@media(max-height:640px)]:hidden" />
 				</div>
 			)}
-			<Dialog open={creating} onOpenChange={(open) => { if (!saving) setCreating(open); }}>
+			<Dialog open={creating} onOpenChange={(open) => { if (!saving) { setCreating(open); if (!open) { setRenamingFolder(null); setFolderParentId(null); } } }}>
 				<DialogContent>
-					<DialogHeader><DialogTitle>{t("drive.newFolder")}</DialogTitle></DialogHeader>
+					<DialogHeader><DialogTitle>{renamingFolder ? t("drive.renameTitle") : t("drive.newFolder")}</DialogTitle></DialogHeader>
 					<form onSubmit={(event) => void createFolder(event)} className="space-y-5">
 						<Input autoFocus value={folderName} onChange={(event) => setFolderName(event.target.value)} placeholder={t("drive.folderName")} aria-label={t("drive.folderName")} maxLength={255} />
 						<div className="flex justify-end gap-2">

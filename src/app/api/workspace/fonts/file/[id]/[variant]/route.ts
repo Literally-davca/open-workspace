@@ -23,7 +23,10 @@ export async function GET(request: Request, { params }: Params) {
 		status: 200,
 		headers: {
 			"Content-Type": match.mimeType,
-			"Cache-Control": "public, max-age=31536000, immutable",
+			// User-scoped fonts are owner-only; a shared cache must not
+			// keep serving them after the access check. Workspace fonts
+			// are readable by everyone, so they stay publicly cacheable.
+			"Cache-Control": font.scope === "workspace" ? "public, max-age=31536000, immutable" : "private, max-age=31536000, immutable",
 			"X-Content-Type-Options": "nosniff",
 		},
 	});

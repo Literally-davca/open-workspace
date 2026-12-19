@@ -6,6 +6,9 @@ import {
 	Activity,
 	Calendar04,
 	CheckCircle2,
+	Copy,
+	RefreshCw,
+	UserPlus,
 	ChevronDown,
 	ChevronRight,
 	Columns2,
@@ -22,7 +25,8 @@ import {
 	X,
 } from "@/components/icons";
 import { useLanguage } from "@/components/language-provider";
-import { Select, Checkbox, DateField } from "@/design-system";
+import { openContextMenu, type ContextMenuItem } from "@/components/context-menu";
+import { Select, Checkbox, DateField, confirmDestructive } from "@/design-system";
 import { AppHeader, HeaderPaletteSearch } from "@/components/app-header";
 import { WorkspaceImagePicker } from "@/components/workspace/workspace-image-picker";
 import { WORKSPACE_APP_ICONS } from "@/lib/apps/workspace-icons";
@@ -234,6 +238,9 @@ export default function TasksPage() {
 		bucketId?: string | null;
 		priority?: TaskPriority;
 		myDayDate?: string | null;
+		subtasks?: Subtask[];
+		labelIds?: string[];
+		sourceUrl?: string | null;
 	}) {
 		const res = await authFetch("/api/workspace/tasks", {
 			method: "POST",
@@ -319,6 +326,7 @@ export default function TasksPage() {
 	}
 
 	async function deleteTask(id: string) {
+		if (!(await confirmDestructive(t("tasks.deleteConfirm")))) return;
 		setTasks((prev) => prev.filter((item) => item.id !== id));
 		try {
 			const res = await authFetch(`/api/workspace/tasks?id=${encodeURIComponent(id)}`, { method: "DELETE" });
@@ -996,11 +1004,121 @@ export default function TasksPage() {
 		);
 	}
 
+	async function duplicateTask(task: WorkspaceTask) {
+		try {
+			await createTask({
+				title: task.title,
+				notes: task.notes,
+				listName: task.listName,
+				dueDate: task.dueDate,
+				starred: task.starred,
+				assigneeId: task.assigneeId,
+				planId: task.planId,
+				bucketId: task.bucketId,
+				priority: task.priority,
+				myDayDate: task.myDayDate,
+				subtasks: task.subtasks.map((subtask) => ({ ...subtask, id: `st_${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}` })),
+				labelIds: task.labelIds,
+				sourceUrl: task.sourceUrl,
+			});
+			setError(null);
+		} catch {
+			setError(t("tasks.errorSave"));
+		}
+	}
+
+	// Right-click menu for a task row; the same handlers as the row buttons
+	// and the edit form (due/assignee/priority quick picks, rest via Edit).
+	function taskContextMenu(task: WorkspaceTask) {
+		return (event: React.MouseEvent) => {
+			if (editingId === task.id) return;
+			event.preventDefault();
+			event.stopPropagation();
+			const tomorrow = localDateString(new Date(Date.now() + 86_400_000));
+			const inMyDay = task.myDayDate === today;
+			const pool = task.planId ? (plans.find((plan) => plan.id === task.planId)?.members ?? members) : members;
+			const me = pool.find((member) => member.id === meId);
+			const canDelete = !meId || task.ownerId === meId || !!task.planId;
+			const items: ContextMenuItem[] = [
+				{
+					label: task.completed ? t("tasks.markActive") : t("tasks.markDone"),
+					icon: <CheckCircle2 size={16} />,
+					onSelect: () => void patchTask(task, { completed: !task.completed }),
+				},
+				{ label: t("tasks.edit"), icon: <Pencil size={16} />, onSelect: () => startEdit(task) },
+				{
+					label: inMyDay ? t("tasks.removeFromMyDay") : t("tasks.addToMyDay"),
+					icon: <Calendar04 size={16} />,
+					onSelect: () => void patchTask(task, { myDayDate: inMyDay ? null : today }),
+				},
+				{ separator: true },
+				{ label: `${t("tasks.dueDate")}: ${t("tasks.dueToday")}`, shortcut: task.dueDate === today ? "✓" : undefined, onSelect: () => void patchTask(task, { dueDate: today }) },
+				{ label: `${t("tasks.dueDate")}: ${t("tasks.dueTomorrow")}`, shortcut: task.dueDate === tomorrow ? "✓" : undefined, onSelect: () => void patchTask(task, { dueDate: tomorrow }) },
+				...(task.dueDate ? [{ label: t("contextMenu.clearDueDate"), onSelect: () => void patchTask(task, { dueDate: null }) }] : []),
+				{ separator: true },
+				...(task.assigneeId
+					? [{ label: t("contextMenu.unassign"), icon: <UserPlus size={16} />, onSelect: () => void patchTask(task, { assigneeId: null, assignee: null }) }]
+					: me
+						? [{ label: t("contextMenu.assignToMe"), icon: <UserPlus size={16} />, onSelect: () => void patchTask(task, { assigneeId: me.id, assignee: { id: me.id, name: me.name, email: me.email } }) }]
+						: []),
+				...(["urgent", "high", "normal"] as TaskPriority[]).map((priority) => ({
+					label: `${t("tasks.priority")}: ${priorityLabel(priority)}`,
+					shortcut: task.priority === priority ? "✓" : undefined,
+					onSelect: () => void patchTask(task, { priority }),
+				})),
+				{ separator: true },
+				{ label: t("contextMenu.duplicate"), icon: <Copy size={16} />, onSelect: () => void duplicateTask(task) },
+				...(canDelete ? [{ label: t("tasks.delete"), icon: <Trash2 size={16} />, danger: true, onSelect: () => void deleteTask(task.id) }] : []),
+			];
+			openContextMenu({ x: event.clientX, y: event.clientY, items, label: task.title });
+		};
+	}
+
+	// Kanban card menu: task actions plus move-to-bucket.
+	function cardContextMenu(plan: TaskPlan, task: WorkspaceTask) {
+		return (event: React.MouseEvent) => {
+			event.preventDefault();
+			event.stopPropagation();
+			const inMyDay = task.myDayDate === today;
+			const items: ContextMenuItem[] = [
+				{
+					label: task.completed ? t("tasks.markActive") : t("tasks.markDone"),
+					icon: <CheckCircle2 size={16} />,
+					onSelect: () => void patchTask(task, { completed: !task.completed }),
+				},
+				{ label: t("tasks.edit"), icon: <Pencil size={16} />, onSelect: () => startEdit(task) },
+				{
+					label: inMyDay ? t("tasks.removeFromMyDay") : t("tasks.addToMyDay"),
+					icon: <Calendar04 size={16} />,
+					onSelect: () => void patchTask(task, { myDayDate: inMyDay ? null : today }),
+				},
+				{
+					label: task.starred ? t("tasks.unstar") : t("tasks.star"),
+					icon: <Star size={16} className={task.starred ? "fill-amber-400 text-amber-500" : ""} />,
+					onSelect: () => void patchTask(task, { starred: !task.starred }),
+				},
+				{ separator: true },
+				...plan.buckets
+					.filter((bucket) => bucket.id !== task.bucketId)
+					.slice(0, 6)
+					.map((bucket) => ({
+						label: t("contextMenu.moveTo", { name: bucket.name }),
+						icon: <Columns2 size={16} />,
+						onSelect: () => moveCard(plan, task.id, bucket.id, bucketCards(tasks.filter((item) => item.planId === plan.id), bucket.id).length),
+					})),
+				{ separator: true },
+				{ label: t("contextMenu.duplicate"), icon: <Copy size={16} />, onSelect: () => void duplicateTask(task) },
+				{ label: t("tasks.delete"), icon: <Trash2 size={16} />, danger: true, onSelect: () => void deleteTask(task.id) },
+			];
+			openContextMenu({ x: event.clientX, y: event.clientY, items, label: task.title });
+		};
+	}
+
 	function renderTask(task: WorkspaceTask) {
 		const doneSubtasks = task.subtasks.filter((s) => s.done).length;
 		const taskPlan = task.planId ? plans.find((plan) => plan.id === task.planId) : null;
 		return (
-			<div key={task.id} className="flex items-start gap-2 py-3 sm:gap-3">
+			<div key={task.id} data-task-item={task.id} onContextMenu={taskContextMenu(task)} className="flex items-start gap-2 py-3 sm:gap-3">
 				<button
 					type="button"
 					onClick={() => void patchTask(task, { completed: true })}
@@ -1108,6 +1226,8 @@ export default function TasksPage() {
 		return (
 			<article
 				key={task.id}
+				data-task-item={task.id}
+				onContextMenu={cardContextMenu(plan, task)}
 				draggable
 				tabIndex={0}
 				aria-label={`${task.title}. ${t("tasks.moveCardHint")}`}
@@ -1253,6 +1373,20 @@ export default function TasksPage() {
 							<section
 								key={bucket.id}
 								aria-label={bucket.name}
+							onContextMenu={(event) => {
+								if ((event.target as Element).closest("[data-task-item], input, textarea, [contenteditable]")) return;
+								event.preventDefault();
+								event.stopPropagation();
+								openContextMenu({
+									x: event.clientX, y: event.clientY, label: bucket.name,
+									items: [
+										{ label: t("contextMenu.addToBucket"), icon: <Plus size={16} />, onSelect: () => document.getElementById(`card-input-${bucket.id}`)?.focus() },
+										{ label: t("tasks.renameBucket"), icon: <Pencil size={16} />, onSelect: () => { setRenamingBucketId(bucket.id); setBucketRenameDraft(bucket.name); } },
+										{ separator: true },
+										{ label: t("tasks.deleteBucket"), icon: <Trash2 size={16} />, danger: true, onSelect: () => void deleteBucket(plan, bucket.id) },
+									],
+								});
+							}}
 								onDragOver={(e) => {
 									if (dragTaskId) {
 										e.preventDefault();
@@ -1329,7 +1463,8 @@ export default function TasksPage() {
 									}}
 								>
 									<input
-										value={cardDrafts[bucket.id] ?? ""}
+										id={`card-input-${bucket.id}`}
+								value={cardDrafts[bucket.id] ?? ""}
 										onChange={(e) => setCardDrafts((prev) => ({ ...prev, [bucket.id]: e.target.value }))}
 										placeholder={t("tasks.addCardPlaceholder")}
 										aria-label={t("tasks.addCardPlaceholder")}
@@ -1653,19 +1788,19 @@ export default function TasksPage() {
 						    wrap to a second row instead of being clipped. On small
 						    screens the control keeps its natural width and scrolls
 						    with the nav strip. */}
-						<div className="flex shrink-0 items-center gap-1 self-center rounded-full border border-line bg-surface p-1 shadow-2xs lg:mx-3 lg:mt-1 lg:min-w-0 lg:max-w-full lg:shrink lg:flex-wrap lg:self-stretch lg:rounded-2xl" role="group" aria-label={t("tasks.assignee")}>
+						<div className="flex shrink-0 items-center gap-1 self-center rounded-full border border-line bg-surface p-1 shadow-2xs lg:mx-3 lg:mt-1 lg:grid lg:min-w-0 lg:max-w-full lg:shrink lg:grid-cols-1 lg:self-stretch lg:rounded-2xl" role="group" aria-label={t("tasks.assignee")}>
 							{(["all", "mine", "assigned"] as const).map((filter) => (
 								<button
 									key={filter}
 									type="button"
 									onClick={() => setAssignment(filter)}
 									aria-pressed={assignment === filter}
-									className={`flex-1 whitespace-nowrap rounded-full px-2 py-1 text-[11px] leading-4 transition-[background-color,color,transform] duration-150 ease-[var(--ep-ease-out)] motion-reduce:transition-none active:scale-[0.97] lg:min-w-0 ${
+									className={`flex flex-1 items-center gap-1 whitespace-nowrap rounded-full px-2 py-1 text-[11px] leading-4 transition-[background-color,color,transform] duration-150 ease-[var(--ep-ease-out)] motion-reduce:transition-none active:scale-[0.97] lg:min-w-0 lg:justify-between lg:whitespace-normal lg:text-left ${
 										assignment === filter ? "bg-accent-tint font-semibold text-accent-strong ring-1 ring-inset ring-accent/40" : "text-fg-muted hover:bg-surface-muted hover:text-fg"
 									}`}
 								>
-									{filter === "all" ? t("tasks.filterAll") : filter === "mine" ? t("tasks.filterMine") : t("tasks.filterAssigned")}
-									<span className="ml-1 rounded-full bg-surface-muted px-1 text-[10px] tabular-nums text-fg-muted">{openCount((task) => !task.planId && (!meId || taskMatchesAssignmentFilter(task, meId, filter)))}</span>
+									<span className="min-w-0">{filter === "all" ? t("tasks.filterAll") : filter === "mine" ? t("tasks.filterMine") : t("tasks.filterAssigned")}</span>
+									<span className="ml-1 shrink-0 rounded-full bg-surface-muted px-1 text-[10px] tabular-nums text-fg-muted">{openCount((task) => !task.planId && (!meId || taskMatchesAssignmentFilter(task, meId, filter)))}</span>
 								</button>
 							))}
 						</div>
@@ -1678,7 +1813,17 @@ export default function TasksPage() {
 							const count = openCount((task) => !task.planId && task.listName === name);
 							const total = tasks.filter((task) => !task.planId && task.listName === name).length;
 							return (
-								<div key={name} className="group relative flex shrink-0 items-center lg:w-full">
+								<div key={name} className="group relative flex shrink-0 items-center lg:w-full" onContextMenu={(event) => {
+								event.preventDefault();
+								openContextMenu({
+									x: event.clientX, y: event.clientY, label: listLabel(name),
+									items: [
+										{ label: t("contextMenu.open"), onSelect: () => setView(listView(name)) },
+										{ label: t("tasks.newList"), icon: <Plus size={16} />, onSelect: () => setNewListOpen(true) },
+										...(name !== DEFAULT_LIST && total === 0 ? [{ separator: true } as ContextMenuItem, { label: t("tasks.deleteList"), icon: <Trash2 size={16} />, danger: true, onSelect: () => void deleteList(name) }] : []),
+									],
+								});
+							}}>
 									<button type="button" onClick={() => setView(listView(name))} className={navItem(view === listView(name))}>
 										<CheckCircle2 size={16} className="shrink-0" />
 										<span className="min-w-0 max-w-40 truncate">{listLabel(name)}</span>
@@ -1751,6 +1896,24 @@ export default function TasksPage() {
 									setView(planView(plan.id));
 									setPlanTab("board");
 								}}
+								onContextMenu={(event) => {
+									event.preventDefault();
+									openContextMenu({
+										x: event.clientX, y: event.clientY, label: plan.name,
+										items: [
+											{ label: t("contextMenu.open"), onSelect: () => { setView(planView(plan.id)); setPlanTab("board"); } },
+											...(plan.ownerId === meId ? [{
+												label: t("tasks.editPlan"), icon: <Pencil size={16} />,
+												onSelect: () => {
+													setEditingPlanId(plan.id);
+													setPlanDraft({ name: plan.name, color: plan.color, icon: plan.icon, memberIds: plan.members.filter((member) => member.role !== "owner").map((member) => member.id) });
+												},
+											}] : []),
+											{ label: t("tasks.newPlan"), icon: <Plus size={16} />, onSelect: () => { setEditingPlanId(null); setPlanDraft({ name: "", color: "blue", icon: "board", memberIds: [] }); } },
+											...(plan.ownerId === meId ? [{ separator: true } as ContextMenuItem, { label: t("tasks.deletePlan"), icon: <Trash2 size={16} />, danger: true, onSelect: () => void deletePlan(plan) }] : []),
+										],
+									});
+								}}
 								className={navItem(view === planView(plan.id))}
 							>
 								<span
@@ -1787,7 +1950,24 @@ export default function TasksPage() {
 					</nav>
 				</aside>
 
-				<main className="min-w-0 flex-1 rounded-2xl border border-line bg-surface p-4 shadow-2xs sm:p-5">
+				<main
+					className="min-w-0 flex-1 rounded-2xl border border-line bg-surface p-4 shadow-2xs sm:p-5"
+					onContextMenu={(event) => {
+						if ((event.target as Element).closest("[data-task-item], input, textarea, select, [contenteditable], button, a")) return;
+						event.preventDefault();
+						openContextMenu({
+							x: event.clientX, y: event.clientY, label: viewTitle,
+							items: [
+								...(!activePlan || planTab === "board" ? [{ label: t("contextMenu.newTask"), icon: <Plus size={16} />, onSelect: () => document.getElementById("tasks-new-title")?.focus() }] : []),
+								{ label: t("tasks.newList"), icon: <ListChecks size={16} />, onSelect: () => setNewListOpen(true) },
+								{ label: t("tasks.newPlan"), icon: <Columns2 size={16} />, onSelect: () => { setEditingPlanId(null); setPlanDraft({ name: "", color: "blue", icon: "board", memberIds: [] }); } },
+								{ separator: true },
+								{ label: t("tasks.completedSection", { count: completedTasks.length }), shortcut: showCompleted ? "✓" : undefined, onSelect: () => setShowCompleted((value) => !value) },
+								{ label: t("contextMenu.reload"), icon: <RefreshCw size={16} />, onSelect: () => void reload() },
+							],
+						});
+					}}
+				>
 					<div className="mb-4 flex flex-wrap items-center justify-between gap-2">
 						<h1 className="flex items-center gap-2 text-xl font-medium">
 							{activePlan && (
@@ -1907,7 +2087,8 @@ export default function TasksPage() {
 						<form onSubmit={(e) => void onCreate(e)} className="mb-4 space-y-2 rounded-xl border border-line bg-surface-subtle p-3">
 							<div className="flex flex-wrap items-center gap-2">
 								<input
-									required
+									id="tasks-new-title"
+								required
 									value={title}
 									onChange={(e) => setTitle(e.target.value)}
 									placeholder={t("tasks.addPlaceholder")}
@@ -1996,7 +2177,11 @@ export default function TasksPage() {
 										? t("tasks.emptySearch", { query: query.trim() })
 										: view === "starred"
 											? t("tasks.emptyStarred")
-											: t("tasks.empty")}
+											: assignment !== "all"
+												? t("tasks.emptyFilter")
+												: completedTasks.length === 0
+													? t("tasks.emptyList")
+													: t("tasks.empty")}
 								</p>
 							) : (
 								<div className="divide-y divide-line-subtle">{activeTasks.map(renderTask)}</div>
@@ -2016,7 +2201,7 @@ export default function TasksPage() {
 									{showCompleted && (
 										<div className="divide-y divide-line-subtle">
 											{completedTasks.map((task) => (
-												<div key={task.id} className="flex items-center gap-3 py-2.5 opacity-75">
+												<div key={task.id} data-task-item={task.id} onContextMenu={taskContextMenu(task)} className="flex items-center gap-3 py-2.5 opacity-75">
 													<button
 														type="button"
 														onClick={() => void patchTask(task, { completed: false })}

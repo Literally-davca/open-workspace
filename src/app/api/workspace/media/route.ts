@@ -12,7 +12,8 @@ import {
 	storeWorkspaceMedia,
 	type WorkspaceMediaContextType,
 } from "@/lib/workspace/media";
-import { readJsonBody } from "@/lib/http/request";
+import { RequestBodyTooLargeError } from "@/lib/http/errors";
+import { readFormDataBody, readJsonBody } from "@/lib/http/request";
 import { isWorkspaceMediaContextEnabled } from "@/lib/workspace/modules";
 
 const VALID_CONTEXTS = new Set<WorkspaceMediaContextType>([
@@ -40,6 +41,11 @@ export async function GET(request: Request) {
 	} catch {
 		return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 	}
+	// The picker list needs at least one media-capable module, same gate
+	// as a context-less upload below.
+	if (!(await isWorkspaceMediaContextEnabled(env.DB, null, null))) {
+		return NextResponse.json({ error: "This module is disabled" }, { status: 403 });
+	}
 	const q = new URL(request.url).searchParams.get("q") ?? "";
 	const result = await listUserMediaAndDriveImages(env, user.id, q);
 	return NextResponse.json(result, {
@@ -62,7 +68,7 @@ export async function POST(request: Request) {
 	const contentType = request.headers.get("content-type") ?? "";
 	try {
 		if (contentType.includes("multipart/form-data")) {
-			const formData = await request.formData();
+			const formData = await readFormDataBody(request, MAX_WORKSPACE_MEDIA_BYTES + 64 * 1024);
 			const file = formData.get("file");
 			if (!(file instanceof File)) {
 				return NextResponse.json({ error: "Missing image file" }, { status: 400 });
@@ -163,6 +169,9 @@ export async function POST(request: Request) {
 
 		return NextResponse.json({ error: "Unsupported upload mode" }, { status: 400 });
 	} catch (error) {
+		if (error instanceof RequestBodyTooLargeError) {
+			return NextResponse.json({ error: "Image exceeds 10 MB limit" }, { status: 413 });
+		}
 		if (error instanceof RemoteImageError) {
 			return NextResponse.json({ error: error.message, code: error.code }, { status: error.status });
 		}

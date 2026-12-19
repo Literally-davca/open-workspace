@@ -304,8 +304,14 @@ export function ContextMenuHost() {
 			ref={menuRef}
 			role="menu"
 			aria-label={menu.label ?? t("contextMenu.label")}
-			style={{ left: position.x, top: position.y }}
-			className="ep-popover-in fixed z-[450] w-60 max-w-[calc(100vw-1rem)] overflow-y-auto rounded-2xl border border-line bg-surface p-1.5 shadow-xl [max-height:calc(100dvh-1rem)]"
+			style={{
+				left: position.x,
+				top: position.y,
+				// Grow out of the click point, even after viewport clamping
+				// moved the menu away from it.
+				transformOrigin: `${menu.x - position.x}px ${menu.y - position.y}px`,
+			}}
+			className="ep-popover-in ep-menu-stagger fixed z-[450] w-60 max-w-[calc(100vw-1rem)] overflow-y-auto rounded-2xl border border-line bg-surface p-1.5 shadow-xl [max-height:calc(100dvh-1rem)]"
 			onContextMenu={(event) => event.preventDefault()}
 			onKeyDown={(event) => {
 				if (event.key === "Escape") {

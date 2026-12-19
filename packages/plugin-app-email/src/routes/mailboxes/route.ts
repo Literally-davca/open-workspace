@@ -14,6 +14,7 @@ import { ensureMailboxDomainRouting, getMailboxDomainAddresses } from "@mailflar
 import { normalizeRecipientLocalPart } from "@mailflare/plugin-sdk/host/lib/email/recipient-address";
 import { ensurePersonalMailbox } from "./utils";
 import { tracksAccountIdentity } from "@mailflare/plugin-sdk/host/lib/profile/identity-utils";
+import { readJsonBody } from "@mailflare/plugin-sdk/host/lib/http/request";
 import { appGate } from "@mailflare/plugin-sdk/host/lib/apps/gate";
 
 async function getHandler(request: Request) {
@@ -46,7 +47,7 @@ async function getHandler(request: Request) {
 async function postHandler(request: Request) {
 	const env = getEnv();
 	const user = await requireUser(env, request);
-	const parsed = mailboxSchema.safeParse(await request.json());
+	const parsed = mailboxSchema.safeParse(await readJsonBody(request, 16 * 1024).catch(() => null));
 	if (!parsed.success) {
 		return NextResponse.json({ error: parsed.error.flatten() }, { status: 400 });
 	}

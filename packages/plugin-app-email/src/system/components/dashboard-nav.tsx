@@ -5,10 +5,13 @@ import { useLanguage } from "@mailflare/plugin-sdk/host/components/language-prov
 import { folderColorKeys } from "@mailflare/plugin-sdk/host/lib/folders/color-keys";
 import type { TranslationKey } from "@mailflare/plugin-sdk/host/lib/i18n/types";
 import { useEffect, useState, useSyncExternalStore } from "react";
-import { usePathname } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import {
   Archive,
   BellOff,
+  Copy,
+  ExternalLink,
+  Pencil,
   CalendarClock,
   Clock,
   FileText,
@@ -38,7 +41,10 @@ import { useMessageCounts } from "@mailflare/plugin-sdk/host/hooks/use-message-c
 import { hasActivePromotions } from "@mailflare/plugin-sdk/host/lib/promotions/ui-utils";
 import { AUTH_SESSION_CHANGED_EVENT, authFetch } from "@mailflare/plugin-sdk/host/lib/auth/client";
 import { getMailboxFolders, invalidateFolderCache } from "@mailflare/plugin-sdk/host/lib/folders/client";
-import { setConversationLabel } from "../lib/labels/client";
+import { deleteLabel, setConversationLabel } from "../lib/labels/client";
+import { openContextMenu } from "@mailflare/plugin-sdk/host/components/context-menu";
+import type { ContextMenuItem } from "@mailflare/plugin-sdk/host/components/context-menu";
+import { confirmDestructive } from "@mailflare/plugin-sdk/host/components/ui/confirm-dialog";
 import {
   DEFAULT_FOLDER_COLOR,
   FOLDER_COLOR_OPTIONS,
@@ -110,6 +116,7 @@ export function DashboardNav({ className }: { className?: string }) {
   const { t } = useLanguage();
   const { minimal, mobile } = useSidebar();
   const pathname = usePathname();
+  const router = useRouter();
   // Storage is read after hydration so the server and first client render agree.
   const hydrated = useSyncExternalStore(subscribeNothing, hydratedOnClient, hydratedOnServer);
   const [moreOpenChoice, setMoreOpen] = useState<boolean | null>(null);
@@ -274,6 +281,22 @@ export function DashboardNav({ className }: { className?: string }) {
     }
   }
 
+  // Right-click on a folder/label (or system folder): open, new tab, copy
+  // link, plus edit/delete for custom labels (same handlers as the dialog).
+  const navContextMenu = (href: string, label: string, extra: ContextMenuItem[] = []) => (event: React.MouseEvent) => {
+    event.preventDefault();
+    event.stopPropagation();
+    openContextMenu({
+      x: event.clientX, y: event.clientY, label,
+      items: [
+        { label: t("contextMenu.open"), onSelect: () => router.push(href) },
+        { label: t("contextMenu.openInNewTab"), icon: <ExternalLink size={16} />, onSelect: () => window.open(href, "_blank", "noopener") },
+        { label: t("contextMenu.copyLink"), icon: <Copy size={16} />, onSelect: () => void navigator.clipboard?.writeText(new URL(href, window.location.origin).href).catch(() => undefined) },
+        ...(extra.length ? [{ separator: true } as ContextMenuItem, ...extra] : []),
+      ],
+    });
+  };
+
   return (
     <SidebarScaffold className={className} header={<SidebarHeader href="/inbox" icon="/icons/apps/mail.svg" label="Mail" />} footer={<SidebarFooter />}>
       {composeLink && !mobile && <NavItem labelClassName="font-medium" link={composeLink} />}
@@ -283,12 +306,12 @@ export function DashboardNav({ className }: { className?: string }) {
         storageKey="mailflare:nav:layout"
         enabled={!minimal}
         lists={[
-          { id: "main", items: mainLinks.map((link) => ({ id: link.href!, node: <NavItem link={link} /> })) },
+          { id: "main", items: mainLinks.map((link) => ({ id: link.href!, node: <div onContextMenu={navContextMenu(link.href!, link.label ?? "")}><NavItem link={link} /></div> })) },
           {
             id: "more",
             before: minimal ? undefined : <NavToggle expanded={moreOpen} onClick={toggleMore} />,
             visibleIds: (ordered) => showAllMoreLinks ? ordered : ordered.filter((id) => isActiveHref(id)),
-            items: moreLinks.map((link) => ({ id: link.href!, node: <NavItem link={link} /> })),
+            items: moreLinks.map((link) => ({ id: link.href!, node: <div onContextMenu={navContextMenu(link.href!, link.label ?? "")}><NavItem link={link} /></div> })),
           },
         ]}
       />
@@ -385,6 +408,12 @@ export function DashboardNav({ className }: { className?: string }) {
           items: folders.map((folder) => ({
             id: folder.id,
             node: (
+              <div onContextMenu={navContextMenu(`/labels/${folder.id}`, folder.name, [
+                { label: t("navigation.editFolder"), icon: <Pencil size={16} />, onSelect: () => openFolderDialog(folder) },
+                { label: t("navigation.createFolder"), icon: <Plus size={16} />, onSelect: () => openFolderDialog() },
+                { separator: true },
+                { label: t("common.delete"), icon: <Trash2 size={16} />, danger: true, onSelect: () => void confirmDestructive(t("label.deleteConfirm", { name: folder.name })).then(async (confirmed) => { if (confirmed) await deleteLabel(folder.id).catch(() => undefined); }) },
+              ])}>
               <NavItem
                 wrap
                 boldActive={false}
@@ -402,6 +431,7 @@ export function DashboardNav({ className }: { className?: string }) {
                   },
                 }}
               />
+              </div>
             ),
           })),
         }]}

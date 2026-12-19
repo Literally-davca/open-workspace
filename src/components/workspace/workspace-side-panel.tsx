@@ -4,7 +4,8 @@ import { Checkbox, DateField } from "@/design-system";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { ArrowDown, ArrowUp, ChevronLeft, ChevronRight, Plus, Search, Trash2, X } from "@/components/icons";
+import { ArrowDown, ArrowUp, ChevronLeft, ChevronRight, ExternalLink, Link2, Plus, Search, Settings2, Trash2, X } from "@/components/icons";
+import { openContextMenu } from "@/components/context-menu";
 import { useLanguage } from "@/components/language-provider";
 import { WORKSPACE_APP_ICONS } from "@/lib/apps/workspace-icons";
 import { authFetch } from "@/lib/auth/client";
@@ -255,6 +256,25 @@ export function WorkspaceSidePanel() {
 		if (tab) void loadTab(tab, tab === "contacts" ? contactQuery : "");
 	}, [tab, contactQuery, loadTab]);
 
+	// The drawer outlives page navigation, so its cached lists go stale when
+	// the underlying app changes them (e.g. a note deleted in Keep): refetch
+	// the open tab on navigation, on window focus, and when Keep signals a
+	// change. loadTab only replaces state on a successful response.
+	useEffect(() => {
+		if (!tab) return;
+		const refetch = () => void loadTab(tab, tab === "contacts" ? contactQuery : "");
+		refetch();
+		window.addEventListener("focus", refetch);
+		window.addEventListener("ep:keep-changed", refetch);
+		return () => {
+			window.removeEventListener("focus", refetch);
+			window.removeEventListener("ep:keep-changed", refetch);
+		};
+		// pathname: refetch after navigating (the drawer itself stays mounted);
+		// contactQuery is covered by the effect above.
+		// eslint-disable-next-line react-hooks/exhaustive-deps
+	}, [tab, pathname, loadTab]);
+
 	// Active-task badge on the rail; the tasks API 403s when the module is
 	// disabled, in which case no badge is shown.
 	useEffect(() => {
@@ -308,12 +328,15 @@ export function WorkspaceSidePanel() {
 			setNoteTitle("");
 			setNoteContent("");
 			await loadTab("keep");
+			window.dispatchEvent(new Event("ep:keep-changed"));
 		}
 	}
 
 	async function deleteNote(id: string) {
-		await authFetch(`/api/workspace/keep?id=${encodeURIComponent(id)}`, { method: "DELETE" });
+		const res = await authFetch(`/api/workspace/keep?id=${encodeURIComponent(id)}`, { method: "DELETE" }).catch(() => null);
+		if (!res?.ok) return;
 		await loadTab("keep");
+		window.dispatchEvent(new Event("ep:keep-changed"));
 	}
 
 	async function addTask(e: React.FormEvent) {
@@ -377,6 +400,41 @@ export function WorkspaceSidePanel() {
 		return id === "tasks" && activeTaskCount ? `${base} · ${t("workspace.panel.activeTasks", { count: activeTaskCount })}` : base;
 	}
 
+	function railAppContextMenu(id: RailAppId) {
+		return (event: React.MouseEvent) => {
+			event.preventDefault(); event.stopPropagation();
+			const meta = RAIL_META[id];
+			const idx = adminEnabledRailApps.indexOf(id);
+			openContextMenu({ x: event.clientX, y: event.clientY, label: meta.label, items: [
+				{ label: tab === id ? t("contextMenu.closePanel") : t("contextMenu.openPanel"), icon: <ExternalLink size={15} />, onSelect: () => { setCustomizing(false); setTab((cur) => (cur === id ? null : id)); } },
+				{ label: t("contextMenu.open"), icon: <ExternalLink size={15} />, onSelect: () => { window.location.href = meta.href; } },
+				{ label: t("contextMenu.openInNewTab"), icon: <ExternalLink size={15} />, onSelect: () => window.open(meta.href, "_blank", "noopener") },
+				{ separator: true },
+				{ label: t("workspace.panel.moveUp", { app: meta.label }), icon: <ArrowUp size={15} />, disabled: idx <= 0, onSelect: () => moveApp(id, -1) },
+				{ label: t("workspace.panel.moveDown", { app: meta.label }), icon: <ArrowDown size={15} />, disabled: idx < 0 || idx >= adminEnabledRailApps.length - 1, onSelect: () => moveApp(id, 1) },
+				{ label: t("workspace.panel.customize"), icon: <Settings2 size={15} />, onSelect: () => { setTab(null); setCustomizing(true); } },
+				{ separator: true },
+				{ label: t("contextMenu.removeFromPanel"), icon: <X size={15} />, danger: true, onSelect: () => toggleAppVisibility(id) },
+			] });
+		};
+	}
+
+	function customLinkContextMenu(link: CustomLinkItem) {
+		return (event: React.MouseEvent) => {
+			event.preventDefault(); event.stopPropagation();
+			const tabKey = `clink:${link.id}` as const;
+			openContextMenu({ x: event.clientX, y: event.clientY, label: link.label, items: [
+				...(link.openMode === "new-tab"
+					? [{ label: t("contextMenu.openInNewTab"), icon: <ExternalLink size={15} />, onSelect: () => window.open(link.url, "_blank", "noopener") }]
+					: [{ label: tab === tabKey ? t("contextMenu.closePanel") : t("contextMenu.openPanel"), icon: <ExternalLink size={15} />, onSelect: () => { setCustomizing(false); setTab((cur) => (cur === tabKey ? null : tabKey)); } }]),
+				{ label: t("contextMenu.copyLink"), icon: <Link2 size={15} />, onSelect: () => void navigator.clipboard?.writeText(link.url).catch(() => undefined) },
+				{ label: t("workspace.panel.customize"), icon: <Settings2 size={15} />, onSelect: () => { setTab(null); setCustomizing(true); } },
+				{ separator: true },
+				{ label: t("contextMenu.removeFromPanel"), icon: <Trash2 size={15} />, danger: true, onSelect: () => { if (tab === tabKey) setTab(null); updatePrefs({ ...prefs, customLinks: (prefs.customLinks ?? []).filter((x) => x.id !== link.id) }); } },
+			] });
+		};
+	}
+
 	return (
 		<>
 			{/* Desktop & mobile show-panel tab when hidden */}
@@ -420,6 +478,7 @@ export function WorkspaceSidePanel() {
 									}}
 									title={meta.label}
 									aria-label={railAriaLabel(id)}
+									onContextMenu={railAppContextMenu(id)}
 									aria-pressed={tab === id}
 									className={`relative flex h-9 w-9 items-center justify-center rounded-full transition-[transform,background-color,box-shadow] duration-150 ease-[var(--ep-ease-out)] active:scale-[0.95] ${
 										tab === id ? meta.activeRing : "hover:bg-surface-muted"
@@ -444,6 +503,7 @@ export function WorkspaceSidePanel() {
 											target="_blank"
 											rel="noreferrer"
 											title={link.label}
+											onContextMenu={customLinkContextMenu(link)}
 											className="flex h-9 w-9 items-center justify-center rounded-full text-sm transition hover:bg-surface-muted"
 										>
 											{link.iconValue || "🔗"}
@@ -459,6 +519,7 @@ export function WorkspaceSidePanel() {
 											setTab((cur) => (cur === tabKey ? null : tabKey));
 										}}
 										title={link.label}
+										onContextMenu={customLinkContextMenu(link)}
 										className={`flex h-9 w-9 items-center justify-center rounded-full text-sm transition ${
 											tab === tabKey ? "bg-accent/15 ring-2 ring-accent/40" : "hover:bg-surface-muted"
 										}`}
@@ -517,6 +578,7 @@ export function WorkspaceSidePanel() {
 								type="button"
 								onClick={() => setTab((cur) => (cur === id ? null : id))}
 								aria-label={railAriaLabel(id)}
+								onContextMenu={railAppContextMenu(id)}
 								aria-pressed={tab === id}
 								className={`relative flex h-9 w-9 shrink-0 items-center justify-center rounded-full transition-colors ${
 									tab === id ? meta.activeRing : "hover:bg-surface-muted"

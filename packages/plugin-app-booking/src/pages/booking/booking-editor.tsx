@@ -41,9 +41,13 @@ export function BookingEditor({ form, open, editingId, username, hosts, canManag
 	function insertPlaceholder(name: string) {
 		const field = confirmationBodyRef.current;
 		const token = `{${name}}`;
-		const start = field?.selectionStart ?? form.confirmationBody.length;
-		const end = field?.selectionEnd ?? start;
-		onChange({ ...form, confirmationBody: form.confirmationBody.slice(0, start) + token + form.confirmationBody.slice(end) });
+		// An empty body only *shows* the default template (placeholder attr);
+		// start from that text so the chip lands inside it at the cursor
+		// instead of becoming the whole message.
+		const body = form.confirmationBody || DEFAULT_CONFIRMATION_BODY;
+		const start = form.confirmationBody ? field?.selectionStart ?? body.length : body.length;
+		const end = form.confirmationBody ? field?.selectionEnd ?? start : start;
+		onChange({ ...form, confirmationBody: body.slice(0, start) + token + body.slice(end) });
 		requestAnimationFrame(() => { field?.focus(); field?.setSelectionRange(start + token.length, start + token.length); });
 	}
 
@@ -80,7 +84,7 @@ export function BookingEditor({ form, open, editingId, username, hosts, canManag
 						<p className="text-xs text-neutral-500">{t("booking.editor.confirmationHint")}</p>
 						<label className="block text-sm font-medium text-neutral-700">{t("booking.editor.confirmationSubject")}<Input value={form.confirmationSubject} onChange={(event) => onChange({ ...form, confirmationSubject: event.target.value })} placeholder={DEFAULT_CONFIRMATION_SUBJECT} maxLength={CONFIRMATION_SUBJECT_MAX} className="mt-2" /></label>
 						<label className="block text-sm font-medium text-neutral-700">{t("booking.editor.confirmationBody")}<Textarea ref={confirmationBodyRef} value={form.confirmationBody} onChange={(event) => onChange({ ...form, confirmationBody: event.target.value })} placeholder={DEFAULT_CONFIRMATION_BODY} maxLength={CONFIRMATION_BODY_MAX} rows={10} className="mt-2 resize-y" /></label>
-						{(!form.confirmationSubject || !form.confirmationBody) && <Button type="button" variant="outline" onClick={() => onChange({ ...form, confirmationSubject: form.confirmationSubject || DEFAULT_CONFIRMATION_SUBJECT, confirmationBody: form.confirmationBody || DEFAULT_CONFIRMATION_BODY })} className="h-8 rounded-full px-3 text-xs">{t("booking.editor.confirmationUseDefault")}</Button>}
+						{(form.confirmationSubject !== DEFAULT_CONFIRMATION_SUBJECT || form.confirmationBody !== DEFAULT_CONFIRMATION_BODY) && <Button type="button" variant="outline" onClick={() => onChange({ ...form, confirmationSubject: DEFAULT_CONFIRMATION_SUBJECT, confirmationBody: DEFAULT_CONFIRMATION_BODY })} className="h-8 rounded-full px-3 text-xs">{t("booking.editor.confirmationUseDefault")}</Button>}
 						<div><p className="text-xs font-medium text-neutral-700">{t("booking.editor.confirmationPlaceholders")}</p><div className="mt-2 flex flex-wrap gap-1.5">{BOOKING_TEMPLATE_PLACEHOLDERS.map((name) => <button key={name} type="button" onClick={() => insertPlaceholder(name)} className="rounded-full bg-neutral-100 px-2.5 py-1 font-mono text-xs text-neutral-700 hover:bg-neutral-200">{`{${name}}`}</button>)}</div></div>
 					</div> : <button type="button" onClick={() => toggle("confirmation")} className="mt-2 flex w-full items-center gap-2 text-left text-sm text-neutral-500"><Mail className="h-4 w-4" />{form.confirmationSubject || form.confirmationBody ? t("booking.editor.confirmationCustom") : t("booking.editor.confirmationDefault")}</button>}
 				</section>

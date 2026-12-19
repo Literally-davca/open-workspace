@@ -7,6 +7,7 @@ import { newId } from "@mailflare/plugin-sdk/host/lib/ids";
 import { mailboxAccessSchema } from "@mailflare/plugin-sdk/host/lib/validators";
 import type { MailboxAccessRouteParams } from "./types";
 import { getSharedMailboxForAdmin } from "./utils";
+import { readJsonBody } from "@mailflare/plugin-sdk/host/lib/http/request";
 import { appGate } from "@mailflare/plugin-sdk/host/lib/apps/gate";
 
 async function getHandler(request: Request, { params }: MailboxAccessRouteParams) {
@@ -42,7 +43,7 @@ async function getHandler(request: Request, { params }: MailboxAccessRouteParams
 async function postHandler(request: Request, { params }: MailboxAccessRouteParams) {
 	const access = await requireTeamSharingAdmin(request);
 	if (access.error) return access.error;
-	const parsed = mailboxAccessSchema.safeParse(await request.json());
+	const parsed = mailboxAccessSchema.safeParse(await readJsonBody(request, 16 * 1024).catch(() => null));
 	if (!parsed.success) return NextResponse.json({ error: "Choose a valid account" }, { status: 400 });
 	const { id } = await params;
 	const db = getDb(access.env);

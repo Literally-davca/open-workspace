@@ -313,7 +313,7 @@ export function currentTimePosition(value: Date): number {
 }
 
 export function formatHour(hour: number): string {
-  return new Date(2026, 0, 1, hour).toLocaleTimeString(getDisplayLocale(), { hour: "numeric" });
+  return new Date(2026, 0, 1, hour).toLocaleTimeString(getDisplayLocale(), { hour: "numeric", minute: "2-digit" });
 }
 
 export function formatEventTime(value: Date): string {

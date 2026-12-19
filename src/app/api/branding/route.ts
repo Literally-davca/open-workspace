@@ -3,6 +3,8 @@ import { assertPrimaryAdmin } from "@/lib/auth/admin";
 import { requireUser } from "@/lib/auth/cookies";
 import { getBranding, updateBranding } from "@/lib/branding/service";
 import { getEnv } from "@/lib/cloudflare";
+import { RequestBodyTooLargeError } from "@/lib/http/errors";
+import { readFormDataBody } from "@/lib/http/request";
 import { BRANDING_ICON_TYPES, isBrandingIcon, MAX_BRANDING_ICON_SIZE } from "./utils";
 
 export async function GET() {
@@ -19,7 +21,15 @@ export async function PUT(request: Request) {
 		return NextResponse.json({ error: "Forbidden" }, { status: 403 });
 	}
 
-	const form = await request.formData();
+	let form: FormData;
+	try {
+		form = await readFormDataBody(request, MAX_BRANDING_ICON_SIZE + 64 * 1024);
+	} catch (error) {
+		if (error instanceof RequestBodyTooLargeError) {
+			return NextResponse.json({ error: "Icon must be 2 MB or smaller" }, { status: 413 });
+		}
+		return NextResponse.json({ error: "Expected multipart form data" }, { status: 400 });
+	}
 	const appName = String(form.get("appName") ?? "").trim();
 	const iconValue = form.get("icon");
 	if (!appName || appName.length > 60) {

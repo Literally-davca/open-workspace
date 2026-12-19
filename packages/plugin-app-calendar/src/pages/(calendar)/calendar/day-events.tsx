@@ -11,7 +11,7 @@ import type { DayEventsProps } from "./day-events-types";
 
 // Memoized so pointer-move / drag-over preview updates in the page do not
 // recompute positions (timezone math) and re-render every event block.
-function DayEventsImpl({ day, events, currentTime, busy, activeEventId, onEdit, onDragStart, onDragEnd, onResizeStart, onResizeMove, onResizeEnd, onResizeCancel }: DayEventsProps) {
+function DayEventsImpl({ day, events, currentTime, busy, activeEventId, onEdit, onContextMenu, onDragStart, onDragEnd, onResizeStart, onResizeMove, onResizeEnd, onResizeCancel }: DayEventsProps) {
 	const { t } = useLanguage();
 	const nextDay = useMemo(() => addDays(day, 1), [day]);
 	const items = useMemo(() => events.flatMap((event) => {
@@ -37,7 +37,7 @@ function DayEventsImpl({ day, events, currentTime, busy, activeEventId, onEdit, 
 				const handleHeight = Math.max(4, Math.min(10, position.height / 3));
 				return (
 					<Fragment key={event.id}>
-						<button type="button" draggable={!busy && !isPendingInvite(event)} onClick={() => onEdit(event)}
+						<button type="button" data-calendar-event={event.id} draggable={!busy && !isPendingInvite(event)} onClick={() => onEdit(event)} onContextMenu={(mouseEvent) => onContextMenu?.(event, mouseEvent)}
 							onDragStart={(dragEvent: DragEvent<HTMLButtonElement>) => onDragStart(dragEvent, event)}
 							onDragEnd={onDragEnd}
 							title={`${event.title} · ${range}`}

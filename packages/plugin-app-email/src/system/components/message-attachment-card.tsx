@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { ArrowDownToLine, Check, HardDrive, Play } from "@mailflare/plugin-sdk/host/components/icons";
+import { ArrowDownToLine, Check, Copy, Download, Eye, HardDrive, Play } from "@mailflare/plugin-sdk/host/components/icons";
 import { formatAttachmentSize } from "../lib/email/reader/utils";
 import { useLanguage } from "@mailflare/plugin-sdk/host/components/language-provider";
 import { useCurrentUser } from "@mailflare/plugin-sdk/host/hooks/use-current-user";
@@ -9,6 +9,7 @@ import type { MessageAttachmentCardProps } from "./message-attachment-card-types
 import { getAttachmentFileUrl } from "./message-attachment-viewer-utils";
 import { getAttachmentVisual } from "./message-attachment-card-utils";
 import { saveAttachmentToDrive } from "./message-attachment-save-utils";
+import { openContextMenu } from "@mailflare/plugin-sdk/host/components/context-menu";
 
 export function MessageAttachmentCard({
 	attachment,
@@ -34,7 +35,29 @@ export function MessageAttachmentCard({
 	}
 
 	return (
-		<div className="group flex w-full items-center gap-1 rounded-lg border border-neutral-200 p-2.5 transition-colors hover:border-blue-200 hover:bg-blue-50/40">
+		<div
+			onContextMenu={(event) => {
+				event.preventDefault();
+				event.stopPropagation();
+				openContextMenu({
+					x: event.clientX, y: event.clientY, label: attachment.filename,
+					items: [
+						{ label: t("contextMenu.open"), icon: <Eye size={16} />, onSelect: () => onPreview(attachment) },
+						{
+							label: t("attachment.download"), icon: <Download size={16} />,
+							onSelect: () => {
+								const link = document.createElement("a");
+								link.href = getAttachmentFileUrl(messageId, attachment.id, "download");
+								link.download = attachment.filename;
+								link.click();
+							},
+						},
+						...(user?.driveEnabled !== false ? [{ label: t("attachment.saveToDrive"), icon: <HardDrive size={16} />, disabled: saveState === "saving" || saveState === "saved", onSelect: () => void saveToDrive() }] : []),
+						{ label: t("contextMenu.copyName"), icon: <Copy size={16} />, onSelect: () => void navigator.clipboard?.writeText(attachment.filename).catch(() => undefined) },
+					],
+				});
+			}}
+			className="group flex w-full items-center gap-1 rounded-lg border border-neutral-200 p-2.5 transition-colors hover:border-blue-200 hover:bg-blue-50/40">
 			<button
 				type="button"
 				onClick={() => onPreview(attachment)}

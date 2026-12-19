@@ -343,13 +343,34 @@ export async function canReadWorkspaceMedia(
 		if (formRow) return true;
 	}
 
-	// Chat messages are readable by authenticated workspace members in the same room
+	// Chat images: readable by members of the room the image was uploaded
+	// to (record.contextId), not by every signed-in user who learns the id.
+	// Meet chat images carry a "meet:<code>" context and stay readable by
+	// signed-in users, mirroring the chat-attachments store. Legacy rows
+	// without a context id keep the old signed-in-only behaviour.
 	if (record.contextType === "chat" && user) {
-		return true;
+		if (!record.contextId || record.contextId.startsWith("meet:")) return true;
+		const room = await env.DB
+			.prepare(`SELECT kind FROM ep_chat_rooms WHERE id = ? LIMIT 1`)
+			.bind(record.contextId)
+			.first<{ kind: string }>()
+			.catch(() => null);
+		if (!room) return false;
+		if (room.kind === "space") return true;
+		const member = await env.DB
+			.prepare(`SELECT user_id FROM ep_chat_members WHERE room_id = ? AND user_id = ? LIMIT 1`)
+			.bind(record.contextId, user.id)
+			.first()
+			.catch(() => null);
+		return Boolean(member);
 	}
 
-	// Drive-backed documents (doc / sheet / slide): allow anyone with Drive role or share-editor session
-	const docIdParam = new URL(request.url).searchParams.get("docId") || record.contextId;
+	// Drive-backed documents (doc / sheet / slide): allow anyone with a
+	// Drive role on, or a share-editor session for, the document this
+	// media was uploaded into (record.contextId). A caller-supplied
+	// ?docId= must never substitute a different document the caller can
+	// read — that turned any readable doc into a key for every media id.
+	const docIdParam = record.contextId;
 	if (docIdParam && (record.contextType === "doc" || record.contextType === "sheet" || record.contextType === "slide" || !record.contextType)) {
 		const db = getDb(env);
 		if (user) {

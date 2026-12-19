@@ -1,7 +1,4 @@
-import { getDb } from "@/db";
 import { getCurrentUser } from "@/lib/auth/cookies";
-import { getDriveItem, getDriveRole } from "@/lib/drive/access";
-import { resolveShareEditorSession } from "@/lib/drive/share-links";
 import { newId } from "@/lib/ids";
 import { publicFetch } from "@/lib/security/public-fetch";
 
@@ -152,18 +149,13 @@ export async function canReadFont(
 	if (font.scope === "workspace") return true;
 	const user = await getCurrentUser(env, request).catch(() => null);
 	if (user && user.id === font.ownerId) return true;
-
-	// Allow readers of a shared document that references this font (?docId=...)
-	const docId = new URL(request.url).searchParams.get("docId")?.trim();
-	if (docId) {
-		const db = getDb(env);
-		if (user) {
-			const item = await getDriveItem(db, docId).catch(() => null);
-			if (item && (await getDriveRole(db, user.id, item).catch(() => null))) return true;
-		}
-		const shareSession = await resolveShareEditorSession(db, request, docId).catch(() => null);
-		if (shareSession) return true;
-	}
+	// A user-scoped font belongs to its owner only. The old ?docId= branch
+	// let any document the caller could read unlock every user font id,
+	// without proving the font is used in that document; fonts carry no
+	// context id to verify against, so ownership is the only check.
+	// (Sharing a document that uses a personal font: install it at
+	// workspace scope for other readers to load it.)
+	void request;
 	return false;
 }
 

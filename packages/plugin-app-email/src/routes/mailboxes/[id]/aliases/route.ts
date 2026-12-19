@@ -12,6 +12,7 @@ import { getMailboxSettingsAccess } from "../../../../system/lib/mailboxes/setti
 import { normalizeRecipientLocalPart } from "@mailflare/plugin-sdk/host/lib/email/recipient-address";
 import { mailboxAliasBodySchema, updateMailboxAliasSchema } from "@mailflare/plugin-sdk/host/lib/validators";
 import type { MailboxRouteParams } from "@mailflare/plugin-sdk/host/app/api/mailboxes/[id]/types";
+import { readJsonBody } from "@mailflare/plugin-sdk/host/lib/http/request";
 import { appGate } from "@mailflare/plugin-sdk/host/lib/apps/gate";
 
 async function getManagedMailbox(
@@ -95,7 +96,7 @@ async function postHandler(request: Request, { params }: MailboxRouteParams) {
 	const { id } = await params;
 	const env = getEnv();
 	const user = await requireUser(env, request);
-	const parsed = mailboxAliasBodySchema.safeParse(await request.json());
+	const parsed = mailboxAliasBodySchema.safeParse(await readJsonBody(request, 16 * 1024).catch(() => null));
 	if (!parsed.success) {
 		return NextResponse.json({ error: "Enter a valid alias username and domain" }, { status: 400 });
 	}
@@ -205,7 +206,7 @@ async function patchHandler(request: Request, { params }: MailboxRouteParams) {
 	const { id } = await params;
 	const env = getEnv();
 	const user = await requireUser(env, request);
-	const parsed = updateMailboxAliasSchema.safeParse(await request.json());
+	const parsed = updateMailboxAliasSchema.safeParse(await readJsonBody(request, 16 * 1024).catch(() => null));
 	if (!parsed.success) {
 		return NextResponse.json({ error: "Invalid alias update" }, { status: 400 });
 	}

@@ -9,5 +9,12 @@ export async function GET(request: Request, { params }: Params) {
 	const user = await getCurrentUser(env, request);
 	if (!user) return Response.json({ error: "Unauthorized" }, { status: 401 });
 	try { return Response.json(await getAgentSendRequest(env, user, (await params).id)); }
-	catch { return Response.json({ error: "Approval not found" }, { status: 404 }); }
+	catch (error) {
+		const message = error instanceof Error ? error.message : "";
+		if (message === "Approval not found" || message === "Draft not found" || message === "Agent draft not found") {
+			return Response.json({ error: "Approval not found" }, { status: 404 });
+		}
+		console.error("Failed to load agent approval:", error);
+		return Response.json({ error: "Failed to load approval" }, { status: 500 });
+	}
 }

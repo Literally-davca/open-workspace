@@ -7,7 +7,8 @@ import { authFetch } from "@mailflare/plugin-sdk/host/lib/auth/client";
 import { useLanguage } from "@mailflare/plugin-sdk/host/components/language-provider";
 import { usePageLoading } from "@mailflare/plugin-sdk/host/components/page-loading";
 import { AppIcon } from "@mailflare/plugin-sdk/host/design-system";
-import { Sparkles, X } from "@mailflare/plugin-sdk/host/components/icons";
+import { Copy, ExternalLink, Link2, Sparkles, X } from "@mailflare/plugin-sdk/host/components/icons";
+import { openContextMenu } from "@mailflare/plugin-sdk/host/components/context-menu";
 import { useVisibleApps } from "@mailflare/plugin-sdk/host/plugins/use-visible-apps";
 
 // Only downloaded when the assistant is on for this account.
@@ -67,7 +68,28 @@ export default function LauncherPage() {
 				<ul key={apps ? "apps" : "loading"} className="launcher-grid grid grid-cols-3 gap-4 sm:grid-cols-3 md:grid-cols-4 [@media(max-height:560px)]:gap-2">
 						{apps?.filter((app) => app.menu).map((app) => (
 							<li key={app.id}>
-								<Link href={app.href} className="group flex flex-col items-center gap-1 rounded-2xl p-2 text-center text-sm font-medium text-fg-body focus-visible:outline-2 focus-visible:outline-focus">
+								<Link
+									href={app.href}
+									onContextMenu={(event) => {
+										event.preventDefault();
+										event.stopPropagation();
+										const label = t(app.labelKey as Parameters<typeof t>[0]);
+										const url = new URL(app.href, window.location.origin).href;
+										openContextMenu({
+											x: event.clientX,
+											y: event.clientY,
+											label,
+											items: [
+												{ label: t("contextMenu.open"), icon: <ExternalLink size={15} />, onSelect: () => window.location.assign(app.href) },
+												{ label: t("contextMenu.openInNewTab"), icon: <ExternalLink size={15} />, onSelect: () => window.open(url, "_blank", "noopener") },
+												{ separator: true },
+												{ label: t("contextMenu.copyLink"), icon: <Link2 size={15} />, onSelect: () => void navigator.clipboard?.writeText(url).catch(() => undefined) },
+												{ label: t("contextMenu.copyName"), icon: <Copy size={15} />, onSelect: () => void navigator.clipboard?.writeText(label).catch(() => undefined) },
+											],
+										});
+									}}
+									className="group flex flex-col items-center gap-1 rounded-2xl p-2 text-center text-sm font-medium text-fg-body focus-visible:outline-2 focus-visible:outline-focus"
+								>
 									<span className="relative transition-transform duration-200 group-hover:scale-125 group-focus-visible:scale-125 motion-reduce:transition-none">
 										<AppIcon src={app.icon} />
 										{badges[app.id] > 0 && <span className="absolute -right-1 -top-1 min-w-5 rounded-full bg-danger px-1.5 text-center text-xs font-semibold leading-5 text-white">{badges[app.id] > 99 ? "99+" : badges[app.id]}</span>}
@@ -99,9 +121,27 @@ export default function LauncherPage() {
 				<button
 					type="button"
 					onClick={() => { setAssistantHidden((hidden) => !hidden); setChatting(false); }}
+				onContextMenu={(event) => {
+					event.preventDefault();
+					event.stopPropagation();
+					openContextMenu({
+						x: event.clientX,
+						y: event.clientY,
+						label: t("agent.assistant.open"),
+						items: [
+							...(assistantHidden
+								? [{ label: t("agent.assistant.open"), icon: <Sparkles size={15} />, onSelect: () => { setAssistantHidden(false); setChatting(true); } }]
+								: [
+										{ label: t("contextMenu.open"), icon: <Sparkles size={15} />, onSelect: () => setChatting(true) },
+										{ separator: true } as const,
+										{ label: t("agent.assistant.close"), icon: <X size={15} />, onSelect: () => { setAssistantHidden(true); setChatting(false); } },
+									]),
+						],
+					});
+				}}
 					aria-label={assistantHidden ? t("agent.assistant.open") : t("agent.assistant.close")}
 					title={assistantHidden ? t("agent.assistant.open") : t("agent.assistant.close")}
-					className="absolute right-3 top-3 z-10 flex h-8 w-8 items-center justify-center rounded-full text-fg-muted transition-colors hover:bg-surface-muted hover:text-fg focus-visible:outline-2 focus-visible:outline-focus"
+					className={`absolute z-40 flex h-8 w-8 items-center justify-center rounded-full border border-[var(--ep-border-subtle)] bg-surface/95 text-fg-muted shadow-sm backdrop-blur-xs transition-colors hover:bg-surface-muted hover:text-fg focus-visible:outline-2 focus-visible:outline-focus ${assistantHidden ? "bottom-5 right-5" : "bottom-28 right-4"}`}
 				>
 					{assistantHidden ? <Sparkles size={16} aria-hidden="true" /> : <X size={16} aria-hidden="true" />}
 				</button>

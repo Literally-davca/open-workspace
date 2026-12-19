@@ -79,7 +79,7 @@ export async function GET(request: Request) {
 		.all<{ id: string; kind: string; name: string; description: string; created_at: number }>();
 
 	const { results: userRows } = await env.DB
-		.prepare(`SELECT id, name, email FROM users WHERE id != ? ORDER BY name ASC LIMIT 100`)
+		.prepare(`SELECT id, name, email FROM users WHERE id != ? AND disabled = 0 AND deleted_at IS NULL ORDER BY name ASC LIMIT 100`)
 		.bind(user.id)
 		.all<{ id: string; name: string | null; email: string }>()
 		.catch(() => ({ results: [] as { id: string; name: string | null; email: string }[] }));
@@ -133,7 +133,7 @@ export async function POST(request: Request) {
 			return NextResponse.json({ error: "Select a recipient user for a Direct Message" }, { status: 400 });
 		}
 		const target = await env.DB
-			.prepare(`SELECT id, name, email FROM users WHERE id = ? LIMIT 1`)
+			.prepare(`SELECT id, name, email FROM users WHERE id = ? AND disabled = 0 AND deleted_at IS NULL LIMIT 1`)
 			.bind(parsed.data.recipientUserId)
 			.first<{ id: string; name: string | null; email: string }>();
 		if (!target) {
@@ -145,6 +145,34 @@ export async function POST(request: Request) {
 		}
 	} else if (!roomName) {
 		return NextResponse.json({ error: "Space name is required" }, { status: 400 });
+	}
+
+	// One DM room per pair: reopening a conversation must not mint a
+	// second room (splitting history) every time.
+	if (recipientId) {
+		const existingDm = await env.DB
+			.prepare(
+				`SELECT r.id, r.kind, r.name, r.description, r.created_at
+				 FROM ep_chat_rooms r
+				 INNER JOIN ep_chat_members m1 ON m1.room_id = r.id AND m1.user_id = ?
+				 INNER JOIN ep_chat_members m2 ON m2.room_id = r.id AND m2.user_id = ?
+				 WHERE r.kind = 'dm'
+				 ORDER BY r.created_at ASC
+				 LIMIT 1`,
+			)
+			.bind(user.id, recipientId)
+			.first<{ id: string; kind: string; name: string; description: string; created_at: number }>();
+		if (existingDm) {
+			return NextResponse.json({
+				room: {
+					id: existingDm.id,
+					kind: "dm",
+					name: roomName,
+					description: existingDm.description,
+					createdAt: Number(existingDm.created_at),
+				},
+			});
+		}
 	}
 
 	const id = newId("crm");

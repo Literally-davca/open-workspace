@@ -1,4 +1,4 @@
-import type { DragEvent, PointerEvent as ReactPointerEvent } from "react";
+import type { DragEvent, MouseEvent, PointerEvent as ReactPointerEvent } from "react";
 import type { CalendarEvent, EventResizeEdge } from "./types";
 
 export type DayEventsProps = {
@@ -8,6 +8,7 @@ export type DayEventsProps = {
 	busy: boolean;
 	activeEventId: string | null;
 	onEdit: (event: CalendarEvent) => void;
+	onContextMenu?: (event: CalendarEvent, mouseEvent: MouseEvent) => void;
 	onDragStart: (dragEvent: DragEvent<HTMLButtonElement>, event: CalendarEvent) => void;
 	onDragEnd: () => void;
 	onResizeStart: (pointerEvent: ReactPointerEvent<HTMLButtonElement>, event: CalendarEvent, day: Date, edge: EventResizeEdge) => void;

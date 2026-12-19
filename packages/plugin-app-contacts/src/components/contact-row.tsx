@@ -1,6 +1,7 @@
 "use client";
 
-import { Ban, Edit04, MailSend01, Trash2 } from "@mailflare/plugin-sdk/host/components/icons";
+import { Ban, Copy, Edit04, MailSend01, Trash2 } from "@mailflare/plugin-sdk/host/components/icons";
+import { openContextMenu } from "@mailflare/plugin-sdk/host/components/context-menu";
 import { useLanguage } from "@mailflare/plugin-sdk/host/components/language-provider";
 import { Button } from "@mailflare/plugin-sdk/host/components/ui/button";
 import { ListRow } from "@mailflare/plugin-sdk/host/components/ui/list";
@@ -15,7 +16,27 @@ export function ContactRow({ mailboxId, contact, onEmail, onEdit, onDelete }: Co
 	const label = contact.displayName ?? contact.email;
 
 	return (
-		<ListRow className={`${CONTACT_COLUMNS} group px-5 py-4 transition-colors hover:bg-blue-50/40`}>
+		<ListRow
+			className={`${CONTACT_COLUMNS} group px-5 py-4 transition-colors hover:bg-blue-50/40`}
+			onContextMenu={(event) => {
+				event.preventDefault();
+				event.stopPropagation();
+				openContextMenu({
+					x: event.clientX,
+					y: event.clientY,
+					label,
+					items: [
+						{ label: t("contacts.sendEmail", { name: label }), icon: <MailSend01 size={15} />, onSelect: () => onEmail(contact) },
+						{ label: t("contacts.edit"), icon: <Edit04 size={15} />, onSelect: () => onEdit(contact) },
+						{ separator: true },
+						{ label: t("contextMenu.copyEmail"), icon: <Copy size={15} />, onSelect: () => void navigator.clipboard?.writeText(contact.email).catch(() => undefined) },
+						{ label: t("contextMenu.copyName"), icon: <Copy size={15} />, onSelect: () => void navigator.clipboard?.writeText(label).catch(() => undefined) },
+						{ separator: true },
+						{ label: t("contacts.delete"), icon: <Trash2 size={15} />, danger: true, onSelect: () => onDelete(contact) },
+					],
+				});
+			}}
+		>
 			<ContactAvatar
 				mailboxId={mailboxId}
 				address={contact.email}

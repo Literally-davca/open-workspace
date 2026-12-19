@@ -55,6 +55,13 @@
 	--ep-ease-out: cubic-bezier(0.22, 1, 0.36, 1);
 	--ep-ease-in-out: cubic-bezier(0.65, 0, 0.35, 1);
 	--ep-ease-exit: cubic-bezier(0.32, 0, 0.67, 0);
+	/* Motion durations (web-craft mini): dropdowns/popovers 150–250ms,
+	   exits ~20% shorter than entrances, press feedback snappiest. */
+	--ep-duration-fast: 120ms;
+	--ep-duration-popover: 180ms;
+	--ep-duration-exit: 140ms;
+	--ep-duration-move: 220ms;
+	--ep-stagger-step: 30ms;
 	/* Width layouts reserve for the fixed right rail (WorkspaceSidePanel). The panel
 	   sets this to 0px on <html> when hidden (or on routes without a rail), so page
 	   content expands into the freed strip instead of keeping a phantom gutter. */
@@ -66,6 +73,10 @@
 	   that occupant instead of overlapping it. 0px = corner is free (desktop
 	   rail visible: the button already sits left of the rail). */
 	--ep-fab-min-bottom: 0px;
+	/* Extra right padding editors reserve while the floating assistant drawer
+	   is open (FloatingAssistant publishes it), so the drawer sits beside the
+	   ribbon/formula bar/status bar instead of covering their right end. */
+	--ep-assistant-offset: 0px;
 }
 
 /* Show-panel tab: h-11 at bottom-4 (top edge 3.75rem) or, above a bottom
@@ -218,15 +229,15 @@ body {
 }
 
 .ep-popover-in {
-	animation: ep-popover-in 180ms var(--ep-ease-out) both;
+	animation: ep-popover-in var(--ep-duration-popover) var(--ep-ease-out) both;
 }
 
 .ep-palette-in {
-	animation: ep-palette-in 180ms var(--ep-ease-out) both;
+	animation: ep-palette-in var(--ep-duration-popover) var(--ep-ease-out) both;
 }
 
 .ep-drawer-in {
-	animation: ep-drawer-in 200ms var(--ep-ease-out) both;
+	animation: ep-drawer-in var(--ep-duration-move) var(--ep-ease-out) both;
 }
 
 .ep-success-pulse {
@@ -456,11 +467,11 @@ pre {
 @keyframes dialog-content-show {
 	from {
 		opacity: 0;
-		transform: scale(0.94);
+		transform: scale(0.95) translateY(4px);
 	}
 	to {
 		opacity: 1;
-		transform: scale(1);
+		transform: scale(1) translateY(0);
 	}
 }
 
@@ -503,27 +514,27 @@ pre {
 	to { transform: translateY(100%); }
 }
 
-.slide-sheet[data-state="open"] { animation: compose-sheet-in 300ms cubic-bezier(0.2, 0.8, 0.2, 1) both; }
-.slide-sheet[data-state="closed"] { animation: slide-sheet-out 200ms cubic-bezier(0.4, 0, 1, 1) both; }
-.slide-sheet-overlay[data-state="open"] { animation: dialog-overlay-show 200ms ease-out both; }
-.slide-sheet-overlay[data-state="closed"] { animation: dialog-overlay-hide 160ms ease-in both; }
+.slide-sheet[data-state="open"] { animation: compose-sheet-in 280ms var(--ep-ease-out) both; }
+.slide-sheet[data-state="closed"] { animation: slide-sheet-out 220ms var(--ep-ease-exit) both; }
+.slide-sheet-overlay[data-state="open"] { animation: dialog-overlay-show var(--ep-duration-popover) var(--ep-ease-out) both; }
+.slide-sheet-overlay[data-state="closed"] { animation: dialog-overlay-hide var(--ep-duration-exit) var(--ep-ease-exit) both; }
 
 .dialog-overlay[data-state="open"] {
-	animation: dialog-overlay-show 180ms var(--ep-ease-out) both;
+	animation: dialog-overlay-show var(--ep-duration-popover) var(--ep-ease-out) both;
 }
 
 .dialog-overlay[data-state="closed"] {
-	animation: dialog-overlay-hide 140ms var(--ep-ease-exit) both;
+	animation: dialog-overlay-hide var(--ep-duration-exit) var(--ep-ease-exit) both;
 }
 
 .dialog-content[data-state="open"] {
 	transform-origin: center;
-	animation: dialog-content-show 180ms var(--ep-ease-out) both;
+	animation: dialog-content-show var(--ep-duration-popover) var(--ep-ease-out) both;
 }
 
 .dialog-content[data-state="closed"] {
 	transform-origin: center;
-	animation: dialog-content-hide 140ms var(--ep-ease-exit) both;
+	animation: dialog-content-hide var(--ep-duration-exit) var(--ep-ease-exit) both;
 }
 
 @keyframes route-loading-bar {
@@ -538,7 +549,7 @@ pre {
 }
 
 .page-transition-enter {
-	animation: page-transition-enter 120ms ease-out both;
+	animation: page-transition-enter 160ms var(--ep-ease-out) both;
 }
 
 .route-loading-bar {
@@ -1435,14 +1446,14 @@ html:is([data-theme="dark"], [data-theme="midnight"], [data-theme="forest"], [da
 	from { opacity: 0; transform: scale(0.92); }
 	to { opacity: 1; transform: scale(1); }
 }
-.launcher-grid { animation: launcher-grid-enter 320ms ease-out 100ms backwards; }
+.launcher-grid { animation: launcher-grid-enter 320ms var(--ep-ease-out) 100ms backwards; }
 
 /* The message box rises in last, after the top bar and the icons have started. */
 @keyframes launcher-box-enter {
 	from { opacity: 0; transform: translateY(24px); }
 	to { opacity: 1; transform: translateY(0); }
 }
-.launcher-box { animation: launcher-box-enter 360ms ease-out 300ms backwards; }
+.launcher-box { animation: launcher-box-enter 360ms var(--ep-ease-out) 300ms backwards; }
 
 /* Behind the splash the entrances hold their first frame. */
 [data-content-hidden] .launcher-grid,
@@ -1615,14 +1626,6 @@ html:is([data-theme="dark"], [data-theme="midnight"], [data-theme="forest"], [da
 /* --- Motion (web-craft mini): tokens + shared micro-animations ---
    Ease-out entrances, ease-in-out moves, exits ~20% shorter, GPU-only
    (transform/opacity). Reduced motion is handled globally above. */
-:root {
-	--ep-duration-fast: 120ms;
-	--ep-duration-popover: 180ms;
-	--ep-duration-exit: 140ms;
-	--ep-duration-move: 220ms;
-	--ep-stagger-step: 30ms;
-}
-
 /* Radix popper surfaces (Select, menus, date/time popovers): grow from the
    trigger via the transform-origin Radix exposes. */
 @keyframes ep-popper-in {
@@ -1653,8 +1656,12 @@ html:is([data-theme="dark"], [data-theme="midnight"], [data-theme="forest"], [da
 		background-color 150ms var(--ep-ease-out), box-shadow 150ms var(--ep-ease-out);
 }
 .ep-pressable:active { transform: scale(0.97); }
-@media (hover: hover) {
-	.ep-pressable:hover { box-shadow: 0 2px 8px oklch(0.25 0.05 var(--ep-hue) / 0.10); }
+@media (hover: hover) and (prefers-reduced-motion: no-preference) {
+	.ep-pressable:hover {
+		transform: translateY(-1px);
+		box-shadow: 0 2px 8px oklch(0.25 0.05 var(--ep-hue) / 0.10);
+	}
+	.ep-pressable:active { transform: translateY(0) scale(0.97); }
 }
 
 /* Staggered list entrance: add .ep-stagger to the container; first 12
@@ -1663,7 +1670,7 @@ html:is([data-theme="dark"], [data-theme="midnight"], [data-theme="forest"], [da
 	from { opacity: 0; transform: translateY(4px); }
 	to { opacity: 1; transform: translateY(0); }
 }
-.ep-stagger > * { animation: ep-row-in 200ms var(--ep-ease-out) both; }
+.ep-stagger > * { animation: ep-row-in 200ms var(--ep-ease-out) backwards; }
 .ep-stagger > *:nth-child(2) { animation-delay: calc(var(--ep-stagger-step) * 1); }
 .ep-stagger > *:nth-child(3) { animation-delay: calc(var(--ep-stagger-step) * 2); }
 .ep-stagger > *:nth-child(4) { animation-delay: calc(var(--ep-stagger-step) * 3); }
@@ -1732,3 +1739,193 @@ input[type="checkbox"].ep-check:indeterminate {
 	to { opacity: 0; transform: translateX(12px); }
 }
 .ep-panel-out { animation: ep-panel-out var(--ep-duration-exit) var(--ep-ease-exit) both; }
+
+/* --- Motion additions: ribbon, menus, toast, global press/nav/tabs ---
+   Same rules as above: ease-out entrances, scale(0.95) popovers from their
+   trigger, scale(0.97) press, 30ms staggers, transform/opacity only.
+   The global prefers-reduced-motion block kills keyframe animations;
+   transition/press rules below are additionally gated on no-preference. */
+
+/* Popovers grow out of their trigger edge by default; an origin-* utility
+   or inline transform-origin (context menu click point) still wins because
+   this sits in the components layer, below utilities. */
+@layer components {
+	.ep-popover-in { transform-origin: top center; }
+}
+
+/* Editor ribbon: mount (compact/hidden -> ribbon remounts it), directional
+   tab-content slide, tabs-only panel drop, group stagger, tab indicator. */
+@keyframes ep-ribbon-in {
+	from { opacity: 0; transform: translateY(4px); }
+	to { opacity: 1; transform: translateY(0); }
+}
+.ep-ribbon-in { animation: ep-ribbon-in var(--ep-duration-popover) var(--ep-ease-out) backwards; }
+
+@keyframes ep-ribbon-slide-left {
+	from { opacity: 0; transform: translateX(10px); }
+	to { opacity: 1; transform: translateX(0); }
+}
+@keyframes ep-ribbon-slide-right {
+	from { opacity: 0; transform: translateX(-10px); }
+	to { opacity: 1; transform: translateX(0); }
+}
+.ep-ribbon-slide-left { animation: ep-ribbon-slide-left 160ms var(--ep-ease-out) backwards; }
+.ep-ribbon-slide-right { animation: ep-ribbon-slide-right 160ms var(--ep-ease-out) backwards; }
+
+/* Tabs-only expanded panel hangs below the tab row like a dropdown. */
+@keyframes ep-ribbon-panel-in {
+	from { opacity: 0; transform: translateY(-4px) scale(0.99); }
+	to { opacity: 1; transform: translateY(0) scale(1); }
+}
+.ep-ribbon-panel-in {
+	transform-origin: top center;
+	animation: ep-ribbon-panel-in var(--ep-duration-popover) var(--ep-ease-out) backwards;
+}
+
+/* Ribbon groups settle left-to-right after a tab switch; delay capped at
+   4 steps so wide ribbons never make the last group wait. Backwards fill:
+   no residual transform to trap fixed dropdowns inside a group. */
+@keyframes ep-ribbon-group-in {
+	from { opacity: 0; transform: translateY(3px); }
+	to { opacity: 1; transform: translateY(0); }
+}
+.ep-ribbon-groups > [role="group"] { animation: ep-ribbon-group-in 160ms var(--ep-ease-out) backwards; }
+.ep-ribbon-groups > [role="group"]:nth-child(2) { animation-delay: calc(var(--ep-stagger-step) * 1); }
+.ep-ribbon-groups > [role="group"]:nth-child(3) { animation-delay: calc(var(--ep-stagger-step) * 2); }
+.ep-ribbon-groups > [role="group"]:nth-child(4) { animation-delay: calc(var(--ep-stagger-step) * 3); }
+.ep-ribbon-groups > [role="group"]:nth-child(n + 5) { animation-delay: calc(var(--ep-stagger-step) * 4); }
+
+/* Ribbon tab underline: grows from the centre on select instead of the
+   border snapping on. Colour follows the tab's accent text colour. */
+.ep-ribbon-tab { position: relative; }
+.ep-ribbon-tab::after {
+	content: "";
+	position: absolute;
+	inset-inline: 0;
+	bottom: -1px;
+	height: 2px;
+	border-radius: 999px;
+	background: currentColor;
+	opacity: 0;
+	transform: scaleX(0.6);
+	transition:
+		transform var(--ep-duration-move) var(--ep-ease-in-out),
+		opacity var(--ep-duration-fast) var(--ep-ease-out);
+	pointer-events: none;
+}
+.ep-ribbon-tab[data-selected="true"]::after {
+	opacity: 1;
+	transform: scaleX(1);
+}
+
+/* Menu items cascade in (context menu, ribbon display menu): 30ms steps,
+   capped, backwards fill so focus/highlight is never trapped by transform. */
+.ep-menu-stagger > button { animation: ep-row-in var(--ep-duration-popover) var(--ep-ease-out) backwards; }
+.ep-menu-stagger > button:nth-of-type(2) { animation-delay: calc(var(--ep-stagger-step) * 1); }
+.ep-menu-stagger > button:nth-of-type(3) { animation-delay: calc(var(--ep-stagger-step) * 2); }
+.ep-menu-stagger > button:nth-of-type(4) { animation-delay: calc(var(--ep-stagger-step) * 3); }
+.ep-menu-stagger > button:nth-of-type(5) { animation-delay: calc(var(--ep-stagger-step) * 4); }
+.ep-menu-stagger > button:nth-of-type(6) { animation-delay: calc(var(--ep-stagger-step) * 5); }
+.ep-menu-stagger > button:nth-of-type(7) { animation-delay: calc(var(--ep-stagger-step) * 6); }
+.ep-menu-stagger > button:nth-of-type(8) { animation-delay: calc(var(--ep-stagger-step) * 7); }
+.ep-menu-stagger > button:nth-of-type(n + 9) { animation-delay: calc(var(--ep-stagger-step) * 8); }
+
+/* Radix dropdown menus (design-system pattern has no animation class):
+   same popper entrance/exit as Select, origin from the trigger, items
+   stagger. Exit is ~20% shorter. */
+[data-radix-menu-content][data-state="open"] {
+	transform-origin: var(--radix-dropdown-menu-content-transform-origin, center);
+	animation: ep-popper-in var(--ep-duration-popover) var(--ep-ease-out) both;
+}
+[data-radix-menu-content][data-state="closed"] {
+	transform-origin: var(--radix-dropdown-menu-content-transform-origin, center);
+	animation: ep-popper-out var(--ep-duration-exit) var(--ep-ease-exit) both;
+}
+[data-radix-menu-content] > [role^="menuitem"],
+.ep-popper [role="option"] {
+	animation: ep-row-in var(--ep-duration-popover) var(--ep-ease-out) backwards;
+}
+[data-radix-menu-content] > [role^="menuitem"]:nth-child(2),
+.ep-popper [role="option"]:nth-child(2) { animation-delay: calc(var(--ep-stagger-step) * 1); }
+[data-radix-menu-content] > [role^="menuitem"]:nth-child(3),
+.ep-popper [role="option"]:nth-child(3) { animation-delay: calc(var(--ep-stagger-step) * 2); }
+[data-radix-menu-content] > [role^="menuitem"]:nth-child(4),
+.ep-popper [role="option"]:nth-child(4) { animation-delay: calc(var(--ep-stagger-step) * 3); }
+[data-radix-menu-content] > [role^="menuitem"]:nth-child(5),
+.ep-popper [role="option"]:nth-child(5) { animation-delay: calc(var(--ep-stagger-step) * 4); }
+[data-radix-menu-content] > [role^="menuitem"]:nth-child(6),
+.ep-popper [role="option"]:nth-child(6) { animation-delay: calc(var(--ep-stagger-step) * 5); }
+[data-radix-menu-content] > [role^="menuitem"]:nth-child(n + 7),
+.ep-popper [role="option"]:nth-child(n + 7) { animation-delay: calc(var(--ep-stagger-step) * 6); }
+
+/* Skeleton -> content reveal: put on the loaded container that replaces a
+   skeleton so content fades/rises in instead of popping. */
+@keyframes ep-content-in {
+	from { opacity: 0; transform: translateY(4px); }
+	to { opacity: 1; transform: translateY(0); }
+}
+.ep-content-in { animation: ep-content-in 200ms var(--ep-ease-out) backwards; }
+
+/* Clickable card/tile hover lift (launcher tiles, overview cards). */
+.ep-card-hover {
+	transition:
+		transform var(--ep-duration-fast) var(--ep-ease-out),
+		box-shadow 150ms var(--ep-ease-out),
+		background-color 150ms var(--ep-ease-out);
+}
+@media (hover: hover) and (prefers-reduced-motion: no-preference) {
+	.ep-card-hover:hover {
+		transform: translateY(-2px);
+		box-shadow: 0 4px 14px oklch(0.25 0.05 var(--ep-hue) / 0.12);
+	}
+	.ep-card-hover:active { transform: translateY(0) scale(0.97); }
+}
+
+/* Toasts (react-hot-toast): the library's entrance is a 350ms bounce
+   (cubic-bezier overshoot) set inline; retime it to the shared ease-out.
+   !important is required to beat the inline style, so gate on
+   no-preference to keep the reduced-motion kill switch authoritative. */
+@media (prefers-reduced-motion: no-preference) {
+	[data-rht-toaster] > div > div {
+		animation-duration: var(--ep-duration-move) !important;
+		animation-timing-function: var(--ep-ease-out) !important;
+	}
+}
+
+/* Global press / nav / tab feedback. Components layer so Tailwind
+   transition-*/scale utilities on a given element still win; the `scale`
+   property composes with translate utilities instead of overriding them.
+   Tabs, menu items, switches and sliders keep their own feedback. */
+@media (prefers-reduced-motion: no-preference) {
+	@layer components {
+		:where(button, [role="button"]):not(:disabled):not([aria-disabled="true"]):not([role="tab"]):not([role^="menuitem"]):not([role="switch"]):not([role="slider"]):not(.ep-fab) {
+			transition:
+				scale var(--ep-duration-fast) var(--ep-ease-out),
+				background-color 150ms var(--ep-ease-out),
+				color 150ms var(--ep-ease-out),
+				border-color 150ms var(--ep-ease-out),
+				box-shadow 150ms var(--ep-ease-out),
+				opacity 150ms var(--ep-ease-out);
+		}
+		:where(button, [role="button"]):not(:disabled):not([aria-disabled="true"]):not([role="tab"]):not([role^="menuitem"]):not([role="switch"]):not([role="slider"]):not(.ep-fab):active {
+			scale: 0.97;
+		}
+
+		/* Sidebar rows: colour glide + gentler press (large surface). */
+		aside nav :where(a, button) {
+			transition:
+				scale var(--ep-duration-fast) var(--ep-ease-out),
+				background-color 150ms var(--ep-ease-out),
+				color 150ms var(--ep-ease-out);
+		}
+		aside nav :where(a, button):active { scale: 0.985; }
+
+		/* Tabs glide between states instead of snapping colour/border. */
+		[role="tab"] {
+			transition:
+				background-color 150ms var(--ep-ease-out),
+				color 150ms var(--ep-ease-out),
+				border-color 150ms var(--ep-ease-out);
+		}
+	}
+}
