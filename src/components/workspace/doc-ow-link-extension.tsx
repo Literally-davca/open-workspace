@@ -4,8 +4,10 @@ import { Node as TiptapNode, mergeAttributes } from "@tiptap/core";
 import { NodeViewWrapper, ReactNodeViewRenderer, type NodeViewProps } from "@tiptap/react";
 import { File, LockKeyhole } from "@/components/icons";
 import { useResolvedFiles } from "@/components/workspace/file-mentions";
+import { useLanguage } from "@/components/language-provider";
 
 function OwDocumentChipView({ node, editor, getPos }: NodeViewProps) {
+	const { t } = useLanguage();
 	const fileId = String(node.attrs.fileId ?? "");
 	const fallbackName = String(node.attrs.name ?? fileId);
 	const href = String(node.attrs.href ?? "");
@@ -51,7 +53,7 @@ function OwDocumentChipView({ node, editor, getPos }: NodeViewProps) {
 			<NodeViewWrapper as="span" className="mx-0.5 inline-flex align-middle">
 				<span className="inline-flex items-center gap-1 rounded-full border border-line bg-surface-subtle px-2 py-0.5 text-xs text-fg-muted">
 					<LockKeyhole className="h-3 w-3" />
-					Bez přístupu
+					{t("workspace.owLink.noAccess")}
 				</span>
 			</NodeViewWrapper>
 		);
@@ -81,8 +83,8 @@ function OwDocumentChipView({ node, editor, getPos }: NodeViewProps) {
 						e.preventDefault();
 						convertToTextLink();
 					}}
-					title="Přepnout na textový odkaz"
-					className="ml-0.5 hidden rounded-full border border-line bg-surface px-1.5 py-0.5 text-[10px] text-fg-muted shadow-xs hover:text-fg group-hover:inline-flex"
+					title={t("workspace.owLink.toTextLink")} aria-label={t("workspace.owLink.toTextLink")}
+					className="ml-0.5 hidden rounded-full border border-line bg-surface px-1.5 py-0.5 text-[10px] text-fg-muted shadow-xs hover:text-fg focus-visible:inline-flex group-hover:inline-flex group-focus-within:inline-flex [@media(hover:none)]:inline-flex"
 				>
 					Text
 				</button>

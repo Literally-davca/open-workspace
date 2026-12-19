@@ -101,7 +101,7 @@ export async function ensureDriveVersionsTable(db: VersionDb): Promise<void> {
 				item_id TEXT NOT NULL,
 				sha256 TEXT NOT NULL,
 				object_key TEXT NOT NULL,
-				size INTEGER NOT NULL DEFAULT 0,
+				size BIGINT NOT NULL DEFAULT 0,
 				content_type TEXT NOT NULL DEFAULT 'application/octet-stream',
 				message TEXT NOT NULL DEFAULT 'Saved version',
 				created_by TEXT NOT NULL,
@@ -115,6 +115,18 @@ export async function ensureDriveVersionsTable(db: VersionDb): Promise<void> {
 		"ALTER TABLE ep_drive_versions ADD COLUMN keep_forever INTEGER NOT NULL DEFAULT 0",
 	]) {
 		await db.prepare(alter).run().catch(() => undefined);
+	}
+	// A version of a >2 GiB file overflows a 32-bit INTEGER size on
+	// PostgreSQL/MySQL (SQLite's INTEGER is 64-bit, which hid this), and
+	// recording the version then fails after the file itself saved.
+	// Widen tables created before the BIGINT DDL above; best-effort.
+	// Both dialect spellings are tried and the foreign one errors out
+	// (this module is imported directly by tests, so it stays alias-free).
+	for (const ddl of [
+		"ALTER TABLE ep_drive_versions ALTER COLUMN size TYPE BIGINT",
+		"ALTER TABLE ep_drive_versions MODIFY size BIGINT NOT NULL DEFAULT 0",
+	]) {
+		await db.prepare(ddl).run().catch(() => undefined);
 	}
 	await db
 		.prepare(

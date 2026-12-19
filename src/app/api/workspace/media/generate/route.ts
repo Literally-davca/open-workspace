@@ -11,6 +11,8 @@ import {
 	storeWorkspaceMedia,
 	type WorkspaceMediaContextType,
 } from "@/lib/workspace/media";
+import { readJsonBody } from "@/lib/http/request";
+import { isWorkspaceMediaContextEnabled } from "@/lib/workspace/modules";
 
 const VALID_CONTEXTS = new Set<WorkspaceMediaContextType>([
 	"doc",
@@ -48,7 +50,7 @@ export async function POST(request: Request) {
 		return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 	}
 
-	const body = (await request.json().catch(() => null)) as {
+	const body = (await readJsonBody(request, 16 * 1024).catch(() => null)) as {
 		prompt?: unknown;
 		size?: unknown;
 		contextType?: unknown;
@@ -57,6 +59,9 @@ export async function POST(request: Request) {
 	const prompt = typeof body?.prompt === "string" ? body.prompt.trim() : "";
 	if (!prompt) {
 		return NextResponse.json({ error: "Missing prompt" }, { status: 400 });
+	}
+	if (prompt.length > 2000) {
+		return NextResponse.json({ error: "Prompt is too long" }, { status: 400 });
 	}
 
 	const size =
@@ -70,6 +75,11 @@ export async function POST(request: Request) {
 			: null;
 	const contextId =
 		typeof body?.contextId === "string" ? body.contextId.trim().slice(0, 128) : null;
+	// Paid generation must not run for a disabled module (or with every
+	// media-capable module off) just because the API was called directly.
+	if (!(await isWorkspaceMediaContextEnabled(env.DB, contextType, contextId))) {
+		return NextResponse.json({ error: "This module is disabled" }, { status: 403 });
+	}
 
 	try {
 		const generated = await generateAiImageBytes(env, prompt, size);

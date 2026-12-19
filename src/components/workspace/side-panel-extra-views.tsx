@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import { ExternalLink, File, Plus, RefreshCw, Star } from "@/components/icons";
 import { useLanguage } from "@/components/language-provider";
+import { Select } from "@/design-system";
 import { authFetch } from "@/lib/auth/client";
 import type { SidePanelItem } from "@/app/api/profile/side-panel/route";
 
@@ -312,14 +313,15 @@ export function AddCustomLinkForm({
 				className="w-full rounded-lg border border-line bg-surface-subtle px-2 py-1 text-xs text-fg outline-none focus:border-accent"
 			/>
 			<div className="flex items-center justify-between gap-2">
-				<select
+				<Select
 					value={openMode}
 					onChange={(e) => setOpenMode(e.target.value as "new-tab" | "iframe")}
-					className="rounded-lg border border-line bg-surface-subtle px-2 py-1 text-[11px] text-fg"
+					containerClassName="bg-surface-subtle"
+					className="py-1 text-[11px]"
 				>
 					<option value="new-tab">{cs ? "Nová záložka" : "New tab"}</option>
 					<option value="iframe">{cs ? "V panelu (iframe)" : "In panel (iframe)"}</option>
-				</select>
+				</Select>
 				<button
 					type="submit"
 					disabled={!label.trim() || !url.trim()}

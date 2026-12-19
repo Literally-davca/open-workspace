@@ -7,6 +7,7 @@ import { authFetch } from "@mailflare/plugin-sdk/host/lib/auth/client";
 import { useLanguage } from "@mailflare/plugin-sdk/host/components/language-provider";
 import { usePageLoading } from "@mailflare/plugin-sdk/host/components/page-loading";
 import { AppIcon } from "@mailflare/plugin-sdk/host/design-system";
+import { Sparkles, X } from "@mailflare/plugin-sdk/host/components/icons";
 import { useVisibleApps } from "@mailflare/plugin-sdk/host/plugins/use-visible-apps";
 
 // Only downloaded when the assistant is on for this account.
@@ -102,7 +103,7 @@ export default function LauncherPage() {
 					title={assistantHidden ? t("agent.assistant.open") : t("agent.assistant.close")}
 					className="absolute right-3 top-3 z-10 flex h-8 w-8 items-center justify-center rounded-full text-fg-muted transition-colors hover:bg-surface-muted hover:text-fg focus-visible:outline-2 focus-visible:outline-focus"
 				>
-					<span aria-hidden="true" className="text-base leading-none">{assistantHidden ? "✦" : "×"}</span>
+					{assistantHidden ? <Sparkles size={16} aria-hidden="true" /> : <X size={16} aria-hidden="true" />}
 				</button>
 			)}
 		</div>

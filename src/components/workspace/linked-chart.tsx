@@ -19,6 +19,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Node, NodeViewWrapper, ReactNodeViewRenderer, type NodeViewProps } from "@tiptap/react";
 import { Download, LockKeyhole, Trash2 } from "@/components/icons";
 import { useLanguage } from "@/components/language-provider";
+import { Select } from "@/design-system";
 import { SheetChartView } from "@/components/workspace/sheet-chart-view";
 import { parseWrapMode, ResizableMediaFrame } from "@/components/workspace/resizable-media-frame";
 import { buildSnapshotFromInlineChart, type InlineChartSpec } from "@/components/workspace/inline-chart-node";
@@ -407,15 +408,15 @@ export function InsertLinkedChartDialog({
 									placeholder={cs ? "Název grafu" : "Chart title"}
 									className="rounded-lg border border-line bg-surface-subtle px-3 py-1.5 text-sm text-fg outline-none focus:border-accent"
 								/>
-								<select
+								<Select
 									value={inlineType}
 									onChange={(e) => setInlineType(e.target.value as "bar" | "line" | "pie")}
-									className="rounded-lg border border-line bg-surface-subtle px-3 py-1.5 text-sm text-fg"
+									containerClassName="bg-surface-subtle px-3" className="py-1.5 text-sm"
 								>
 									<option value="bar">{cs ? "Sloupcový graf" : "Bar chart"}</option>
 									<option value="line">{cs ? "Čárový graf" : "Line chart"}</option>
 									<option value="pie">{cs ? "Koláčový graf" : "Pie chart"}</option>
-								</select>
+								</Select>
 							</div>
 							<div className="space-y-1.5 rounded-xl border border-line bg-surface-subtle p-2.5">
 								<div className="grid grid-cols-[1fr_90px_28px] gap-1.5 text-[11px] font-semibold text-fg-muted">

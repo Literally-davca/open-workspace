@@ -409,7 +409,7 @@ export function AgentPanel({ open, fullSize, onClose, onToggleFullSize, variant 
 						} else if (resObj.status === "pending_client_confirmation" && resObj.action) {
 							setPendingClientConfirm({
 								id: toolId,
-								summary: resObj.summary || "Potvrďte akci v editoru",
+								summary: resObj.summary || t("agent.panel.confirmEditorAction"),
 								previewImageUrl: resObj.previewImageUrl,
 								action: resObj.action,
 							});
@@ -674,13 +674,13 @@ export function AgentPanel({ open, fullSize, onClose, onToggleFullSize, variant 
 								: editorSnapshot.kind === "doc"
 									? editorSnapshot.selectedText
 										? `Docs: „${editorSnapshot.selectedText.slice(0, 36)}“`
-										: `Docs: ${editorSnapshot.title || "Dokument"}`
+										: `Docs: ${editorSnapshot.title || t("apps.docs")}`
 									: `Slides: #${editorSnapshot.activeSlideIndex + 1}`}
 						</span>
 						<button
 							type="button"
 							onClick={() => setEditorContextDetached(true)}
-							title="Odebrat kontext výběru"
+							title={t("agent.panel.removeSelectionContext")} aria-label={t("agent.panel.removeSelectionContext")}
 							className="ml-0.5 rounded-full px-1 hover:bg-blue-500/20"
 						>
 							×
@@ -701,7 +701,7 @@ export function AgentPanel({ open, fullSize, onClose, onToggleFullSize, variant 
 								}}
 								className="rounded-lg bg-emerald-600 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-emerald-700"
 							>
-								Vrátit (Undo)
+								{t("workspace.undo")}
 							</button>
 							<button type="button" onClick={() => setLastUndoAction(null)} className="px-1 text-xs opacity-70 hover:opacity-100">
 								×
@@ -728,7 +728,7 @@ export function AgentPanel({ open, fullSize, onClose, onToggleFullSize, variant 
 								onClick={() => setPendingClientConfirm(null)}
 								className="rounded-lg border border-line px-3 py-1 text-xs text-fg-muted hover:bg-surface-muted"
 							>
-								Zrušit
+								{t("common.cancel")}
 							</button>
 							<button
 								type="button"
@@ -741,7 +741,7 @@ export function AgentPanel({ open, fullSize, onClose, onToggleFullSize, variant 
 								}}
 								className="rounded-lg bg-blue-600 px-3 py-1 text-xs font-semibold text-white hover:bg-blue-700"
 							>
-								Vložit do dokumentu
+								{t("agent.panel.insertIntoDocument")}
 							</button>
 						</div>
 					</div>
@@ -770,12 +770,12 @@ export function AgentPanel({ open, fullSize, onClose, onToggleFullSize, variant 
 		</>}
 		{/* In the panel the settings replace the chat; on the page they open over it. */}
 		{view === "settings" && !collapsed && (page ? <Dialog open onOpenChange={(next) => { if (!next) setView("chat"); }}>
-			<DialogContent aria-describedby={undefined}>
+			<DialogContent aria-describedby={undefined} className="max-h-[calc(100dvh-2rem)] overflow-y-auto pb-10">
 				<DialogTitle>{t("agent.panel.settings")}</DialogTitle>
 				{error && <p role="alert" className="break-words text-sm text-danger">{error}</p>}
 				<div className="space-y-4 text-sm">{settingsForm}</div>
 			</DialogContent>
-		</Dialog> : <div className="min-h-0 flex-1 space-y-4 overflow-y-auto overscroll-contain p-4 text-sm">{settingsForm}</div>)}
+		</Dialog> : <div className="min-h-0 flex-1 space-y-4 overflow-y-auto overscroll-contain p-4 pb-10 text-sm [scrollbar-gutter:stable]">{settingsForm}</div>)}
 		{draftReview && <SendReview approvalId={draftReview.approvalId} snapshot={draftReview.snapshot} onClose={() => setDraftReview(null)} onSent={() => { setMessages((current) => markAgentDraftSent(current, draftReview.draftId)); setDraftReview(null); void refresh(); }} />}
 	</section>;
 }

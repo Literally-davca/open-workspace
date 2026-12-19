@@ -3,6 +3,7 @@ import { z } from "zod";
 import { requireUser } from "@/lib/auth/cookies";
 import { hasValidSessionMutationOrigin } from "@/lib/auth/origin";
 import { getEnv } from "@/lib/cloudflare";
+import { upsertRow } from "@/lib/upsert";
 
 function isSafeSidePanelUrl(raw: string): boolean {
 	const trimmed = raw.trim();
@@ -137,15 +138,13 @@ export async function PUT(request: Request) {
 		return NextResponse.json({ config: JSON.parse(String(existing.config_json)) });
 	}
 
-	await env.DB.prepare(
-		`INSERT INTO ep_user_side_panel_preferences (user_id, config_json, updated_at)
-		 VALUES (?, ?, ?)
-		 ON CONFLICT(user_id) DO UPDATE SET
-		   config_json = excluded.config_json,
-		   updated_at = excluded.updated_at`,
-	)
-		.bind(user.id, JSON.stringify(incoming), incoming.updatedAt)
-		.run();
+	await upsertRow(
+		env.DB,
+		"ep_user_side_panel_preferences",
+		["user_id", "config_json", "updated_at"],
+		[user.id, JSON.stringify(incoming), incoming.updatedAt],
+		["user_id"],
+	);
 
 	return NextResponse.json({ config: incoming });
 }

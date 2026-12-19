@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useState } from "react";
 import { Check, Sparkles, X } from "@/components/icons";
 import { useLanguage } from "@/components/language-provider";
+import { Checkbox } from "@/design-system";
 import type { AgentMessage } from "./types";
 import { agentActionProposal } from "./utils";
 import { buildSettingsUrl } from "@/lib/ui/highlight-registry";
@@ -132,12 +133,11 @@ export function AgentBatchApprovalCard({
 							key={item.id}
 							className="flex cursor-pointer items-center gap-2.5 px-3 py-2 text-xs hover:bg-surface"
 						>
-							<input
-								type="checkbox"
+							<Checkbox
 								checked={checked}
 								disabled={running}
 								onChange={() => toggle(item.id)}
-								className="h-3.5 w-3.5 rounded accent-blue-600"
+								className="h-3.5 w-3.5"
 							/>
 							<span className="min-w-0 flex-1 truncate text-fg">{labelForItem(item)}</span>
 						</label>

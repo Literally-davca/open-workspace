@@ -20,7 +20,7 @@ import { migrateLegacyWorkspaceFormat, recordFormatMigrationAudit } from "@/lib/
 import { resolveShareEditorSession, type ShareEditorSession } from "@/lib/drive/share-links";
 import { recordAudit } from "@/lib/audit/audit-log";
 import { getDriveStorageLimit, getDriveStorageUsed } from "@/lib/drive/storage";
-import { isWorkspaceModuleEnabled } from "@/lib/workspace/modules";
+import { isWorkspaceModuleEnabled, WORKSPACE_KIND_MODULE } from "@/lib/workspace/modules";
 
 type Params = { params: Promise<{ id: string }> };
 
@@ -133,6 +133,15 @@ export async function GET(request: Request, { params }: Params) {
 	if (item.size > MAX_WORKSPACE_FILE_BYTES) {
 		return NextResponse.json({ error: "This file is too large to open in the workspace editor; download it from Drive instead." }, { status: 413 });
 	}
+	// The editor module gate applies to signed-in users too, not only to
+	// share sessions: turning Docs/Sheets/Slides off closes the editor API,
+	// not just the editor page (the file stays downloadable via Drive).
+	// Unclassified files (Craft studio documents) have no editor module
+	// here and keep working under their own module's page gate.
+	const classifiedKind = classifyDriveFile(item.name, item.contentType);
+	if (classifiedKind && !(await isWorkspaceModuleEnabled(env.DB, WORKSPACE_KIND_MODULE[classifiedKind]))) {
+		return NextResponse.json({ error: "This module is disabled" }, { status: 403 });
+	}
 	// Lightweight version probe for the editors' polling fallback when the
 	// collab WebSocket is unavailable: no content read, just the revision.
 	const canWrite = canEditDrive(role);
@@ -143,12 +152,7 @@ export async function GET(request: Request, { params }: Params) {
 		);
 	}
 
-	const fileKind = classifyDriveFile(item.name, item.contentType) ?? "doc";
-	// A share session only exists while its editor module is on: turning the
-	// module off closes link editing too, not just the editor page.
-	if (share && !(await isWorkspaceModuleEnabled(env.DB, fileKind === "doc" ? "docs" : fileKind === "sheet" ? "sheets" : "slides"))) {
-		return NextResponse.json({ error: "Forbidden" }, { status: 403 });
-	}
+	const fileKind = classifiedKind ?? "doc";
 	// Opening a legacy native file (.epdoc/.epsheet/.pptx deck) in its editor
 	// migrates it to the .open* format right away (rename + retype only).
 	// View-only shares are left alone: a viewer must not rename someone
@@ -254,11 +258,11 @@ export async function PUT(request: Request, { params }: Params) {
 	if (!canEditDrive(role)) {
 		return NextResponse.json({ error: "Forbidden" }, { status: 403 });
 	}
-	if (share) {
-		const fileKind = classifyDriveFile(item.name, item.contentType) ?? "doc";
-		if (!(await isWorkspaceModuleEnabled(env.DB, fileKind === "doc" ? "docs" : fileKind === "sheet" ? "sheets" : "slides"))) {
-			return NextResponse.json({ error: "Forbidden" }, { status: 403 });
-		}
+	// Same module gate as GET, for every actor (see there). Unclassified
+	// files are Craft documents renamed through this route.
+	const classifiedKind = classifyDriveFile(item.name, item.contentType);
+	if (classifiedKind && !(await isWorkspaceModuleEnabled(env.DB, WORKSPACE_KIND_MODULE[classifiedKind]))) {
+		return NextResponse.json({ error: "This module is disabled" }, { status: 403 });
 	}
 	if (await isQuarantined(env, item.id)) {
 		return NextResponse.json({ error: "This file is quarantined by the antivirus scan. An administrator can release it in Admin → Scanning." }, { status: 403 });

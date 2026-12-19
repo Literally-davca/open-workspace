@@ -508,10 +508,10 @@ export function OverviewHub() {
 	];
 
 	return (
-		<div className="min-h-dvh bg-canvas text-fg">
+		<div className="min-h-dvh bg-canvas text-fg transition-[padding-right] duration-200 motion-reduce:transition-none lg:pr-(--ep-right-rail-width)">
 			<AppHeader
 				sticky
-				className="lg:pr-[calc(var(--ep-right-rail-width)+0.5rem)] transition-[padding-right] duration-200 motion-reduce:transition-none"
+				className="lg:pr-2"
 				icon={WORKSPACE_APP_ICONS.overview}
 				title={t("overview.title")}
 				href="/launch"

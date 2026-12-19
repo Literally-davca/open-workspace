@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { Pencil, Plus, Trash2 } from "@/components/icons";
 import { useLanguage } from "@/components/language-provider";
+import { Checkbox } from "@/design-system";
 import { authFetch } from "@/lib/auth/client";
 import type { TranslationKey } from "@/lib/i18n/types";
 import type { TemplateKind } from "@/lib/workspace/files";
@@ -333,8 +334,7 @@ export function TemplateGallery({
 							</div>
 						)}
 						<label className="flex cursor-pointer items-start gap-2 text-sm text-fg-body">
-							<input
-								type="checkbox"
+							<Checkbox
 								checked={manageShared}
 								onChange={(e) => setManageShared(e.target.checked)}
 								className="mt-0.5"
@@ -472,8 +472,7 @@ export function SaveAsTemplateButton({
 							className="w-full rounded-lg border border-line bg-surface px-3 py-2 text-sm text-fg outline-none focus:border-accent"
 						/>
 						<label className="flex cursor-pointer items-start gap-2 text-sm text-fg-body">
-							<input
-								type="checkbox"
+							<Checkbox
 								checked={shared}
 								onChange={(e) => setShared(e.target.checked)}
 								className="mt-0.5"

@@ -30,7 +30,7 @@ import { useRemoteVersionPoll } from "@/components/workspace/use-collab-presence
 import { useEditorCollab } from "@/components/workspace/use-editor-collab";
 import { RemotePeerChip, collectRemoteCursors } from "@/components/workspace/remote-peer-cursors";
 import { clearOfflineBackup, readOfflineBackup } from "@/lib/editor/offline-backup";
-import { Select } from "@/design-system";
+import { Checkbox, Select } from "@/design-system";
 import type { TranslationKey } from "@/lib/i18n/types";
 import { sanitizeSlides } from "@/lib/workspace/files";
 import type { CommentAnchor } from "@/lib/workspace/doc-review";
@@ -1554,18 +1554,11 @@ export function SlidesEditor({ fileId }: { fileId: string }) {
 				icon={WORKSPACE_APP_ICONS.slides}
 				title={title}
 				onTitleChange={(next) => {
-					const first = slidesRef.current[0];
-					const untitled = [t("slides.untitled"), "Untitled presentation", "Prezentace bez názvu", "Untitled"];
-					const syncFirst = first !== undefined && (first.title === title || untitled.includes(first.title.trim()));
+					// Renaming the file must never rewrite the first slide's
+					// heading: the presentation title and the slide title are
+					// separate texts even when they happen to match.
 					setTitle(next);
-					if (syncFirst) {
-						const nextSlides = slidesRef.current.map((slide, idx) => (idx === 0 ? { ...slide, title: next } : slide));
-						setSlides(nextSlides);
-						slidesRef.current = nextSlides;
-						if (canWriteRef.current) session.markDirty(buildPayload(nextSlides, next));
-					} else if (canWriteRef.current) {
-						session.markDirty(buildPayload(undefined, next));
-					}
+					if (canWriteRef.current) session.markDirty(buildPayload(undefined, next));
 				}}
 				onTitleBlur={() => void persistSlides(undefined, title)}
 				canWrite={Boolean(meta?.canWrite)}
@@ -1988,7 +1981,7 @@ export function SlidesEditor({ fileId }: { fileId: string }) {
 							))}
 						</div>
 						<label className="flex items-center gap-2 text-xs text-fg-muted">
-							<input type="checkbox" checked={templateShared} onChange={(e) => setTemplateShared(e.target.checked)} />
+							<Checkbox checked={templateShared} onChange={(e) => setTemplateShared(e.target.checked)} />
 							{t("workspace.shareWithAll")}
 						</label>
 						<div className="flex justify-end gap-2">

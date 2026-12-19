@@ -58,6 +58,34 @@ export const APP_ID_TO_MODULE_ID: Record<string, WorkspaceModuleId> = Object.fro
 	WORKSPACE_MODULES.filter((m) => m.appId).map((m) => [m.appId as string, m.id]),
 ) as Record<string, WorkspaceModuleId>;
 
+/**
+ * Which module owns a workspace surface kind, for API routes that serve
+ * several kinds from one endpoint (files, templates, media). The editor
+ * pages are gated per module; these routes must apply the same gate, or a
+ * disabled module stays fully usable by calling the API directly.
+ */
+export const WORKSPACE_KIND_MODULE: Record<string, WorkspaceModuleId> = {
+	doc: "docs",
+	sheet: "sheets",
+	slide: "slides",
+	form: "forms",
+	task: "tasks",
+	keep: "keep",
+	chat: "chat",
+};
+
+/** Modules whose screens embed the shared workspace media picker. */
+export const WORKSPACE_MEDIA_MODULES: WorkspaceModuleId[] = [
+	"docs",
+	"sheets",
+	"slides",
+	"keep",
+	"tasks",
+	"chat",
+	"forms",
+	"meet",
+];
+
 export function defaultEnabledModulesMap(): Record<WorkspaceModuleId, boolean> {
 	const map = {} as Record<WorkspaceModuleId, boolean>;
 	for (const mod of WORKSPACE_MODULES) {
@@ -118,6 +146,28 @@ export async function isWorkspaceModuleEnabled(
 ): Promise<boolean> {
 	const map = await getEnabledModulesMap(db);
 	return map[moduleId] === true;
+}
+
+/**
+ * Whether the shared media pipeline may be used for a picker context.
+ * A named context needs its own module — except Meet chat images, which
+ * arrive as context "chat" with a "meet:<code>" context id and must work
+ * while OpenChat is off. No context at all still needs at least one
+ * media-capable module on, so the pipeline (and paid AI generation) is
+ * not reachable with every module disabled.
+ */
+export async function isWorkspaceMediaContextEnabled(
+	db: ModuleDb | undefined,
+	contextType: string | null | undefined,
+	contextId?: string | null,
+): Promise<boolean> {
+	if (contextType === "chat" && contextId?.startsWith("meet:")) {
+		return isWorkspaceModuleEnabled(db, "meet");
+	}
+	const moduleId = contextType ? WORKSPACE_KIND_MODULE[contextType] : undefined;
+	if (moduleId) return isWorkspaceModuleEnabled(db, moduleId);
+	const map = await getEnabledModulesMap(db);
+	return WORKSPACE_MEDIA_MODULES.some((id) => map[id] === true);
 }
 
 export async function setWorkspaceModuleEnabled(

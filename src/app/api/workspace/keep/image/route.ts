@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { requireUser } from "@/lib/auth/cookies";
 import { getEnv } from "@/lib/cloudflare";
 import { decryptDriveBytes, isDriveEncryptionError } from "@/lib/drive/encryption";
+import { isWorkspaceModuleEnabled } from "@/lib/workspace/modules";
 
 /**
  * Legacy read-only endpoint for note images uploaded before the unified
@@ -16,6 +17,9 @@ export async function GET(request: Request) {
 		user = await requireUser(env, request);
 	} catch {
 		return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+	}
+	if (!(await isWorkspaceModuleEnabled(env.DB, "keep"))) {
+		return NextResponse.json({ error: "Keep module is disabled" }, { status: 403 });
 	}
 
 	const key = new URL(request.url).searchParams.get("key")?.trim() ?? "";

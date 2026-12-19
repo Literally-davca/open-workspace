@@ -1,5 +1,6 @@
 import { getAgentEnabled, getAgentProviderConfig } from "@/lib/agent/provider";
 import { publicFetch } from "@/lib/security/public-fetch";
+import { upsertRow } from "@/lib/upsert";
 
 export type ImageGenerationCapability = {
 	available: boolean;
@@ -39,17 +40,13 @@ export async function saveAgentImageSettings(
 	input: { mode: "auto" | "custom" | "disabled"; modelId: string },
 ): Promise<void> {
 	await ensureAgentImageSettingsTable(db);
-	await db
-		.prepare(
-			`INSERT INTO ep_agent_image_settings (id, mode, model_id, updated_at)
-			 VALUES ('default', ?, ?, ?)
-			 ON CONFLICT(id) DO UPDATE SET
-			   mode = excluded.mode,
-			   model_id = excluded.model_id,
-			   updated_at = excluded.updated_at`,
-		)
-		.bind(input.mode, input.modelId.trim().slice(0, 160), Date.now())
-		.run();
+	await upsertRow(
+		db,
+		"ep_agent_image_settings",
+		["id", "mode", "model_id", "updated_at"],
+		["default", input.mode, input.modelId.trim().slice(0, 160), Date.now()],
+		["id"],
+	);
 }
 
 const IMAGE_MODEL_PATTERN = /(gpt-image|dall-e|imagen|flux|stable-diffusion|sdxl|recraft|ideogram|nano-banana|gemini-.*image)/i;

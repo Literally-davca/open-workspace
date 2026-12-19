@@ -7,7 +7,9 @@ const DEFAULT_EVENTS = [
 ] as const;
 
 export function visibleBookingEvents(events: BookingEvent[], userId: string, timeZone: string): BookingEvent[] {
-	if (!userId || events.some((event) => !DEFAULT_EVENTS.some((template) => template.slug === event.slug))) return events;
+	// Default templates stay offered even after the user creates their own
+	// event; a template only disappears once an event uses its slug.
+	if (!userId) return events;
 	const existingSlugs = new Set(events.map((event) => event.slug));
 	const templates: BookingEvent[] = DEFAULT_EVENTS.filter((template) => !existingSlugs.has(template.slug)).map((template) => ({
 		...template,

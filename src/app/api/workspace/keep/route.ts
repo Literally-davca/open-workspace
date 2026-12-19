@@ -306,6 +306,9 @@ export async function DELETE(request: Request) {
 	await ensureKeepTable(env.DB);
 	const id = new URL(request.url).searchParams.get("id")?.trim();
 	if (!id) return NextResponse.json({ error: "id is required" }, { status: 400 });
-	await env.DB.prepare(`DELETE FROM ep_keep_notes WHERE id = ? AND user_id = ?`).bind(id, user.id).run();
+	const result = await env.DB.prepare(`DELETE FROM ep_keep_notes WHERE id = ? AND user_id = ?`).bind(id, user.id).run();
+	if (!result.meta?.changes) {
+		return NextResponse.json({ error: "Note not found" }, { status: 404 });
+	}
 	return NextResponse.json({ ok: true });
 }

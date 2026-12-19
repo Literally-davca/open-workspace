@@ -1900,7 +1900,7 @@ export function SheetsEditor({ fileId }: { fileId: string }) {
 									<button
 										type="button"
 										onClick={() => applySheetImages(sheetImagesRef.current.filter((i) => i.id !== img.id))}
-										className="absolute top-1.5 right-1.5 rounded-full bg-black/65 px-2 py-0.5 text-[11px] font-medium text-white opacity-0 transition group-hover:opacity-100"
+										className="absolute top-1.5 right-1.5 rounded-full bg-black/65 px-2 py-0.5 text-[11px] font-medium text-white opacity-0 transition focus-visible:opacity-100 group-hover:opacity-100 group-focus-within:opacity-100 [@media(hover:none)]:opacity-100"
 									>
 										×
 									</button>

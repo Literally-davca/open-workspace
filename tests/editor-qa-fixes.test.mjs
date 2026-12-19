@@ -135,12 +135,12 @@ test("move to trash navigates with a toast instead of a confirm dialog", () => {
 	assert.match(hub, /drive\.undo/);
 });
 
-test("slides theme applies to all slides and first slide follows the document title", () => {
+test("slides theme applies to all slides and renaming never overwrites the first slide title", () => {
 	const src = readFileSync(join(root, "src/components/workspace/slides-editor.tsx"), "utf8");
 	assert.match(src, /slidesRef\.current\.map\(\(slide\) => \(\{ \.\.\.slide, bg \}\)\)/);
 	assert.match(src, /onClick: \(\) => applyTheme\(bgKey\)/);
 	assert.match(src, /onClick=\{\(\) => applyTheme\(bgKey\)\}/);
-	assert.match(src, /syncFirst/);
+	assert.doesNotMatch(src, /syncFirst/);
 });
 
 test("side-panel show button sits fully inside the viewport", () => {

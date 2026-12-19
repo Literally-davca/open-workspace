@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { File, Folder, Globe2, Link2, Search, X } from "@/components/icons";
 import { useLanguage } from "@/components/language-provider";
+import { Select } from "@/design-system";
 import { authFetch } from "@/lib/auth/client";
 import type { ResolvedFileMention } from "@/components/workspace/file-mentions";
 import type { DocumentLinkTarget } from "@/app/api/workspace/file-mentions/[id]/targets/route";
@@ -237,7 +238,7 @@ export function WorkspaceLinkDialog({
 									<label className="block text-xs font-medium text-fg-muted">
 										{cs ? "Konkrétní cíl uvnitř dokumentu (volitelné)" : "Specific target inside document (optional)"}
 									</label>
-									<select
+									<Select
 										value={
 											selectedTarget
 												? selectedTarget.kind === "heading"
@@ -262,7 +263,8 @@ export function WorkspaceLinkDialog({
 											);
 											setSelectedTarget(found ?? null);
 										}}
-										className="w-full rounded-lg border border-line bg-surface px-2.5 py-1.5 text-xs text-fg"
+										containerClassName="flex w-full px-2.5"
+									className="py-1.5 text-xs"
 									>
 										<option value="">{cs ? "Celý dokument" : "Whole document"}</option>
 										{targets.map((t, i) => (
@@ -277,7 +279,7 @@ export function WorkspaceLinkDialog({
 														: t.label}
 											</option>
 										))}
-									</select>
+									</Select>
 									{selectedTarget?.kind === "sheet" && (
 										<input
 											type="text"

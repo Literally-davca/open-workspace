@@ -3,6 +3,7 @@ import { z } from "zod";
 import { requireUser } from "@/lib/auth/cookies";
 import { getEnv } from "@/lib/cloudflare";
 import { readJsonBody } from "@/lib/http/request";
+import { upsertRow } from "@/lib/upsert";
 import { THEME_IDS, THEME_MODULE_IDS, type ThemePreferences } from "@/components/theme-utils";
 
 /**
@@ -106,14 +107,12 @@ export async function PUT(request: Request) {
 		return NextResponse.json({ preferences: existing });
 	}
 
-	await env.DB
-		.prepare(
-			`INSERT INTO ep_user_theme_preferences (user_id, global_theme, module_themes, updated_at)
-			 VALUES (?, ?, ?, ?)
-			 ON CONFLICT(user_id) DO UPDATE SET global_theme = excluded.global_theme,
-				module_themes = excluded.module_themes, updated_at = excluded.updated_at`,
-		)
-		.bind(user.id, preferences.global, JSON.stringify(preferences.modules), preferences.updatedAt)
-		.run();
+	await upsertRow(
+		env.DB,
+		"ep_user_theme_preferences",
+		["user_id", "global_theme", "module_themes", "updated_at"],
+		[user.id, preferences.global, JSON.stringify(preferences.modules), preferences.updatedAt],
+		["user_id"],
+	);
 	return NextResponse.json({ preferences });
 }

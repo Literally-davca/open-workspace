@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { requireUser } from "@/lib/auth/cookies";
 import { getEnv } from "@/lib/cloudflare";
 import { decryptDriveBytes, isDriveEncryptionError } from "@/lib/drive/encryption";
+import { isWorkspaceModuleEnabled } from "@/lib/workspace/modules";
 import { ensureChatAttachmentsTable } from "../route";
 
 type Params = { params: Promise<{ id: string }> };
@@ -32,6 +33,13 @@ export async function GET(request: Request, { params }: Params) {
 			size_bytes: number;
 		}>();
 	if (!row) return new Response("Not found", { status: 404 });
+
+	// Same module gate as the upload route: Meet attachments need Meet,
+	// chat attachments need Chat — disabling the module closes downloads too.
+	const moduleId = row.room_id.startsWith("meet:") ? "meet" : "chat";
+	if (!(await isWorkspaceModuleEnabled(env.DB, moduleId))) {
+		return new Response("Forbidden", { status: 403 });
+	}
 
 	// Verify room access (OpenMeet attachments use room_id "meet:<code>")
 	if (!row.room_id.startsWith("meet:")) {

@@ -49,7 +49,7 @@ type WorkspaceTask = { id: string; title: string; dueDate: string | null; comple
 type MiniEvent = { id: string; title: string; location: string; startsAt: string; endsAt: string };
 type DirectoryEntry = { id: string; kind: string; name: string; email: string; label?: string };
 
-const HIDDEN_PREFIXES = ["/login", "/register", "/setup", "/welcome", "/book", "/d/", "/f/"];
+const HIDDEN_PREFIXES = ["/login", "/register", "/setup", "/welcome", "/forgot-password", "/reset-password", "/backup-recovery", "/onboarding", "/auth/", "/book", "/c/", "/d/", "/f/"];
 
 function loadRailPrefs(): RailPrefs {
 	if (typeof window === "undefined") return { order: DEFAULT_ORDER, hiddenApps: [] };

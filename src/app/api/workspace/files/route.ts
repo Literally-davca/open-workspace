@@ -31,6 +31,7 @@ import {
 	workspaceFileUrl,
 	type WorkspaceFileKind,
 } from "@/lib/workspace/files";
+import { getEnabledModulesMap, isWorkspaceModuleEnabled, WORKSPACE_KIND_MODULE } from "@/lib/workspace/modules";
 
 const createFileSchema = z.object({
 	kind: z.enum(["doc", "sheet", "slide"]),
@@ -93,10 +94,14 @@ export async function GET(request: Request) {
 		starredIds = new Set();
 	}
 
+	// Recent files / command palette must not offer editor links into a
+	// disabled module; the file itself stays reachable through Drive.
+	const enabledModules = await getEnabledModulesMap(env.DB);
 	const matched = rows
 		.map((item) => {
 			const kind = classifyDriveFile(item.name, item.contentType);
 			if (!kind) return null;
+			if (!enabledModules[WORKSPACE_KIND_MODULE[kind]]) return null;
 			if (kindParam && kind !== kindParam) return null;
 			return {
 				id: item.id,
@@ -142,6 +147,11 @@ export async function POST(request: Request) {
 	const parsed = createFileSchema.safeParse(rawBody);
 	if (!parsed.success) {
 		return NextResponse.json({ error: "Invalid file payload" }, { status: 400 });
+	}
+	// Creating a native file is the editor module's action, not Drive's:
+	// with Docs/Sheets/Slides off this must not mint files nobody can open.
+	if (!(await isWorkspaceModuleEnabled(env.DB, WORKSPACE_KIND_MODULE[parsed.data.kind]))) {
+		return NextResponse.json({ error: "This module is disabled" }, { status: 403 });
 	}
 
 	const db = getDb(env);

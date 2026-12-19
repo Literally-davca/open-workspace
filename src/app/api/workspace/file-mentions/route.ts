@@ -10,6 +10,7 @@ import { collectDriveDescendants, getDriveItem, getDriveRole } from "@/lib/drive
 import type { DriveRow } from "@/lib/drive/types";
 import { readJsonBody } from "@/lib/http/request";
 import { classifyDriveFile, workspaceFileUrl } from "@/lib/workspace/files";
+import { getEnabledModulesMap, WORKSPACE_KIND_MODULE, type WorkspaceModuleId } from "@/lib/workspace/modules";
 
 /**
  * File mentions (`@[file:<id>]` tokens in chat messages, comments, …).
@@ -34,12 +35,13 @@ export type FileMentionDto = {
 	role?: string;
 };
 
-function toDto(item: DriveRow, role: string): FileMentionDto {
+function toDto(item: DriveRow, role: string, enabledModules: Record<WorkspaceModuleId, boolean>): FileMentionDto {
 	const docKind = item.kind === "file" ? classifyDriveFile(item.name, item.contentType) : null;
+	// Never link into a disabled editor module; the file is still in Drive.
 	const href =
 		item.kind === "folder"
 			? `/drive?folder=${encodeURIComponent(item.id)}`
-			: docKind
+			: docKind && enabledModules[WORKSPACE_KIND_MODULE[docKind]]
 				? workspaceFileUrl(docKind, item.id)
 				: `/drive${item.parentId ? `?folder=${encodeURIComponent(item.parentId)}` : ""}`;
 	return {
@@ -102,11 +104,12 @@ export async function GET(request: Request) {
 		})
 		.slice(0, 40);
 
+	const enabledModules = await getEnabledModulesMap(env.DB);
 	const files: FileMentionDto[] = [];
 	for (const item of candidates) {
 		if (files.length >= 8) break;
 		const role = await getDriveRole(db, user.id, item);
-		if (role) files.push(toDto(item, role));
+		if (role) files.push(toDto(item, role, enabledModules));
 	}
 	return NextResponse.json({ files });
 }
@@ -127,11 +130,12 @@ export async function POST(request: Request) {
 	if (!parsed.success) return NextResponse.json({ error: "Invalid body" }, { status: 400 });
 
 	const db = getDb(env);
+	const enabledModules = await getEnabledModulesMap(env.DB);
 	const files: FileMentionDto[] = [];
 	for (const id of new Set(parsed.data.ids)) {
 		const item = await getDriveItem(db, id);
 		const role = item && !item.uploadId ? await getDriveRole(db, user.id, item) : null;
-		files.push(item && role ? toDto(item, role) : { id, accessible: false });
+		files.push(item && role ? toDto(item, role, enabledModules) : { id, accessible: false });
 	}
 	return NextResponse.json({ files });
 }

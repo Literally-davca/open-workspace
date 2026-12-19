@@ -214,6 +214,14 @@ export async function updateMeetRoom(
 	});
 }
 
+export async function deleteMeetRoom(db: D1Database, code: string): Promise<boolean> {
+	await ensureMeetTables(db);
+	const existing = await getMeetRoom(db, code);
+	if (!existing) return false;
+	await db.prepare(`DELETE FROM ep_meet_rooms WHERE code = ?`).bind(code).run();
+	return true;
+}
+
 type RawLobbyRow = {
 	id: string;
 	room_code: string;

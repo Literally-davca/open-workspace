@@ -10,6 +10,7 @@ import { useLanguage } from "@mailflare/plugin-sdk/host/components/language-prov
 import { Button } from "@mailflare/plugin-sdk/host/components/ui/button";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@mailflare/plugin-sdk/host/components/ui/dialog";
 import { Input } from "@mailflare/plugin-sdk/host/components/ui/input";
+import { Checkbox } from "@mailflare/plugin-sdk/host/design-system";
 import { Select } from "@mailflare/plugin-sdk/host/components/ui/select";
 import { authFetch } from "@mailflare/plugin-sdk/host/lib/auth/client";
 import { planBulkRename, type BulkRenameSpec } from "@mailflare/plugin-sdk/host/lib/drive/bulk-rename";
@@ -106,7 +107,7 @@ export function DriveBulkActions({ selected, trashView, starredIds, onBulkStar, 
 	const [folders, setFolders] = useState<FolderNode[] | null>(null);
 	const [name, setName] = useState("");
 	const [busy, setBusy] = useState(false);
-	const [renameOpen, setRenameOpen] = useState(false);
+	const [renameItems, setRenameItems] = useState<DriveItemDto[] | null>(null);
 	const [shareOpen, setShareOpen] = useState(false);
 	const [labels, setLabels] = useState<Label[] | null>(null);
 	const [newLabelName, setNewLabelName] = useState("");
@@ -307,7 +308,7 @@ export function DriveBulkActions({ selected, trashView, starredIds, onBulkStar, 
 			{!trashView && driveItems.length > 0 && (
 				<>
 					{canRenameAny && (
-						<Button type="button" variant="ghost" className={buttonClass} disabled={busy} onClick={() => setRenameOpen(true)}><Pencil size={16} />{t("drive.bulkRename")}</Button>
+						<Button type="button" variant="ghost" className={buttonClass} disabled={busy} onClick={() => setRenameItems(driveItems)}><Pencil size={16} />{t("drive.bulkRename")}</Button>
 					)}
 					{ownsAny && (
 						<Button type="button" variant="ghost" className={buttonClass} disabled={busy} onClick={() => setShareOpen(true)}><Share2 size={16} />{t("drive.bulkShare")}</Button>
@@ -357,13 +358,14 @@ export function DriveBulkActions({ selected, trashView, starredIds, onBulkStar, 
 				</>
 			)}
 			<BulkRenameDialog
-				open={renameOpen}
-				items={driveItems}
+				open={renameItems !== null}
+				items={renameItems ?? []}
 				busy={busy}
-				onClose={() => setRenameOpen(false)}
+				onClose={() => setRenameItems(null)}
 				onApply={async (spec) => {
-					setRenameOpen(false);
-					await run(() => bulk({ action: "rename", ids: driveIds, rename: spec }, t("drive.actionFailed")), (done) => t("drive.bulkRenamed", { count: done }));
+					const ids = (renameItems ?? []).map((item) => item.id);
+					setRenameItems(null);
+					await run(() => bulk({ action: "rename", ids, rename: spec }, t("drive.actionFailed")), (done) => t("drive.bulkRenamed", { count: done }));
 				}}
 			/>
 			<BulkShareDialog
@@ -402,7 +404,8 @@ function BulkRenameDialog({ open, items, busy, onClose, onApply }: {
 		// eslint-disable-next-line react-hooks/exhaustive-deps
 		[open, items, mode, pattern, startAt, find, replace, regex],
 	);
-	const valid = mode === "pattern" ? !!pattern.trim() : !!find;
+	const changed = preview.filter((entry) => entry.to).length;
+	const valid = (mode === "pattern" ? !!pattern.trim() : !!find) && changed > 0;
 	const tabClass = (active: boolean) => clsx(
 		"rounded-full px-3 py-1.5 text-sm font-medium transition-colors",
 		active ? "bg-blue-600 text-white" : "bg-neutral-100 text-neutral-700 hover:bg-neutral-200",
@@ -429,19 +432,20 @@ function BulkRenameDialog({ open, items, busy, onClose, onApply }: {
 						<Input value={find} onChange={(event) => setFind(event.target.value)} maxLength={200} placeholder={t("drive.bulkRenameFind")} aria-label={t("drive.bulkRenameFind")} />
 						<Input value={replace} onChange={(event) => setReplace(event.target.value)} maxLength={200} placeholder={t("drive.bulkRenameReplaceWith")} aria-label={t("drive.bulkRenameReplaceWith")} />
 						<label className="flex items-center gap-2 text-sm text-neutral-700">
-							<input type="checkbox" checked={regex} onChange={(event) => setRegex(event.target.checked)} className="h-4 w-4 accent-blue-600" />
+							<Checkbox checked={regex} onChange={(event) => setRegex(event.target.checked)} />
 							{t("drive.bulkRenameRegex")}
 						</label>
 					</div>
 				)}
 				<div className="max-h-48 overflow-y-auto rounded-xl bg-neutral-50 p-3">
 					<p className="mb-1.5 text-xs font-semibold uppercase tracking-wide text-neutral-500">{t("drive.bulkRenamePreview")}</p>
+					{preview.length === 0 && <p className="text-sm text-neutral-500">{t("drive.bulkRenamePreview")}: —</p>}
 					<ul className="space-y-1 text-sm">
 						{preview.slice(0, 50).map((entry) => (
 							<li key={entry.id} className="flex min-w-0 items-center gap-2">
 								<span className="min-w-0 flex-1 truncate text-neutral-500" title={entry.from}>{entry.from}</span>
 								<span aria-hidden="true" className="shrink-0 text-neutral-400">→</span>
-								<span className={clsx("min-w-0 flex-1 truncate", entry.to ? "text-neutral-900" : "text-red-600")} title={entry.to ?? entry.from}>
+								<span className={clsx("min-w-0 flex-1 truncate", entry.to ? "font-medium text-neutral-900" : "text-neutral-400")} title={entry.to ?? entry.from}>
 									{entry.to ?? entry.from}
 								</span>
 							</li>

@@ -6,6 +6,7 @@ import { Users } from "@/components/icons";
 import { useLanguage } from "@/components/language-provider";
 import type { TranslationKey } from "@/lib/i18n/types";
 import { WorkspaceEditorHeader, type EditorMenuGroup } from "@/components/workspace/editor-header";
+import { WorkspaceAppControls } from "@/components/workspace/workspace-app-controls";
 import { WORKSPACE_APP_ICONS } from "@/lib/apps/workspace-icons";
 import { authFetch } from "@/lib/auth/client";
 import { CRAFT_APPS, craftBundleUrl, type CraftAppId } from "@/lib/workspace/craft-apps";
@@ -294,9 +295,10 @@ export function CraftStudio({ appId, fileId }: { appId: CraftAppId; fileId?: str
 						</span>
 					</div>
 					<div className="flex items-center gap-2">
-						<Link href="/drive" className="rounded-full border border-line px-3 py-1 text-xs font-medium text-fg-body hover:bg-surface-muted">
+						<Link href="/drive" className="hidden rounded-full border border-line px-3 py-1 text-xs font-medium text-fg-body hover:bg-surface-muted sm:inline-flex">
 							{t("drive.title")}
 						</Link>
+						<WorkspaceAppControls />
 					</div>
 				</header>
 			)}

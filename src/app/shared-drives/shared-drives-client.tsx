@@ -6,6 +6,7 @@ import { AppHeader, HeaderPaletteSearch } from "@/components/app-header";
 import { WORKSPACE_APP_ICONS } from "@/lib/apps/workspace-icons";
 import { authFetch } from "@/lib/auth/client";
 import { Select } from "@/design-system";
+import { useLanguage } from "@/components/language-provider";
 
 type SharedDriveMember = { userId: string; role: "manager" | "editor" | "viewer"; addedAt: number; email?: string; name?: string };
 type SharedDrive = {
@@ -17,6 +18,7 @@ type SharedDrive = {
 };
 
 export function SharedDrivesClient() {
+	const { t } = useLanguage();
 	const [drives, setDrives] = useState<SharedDrive[]>([]);
 	const [loading, setLoading] = useState(true);
 	const [name, setName] = useState("");
@@ -36,9 +38,9 @@ export function SharedDrivesClient() {
 			const res = await authFetch("/api/drive/shared-drives");
 			const data = (await res.json()) as { sharedDrives?: SharedDrive[]; canCreate?: boolean; error?: string };
 			if (res.ok && data.sharedDrives) { setDrives(data.sharedDrives); setCanCreate(!!data.canCreate); }
-			else setError(data.error ?? "Nepodařilo se načíst sdílené disky.");
+			else setError(data.error ?? t("sharedDrives.loadFailed"));
 		} catch {
-			setError("Server neodpovídá.");
+			setError(t("sharedDrives.serverUnreachable"));
 		} finally {
 			setLoading(false);
 		}
@@ -59,7 +61,7 @@ export function SharedDrivesClient() {
 		});
 		if (!res.ok) {
 			const data = (await res.json().catch(() => ({}))) as { error?: string };
-			setError(data.error ?? "Vytvoření disku selhalo.");
+			setError(data.error ?? t("sharedDrives.createFailed"));
 			return;
 		}
 		setName("");
@@ -99,7 +101,7 @@ export function SharedDrivesClient() {
 			const res = await authFetch(`/api/drive/shared-drives/${drive.id}/backup`);
 			if (!res.ok) {
 				const data = (await res.json().catch(() => ({}))) as { error?: string };
-				setError(data.error ?? "Zálohu se nepodařilo vytvořit.");
+				setError(data.error ?? t("sharedDrives.backupFailed"));
 				return;
 			}
 			const blob = await res.blob();
@@ -115,10 +117,10 @@ export function SharedDrivesClient() {
 			URL.revokeObjectURL(url);
 			const skipped = Number(res.headers.get("x-backup-skipped") ?? 0);
 			setNotice(skipped > 0
-				? `Záloha disku ${drive.name} stažena; ${skipped} položek bylo vynecháno (viz skipped-files.txt v archivu).`
-				: `Záloha disku ${drive.name} stažena.`);
+				? t("sharedDrives.backupDownloadedSkipped", { name: drive.name, count: skipped })
+				: t("sharedDrives.backupDownloaded", { name: drive.name }));
 		} catch {
-			setError("Server neodpovídá.");
+			setError(t("sharedDrives.serverUnreachable"));
 		} finally {
 			setBackupBusy(null);
 		}
@@ -144,17 +146,17 @@ export function SharedDrivesClient() {
 				error?: string; drive?: { name: string }; files?: number; folders?: number; renamed?: number; skipped?: string[];
 			};
 			if (!res.ok) {
-				setError(data.error ?? "Obnova ze zálohy selhala.");
+				setError(data.error ?? t("sharedDrives.restoreFailed"));
 				return;
 			}
 			setNotice(
-				`Obnoveno do disku ${data.drive?.name ?? ""}: ${data.files ?? 0} souborů, ${data.folders ?? 0} složek`
-				+ `${data.renamed ? `, ${data.renamed} přejmenováno kvůli kolizi názvů` : ""}`
-				+ `${data.skipped?.length ? `, ${data.skipped.length} vynecháno` : ""}.`,
+				t("sharedDrives.restored", { name: data.drive?.name ?? "", files: data.files ?? 0, folders: data.folders ?? 0 })
+				+ (data.renamed ? ` ${t("sharedDrives.restoredRenamed", { count: data.renamed })}.` : "")
+				+ (data.skipped?.length ? ` ${t("sharedDrives.restoredSkipped", { count: data.skipped.length })}.` : ""),
 			);
 			await reload();
 		} catch {
-			setError("Server neodpovídá.");
+			setError(t("sharedDrives.serverUnreachable"));
 		} finally {
 			setBackupBusy(null);
 		}
@@ -165,42 +167,42 @@ export function SharedDrivesClient() {
 			<AppHeader
 				sticky
 				icon={WORKSPACE_APP_ICONS.sharedDrives}
-				title="Sdílené disky"
+				title={t("drive.sharedDrives")}
 				href="/shared-drives"
 				search={<HeaderPaletteSearch />}
 				actions={(
 					<>
 						<Link href="/drive" className="hidden whitespace-nowrap rounded-full border border-line px-3.5 py-1.5 text-xs font-medium text-fg-body hover:bg-surface-muted sm:inline-flex">
-							Můj disk
+							{t("sharedDrives.myDrive")}
 						</Link>
 						<Link href="/editor" className="ep-fab whitespace-nowrap px-3.5 py-1.5 text-xs font-semibold max-sm:hidden">
-							Nový dokument / tabulka
+							{t("sharedDrives.newDocument")}
 						</Link>
 					</>
 				)}
 			/>
 			<div className="mx-auto max-w-5xl space-y-6 px-4 py-6 sm:px-6">
 				<div>
-					<h1 className="sr-only">Sdílené disky</h1>
-					<p className="text-sm text-fg-muted">Týmové prostory vlastněné organizací — soubory zůstávají i po odchodu člena.</p>
+					<h1 className="sr-only">{t("drive.sharedDrives")}</h1>
+					<p className="text-sm text-fg-muted">{t("sharedDrives.subtitle")}</p>
 				</div>
 
 				<form onSubmit={onCreate} className="grid gap-3 rounded-[var(--ep-radius-canvas)] border border-[var(--ep-border-subtle)] bg-[var(--ep-bg-canvas)] p-4 sm:grid-cols-[1fr_1.4fr_auto]">
 					<input
 						value={name}
 						onChange={(e) => setName(e.target.value)}
-						placeholder="Název sdíleného disku (např. Marketing, Vývoj)"
+						placeholder={t("sharedDrives.namePlaceholder")}
 						required
 						className="rounded-[var(--ep-radius-ctl)] border border-[var(--ep-border-strong)] bg-transparent px-3 py-2 text-sm outline-none focus-visible:border-[var(--ep-accent)]"
 					/>
 					<input
 						value={description}
 						onChange={(e) => setDescription(e.target.value)}
-						placeholder="Krátký popis (volitelné)"
+						placeholder={t("sharedDrives.descriptionPlaceholder")}
 						className="rounded-[var(--ep-radius-ctl)] border border-[var(--ep-border-strong)] bg-transparent px-3 py-2 text-sm outline-none focus-visible:border-[var(--ep-accent)]"
 					/>
 					<button type="submit" className="ep-fab px-4 py-2 text-sm font-semibold">
-						+ Vytvořit disk
+						{t("sharedDrives.create")}
 					</button>
 				</form>
 
@@ -211,7 +213,7 @@ export function SharedDrivesClient() {
 					type="file"
 					accept=".zip,application/zip"
 					className="hidden"
-					aria-label="Vybrat zálohu sdíleného disku (zip)"
+					aria-label={t("sharedDrives.restorePick")}
 					onChange={(e) => {
 						const file = e.target.files?.[0];
 						e.target.value = "";
@@ -226,17 +228,17 @@ export function SharedDrivesClient() {
 							onClick={() => onPickRestore("new")}
 							className="rounded-full border border-line px-3.5 py-1.5 text-xs font-medium text-fg-body hover:bg-surface-muted disabled:opacity-50"
 						>
-							{backupBusy === "new" ? "Obnovuji…" : "Obnovit zálohu jako nový disk"}
+							{backupBusy === "new" ? t("sharedDrives.restoring") : t("sharedDrives.restoreAsNew")}
 						</button>
-						<span className="text-xs text-[var(--ep-ink-muted)]">Zip záloha celého disku včetně struktury složek.</span>
+						<span className="text-xs text-[var(--ep-ink-muted)]">{t("sharedDrives.backupHint")}</span>
 					</div>
 				)}
 
 				{loading ? (
-					<p className="text-sm text-[var(--ep-ink-muted)]">Načítám sdílené disky…</p>
+					<p className="text-sm text-[var(--ep-ink-muted)]">{t("sharedDrives.loading")}</p>
 				) : drives.length === 0 ? (
 					<div className="rounded-[var(--ep-radius-canvas)] border border-dashed border-[var(--ep-border-strong)] p-10 text-center text-sm text-[var(--ep-ink-muted)]">
-						Zatím nemáte žádný sdílený disk. Vytvořte první nahoře.
+						{t("sharedDrives.empty")}
 					</div>
 				) : (
 					<div className="grid gap-4 md:grid-cols-2">
@@ -256,12 +258,12 @@ export function SharedDrivesClient() {
 											onClick={() => void onDeleteDrive(drive.id)}
 											className="text-xs text-[var(--ep-ink-muted)] hover:text-red-600"
 										>
-											Smazat
+											{t("common.delete")}
 										</button>
 									</div>
 
 									<div className="space-y-1.5 pt-2">
-										<p className="text-xs font-semibold uppercase tracking-wide text-[var(--ep-ink-muted)]">Členové ({drive.members.length})</p>
+										<p className="text-xs font-semibold uppercase tracking-wide text-[var(--ep-ink-muted)]">{t("sharedDrives.members", { count: drive.members.length })}</p>
 										{drive.members.map((m) => (
 											<div key={m.userId} className="flex items-center justify-between rounded-lg bg-[var(--ep-surface-1)] px-3 py-1.5 text-xs">
 												<span className="truncate" title={m.email ?? m.userId}>{m.name || m.email || m.userId}</span>
@@ -283,7 +285,7 @@ export function SharedDrivesClient() {
 										onClick={() => void onDownloadBackup(drive)}
 										className="rounded-full border border-line px-3 py-1.5 text-xs font-medium text-fg-body hover:bg-surface-muted disabled:opacity-50"
 									>
-										{backupBusy === drive.id ? "Připravuji zálohu…" : "Stáhnout zálohu (zip)"}
+										{backupBusy === drive.id ? t("sharedDrives.preparingBackup") : t("sharedDrives.downloadBackup")}
 									</button>
 									{drive.myRole === "manager" && (
 										<button
@@ -292,7 +294,7 @@ export function SharedDrivesClient() {
 											onClick={() => onPickRestore(drive.id)}
 											className="rounded-full border border-line px-3 py-1.5 text-xs font-medium text-fg-body hover:bg-surface-muted disabled:opacity-50"
 										>
-											Obnovit ze zálohy
+											{t("sharedDrives.restoreFromBackup")}
 										</button>
 									)}
 								</div>
@@ -301,7 +303,7 @@ export function SharedDrivesClient() {
 									<input
 										value={memberUserId[drive.id] ?? ""}
 										onChange={(e) => setMemberUserId((prev) => ({ ...prev, [drive.id]: e.target.value }))}
-										placeholder="User ID člena"
+										placeholder={t("sharedDrives.memberUserId")}
 										className="min-w-0 flex-1 rounded-[var(--ep-radius-ctl)] border border-[var(--ep-border-strong)] bg-transparent px-2.5 py-1.5 text-xs outline-none"
 									/>
 									<Select
@@ -309,12 +311,12 @@ export function SharedDrivesClient() {
 										onChange={(e) => setMemberRole((prev) => ({ ...prev, [drive.id]: e.target.value as "manager" | "editor" | "viewer" }))}
 										containerClassName="rounded-[var(--ep-radius-ctl)] border-[var(--ep-border-strong)] bg-[var(--ep-bg-canvas)]" className="py-1.5 text-xs"
 									>
-										<option value="manager">Správce</option>
-										<option value="editor">Editor</option>
-										<option value="viewer">Čtenář</option>
+										<option value="manager">{t("sharedDrives.roleManager")}</option>
+										<option value="editor">{t("sharedDrives.roleEditor")}</option>
+										<option value="viewer">{t("sharedDrives.roleViewer")}</option>
 									</Select>
 									<button type="button" onClick={() => void onAddMember(drive.id)} className="rounded-[var(--ep-radius-ctl)] bg-[var(--ep-accent)] px-3 py-1.5 text-xs font-semibold text-white whitespace-nowrap">
-										Přidat
+										{t("sharedDrives.add")}
 									</button>
 								</div>
 							</section>

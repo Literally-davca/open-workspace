@@ -265,7 +265,7 @@ export function EditorColorPicker({
 						e.stopPropagation();
 						onRemove();
 					}}
-					className="absolute -top-1 -right-1 hidden h-3.5 w-3.5 items-center justify-center rounded-full bg-black/70 text-[9px] text-white group-hover:flex"
+					className="absolute -top-1 -right-1 hidden h-3.5 w-3.5 items-center justify-center rounded-full bg-black/70 text-[9px] text-white focus-visible:flex group-hover:flex group-focus-within:flex [@media(hover:none)]:flex"
 					title={cs ? "Odebrat" : "Remove"}
 				>
 					×

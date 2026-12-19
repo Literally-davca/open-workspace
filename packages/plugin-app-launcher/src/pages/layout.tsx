@@ -30,7 +30,7 @@ export default function LauncherLayout({ children }: { children: ReactNode }) {
 		<AuthGuard>
 			<MailboxProvider>
 				<ComposeProvider>
-				<div className="safe-area flex h-dvh flex-col overflow-hidden bg-surface">
+				<div className="safe-area flex h-dvh flex-col overflow-hidden bg-surface transition-[padding-right] duration-200 motion-reduce:transition-none lg:pr-(--ep-right-rail-width)">
 					<SkipToContent />
 					<header className="flex h-16 w-full shrink-0 items-center justify-between gap-4 px-6 text-sm">
 						{/* The assistant puts its header here while a chat is open, in place of the brand. */}

@@ -310,7 +310,7 @@ export default function WorkspaceChatPage() {
 					<div className="flex h-12 shrink-0 items-center justify-between border-b border-neutral-200 px-5">
 						<div>
 							<h1 className="text-sm font-semibold text-neutral-900">
-								{activeRoom ? `${activeRoom.kind === "space" ? "#" : ""}${activeRoom.name}` : "Select a room"}
+								{activeRoom ? `${activeRoom.kind === "space" ? "#" : ""}${activeRoom.name}` : t("chat.selectRoom")}
 							</h1>
 							{activeRoom?.description && <p className="text-[11px] text-neutral-500">{activeRoom.description}</p>}
 						</div>
@@ -379,7 +379,9 @@ export default function WorkspaceChatPage() {
 										<button
 											type="button"
 											onClick={() => void deleteMsg(m.id)}
-											className="text-neutral-300 opacity-0 hover:text-red-600 group-hover:opacity-100"
+											title={t("chat.deleteMessage")}
+											aria-label={t("chat.deleteMessage")}
+											className="rounded p-0.5 text-neutral-400 opacity-0 transition-opacity hover:text-red-600 focus-visible:opacity-100 group-hover:opacity-100 group-focus-within:opacity-100 [@media(hover:none)]:opacity-100"
 										>
 											<Trash2 size={14} />
 										</button>
@@ -464,7 +466,7 @@ export default function WorkspaceChatPage() {
 								users={users}
 								allowBroadcast={activeRoom?.kind === "space"}
 								allowDriveFiles
-								placeholder={activeRoom ? `Message ${activeRoom.kind === "space" ? "#" : ""}${activeRoom.name}… (@ uživatel nebo soubor)` : "Select a room"}
+								placeholder={activeRoom ? t("chat.messageRoom", { room: `${activeRoom.kind === "space" ? "#" : ""}${activeRoom.name}` }) : t("chat.selectRoom")}
 								disabled={!activeRoom}
 								className="w-full rounded-full border border-neutral-300 px-4 py-2 text-sm outline-none focus:border-emerald-600 disabled:opacity-50"
 							/>

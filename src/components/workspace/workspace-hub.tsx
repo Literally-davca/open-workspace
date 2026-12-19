@@ -3,9 +3,10 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
-import { Plus, Trash2 } from "@/components/icons";
+import { Pencil, Plus, Trash2 } from "@/components/icons";
 import { useLanguage } from "@/components/language-provider";
 import { AppHeader, HeaderPaletteSearch } from "@/components/app-header";
+import { Checkbox } from "@/design-system";
 import { WORKSPACE_APP_ICONS, WORKSPACE_KIND_FORMAT_ICON } from "@/lib/apps/workspace-icons";
 import { authFetch, AUTH_SESSION_CHANGED_EVENT } from "@/lib/auth/client";
 import { consumeEditorFlash, type EditorFlash } from "@/components/workspace/editor-trash";
@@ -307,10 +308,10 @@ export function WorkspaceHub({ kind }: { kind: WorkspaceFileKind }) {
 	});
 
 	return (
-		<div className="min-h-dvh bg-canvas text-fg">
+		<div className="min-h-dvh bg-canvas text-fg transition-[padding-right] duration-200 motion-reduce:transition-none lg:pr-(--ep-right-rail-width)">
 			<AppHeader
 				sticky
-				className="lg:pr-[calc(var(--ep-right-rail-width)+0.5rem)] transition-[padding-right] duration-200 motion-reduce:transition-none"
+				className="lg:pr-2"
 				icon={cfg.icon}
 				title={cfg.title}
 				href="/launch"
@@ -452,6 +453,17 @@ export function WorkspaceHub({ kind }: { kind: WorkspaceFileKind }) {
 								{tpl.canDelete && (
 									<button
 										type="button"
+										onClick={() => openManage(tpl)}
+										title={t("workspace.hub.editTemplate")}
+										aria-label={t("workspace.hub.editTemplate")}
+										className="absolute right-10 top-2 rounded-full bg-white/90 p-1.5 text-neutral-400 opacity-100 shadow-xs transition-opacity hover:text-blue-600 focus-visible:opacity-100 [@media(hover:hover)]:opacity-0 [@media(hover:hover)]:group-hover:opacity-100"
+									>
+										<Pencil size={13} />
+									</button>
+								)}
+								{tpl.canDelete && (
+									<button
+										type="button"
 										onClick={() => void deleteTemplate(tpl.id)}
 										title={t("workspace.hub.deleteTemplate")}
 										aria-label={t("workspace.hub.deleteTemplateNamed", { name: tpl.name })}
@@ -557,7 +569,7 @@ export function WorkspaceHub({ kind }: { kind: WorkspaceFileKind }) {
 							/>
 						)}
 						<label className="flex cursor-pointer items-start gap-2 text-sm text-neutral-700">
-							<input type="checkbox" checked={tplShared} onChange={(e) => setTplShared(e.target.checked)} className="mt-0.5" />
+							<Checkbox checked={tplShared} onChange={(e) => setTplShared(e.target.checked)} className="mt-0.5" />
 							<span>
 								{t("workspace.hub.shareWithWorkspace")}
 								<span className="block text-xs text-neutral-500">{t("workspace.hub.shareWithWorkspaceHint")}</span>
@@ -602,7 +614,7 @@ export function WorkspaceHub({ kind }: { kind: WorkspaceFileKind }) {
 							</div>
 						)}
 						<label className="flex cursor-pointer items-start gap-2 text-sm text-neutral-700">
-							<input type="checkbox" checked={manageShared} onChange={(e) => setManageShared(e.target.checked)} className="mt-0.5" />
+							<Checkbox checked={manageShared} onChange={(e) => setManageShared(e.target.checked)} className="mt-0.5" />
 							<span>
 								{t("workspace.hub.shareWithWorkspace")}
 								<span className="block text-xs text-neutral-500">{t("workspace.hub.shareWithWorkspaceHint")}</span>

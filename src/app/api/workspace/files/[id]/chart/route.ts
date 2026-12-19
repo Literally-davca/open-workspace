@@ -7,6 +7,7 @@ import { driveObjectKey } from "@/lib/drive/utils";
 import { decryptDriveBytes, isDriveEncryptionError } from "@/lib/drive/encryption";
 import { isQuarantined } from "@/lib/scanning/store";
 import { classifyDriveFile } from "@/lib/workspace/files";
+import { isWorkspaceModuleEnabled } from "@/lib/workspace/modules";
 import {
 	chartDataFromGrid,
 	extractGrid,
@@ -54,6 +55,11 @@ export async function GET(request: Request, { params }: Params) {
 	}
 	if (classifyDriveFile(item.name, item.contentType) !== "sheet") {
 		return NextResponse.json({ error: "Not a spreadsheet" }, { status: 400 });
+	}
+	// Linked-chart data is Sheets content: with Sheets off the embed gets
+	// the same 403 placeholder as a viewer without access to the source.
+	if (!(await isWorkspaceModuleEnabled(env.DB, "sheets"))) {
+		return NextResponse.json({ error: "This module is disabled" }, { status: 403 });
 	}
 	if (await isQuarantined(env, item.id)) {
 		return NextResponse.json({ error: "This file is quarantined by the antivirus scan." }, { status: 403 });

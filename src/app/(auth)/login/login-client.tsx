@@ -55,7 +55,7 @@ export function LoginClient({ adding = false }: { adding?: boolean }) {
     const params = new URLSearchParams(window.location.search);
     const oidcErr = params.get("oidcError");
     if (oidcErr) {
-      setError(`SSO přihlášení selhalo: ${oidcErr}`);
+      setError(t("auth.ssoFailed", { error: oidcErr }));
     }
     let active = true;
     void fetch("/api/auth/oidc/config")
@@ -73,7 +73,7 @@ export function LoginClient({ adding = false }: { adding?: boolean }) {
     return () => {
       active = false;
     };
-  }, []);
+  }, [t]);
 
   const finish = useCallback((redirect?: string) => {
     router.replace(redirect ?? "/");

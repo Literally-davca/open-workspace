@@ -56,7 +56,7 @@ export async function uploadImageFileToWorkspaceMedia(
 		error?: string;
 	};
 	if (!res.ok || !data.url || !data.id) {
-		throw new Error(data.error || "Nepodařilo se nahrát obrázek");
+		throw new Error(data.error || "Image upload failed");
 	}
 	return {
 		id: data.id,

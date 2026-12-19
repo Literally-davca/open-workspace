@@ -25,7 +25,6 @@ import { PROFILE_NAME_CHANGED_EVENT } from "@/lib/profile/name-client";
 import type { ProfileAvatarChangedDetail, ProfileNameChangedDetail } from "@/lib/profile/types";
 import { MAILBOX_AVATAR_CHANGED_EVENT } from "@/lib/mailboxes/avatar-client";
 import type { MailboxAvatarChangedDetail } from "@/lib/mailboxes/avatar-client-types";
-import { Skeleton } from "@/components/ui/skeleton";
 import { Tooltip } from "@/components/ui/tooltip";
 import type {
 	AccountAvatarProps,
@@ -70,7 +69,7 @@ function AccountAvatar({
 			<ProgressiveAvatarImage
 				src={avatarUrl}
 				alt={t("account.profilePicture", { name })}
-				className={`${sizeClass} shrink-0 rounded-full border border-neutral-200 object-cover`}
+				className={`${sizeClass} shrink-0 rounded-full border border-neutral-200 bg-neutral-200 object-cover`}
 				skipPreview={size === "small"}
 				onError={() => {
 					setImageFailed(true);
@@ -235,7 +234,11 @@ export function MailboxSelector({ initialUser, hideApps }: MailboxSelectorProps 
 	}, []);
 
 	if (isLoading && !initialUser) {
-		return <Skeleton className="h-10 w-10 rounded-full" />;
+		return (
+			<div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-neutral-200 text-neutral-500" aria-hidden="true">
+				<UserRound className="h-5 w-5 animate-pulse motion-reduce:animate-none" />
+			</div>
+		);
 	}
 
 	const selectedName = selectedMailbox ? getMailboxName(selectedMailbox) : user?.name ?? t("account.fallbackName");

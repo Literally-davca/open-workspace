@@ -78,6 +78,9 @@ function FloatingAssistantPanel({ pathname }: { pathname: string }) {
 									// toggle lifts above that occupant and the drawer lifts
 									// by the same amount, keeping the gap between them.
 									"inset-x-3 top-20 bottom-[max(9rem,calc(var(--ep-fab-min-bottom,0px)+3.75rem))] sm:inset-x-auto sm:right-4 sm:w-[min(390px,calc(100vw-2rem))]",
+									// Open editors stack title/menus + ribbon above the canvas;
+									// at top-20 the drawer covered the toolbar's right end.
+									editorSurface && "lg:top-[12.5rem]",
 									lifted
 										? "lg:bottom-[max(10rem,calc(var(--ep-fab-min-bottom,0px)+3.75rem))] lg:right-[calc(var(--ep-right-rail-width)+1rem)]"
 										: editorSurface

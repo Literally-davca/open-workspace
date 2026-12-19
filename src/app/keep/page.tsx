@@ -513,7 +513,7 @@ export default function KeepPage() {
 
 				<div
 					onClick={(e) => e.stopPropagation()}
-					className="mt-3 flex items-center justify-between gap-2 pt-2 opacity-100 transition-opacity [@media(hover:hover)]:opacity-0 [@media(hover:hover)]:group-hover:opacity-100"
+					className="mt-3 flex items-center justify-between gap-2 pt-2 opacity-100 transition-opacity [@media(hover:hover)]:opacity-0 [@media(hover:hover)]:group-hover:opacity-100 [@media(hover:hover)]:group-focus-within:opacity-100"
 				>
 					{view === "trash" ? (
 						<div className="flex items-center gap-2">

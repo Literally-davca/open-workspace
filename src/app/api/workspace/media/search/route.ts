@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { requireUser } from "@/lib/auth/cookies";
 import { getEnv } from "@/lib/cloudflare";
 import { publicFetch } from "@/lib/security/public-fetch";
+import { isWorkspaceMediaContextEnabled } from "@/lib/workspace/modules";
 
 export type WebImageSearchResult = {
 	id: string;
@@ -113,7 +114,11 @@ export async function GET(request: Request) {
 		return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 	}
 
-	const q = new URL(request.url).searchParams.get("q")?.trim() ?? "";
+	if (!(await isWorkspaceMediaContextEnabled(env.DB, null))) {
+		return NextResponse.json({ error: "This module is disabled" }, { status: 403 });
+	}
+
+	const q = (new URL(request.url).searchParams.get("q")?.trim() ?? "").slice(0, 120);
 	if (q.length < 2) {
 		return NextResponse.json({ results: [] });
 	}

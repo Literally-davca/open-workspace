@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { useLanguage } from "@/components/language-provider";
-import { Alert, Badge, Button, confirmDestructive, EmptyState, Input, Select, SettingRow, Skeleton, Switch, Textarea } from "@/design-system";
+import { Alert, Badge, Button, confirmDestructive, DateField, EmptyState, Input, Select, SettingRow, Skeleton, Switch, Textarea } from "@/design-system";
 import {
 	ASSISTANT_LENGTHS,
 	ASSISTANT_TONES,
@@ -379,7 +379,7 @@ export function AiMemorySettings() {
 						)}
 						<label className="text-xs text-fg-muted">
 							{t("aiMemory.memories.expires")}
-							<Input type="date" value={form.expires} className="mt-1 w-40" onChange={(event) => setForm({ ...form, expires: event.target.value })} />
+							<DateField value={form.expires} containerClassName="mt-1 flex w-40" onChange={(event) => setForm({ ...form, expires: event.target.value })} />
 						</label>
 						<Button disabled={busy || form.text.trim().length < 3 || !state.available} onClick={submitMemory}>
 							{editing ? t("aiMemory.memories.save") : t("aiMemory.memories.add")}

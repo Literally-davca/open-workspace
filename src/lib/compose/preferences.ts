@@ -1,7 +1,8 @@
-import { eq, sql } from "drizzle-orm";
+import { eq } from "drizzle-orm";
 import { getDb } from "@/db";
 import { userComposePreferences } from "@/db/schema";
 import { isMissingColumnError, isMissingTableError } from "@/lib/database-errors";
+import { upsertRow } from "@/lib/upsert";
 import { DEFAULT_UNDO_SEND_SECONDS, parseUndoSendSeconds } from "./compose-utils";
 import type { ComposePreferences } from "./types";
 
@@ -52,10 +53,12 @@ export async function updateComposePreferences(env: CloudflareEnv, userId: strin
 	}
 	// Before migration 0073 only the read-receipt default can be stored.
 	if (next.undoSendSeconds !== DEFAULT_UNDO_SEND_SECONDS) throw new ComposePreferencesUnavailableError();
-	await db.run(sql`
-		INSERT INTO user_compose_preferences (user_id, track_opens_default, updated_at)
-		VALUES (${userId}, ${next.trackOpensDefault ? 1 : 0}, ${Math.floor(updatedAt.getTime() / 1000)})
-		ON CONFLICT (user_id) DO UPDATE SET track_opens_default = excluded.track_opens_default, updated_at = excluded.updated_at
-	`);
+	await upsertRow(
+		env.DB,
+		"user_compose_preferences",
+		["user_id", "track_opens_default", "updated_at"],
+		[userId, next.trackOpensDefault ? 1 : 0, Math.floor(updatedAt.getTime() / 1000)],
+		["user_id"],
+	);
 	return next;
 }

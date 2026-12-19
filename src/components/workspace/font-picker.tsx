@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Check, ChevronDown, Download, Plus, Search, Trash2, Upload, X } from "@/components/icons";
 import { useLanguage } from "@/components/language-provider";
+import { Select } from "@/design-system";
 import { authFetch } from "@/lib/auth/client";
 import type { FontBankEntry, FontCategory, WorkspaceFontRecord } from "@/lib/workspace/fonts-shared";
 
@@ -439,10 +440,10 @@ export function FontManagerModal({
 									placeholder={cs ? "Hledat v bance fontů…" : "Search font bank…"}
 									className="min-w-[180px] flex-1 rounded-xl border border-line bg-surface px-3 py-1.5 text-sm text-fg outline-none focus:border-accent"
 								/>
-								<select
+								<Select
 									value={category}
 									onChange={(e) => setCategory(e.target.value)}
-									className="rounded-xl border border-line bg-surface px-3 py-1.5 text-xs text-fg"
+									containerClassName="rounded-xl px-3" className="py-1.5 text-xs"
 								>
 									<option value="all">{cs ? "Všechny kategorie" : "All categories"}</option>
 									<option value="sans-serif">Sans-serif</option>
@@ -450,7 +451,7 @@ export function FontManagerModal({
 									<option value="monospace">Monospace</option>
 									<option value="display">Display</option>
 									<option value="handwriting">Handwriting</option>
-								</select>
+								</Select>
 							</div>
 
 							<div className="divide-y divide-line rounded-xl border border-line">
@@ -517,17 +518,17 @@ export function FontManagerModal({
 									<label className="mb-1 block text-xs font-medium text-fg-muted">
 										{cs ? "Kategorie" : "Category"}
 									</label>
-									<select
+									<Select
 										value={uploadCategory}
 										onChange={(e) => setUploadCategory(e.target.value as FontCategory)}
-										className="w-full rounded-xl border border-line bg-surface px-3 py-2 text-sm text-fg"
+										containerClassName="flex w-full rounded-xl px-3" className="py-2 text-sm"
 									>
 										<option value="sans-serif">Sans-serif</option>
 										<option value="serif">Serif</option>
 										<option value="monospace">Monospace</option>
 										<option value="display">Display</option>
 										<option value="handwriting">Handwriting</option>
-									</select>
+									</Select>
 								</div>
 							</div>
 

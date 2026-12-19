@@ -1653,7 +1653,7 @@ export default function TasksPage() {
 						    wrap to a second row instead of being clipped. On small
 						    screens the control keeps its natural width and scrolls
 						    with the nav strip. */}
-						<div className="flex shrink-0 items-center gap-0.5 self-center rounded-full bg-surface-muted p-0.5 lg:mx-3 lg:mt-1 lg:min-w-0 lg:max-w-full lg:shrink lg:flex-wrap lg:self-stretch lg:rounded-2xl" role="group" aria-label={t("tasks.assignee")}>
+						<div className="flex shrink-0 items-center gap-1 self-center rounded-full border border-line bg-surface p-1 shadow-2xs lg:mx-3 lg:mt-1 lg:min-w-0 lg:max-w-full lg:shrink lg:flex-wrap lg:self-stretch lg:rounded-2xl" role="group" aria-label={t("tasks.assignee")}>
 							{(["all", "mine", "assigned"] as const).map((filter) => (
 								<button
 									key={filter}
@@ -1661,11 +1661,11 @@ export default function TasksPage() {
 									onClick={() => setAssignment(filter)}
 									aria-pressed={assignment === filter}
 									className={`flex-1 whitespace-nowrap rounded-full px-2 py-1 text-[11px] leading-4 transition-[background-color,color,transform] duration-150 ease-[var(--ep-ease-out)] motion-reduce:transition-none active:scale-[0.97] lg:min-w-0 ${
-										assignment === filter ? "bg-surface font-medium text-fg shadow-2xs" : "text-fg-muted hover:text-fg"
+										assignment === filter ? "bg-accent-tint font-semibold text-accent-strong ring-1 ring-inset ring-accent/40" : "text-fg-muted hover:bg-surface-muted hover:text-fg"
 									}`}
 								>
 									{filter === "all" ? t("tasks.filterAll") : filter === "mine" ? t("tasks.filterMine") : t("tasks.filterAssigned")}
-									<span className="ml-1 text-fg-muted">{openCount((task) => !task.planId && (!meId || taskMatchesAssignmentFilter(task, meId, filter)))}</span>
+									<span className="ml-1 rounded-full bg-surface-muted px-1 text-[10px] tabular-nums text-fg-muted">{openCount((task) => !task.planId && (!meId || taskMatchesAssignmentFilter(task, meId, filter)))}</span>
 								</button>
 							))}
 						</div>
@@ -1690,7 +1690,7 @@ export default function TasksPage() {
 											onClick={() => void deleteList(name)}
 											title={t("tasks.deleteList")}
 											aria-label={t("tasks.deleteList")}
-											className="absolute right-1 rounded-full p-1 text-fg-subtle opacity-0 transition-opacity hover:text-danger focus:opacity-100 group-hover:opacity-100 max-lg:hidden"
+											className="absolute right-1 rounded-full p-1 text-fg-subtle opacity-0 transition-opacity hover:text-danger focus:opacity-100 group-hover:opacity-100 group-focus-within:opacity-100 [@media(hover:none)]:opacity-100"
 										>
 											<Trash2 size={13} />
 										</button>

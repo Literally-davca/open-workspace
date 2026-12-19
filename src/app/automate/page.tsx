@@ -238,10 +238,16 @@ export default function AutomatePage() {
 			};
 			if (!response.ok || !data.flow) throw new Error(data.error ?? t("automate.saveError"));
 			if (data.webhookToken) setWebhookToken(data.webhookToken);
-			setNotice(t("automate.saved"));
 			setDirty(false);
+			// Upsert into the list from the save response itself, so the list
+			// is never stale even if the reload below fails or is slow; the
+			// reload then reconciles shares/approvals.
+			const savedFlow = data.flow;
+			setFlows((current) => [savedFlow, ...current.filter((item) => item.id !== savedFlow.id)]);
 			await load();
-			openFlow(data.flow);
+			openFlow(savedFlow);
+			// openFlow clears the notice, so set it after reopening.
+			setNotice(t("automate.saved"));
 			if (data.webhookToken) setWebhookToken(data.webhookToken);
 		} catch (saveError) {
 			setError(saveError instanceof Error ? saveError.message : t("automate.saveError"));
@@ -285,6 +291,7 @@ export default function AutomatePage() {
 		if (!(await confirmDestructive(t("automate.deleteConfirm")))) return;
 		const response = await authFetch(`/api/workspace/automate/${draft.flowId}`, { method: "DELETE" }).catch(() => null);
 		if (response?.ok) {
+			setFlows((current) => current.filter((item) => item.id !== draft.flowId));
 			setDraft(null);
 			setRuns([]);
 			await load();

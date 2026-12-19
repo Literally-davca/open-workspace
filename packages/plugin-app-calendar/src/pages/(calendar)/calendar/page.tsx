@@ -840,6 +840,10 @@ export default function CalendarPage() {
                         <TimeField value={startsAt.slice(11, 16)} onFocus={() => setDurationOptionsOpen(true)} onChange={(event) => { if (event.target.value) setStartsAt(`${dayKey(startsAt)}T${event.target.value}`); }} aria-label={t("calendar.fromLabel")} containerClassName="min-w-28 flex-1" className={eventBoxClass} />
                         <span aria-hidden="true" className="text-neutral-500">–</span>
                         <TimeField value={endsAt.slice(11, 16)} onFocus={() => setDurationOptionsOpen(true)} onChange={(event) => { if (event.target.value) setEndsAt(`${dayKey(endsAt)}T${event.target.value}`); }} aria-label={t("calendar.toLabel")} containerClassName="min-w-28 flex-1" className={eventBoxClass} />
+                        {/* End date too: a timed event can end on a later day
+                            (e.g. the 24 h preset), and with only an end time
+                            that day was invisible and uneditable. */}
+                        <DateField min={dayKey(startsAt)} value={dayKey(endsAt)} onChange={(event) => { if (event.target.value) setEndsAt(`${event.target.value}T${endsAt.slice(11, 16)}`); }} aria-label={t("calendar.toLabel")} containerClassName="min-w-44 flex-1" className={eventBoxClass} />
                       </>
                     )}
                   </div>
@@ -893,6 +897,16 @@ export default function CalendarPage() {
                   </Select>
                 </div>
               </div>
+              <div className="grid grid-cols-[24px_minmax(0,1fr)] items-center gap-3">
+                <Palette aria-hidden="true" className="h-5 w-5 text-neutral-600" />
+                <div role="radiogroup" aria-label={t("calendar.eventColor")} className="flex flex-wrap items-center gap-1.5 px-2">
+                  {FOLDER_COLOR_OPTIONS.map((option) => (
+                    <button key={option.value} type="button" role="radio" aria-label={t(folderColorKeys[option.value])} title={t(folderColorKeys[option.value])} aria-checked={color === option.value} onClick={() => setColor(option.value)}
+                      className={`h-7 w-7 rounded-full border-2 transition-transform hover:scale-110 ${color === option.value ? "border-neutral-900 ring-2 ring-neutral-300 ring-offset-2" : "border-transparent"}`}
+                      style={{ backgroundColor: option.value }} />
+                  ))}
+                </div>
+              </div>
               {!editing && videoReady && (
                 <div className="grid grid-cols-[24px_minmax(0,1fr)] items-center gap-3">
                   <span aria-hidden="true" />
@@ -922,16 +936,6 @@ export default function CalendarPage() {
               <div className="grid grid-cols-[24px_minmax(0,1fr)] items-start gap-3">
                 <AlignLeft aria-hidden="true" className="mt-2 h-5 w-5 text-neutral-600" />
                 <Textarea value={description} onChange={(event) => setDescription(event.target.value)} placeholder={t("calendar.addDescription")} aria-label={t("calendar.description")} rows={Math.max(1, description.split("\n").length)} className={clsx("min-h-9 border-transparent bg-transparent px-2 py-2 shadow-none hover:bg-white/60 focus:min-h-24 focus:resize-y focus:border-blue-600 focus:bg-white focus-visible:ring-0", description ? "min-h-24 resize-y" : "resize-none")} />
-              </div>
-              <div className="grid grid-cols-[24px_minmax(0,1fr)] items-center gap-3">
-                <Palette aria-hidden="true" className="h-5 w-5 text-neutral-600" />
-                <div role="radiogroup" aria-label={t("calendar.eventColor")} className="flex flex-wrap items-center gap-1.5 px-2">
-                  {FOLDER_COLOR_OPTIONS.map((option) => (
-                    <button key={option.value} type="button" role="radio" aria-label={t(folderColorKeys[option.value])} title={t(folderColorKeys[option.value])} aria-checked={color === option.value} onClick={() => setColor(option.value)}
-                      className={`h-7 w-7 rounded-full border-2 transition-transform hover:scale-110 ${color === option.value ? "border-neutral-900 ring-2 ring-neutral-300 ring-offset-2" : "border-transparent"}`}
-                      style={{ backgroundColor: option.value }} />
-                  ))}
-                </div>
               </div>
               <div className="sticky bottom-0 z-10 -mx-5 grid grid-cols-[24px_minmax(0,1fr)] gap-3 bg-white/95 px-5 -mb-5 pb-5 pt-3 shadow-[0_-10px_18px_-14px_rgba(0,0,0,0.35)] backdrop-blur-sm sm:-mx-6 sm:-mb-6 sm:px-6 sm:pb-6">
                 <div />

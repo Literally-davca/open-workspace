@@ -12,6 +12,8 @@ import {
 	storeWorkspaceMedia,
 	type WorkspaceMediaContextType,
 } from "@/lib/workspace/media";
+import { readJsonBody } from "@/lib/http/request";
+import { isWorkspaceMediaContextEnabled } from "@/lib/workspace/modules";
 
 const VALID_CONTEXTS = new Set<WorkspaceMediaContextType>([
 	"doc",
@@ -71,6 +73,9 @@ export async function POST(request: Request) {
 			const alt = typeof formData.get("alt") === "string" ? String(formData.get("alt")).trim().slice(0, 300) : file.name.slice(0, 300);
 			const contextType = parseContextType(formData.get("contextType"));
 			const contextId = typeof formData.get("contextId") === "string" ? String(formData.get("contextId")).trim().slice(0, 128) : null;
+			if (!(await isWorkspaceMediaContextEnabled(env.DB, contextType, contextId))) {
+				return NextResponse.json({ error: "This module is disabled" }, { status: 403 });
+			}
 
 			const record = await storeWorkspaceMedia(env, {
 				ownerId: user.id,
@@ -93,13 +98,16 @@ export async function POST(request: Request) {
 			);
 		}
 
-		const body = (await request.json().catch(() => null)) as Record<string, unknown> | null;
+		const body = (await readJsonBody(request, 16 * 1024).catch(() => null)) as Record<string, unknown> | null;
 		if (!body) {
 			return NextResponse.json({ error: "Invalid request body" }, { status: 400 });
 		}
 		const mode = String(body.mode ?? "");
 		const contextType = parseContextType(body.contextType);
 		const contextId = typeof body.contextId === "string" ? body.contextId.trim().slice(0, 128) : null;
+		if (!(await isWorkspaceMediaContextEnabled(env.DB, contextType, contextId))) {
+			return NextResponse.json({ error: "This module is disabled" }, { status: 403 });
+		}
 		const alt = typeof body.alt === "string" ? body.alt.trim().slice(0, 300) : null;
 
 		if (mode === "url" || mode === "web_search") {

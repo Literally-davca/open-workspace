@@ -12,6 +12,7 @@ Lightweight desktop sync client and native OS notification center for **Open Wor
 - **Selectable Drive sync mode per account:**
   - **Network drive (WebDAV, recommended):** mounts `/webdav/` as a Windows drive letter via `net use`, files stream on open and use no local disk space. Mount failures are reported in plain language with the fix (e.g. starting the Windows WebClient service).
   - **Offline folder (Mirror):** downloads files into a local folder with SHA-256 change detection and conflict copies that never overwrite local edits.
+- **Shared drives:** the Overview lists each account's shared drives (`GET /api/drive/shared-drives`) with a folder_shared icon, a "Sdílený disk" badge, the user's role and member count. On the WebDAV letter a shared drive is a top-level folder (`W:\<name>`) indistinguishable from an own folder in Explorer, so the list shows that path and opens it; the app deliberately writes no marker files (desktop.ini) into a folder other members share. Mirror mode does not download shared drives — the list links to the web page instead.
 - **Native OS notifications** over `/api/realtime` WebSocket (0 polling) for Mail, Chat, Calendar & Tasks, Drive, Forms, and Meet, with per-account/per-app toggles and Do Not Disturb. Preference changes apply immediately.
 - **Autostart at login.**
 - **Native file types (`.open*`):** the whole set — `.opendocs`,

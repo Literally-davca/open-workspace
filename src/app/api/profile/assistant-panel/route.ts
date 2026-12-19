@@ -4,6 +4,7 @@ import { requireUser } from "@/lib/auth/cookies";
 import { hasValidSessionMutationOrigin } from "@/lib/auth/origin";
 import { getEnv } from "@/lib/cloudflare";
 import { readJsonBody } from "@/lib/http/request";
+import { upsertRow } from "@/lib/upsert";
 
 /**
  * The signed-in user's AI assistant side-panel state (open, full size), following the theme
@@ -84,14 +85,12 @@ export async function PUT(request: Request) {
 		return NextResponse.json({ preference: existing });
 	}
 
-	await env.DB
-		.prepare(
-			`INSERT INTO ep_user_assistant_preferences (user_id, panel_open, panel_full_size, updated_at)
-			 VALUES (?, ?, ?, ?)
-			 ON CONFLICT(user_id) DO UPDATE SET panel_open = excluded.panel_open,
-				panel_full_size = excluded.panel_full_size, updated_at = excluded.updated_at`,
-		)
-		.bind(user.id, parsed.data.open ? 1 : 0, parsed.data.fullSize ? 1 : 0, parsed.data.updatedAt)
-		.run();
+	await upsertRow(
+		env.DB,
+		"ep_user_assistant_preferences",
+		["user_id", "panel_open", "panel_full_size", "updated_at"],
+		[user.id, parsed.data.open ? 1 : 0, parsed.data.fullSize ? 1 : 0, parsed.data.updatedAt],
+		["user_id"],
+	);
 	return NextResponse.json({ preference: parsed.data });
 }

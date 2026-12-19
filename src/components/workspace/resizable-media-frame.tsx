@@ -1,7 +1,9 @@
 "use client";
 
 import { useState, type ReactNode } from "react";
+import { X } from "@/components/icons";
 import { useLanguage } from "@/components/language-provider";
+import { Select } from "@/design-system";
 
 export type MediaWrapMode =
 	| "inline"
@@ -212,7 +214,7 @@ export function ResizableMediaFrame({
 						</button>
 					))}
 					<span className="mx-0.5 h-3.5 w-px bg-line" />
-					<select
+					<Select
 						aria-label={cs ? "Obtékání textu" : "Text wrapping"}
 						value={wrapMode}
 						onChange={(e) =>
@@ -222,22 +224,22 @@ export function ResizableMediaFrame({
 								offsetY: 0,
 							})
 						}
-						className="rounded-md border border-line bg-surface-subtle px-1.5 py-0.5 text-[11px] text-fg"
+						containerClassName="rounded-md bg-surface-subtle px-1.5" className="py-0.5 text-[11px]"
 					>
 						{wrapOptions.map((opt) => (
 							<option key={opt.mode} value={opt.mode}>
 								{opt.label}
 							</option>
 						))}
-					</select>
+					</Select>
 					{extraActions}
 					{onDelete && (
 						<button
 							type="button"
 							onClick={onDelete}
-							className="rounded-md px-1.5 py-0.5 font-medium text-red-600 hover:bg-red-500/10"
+							className="flex items-center rounded-md px-1.5 py-0.5 font-medium text-red-600 hover:bg-red-500/10"
 						>
-							×
+							<X size={12} aria-hidden="true" />
 						</button>
 					)}
 				</div>

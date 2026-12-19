@@ -8,6 +8,7 @@ import { requireUser } from "@/lib/auth/cookies";
 import { getEnv } from "@/lib/cloudflare";
 import { readJsonBody } from "@/lib/http/request";
 import { recordAudit } from "@/lib/audit/audit-log";
+import { upsertRow } from "@/lib/upsert";
 
 const updateQuotaSchema = z.object({
 	target: z.enum(["user", "shared_drive"]),
@@ -130,14 +131,7 @@ export async function PUT(request: Request) {
 				.run();
 		} else {
 			await ensureUserQuotasTable(env.DB);
-			await env.DB
-				.prepare(
-					`INSERT INTO ep_user_quotas (user_id, quota_bytes, updated_at)
-					 VALUES (?, ?, ?)
-					 ON CONFLICT(user_id) DO UPDATE SET quota_bytes = excluded.quota_bytes, updated_at = excluded.updated_at`,
-				)
-				.bind(id, quotaBytes, Date.now())
-				.run();
+			await upsertRow(env.DB, "ep_user_quotas", ["user_id", "quota_bytes", "updated_at"], [id, quotaBytes, Date.now()], ["user_id"]);
 		}
 	} catch (err) {
 		return NextResponse.json(

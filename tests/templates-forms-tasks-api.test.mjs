@@ -15,7 +15,8 @@ const mocks = {
 		"export async function requireUser(){const u=globalThis.tplRoute.user; if(!u) throw new Error('no'); return u}",
 	"@/lib/auth/origin": "export function hasValidSessionMutationOrigin(){return true}",
 	"@/lib/i18n/server": "export async function getRequestLocale(){return globalThis.tplRoute.locale ?? 'en'}",
-	"@/lib/workspace/modules": "export async function isWorkspaceModuleEnabled(){return true}",
+	"@/lib/workspace/modules":
+		"export async function isWorkspaceModuleEnabled(){return true} export const WORKSPACE_KIND_MODULE={doc:'docs',sheet:'sheets',slide:'slides',form:'forms',task:'tasks',keep:'keep',chat:'chat'};",
 	"@/lib/mailboxes/access": "export async function getMessageWithAccess(){return null}",
 	"@/lib/email/draft-access": "export function isOthersDraft(){return false}",
 	"@/lib/push/server": "export async function sendPushContent(){}",

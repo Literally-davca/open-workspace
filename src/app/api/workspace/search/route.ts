@@ -5,7 +5,7 @@ import { calendarEvents, contacts, driveItems, driveShares, messages } from "@/d
 import { requireUser } from "@/lib/auth/cookies";
 import { getEnv } from "@/lib/cloudflare";
 import { classifyDriveFile, workspaceFileUrl } from "@/lib/workspace/files";
-import { isWorkspaceModuleEnabled } from "@/lib/workspace/modules";
+import { getEnabledModulesMap, isWorkspaceModuleEnabled, WORKSPACE_KIND_MODULE } from "@/lib/workspace/modules";
 import { parseWorkspaceSearchQuery, type DriveTypeFilter, type SearchScope } from "@/lib/workspace/search-query";
 
 export type WorkspaceSearchResult = {
@@ -63,11 +63,15 @@ export async function GET(request: Request) {
 	const beforeDate = beforeStr ? new Date(`${beforeStr}T23:59:59Z`) : null;
 
 	const db = getDb(env);
+	// Disabled modules contribute no results (Keep/Tasks/Forms already
+	// checked below; Mail/Calendar/Contacts were leaking titles + dead
+	// links into their disabled screens).
+	const enabledModules = await getEnabledModulesMap(env.DB);
 	const results: WorkspaceSearchResult[] = [];
 
 	const tasks: Promise<void>[] = [];
 
-	if (scope === "all" || scope === "mail") {
+	if ((scope === "all" || scope === "mail") && enabledModules.mail) {
 		tasks.push(
 			(async () => {
 				try {
@@ -192,7 +196,7 @@ export async function GET(request: Request) {
 						const href =
 							item.kind === "folder"
 								? `/drive?folder=${encodeURIComponent(item.id)}`
-								: docKind
+								: docKind && enabledModules[WORKSPACE_KIND_MODULE[docKind]]
 									? workspaceFileUrl(docKind, item.id)
 									: `/drive${item.parentId ? `?folder=${encodeURIComponent(item.parentId)}` : ""}`;
 						const icon =
@@ -223,7 +227,7 @@ export async function GET(request: Request) {
 		);
 	}
 
-	if (scope === "all" || scope === "calendar") {
+	if ((scope === "all" || scope === "calendar") && enabledModules.calendar) {
 		tasks.push(
 			(async () => {
 				try {
@@ -265,7 +269,7 @@ export async function GET(request: Request) {
 		);
 	}
 
-	if (scope === "all" || scope === "contacts") {
+	if ((scope === "all" || scope === "contacts") && enabledModules.contacts) {
 		tasks.push(
 			(async () => {
 				try {

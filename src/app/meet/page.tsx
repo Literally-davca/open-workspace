@@ -12,11 +12,13 @@ import {
 	Pencil,
 	Plus,
 	ShieldCheck,
+	Trash2,
 	Users,
 	Video,
 	X,
 } from "@/components/icons";
 import { useLanguage } from "@/components/language-provider";
+import { confirmDestructive } from "@/components/ui/confirm-dialog";
 import { WORKSPACE_APP_ICONS } from "@/lib/apps/workspace-icons";
 import { authFetch } from "@/lib/auth/client";
 
@@ -59,7 +61,7 @@ function defaultStartLocal(): string {
 
 export default function MeetLobbyPage() {
 	const router = useRouter();
-	const { t } = useLanguage();
+	const { t, locale } = useLanguage();
 	const [code, setCode] = useState("");
 	const [rooms, setRooms] = useState<MeetRoomSummary[]>([]);
 	const [capabilities, setCapabilities] = useState<{ calendarEnabled: boolean; mailEnabled: boolean }>({
@@ -186,18 +188,22 @@ export default function MeetLobbyPage() {
 				error?: string;
 			};
 			if (!res.ok || !json.room) {
-				throw new Error(json.error ?? "Naplánování schůzky se nezdařilo");
+				throw new Error(json.error ?? t("meet.lobby.scheduleFailed"));
 			}
-			const parts = [`Schůzka „${json.room.title}“ byla vytvořena (${json.room.code}).`];
-			if (json.calendarCreated) parts.push("Zapsáno do kalendáře.");
-			if (json.emailsSent && json.emailsSent > 0) parts.push(`Odesláno pozvánek e-mailem: ${json.emailsSent}.`);
+			const parts = [t("meet.lobby.scheduled", { title: json.room.title, code: json.room.code })];
+			if (json.calendarCreated) parts.push(t("meet.lobby.scheduledCalendar"));
+			if (json.emailsSent && json.emailsSent > 0) parts.push(t("meet.lobby.scheduledInvites", { count: json.emailsSent }));
 			setSchedResult(parts.join(" "));
 			setSchedTitle("");
 			setSchedAttendees("");
 			setSchedDescription("");
+			// Close the dialog: leaving it open with a cleared form invited
+			// a second submit that created a duplicate meeting. The result
+			// is shown above the meeting list instead.
+			setShowSchedule(false);
 			void loadRooms();
 		} catch (err) {
-			setSchedError(err instanceof Error ? err.message : "Naplánování schůzky se nezdařilo");
+			setSchedError(err instanceof Error ? err.message : t("meet.lobby.scheduleFailed"));
 		} finally {
 			setSchedSaving(false);
 		}
@@ -214,6 +220,19 @@ export default function MeetLobbyPage() {
 		});
 		if (res.ok) {
 			setRooms((prev) => prev.map((r) => (r.code === roomCode ? { ...r, title: trimmed } : r)));
+		}
+	}
+
+	async function deleteRoom(room: MeetRoomSummary) {
+		if (!(await confirmDestructive(t("meet.lobby.deleteConfirm", { title: room.title })))) return;
+		const res = await authFetch(`/api/workspace/meet/rooms/${encodeURIComponent(room.code)}`, { method: "DELETE" }).catch(() => null);
+		if (res?.ok) {
+			setRooms((prev) => prev.filter((r) => r.code !== room.code));
+			setSchedError(null);
+			setSchedResult(t("meet.lobby.deleted"));
+		} else {
+			setSchedResult(null);
+			setSchedError(t("meet.lobby.deleteFailed"));
 		}
 	}
 
@@ -268,7 +287,7 @@ export default function MeetLobbyPage() {
 							className="inline-flex items-center gap-2 rounded-full border border-line bg-surface px-5 py-3 text-sm font-semibold text-fg hover:bg-surface-hover"
 						>
 							<Calendar size={16} />
-							Naplánovat schůzku
+							{t("meet.lobby.schedule")}
 						</button>
 						<form onSubmit={joinRoom} className="flex items-center gap-2">
 							<input
@@ -288,11 +307,18 @@ export default function MeetLobbyPage() {
 					</div>
 				</section>
 
+				{schedResult && !showSchedule && (
+					<p role="status" className="mx-auto mt-8 max-w-xl rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-4 py-2.5 text-center text-sm text-emerald-700 dark:text-emerald-300">{schedResult}</p>
+				)}
+				{schedError && !showSchedule && (
+					<p role="alert" className="mx-auto mt-8 max-w-xl rounded-xl border border-red-500/30 bg-red-500/10 px-4 py-2.5 text-center text-sm text-red-700 dark:text-red-300">{schedError}</p>
+				)}
+
 				{/* Scheduled & Recent meetings */}
 				{rooms.length > 0 && (
 					<section className="mt-12">
 						<h2 className="mb-3 text-sm font-semibold uppercase tracking-wide text-fg-secondary">
-							Vaše naplánované a nedávné schůzky
+							{t("meet.lobby.yourMeetings")}
 						</h2>
 						<div className="divide-y divide-line overflow-hidden rounded-2xl border border-line bg-surface">
 							{rooms.map((r) => {
@@ -327,7 +353,7 @@ export default function MeetLobbyPage() {
 															setRenamingCode(r.code);
 															setRenameDraft(r.title);
 														}}
-														title="Přejmenovat schůzku"
+														title={t("meet.lobby.renameMeeting")} aria-label={t("meet.lobby.renameMeeting")}
 														className="rounded p-1 text-fg-muted hover:bg-surface-hover hover:text-fg"
 													>
 														<Pencil size={13} />
@@ -339,12 +365,12 @@ export default function MeetLobbyPage() {
 												{r.scheduledStart && (
 													<span className="inline-flex items-center gap-1">
 														<Calendar size={12} />
-														{new Date(r.scheduledStart).toLocaleString("cs-CZ", { dateStyle: "medium", timeStyle: "short" })}
+														{new Date(r.scheduledStart).toLocaleString(locale, { dateStyle: "medium", timeStyle: "short" })}
 													</span>
 												)}
 												{r.allowGuests && (
 													<span className="inline-flex items-center gap-1 text-emerald-700 dark:text-emerald-400">
-														<Users size={12} /> Hosté povoleni{r.lobbyEnabled ? " (čekárna)" : ""}
+														<Users size={12} /> {r.lobbyEnabled ? t("meet.lobby.guestsAllowedLobby") : t("meet.lobby.guestsAllowed")}
 													</span>
 												)}
 											</div>
@@ -356,7 +382,7 @@ export default function MeetLobbyPage() {
 												className="inline-flex items-center gap-1 rounded-full border border-line px-2.5 py-1 text-xs font-medium hover:bg-surface-hover"
 											>
 												{copiedKey === `code-${r.code}` ? <Check size={12} className="text-emerald-600" /> : <Copy size={12} />}
-												{copiedKey === `code-${r.code}` ? "Kód zkopírován" : "Kopírovat kód"}
+												{copiedKey === `code-${r.code}` ? t("meet.lobby.codeCopied") : t("meet.lobby.copyCode")}
 											</button>
 											<button
 												type="button"
@@ -364,14 +390,17 @@ export default function MeetLobbyPage() {
 												className="inline-flex items-center gap-1 rounded-full border border-line px-2.5 py-1 text-xs font-medium hover:bg-surface-hover"
 											>
 												{copiedKey === `link-${r.code}` ? <Check size={12} className="text-emerald-600" /> : <Copy size={12} />}
-												{copiedKey === `link-${r.code}` ? "Odkaz zkopírován" : "Kopírovat odkaz"}
+												{copiedKey === `link-${r.code}` ? t("meet.lobby.linkCopied") : t("meet.lobby.copyLink")}
 											</button>
 											<Link
 												href={`/meet/${r.code}`}
 												className="rounded-full bg-emerald-600 px-3.5 py-1 text-xs font-semibold text-white hover:bg-emerald-700"
 											>
-												Připojit
+												{t("meet.lobby.join")}
 											</Link>
+											<button type="button" onClick={() => void deleteRoom(r)} title={t("meet.lobby.deleteMeeting")} aria-label={`${t("meet.lobby.deleteMeeting")}: ${r.title}`} className="rounded-full border border-line p-1.5 text-fg-muted hover:bg-red-50 hover:text-red-600 dark:hover:bg-red-950">
+												<Trash2 size={13} />
+											</button>
 										</div>
 									</div>
 								);
@@ -389,10 +418,10 @@ export default function MeetLobbyPage() {
 						<div>
 							<h2 className="flex items-center gap-2 text-sm font-semibold">
 								<Activity size={16} className="text-emerald-600" />
-								Diagnostika připojení LiveKit
+								{t("meet.lobby.diagnostics")}
 							</h2>
 							<p className="mt-0.5 text-xs text-fg-secondary">
-								Ověří dostupnost LiveKit serveru a vypíše potřebné síťové porty pro WebRTC a TURN.
+								{t("meet.lobby.diagnosticsHint")}
 							</p>
 						</div>
 						<button
@@ -402,7 +431,7 @@ export default function MeetLobbyPage() {
 							className="inline-flex items-center gap-1.5 rounded-full border border-line bg-canvas px-4 py-2 text-xs font-semibold hover:bg-surface-hover disabled:opacity-50"
 						>
 							<ShieldCheck size={14} />
-							{diagLoading ? "Testuji…" : "Otestovat připojení LiveKit"}
+							{diagLoading ? t("meet.lobby.testing") : t("meet.lobby.testConnection")}
 						</button>
 					</div>
 
@@ -416,9 +445,9 @@ export default function MeetLobbyPage() {
 											: "bg-red-500/15 text-red-700 dark:text-red-300"
 									}`}
 								>
-									{diag.ok ? "Signaling OK" : "Problém s připojením"}
+									{diag.ok ? t("meet.lobby.signalingOk") : t("meet.lobby.connectionProblem")}
 								</span>
-								{diag.latencyMs != null && <span className="text-fg-secondary">Odezva: {diag.latencyMs} ms</span>}
+								{diag.latencyMs != null && <span className="text-fg-secondary">{t("meet.lobby.latency", { ms: diag.latencyMs })}</span>}
 								{diag.browserUrl && (
 									<span className="text-fg-secondary">
 										WS: <code className="rounded bg-canvas px-1">{diag.browserUrl}</code>
@@ -452,7 +481,7 @@ export default function MeetLobbyPage() {
 						<div className="mb-4 flex items-center justify-between">
 							<h2 className="flex items-center gap-2 text-base font-semibold">
 								<Plus size={18} className="text-emerald-600" />
-								Naplánovat schůzku OpenMeet
+								{t("meet.lobby.scheduleTitle")}
 							</h2>
 							<button
 								type="button"
@@ -465,18 +494,18 @@ export default function MeetLobbyPage() {
 
 						<form onSubmit={submitSchedule} className="space-y-3.5 text-sm">
 							<div>
-								<label className="mb-1 block text-xs font-medium text-fg-secondary">Název schůzky</label>
+								<label className="mb-1 block text-xs font-medium text-fg-secondary">{t("meet.lobby.meetingTitle")}</label>
 								<input
 									required
 									value={schedTitle}
 									onChange={(e) => setSchedTitle(e.target.value)}
-									placeholder="Např. Týdenní porada"
+									placeholder={t("meet.lobby.meetingTitlePlaceholder")}
 									className="h-10 w-full rounded-lg border border-line bg-canvas px-3 text-sm outline-none focus:border-emerald-600"
 								/>
 							</div>
 							<div className="grid gap-3 sm:grid-cols-2">
 								<div>
-									<label className="mb-1 block text-xs font-medium text-fg-secondary">Začátek</label>
+									<label className="mb-1 block text-xs font-medium text-fg-secondary">{t("meet.lobby.start")}</label>
 									<input
 										type="datetime-local"
 										required
@@ -486,24 +515,24 @@ export default function MeetLobbyPage() {
 									/>
 								</div>
 								<div>
-									<label className="mb-1 block text-xs font-medium text-fg-secondary">Délka (minuty)</label>
+									<label className="mb-1 block text-xs font-medium text-fg-secondary">{t("meet.lobby.duration")}</label>
 									<select
 										value={schedDurationMin}
 										onChange={(e) => setSchedDurationMin(Number(e.target.value))}
 										className="h-10 w-full rounded-lg border border-line bg-canvas px-3 text-sm outline-none focus:border-emerald-600"
 									>
-										<option value={15}>15 minut</option>
-										<option value={30}>30 minut</option>
-										<option value={45}>45 minut</option>
-										<option value={60}>60 minut</option>
-										<option value={90}>90 minut</option>
-										<option value={120}>2 hodiny</option>
+										<option value={15}>{t("meet.lobby.durationMinutes", { count: 15 })}</option>
+										<option value={30}>{t("meet.lobby.durationMinutes", { count: 30 })}</option>
+										<option value={45}>{t("meet.lobby.durationMinutes", { count: 45 })}</option>
+										<option value={60}>{t("meet.lobby.durationMinutes", { count: 60 })}</option>
+										<option value={90}>{t("meet.lobby.durationMinutes", { count: 90 })}</option>
+										<option value={120}>{t("meet.lobby.durationHours", { count: 2 })}</option>
 									</select>
 								</div>
 							</div>
 							<div>
 								<label className="mb-1 block text-xs font-medium text-fg-secondary">
-									Účastníci (e-maily oddělené čárkou)
+									{t("meet.lobby.attendees")}
 								</label>
 								<input
 									value={schedAttendees}
@@ -513,12 +542,12 @@ export default function MeetLobbyPage() {
 								/>
 							</div>
 							<div>
-								<label className="mb-1 block text-xs font-medium text-fg-secondary">Poznámka (volitelné)</label>
+								<label className="mb-1 block text-xs font-medium text-fg-secondary">{t("meet.lobby.noteOptional")}</label>
 								<textarea
 									rows={2}
 									value={schedDescription}
 									onChange={(e) => setSchedDescription(e.target.value)}
-									placeholder="Agenda schůzky…"
+									placeholder={t("meet.lobby.agendaPlaceholder")}
 									className="w-full rounded-lg border border-line bg-canvas px-3 py-2 text-sm outline-none focus:border-emerald-600"
 								/>
 							</div>
@@ -531,7 +560,7 @@ export default function MeetLobbyPage() {
 										onChange={(e) => setSchedAllowGuests(e.target.checked)}
 										className="accent-emerald-600"
 									/>
-									Povolit připojení hostů bez přihlášení
+									{t("meet.lobby.allowGuests")}
 								</label>
 								{schedAllowGuests && (
 									<label className="flex items-center gap-2 pl-5">
@@ -541,7 +570,7 @@ export default function MeetLobbyPage() {
 											onChange={(e) => setSchedLobby(e.target.checked)}
 											className="accent-emerald-600"
 										/>
-										Čekárna pro hosty (hostitel musí každého hosta vpustit)
+										{t("meet.lobby.lobby")}
 									</label>
 								)}
 								{capabilities.calendarEnabled && (
@@ -552,7 +581,7 @@ export default function MeetLobbyPage() {
 											onChange={(e) => setSchedAddCalendar(e.target.checked)}
 											className="accent-emerald-600"
 										/>
-										Zapsat událost do OpenCal
+										{t("meet.lobby.addToCalendar")}
 									</label>
 								)}
 								{capabilities.mailEnabled && (
@@ -563,7 +592,7 @@ export default function MeetLobbyPage() {
 											onChange={(e) => setSchedSendMail(e.target.checked)}
 											className="accent-emerald-600"
 										/>
-										Odeslat e-mailovou pozvánku účastníkům přes OpenMail
+										{t("meet.lobby.sendInvites")}
 									</label>
 								)}
 							</div>
@@ -581,14 +610,14 @@ export default function MeetLobbyPage() {
 									onClick={() => setShowSchedule(false)}
 									className="rounded-full border border-line px-4 py-2 text-xs font-medium hover:bg-surface-hover"
 								>
-									Zavřít
+									{t("meet.lobby.close")}
 								</button>
 								<button
 									type="submit"
 									disabled={schedSaving}
 									className="rounded-full bg-emerald-600 px-5 py-2 text-xs font-semibold text-white hover:bg-emerald-700 disabled:opacity-50"
 								>
-									{schedSaving ? "Ukládám…" : "Naplánovat"}
+									{schedSaving ? t("meet.lobby.saving") : t("meet.lobby.scheduleAction")}
 								</button>
 							</div>
 						</form>

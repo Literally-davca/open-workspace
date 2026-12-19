@@ -1328,6 +1328,21 @@ html[data-theme="contrast"] :is(.bg-blue-600, .bg-blue-700, .hover\:bg-blue-700:
 .ep-sheets-univer[data-toolbar-mode="hidden"] :is([data-u-comp="ribbon-header-menu"], [data-u-comp="ribbon-grid-toolbar"], [data-u-comp="ribbon-toolbar"]) {
 	display: none;
 }
+/* Formula bar: Univer renders it full-bleed in the cell colour directly
+   under the ribbon card, so it merged into the grid. Give it the same
+   inset card treatment (margin, border, surface) as the ribbon above. */
+.ep-sheets-univer [data-u-comp="formula-bar"] {
+	box-sizing: border-box;
+	width: auto;
+	margin: 0.5rem 0.75rem 0;
+	border: 1px solid var(--color-line);
+	border-radius: 0.75rem;
+	background-color: var(--color-surface);
+	box-shadow: 0 1px 2px rgb(60 64 67 / 0.08);
+}
+@media (min-width: 640px) {
+	.ep-sheets-univer [data-u-comp="formula-bar"] { margin-inline: 1rem; }
+}
 html:is([data-theme="dark"], [data-theme="midnight"], [data-theme="forest"], [data-theme="contrast"]) .univer-bg-white {
 	background-color: var(--ep-sheet-toolbar-bg);
 }

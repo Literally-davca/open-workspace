@@ -14,6 +14,7 @@ import {
 	isValidAnyTemplateContent,
 	type TemplateKind,
 } from "@/lib/workspace/templates";
+import { isWorkspaceModuleEnabled, WORKSPACE_KIND_MODULE } from "@/lib/workspace/modules";
 
 /**
  * The table is created by migration 0132 (0056 on pg/mysql); this keeps
@@ -122,8 +123,17 @@ export async function GET(request: Request) {
 		preview: anyTemplatePreviewLines(row.kind, row.content),
 	}));
 
+	// A disabled module's templates (built-in and custom) stay out of the
+	// gallery: picking one would only lead into the disabled editor.
+	const kinds = [...new Set([...builtins, ...custom].map((t) => t.kind))];
+	const enabledKinds = new Set<TemplateKind>();
+	await Promise.all(
+		kinds.map(async (k) => {
+			if (await isWorkspaceModuleEnabled(env.DB, WORKSPACE_KIND_MODULE[k])) enabledKinds.add(k);
+		}),
+	);
 	const templates = [...builtins, ...custom].filter(
-		(t) => !query || `${t.name} ${t.description}`.toLowerCase().includes(query),
+		(t) => enabledKinds.has(t.kind) && (!query || `${t.name} ${t.description}`.toLowerCase().includes(query)),
 	);
 	return NextResponse.json({ templates }, { headers: { "Cache-Control": "no-store" } });
 }
@@ -150,6 +160,9 @@ export async function POST(request: Request) {
 	const parsed = createTemplateSchema.safeParse(rawBody);
 	if (!parsed.success) {
 		return NextResponse.json({ error: "Invalid template payload" }, { status: 400 });
+	}
+	if (!(await isWorkspaceModuleEnabled(env.DB, WORKSPACE_KIND_MODULE[parsed.data.kind]))) {
+		return NextResponse.json({ error: "This module is disabled" }, { status: 403 });
 	}
 	if (!isValidAnyTemplateContent(parsed.data.kind, parsed.data.content)) {
 		return NextResponse.json({ error: "Template content does not match its kind" }, { status: 400 });

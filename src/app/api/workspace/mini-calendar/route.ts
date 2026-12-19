@@ -4,6 +4,7 @@ import { getDb } from "@/db";
 import { calendarEvents } from "@/db/schema";
 import { requireUser } from "@/lib/auth/cookies";
 import { getEnv } from "@/lib/cloudflare";
+import { isWorkspaceModuleEnabled } from "@/lib/workspace/modules";
 
 export async function GET(request: Request) {
 	const env = getEnv();
@@ -12,6 +13,9 @@ export async function GET(request: Request) {
 		user = await requireUser(env, request);
 	} catch {
 		return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+	}
+	if (!(await isWorkspaceModuleEnabled(env.DB, "calendar"))) {
+		return NextResponse.json({ error: "Calendar module is disabled" }, { status: 403 });
 	}
 
 	const start = new Date();

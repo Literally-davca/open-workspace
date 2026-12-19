@@ -153,6 +153,14 @@ h1{font-size:22px;margin:4px 0 4px}
 .list{display:grid;gap:8px}
 .li{display:flex;gap:12px;align-items:center;padding:11px 14px;
   border:1px solid var(--border);border-radius:var(--ep-radius-card);background:var(--card)}
+/* Sdílený disk: ikonka složky s osobou + badge, ať jde na první pohled
+   odlišit od vlastní složky (na síťovém disku vypadají stejně). */
+.sd-ico{width:38px;height:38px;border-radius:10px;flex:none;display:grid;place-items:center;
+  background:var(--ep-accent-soft);color:var(--primary)}
+.pill.shared{background:var(--ep-accent-soft);color:var(--color-blue-900)}
+.sd-head{display:flex;align-items:center;gap:8px;margin:16px 0 8px}
+.sd-head b{font-size:13.5px}
+.sd-head .btn{margin-left:auto}
 .li small{color:var(--color-fg-muted);display:block}
 .li .grow{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis}
 .empty{text-align:center;color:var(--color-fg-muted);padding:18px 8px}
@@ -228,6 +236,7 @@ const ICONS={
  person:"M12 12c2.21 0 4-1.79 4-4s-1.79-4-4-4-4 1.79-4 4 1.79 4 4 4zm0 2c-2.67 0-8 1.34-8 4v2h16v-2c0-2.66-5.33-4-8-4z",
  sync:"M12 4V1L8 5l4 4V6c3.31 0 6 2.69 6 6 0 1.01-.25 1.97-.7 2.8l1.46 1.46C19.54 15.03 20 13.57 20 12c0-4.42-3.58-8-8-8zm0 14c-3.31 0-6-2.69-6-6 0-1.01.25-1.97.7-2.8L5.24 7.74C4.46 8.97 4 10.43 4 12c0 4.42 3.58 8 8 8v3l4-4-4-4v3z",
  folder:"M10 4H4c-1.1 0-1.99.9-1.99 2L2 18c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V8c0-1.1-.9-2-2-2h-8l-2-2z",
+ folderShared:"M20 6h-8l-2-2H4c-1.11 0-1.99.89-1.99 2L2 18c0 1.11.89 2 2 2h16c1.11 0 2-.89 2-2V8c0-1.11-.89-2-2-2zm-6 7c-1.1 0-2-.9-2-2s.9-2 2-2 2 .9 2 2-.9 2-2 2zm3.34 4H8.66c-.67 0-1.34-.42-1.34-1 0-1.11 2.24-1.72 4.68-1.72S16.68 14.89 16.68 16c0 .58-.67 1-1.34 1z",
  home:"M10 20v-6h4v6h5v-8h3L12 3 2 12h3v8z",
  settings:"M19.14 12.94c.04-.3.06-.61.06-.94 0-.32-.02-.64-.07-.94l2.03-1.58c.18-.14.23-.41.12-.61l-1.92-3.32c-.12-.22-.37-.29-.59-.22l-2.39.96c-.5-.38-1.03-.7-1.62-.94L14.4 2.81c-.04-.24-.24-.41-.48-.41h-3.84c-.24 0-.43.17-.47.41l-.36 2.54c-.59.24-1.13.57-1.62.94l-2.39-.96c-.22-.08-.47 0-.59.22L2.74 8.87c-.12.21-.08.47.12.61l2.03 1.58c-.05.3-.09.63-.09.94s.02.64.07.94l-2.03 1.58c-.18.14-.23.41-.12.61l1.92 3.32c.12.22.37.29.59.22l2.39-.96c.5.38 1.04.7 1.62.94l.36 2.54c.05.24.24.41.48.41h3.84c.24 0 .44-.17.47-.41l.36-2.54c.59-.24 1.13-.56 1.62-.94l2.39.96c.22.08.47 0 .59-.22l1.92-3.32c.12-.22.07-.47-.12-.61l-2.01-1.58zM12 15.6c-1.98 0-3.6-1.62-3.6-3.6s1.62-3.6 3.6-3.6 3.6 1.62 3.6 3.6-1.62 3.6-3.6 3.6z",
  play:"M8 5v14l11-7z",
@@ -264,6 +273,48 @@ function bannerHtml(){
   return h;
 }
 
+const SD_ROLES={manager:"Správce",editor:"Editor",viewer:"Čtenář"};
+function memberLabel(n){
+  return n===1?"1 člen":n>=2&&n<=4?`${n} členové`:`${n} členů`;
+}
+/* Sdílené disky účtu. Na síťovém disku jsou to složky v kořenu
+   (W:\<název>) nerozeznatelné od vlastních, proto tady mají vlastní
+   ikonku, badge „Sdílený disk“, roli a cestu. Offline složka sdílené
+   disky nestahuje, tam tlačítko vede na web. */
+function sharedDrivesHtml(a){
+  if(!a.enabled) return "";
+  const drives=a.sharedDrives||[];
+  const head=`<div class="sd-head">${icon("folderShared",20)}<b>Sdílené disky</b>
+    ${drives.length?`<span class="pill shared">${drives.length}</span>`:""}
+    <button class="btn text" data-act="refreshSharedDrives" title="Znovu načíst seznam sdílených disků">${icon("sync",16)}Obnovit</button></div>`;
+  if(!drives.length){
+    if(a.sharedDrivesError)
+      return `${head}<p class="hint" style="margin:0">Seznam sdílených disků se nepodařilo načíst: ${esc(a.sharedDrivesError)}</p>`;
+    if(!a.sharedDrivesLoaded)
+      return `${head}<p class="hint" style="margin:0">Načítám sdílené disky…</p>`;
+    return `${head}<p class="hint" style="margin:0">Žádné sdílené disky. Až vás někdo přidá do sdíleného disku,
+      objeví se tady${a.syncMode==="webdav"?` i jako složka na disku ${a.driveLetter}:`:""}.</p>`;
+  }
+  return `${head}
+    ${a.sharedDrivesError?`<p class="hint" style="margin:0 0 8px">Obnovení seznamu se nepodařilo: ${esc(a.sharedDrivesError)} Zobrazený je poslední známý stav.</p>`:""}
+    <div class="list">${drives.map(d=>{
+      const meta=[SD_ROLES[d.role]||"Sdílený disk",memberLabel(d.memberCount||0),
+        d.description||""].filter(Boolean).join(" · ");
+      const where=a.syncMode==="webdav"
+        ? (d.localPath?`V Průzkumníku: ${d.localPath}`:"Na síťovém disku v kořenu")
+        : "Offline složka sdílené disky nestahuje – otevřete je na webu";
+      return `<div class="li">
+        <span class="sd-ico" title="Sdílený disk">${icon("folderShared",22)}</span>
+        <div class="grow"><b>${esc(d.name)}</b>
+          <span class="pill shared">${icon("folderShared",13)}Sdílený disk</span>
+          <small>${esc(meta)}</small>
+          <small>${esc(where)}</small></div>
+        <button class="btn ghost" data-act="openSharedDrive" data-id="${a.id}" data-drive="${esc(d.id)}">
+          ${a.syncMode==="webdav"?"Otevřít složku":"Otevřít na webu"}</button>
+        ${a.syncMode==="webdav"?`<button class="btn text" data-act="openUrl" data-url="${esc(a.serverBase)}/shared-drives">Na webu</button>`:""}
+      </div>`;}).join("")}</div>`;
+}
+
 function accountCard(a, primary){
   const st=a.status||{};
   const pill = !a.enabled ? `<span class="pill muted">Pozastavený účet</span>`
@@ -292,6 +343,7 @@ function accountCard(a, primary){
     </div>
     <p class="hint">${sub}</p>
     ${st.detail?`<p class="hint">${esc(st.detail)}</p>`:""}
+    ${sharedDrivesHtml(a)}
     <div class="row" style="margin-top:14px">${acts}
       <button class="btn ghost" data-act="openUrl" data-url="${esc(a.serverBase)}/drive">Otevřít Disk na webu</button>
       <button class="btn text" data-go="activity">Aktivita</button>
@@ -660,7 +712,7 @@ document.addEventListener("click",e=>{
     if(navigator.clipboard) navigator.clipboard.writeText(cmds);
     send("copiedWebclient");return;
   }
-  send(act,{id:b.dataset.id||"",url:b.dataset.url||""});
+  send(act,{id:b.dataset.id||"",url:b.dataset.url||"",driveId:b.dataset.drive||""});
 });
 document.addEventListener("change",e=>{
   const el=e.target;

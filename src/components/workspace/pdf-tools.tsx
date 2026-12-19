@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { Checkbox } from "@/design-system";
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
 	Archive,
@@ -12,7 +13,6 @@ import {
 	FileImage,
 	FileText,
 	FileType,
-	Image,
 	LockKeyhole,
 	PenLine,
 	RotateCw,
@@ -748,7 +748,7 @@ export function PdfTools() {
 									<Input type="number" value={numberStart} onChange={(e) => setNumberStart(Number(e.target.value))} className={inputClass} />
 								</div>
 								<label className="flex items-center gap-2 text-sm">
-									<input type="checkbox" checked={skipFirst} onChange={(e) => setSkipFirst(e.target.checked)} />
+									<Checkbox checked={skipFirst} onChange={(e) => setSkipFirst(e.target.checked)} />
 									{t("pdfTools.skipFirst")}
 								</label>
 							</>
@@ -765,9 +765,9 @@ export function PdfTools() {
 									<p className="mt-1 text-xs text-fg-muted">{t("pdfTools.ownerPasswordHint")}</p>
 								</div>
 								<div className="flex flex-col gap-2 pt-5">
-									<label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={allowPrint} onChange={(e) => setAllowPrint(e.target.checked)} />{t("pdfTools.allowPrint")}</label>
-									<label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={allowCopy} onChange={(e) => setAllowCopy(e.target.checked)} />{t("pdfTools.allowCopy")}</label>
-									<label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={allowModify} onChange={(e) => setAllowModify(e.target.checked)} />{t("pdfTools.allowModify")}</label>
+									<label className="flex items-center gap-2 text-sm"><Checkbox checked={allowPrint} onChange={(e) => setAllowPrint(e.target.checked)} />{t("pdfTools.allowPrint")}</label>
+									<label className="flex items-center gap-2 text-sm"><Checkbox checked={allowCopy} onChange={(e) => setAllowCopy(e.target.checked)} />{t("pdfTools.allowCopy")}</label>
+									<label className="flex items-center gap-2 text-sm"><Checkbox checked={allowModify} onChange={(e) => setAllowModify(e.target.checked)} />{t("pdfTools.allowModify")}</label>
 								</div>
 							</>
 						)}
@@ -948,9 +948,6 @@ export function PdfTools() {
 						</div>
 					)}
 				</section>
-				<p className="mt-4 flex items-center gap-1.5 text-xs text-fg-muted">
-					<Image size={13} /> {t("pdfTools.localNote")}
-				</p>
 			</main>
 		</div>
 	);

@@ -96,6 +96,135 @@ struct RemoteDriveItem {
     size: u64,
 }
 
+/// One shared drive the account belongs to, as shown in the desktop UI
+/// with a folder_shared icon + badge. On the mounted WebDAV drive the
+/// same drive is just a top-level folder (`W:\<name>`) that Explorer
+/// cannot tell apart from the user's own folders, so the desktop app
+/// lists them explicitly instead of writing marker files (desktop.ini)
+/// into a folder other members share.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SharedDriveInfo {
+    pub id: String,
+    pub name: String,
+    pub description: Option<String>,
+    /// "manager" | "editor" | "viewer"; None for an admin who sees a
+    /// drive they are not a member of.
+    pub role: Option<String>,
+    pub member_count: usize,
+}
+
+/// Last shared-drive fetch for one account. `loaded` separates "not
+/// fetched yet / fetch failed" from a genuinely empty list, so the UI
+/// never claims the user has no shared drives on a network error.
+#[derive(Debug, Clone, Default)]
+pub struct SharedDrivesSnapshot {
+    pub drives: Vec<SharedDriveInfo>,
+    pub loaded: bool,
+    pub error: Option<String>,
+}
+
+#[derive(Debug, Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+struct SharedDrivesResponse {
+    #[serde(default)]
+    shared_drives: Vec<RemoteSharedDrive>,
+}
+
+#[derive(Debug, Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+struct RemoteSharedDrive {
+    #[serde(default)]
+    id: String,
+    #[serde(default)]
+    name: String,
+    #[serde(default)]
+    description: Option<String>,
+    #[serde(default)]
+    my_role: Option<String>,
+    #[serde(default)]
+    members: Vec<serde_json::Value>,
+}
+
+/// Tolerant parse of `GET /api/drive/shared-drives`: unknown fields are
+/// ignored, entries without an id/name are dropped and an unknown role
+/// is shown as no role rather than leaking a raw server string to the UI.
+fn parse_shared_drives(payload: SharedDrivesResponse) -> Vec<SharedDriveInfo> {
+    payload
+        .shared_drives
+        .into_iter()
+        .filter(|d| !d.id.trim().is_empty() && !d.name.trim().is_empty())
+        .map(|d| SharedDriveInfo {
+            id: d.id,
+            name: d.name.trim().to_string(),
+            description: d
+                .description
+                .map(|s| s.trim().to_string())
+                .filter(|s| !s.is_empty()),
+            role: d
+                .my_role
+                .filter(|r| matches!(r.as_str(), "manager" | "editor" | "viewer")),
+            member_count: d.members.len(),
+        })
+        .collect()
+}
+
+/// Fetches the account's shared drives from the existing web API; the
+/// desktop bearer token is accepted there (`requireUser`), so no
+/// server change is needed.
+pub async fn fetch_shared_drives(
+    client: &Client,
+    account: &AccountConfig,
+) -> Result<Vec<SharedDriveInfo>, String> {
+    let token = read_token(&account.id).ok_or_else(|| {
+        "Chybí přihlašovací údaje v zabezpečeném úložišti. Připojte účet znovu v Nastavení."
+            .to_string()
+    })?;
+    let url = format!("{}/api/drive/shared-drives", account.server_base());
+    let resp = client
+        .get(&url)
+        .bearer_auth(&token)
+        .send()
+        .await
+        .map_err(|e| {
+            format!("Server není dostupný ({e}). Zkontrolujte připojení a adresu serveru.")
+        })?;
+    if resp.status() == reqwest::StatusCode::UNAUTHORIZED
+        || resp.status() == reqwest::StatusCode::FORBIDDEN
+    {
+        return Err(
+            "Přihlášení vypršelo nebo bylo zrušeno. Připojte účet znovu v Nastavení.".to_string(),
+        );
+    }
+    if !resp.status().is_success() {
+        return Err(format!(
+            "Server vrátil chybu při načítání sdílených disků (HTTP {}).",
+            resp.status().as_u16()
+        ));
+    }
+    let payload: SharedDrivesResponse = resp
+        .json()
+        .await
+        .map_err(|e| format!("Server vrátil nečitelnou odpověď: {e}"))?;
+    Ok(parse_shared_drives(payload))
+}
+
+/// Explorer path of a shared drive on the mounted WebDAV letter. The
+/// name comes from the server and must stay a single path segment:
+/// anything with a separator or a dot-segment is rejected so the UI
+/// can never be steered outside the drive root.
+pub fn shared_drive_local_path(letter: char, name: &str) -> Option<String> {
+    let name = name.trim();
+    if name.is_empty()
+        || name == "."
+        || name == ".."
+        || name.contains(['/', '\\', ':', '*', '?', '"', '<', '>', '|'])
+        || name.chars().any(|c| c.is_control())
+    {
+        return None;
+    }
+    Some(format!("{letter}:\\{name}"))
+}
+
 fn sha256_bytes(data: &[u8]) -> String {
     let mut hasher = Sha256::new();
     hasher.update(data);
@@ -1063,6 +1192,44 @@ mod tests {
         let cz_disconnected = "Vzdálený název      \\\\host@SSL\\DavWWWRoot\\webdav\r\n\
                                Stav                Odpojeno\r\n";
         assert!(parse_net_use_output(cz_disconnected).disconnected);
+    }
+
+    #[test]
+    fn parses_shared_drives_response() {
+        let payload: SharedDrivesResponse = serde_json::from_str(
+            r#"{"canCreate":true,"sharedDrives":[
+                {"id":"shd_1","name":" Testování ","description":" Týmový disk ",
+                 "quotaBytes":null,"createdBy":"u1","myRole":"manager",
+                 "members":[{"userId":"u1","role":"manager"},{"userId":"u2","role":"viewer"}]},
+                {"id":"shd_2","name":"Cizí disk","description":null,"myRole":null,"members":[]},
+                {"id":"","name":"Bez id","myRole":"editor","members":[]},
+                {"id":"shd_3","name":"  ","myRole":"editor","members":[]},
+                {"id":"shd_4","name":"Divná role","myRole":"owner","members":[{}]}
+            ]}"#,
+        )
+        .unwrap();
+        let drives = parse_shared_drives(payload);
+        assert_eq!(drives.len(), 3);
+        assert_eq!(drives[0].name, "Testování");
+        assert_eq!(drives[0].description.as_deref(), Some("Týmový disk"));
+        assert_eq!(drives[0].role.as_deref(), Some("manager"));
+        assert_eq!(drives[0].member_count, 2);
+        assert_eq!(drives[1].role, None);
+        assert_eq!(drives[1].description, None);
+        // Unknown role strings never reach the UI.
+        assert_eq!(drives[2].role, None);
+        assert_eq!(drives[2].member_count, 1);
+    }
+
+    #[test]
+    fn shared_drive_path_stays_on_the_drive() {
+        assert_eq!(
+            shared_drive_local_path('W', "Testování").as_deref(),
+            Some(r"W:\Testování")
+        );
+        for bad in ["", "  ", ".", "..", r"..\Windows", "a/b", r"a\b", "C:evil"] {
+            assert_eq!(shared_drive_local_path('W', bad), None, "{bad}");
+        }
     }
 
     #[test]

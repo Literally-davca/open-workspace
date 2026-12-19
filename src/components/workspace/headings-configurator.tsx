@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { Check, Save, Sparkles, Trash2, X } from "@/components/icons";
 import { useLanguage } from "@/components/language-provider";
+import { Checkbox, Select } from "@/design-system";
 import { FontPicker } from "@/components/workspace/font-picker";
 import { authFetch } from "@/lib/auth/client";
 import {
@@ -237,17 +238,18 @@ export function HeadingsConfiguratorModal({
 								<label className="mb-1 block text-xs font-medium text-fg-muted">
 									{cs ? "Tloušťka" : "Weight"}
 								</label>
-								<select
+								<Select
 									value={current.fontWeight}
 									onChange={(e) => patchSpec({ fontWeight: Number(e.target.value) })}
-									className="w-full rounded-lg border border-line bg-surface px-2.5 py-1 text-xs text-fg"
+									containerClassName="flex w-full px-2.5"
+									className="py-1 text-xs"
 								>
 									<option value={400}>400 (Regular)</option>
 									<option value={500}>500 (Medium)</option>
 									<option value={600}>600 (Semibold)</option>
 									<option value={700}>700 (Bold)</option>
 									<option value={800}>800 (ExtraBold)</option>
-								</select>
+								</Select>
 							</div>
 
 							<div>
@@ -348,8 +350,7 @@ export function HeadingsConfiguratorModal({
 									className="min-w-[160px] flex-1 rounded-lg border border-line bg-surface px-2.5 py-1.5 text-xs text-fg"
 								/>
 								<label className="flex items-center gap-1.5 text-xs text-fg-muted">
-									<input
-										type="checkbox"
+									<Checkbox
 										checked={saveAsDefault}
 										onChange={(e) => setSaveAsDefault(e.target.checked)}
 									/>

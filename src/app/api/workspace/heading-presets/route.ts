@@ -5,6 +5,8 @@ import { hasValidSessionMutationOrigin } from "@/lib/auth/origin";
 import { getEnv } from "@/lib/cloudflare";
 import { newId } from "@/lib/ids";
 import { ensureFontTables, type DocumentTypographyStyles } from "@/lib/workspace/fonts";
+import { readJsonBody } from "@/lib/http/request";
+import { isWorkspaceModuleEnabled } from "@/lib/workspace/modules";
 
 const textStyleSpecSchema = z.object({
 	fontFamily: z.string().max(160).optional(),
@@ -45,6 +47,9 @@ export async function GET(request: Request) {
 	} catch {
 		return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 	}
+	if (!(await isWorkspaceModuleEnabled(env.DB, "docs"))) {
+		return NextResponse.json({ error: "Docs module is disabled" }, { status: 403 });
+	}
 	await ensureFontTables(env.DB);
 	const res = await env.DB.prepare(
 		`SELECT id, name, is_default, styles_json, updated_at
@@ -76,9 +81,12 @@ export async function POST(request: Request) {
 	} catch {
 		return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 	}
+	if (!(await isWorkspaceModuleEnabled(env.DB, "docs"))) {
+		return NextResponse.json({ error: "Docs module is disabled" }, { status: 403 });
+	}
 	await ensureFontTables(env.DB);
 
-	const raw = await request.json().catch(() => null);
+	const raw = await readJsonBody(request, 32 * 1024).catch(() => null);
 	const parsed = savePresetSchema.safeParse(raw);
 	if (!parsed.success) {
 		return NextResponse.json({ error: "Invalid heading preset" }, { status: 400 });
@@ -88,23 +96,43 @@ export async function POST(request: Request) {
 	const id = parsed.data.id || newId("hpre");
 	const now = Date.now();
 
+	// Owner-checked upsert, spelled out: the previous conflict-upsert form
+	// let any signed-in user overwrite another user's preset by supplying
+	// its id, and that raw syntax does not run on MySQL at all.
+	const existing = parsed.data.id
+		? await env.DB.prepare(`SELECT owner_id FROM ep_user_heading_presets WHERE id = ? LIMIT 1`)
+				.bind(id)
+				.first<{ owner_id: string }>()
+		: null;
+	if (existing && existing.owner_id !== user.id) {
+		return NextResponse.json({ error: "Preset not found" }, { status: 404 });
+	}
+
 	if (isDefault) {
 		await env.DB.prepare(`UPDATE ep_user_heading_presets SET is_default = 0 WHERE owner_id = ?`)
 			.bind(user.id)
 			.run();
 	}
 
-	await env.DB.prepare(
-		`INSERT INTO ep_user_heading_presets (id, owner_id, name, is_default, styles_json, updated_at)
-		 VALUES (?, ?, ?, ?, ?, ?)
-		 ON CONFLICT(id) DO UPDATE SET
-		   name = excluded.name,
-		   is_default = excluded.is_default,
-		   styles_json = excluded.styles_json,
-		   updated_at = excluded.updated_at`,
-	)
-		.bind(id, user.id, name, isDefault ? 1 : 0, JSON.stringify(styles), now)
-		.run();
+	if (existing) {
+		const result = await env.DB.prepare(
+			`UPDATE ep_user_heading_presets
+			 SET name = ?, is_default = ?, styles_json = ?, updated_at = ?
+			 WHERE id = ? AND owner_id = ?`,
+		)
+			.bind(name, isDefault ? 1 : 0, JSON.stringify(styles), now, id, user.id)
+			.run();
+		if (!result.meta?.changes) {
+			return NextResponse.json({ error: "Preset not found" }, { status: 404 });
+		}
+	} else {
+		await env.DB.prepare(
+			`INSERT INTO ep_user_heading_presets (id, owner_id, name, is_default, styles_json, updated_at)
+			 VALUES (?, ?, ?, ?, ?, ?)`,
+		)
+			.bind(id, user.id, name, isDefault ? 1 : 0, JSON.stringify(styles), now)
+			.run();
+	}
 
 	return NextResponse.json(
 		{ preset: { id, name, isDefault: Boolean(isDefault), styles, updatedAt: now } },
@@ -123,12 +151,18 @@ export async function DELETE(request: Request) {
 	} catch {
 		return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 	}
+	if (!(await isWorkspaceModuleEnabled(env.DB, "docs"))) {
+		return NextResponse.json({ error: "Docs module is disabled" }, { status: 403 });
+	}
 	await ensureFontTables(env.DB);
 	const id = new URL(request.url).searchParams.get("id")?.trim();
 	if (!id) return NextResponse.json({ error: "Missing id" }, { status: 400 });
 
-	await env.DB.prepare(`DELETE FROM ep_user_heading_presets WHERE id = ? AND owner_id = ?`)
+	const result = await env.DB.prepare(`DELETE FROM ep_user_heading_presets WHERE id = ? AND owner_id = ?`)
 		.bind(id, user.id)
 		.run();
+	if (!result.meta?.changes) {
+		return NextResponse.json({ error: "Preset not found" }, { status: 404 });
+	}
 	return NextResponse.json({ ok: true });
 }

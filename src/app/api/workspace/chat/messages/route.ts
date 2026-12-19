@@ -182,6 +182,9 @@ export async function POST(request: Request) {
 
 export async function DELETE(request: Request) {
 	const env = getEnv();
+	if (!(await isWorkspaceModuleEnabled(env.DB, "chat"))) {
+		return NextResponse.json({ error: "Chat module is disabled" }, { status: 403 });
+	}
 	let user;
 	try {
 		user = await requireUser(env, request);
@@ -191,6 +194,9 @@ export async function DELETE(request: Request) {
 	await ensureChatMessagesTable(env.DB);
 	const id = new URL(request.url).searchParams.get("id")?.trim();
 	if (!id) return NextResponse.json({ error: "id is required" }, { status: 400 });
-	await env.DB.prepare(`DELETE FROM ep_chat_messages WHERE id = ? AND user_id = ?`).bind(id, user.id).run();
+	const result = await env.DB.prepare(`DELETE FROM ep_chat_messages WHERE id = ? AND user_id = ?`).bind(id, user.id).run();
+	if (!result.meta?.changes) {
+		return NextResponse.json({ error: "Message not found" }, { status: 404 });
+	}
 	return NextResponse.json({ ok: true });
 }

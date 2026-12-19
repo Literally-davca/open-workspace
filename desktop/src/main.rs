@@ -78,6 +78,11 @@ struct App {
     banner: Arc<Mutex<Option<Banner>>>,
     sync_statuses: Arc<Mutex<HashMap<String, SyncStatus>>>,
     sync_in_flight: Arc<Mutex<bool>>,
+    /// Shared drives per account id, fetched from
+    /// `GET /api/drive/shared-drives` so the UI can mark them with an
+    /// icon/badge (on the WebDAV letter they look like own folders).
+    shared_drives: Arc<Mutex<HashMap<String, sync::SharedDrivesSnapshot>>>,
+    shared_drives_in_flight: Arc<Mutex<bool>>,
     registry: AccountRegistry,
     dnd_shared: Arc<Mutex<bool>>,
     update_interval_shared: Arc<Mutex<UpdateCheckInterval>>,
@@ -238,6 +243,8 @@ impl App {
             banner,
             sync_statuses,
             sync_in_flight: Arc::new(Mutex::new(false)),
+            shared_drives: Arc::new(Mutex::new(HashMap::new())),
+            shared_drives_in_flight: Arc::new(Mutex::new(false)),
             registry,
             dnd_shared,
             update_interval_shared,
@@ -267,6 +274,7 @@ impl App {
             last_theme_check: std::time::Instant::now(),
         };
         app.spawn_mounted_probe();
+        app.refresh_shared_drives();
         // Re-assert the autostart registration: the exe may have moved
         // (self-update, reinstall) since the toggle was last touched.
         app.apply_autostart();
@@ -406,6 +414,118 @@ impl App {
             .iter()
             .map(|a| (a.id.clone(), read_token(&a.id).is_some()))
             .collect();
+    }
+
+    /// Reloads every enabled account's shared drives in the
+    /// background. A failed fetch keeps the previous list and records
+    /// the error for the UI instead of pretending there are none.
+    fn refresh_shared_drives(&self) {
+        {
+            let mut in_flight = self
+                .shared_drives_in_flight
+                .lock()
+                .unwrap_or_else(|e| e.into_inner());
+            if *in_flight {
+                return;
+            }
+            *in_flight = true;
+        }
+        let accounts: Vec<AccountConfig> = self
+            .cfg
+            .accounts
+            .iter()
+            .filter(|a| a.enabled)
+            .cloned()
+            .collect();
+        let http = self.http.clone();
+        let store = Arc::clone(&self.shared_drives);
+        let in_flight = Arc::clone(&self.shared_drives_in_flight);
+        let wake = self.wake.clone();
+        self.rt.spawn(async move {
+            for acc in accounts {
+                let res = sync::fetch_shared_drives(&http, &acc).await;
+                if let Ok(mut map) = store.lock() {
+                    let entry = map.entry(acc.id.clone()).or_default();
+                    match res {
+                        Ok(drives) => {
+                            entry.drives = drives;
+                            entry.loaded = true;
+                            entry.error = None;
+                        }
+                        Err(err) => entry.error = Some(err),
+                    }
+                }
+                wake();
+            }
+            if let Ok(mut f) = in_flight.lock() {
+                *f = false;
+            }
+            wake();
+        });
+    }
+
+    /// Opens one shared drive: its top-level folder on the mounted
+    /// WebDAV letter, or the web page in mirror mode (the offline
+    /// folder only mirrors the user's own files). The drive is looked
+    /// up by id in the fetched list, so the page cannot steer the
+    /// Explorer path.
+    fn open_shared_drive(&self, acc: &AccountConfig, drive_id: &str) {
+        let drive = self.shared_drives.lock().ok().and_then(|map| {
+            map.get(&acc.id)
+                .and_then(|snap| snap.drives.iter().find(|d| d.id == drive_id).cloned())
+        });
+        let Some(drive) = drive else {
+            self.set_banner(
+                "warning",
+                "Sdílený disk se nepodařilo najít",
+                Some("Seznam sdílených disků se mezitím změnil. Obnovte ho tlačítkem u nadpisu Sdílené disky.".to_string()),
+            );
+            self.refresh_shared_drives();
+            return;
+        };
+        match acc.sync_mode {
+            SyncMode::WebDavStream => {
+                let letter = acc.drive_letter_char();
+                if !self.is_mounted(letter) {
+                    self.set_banner(
+                        "primary",
+                        format!("Připojuji disk {letter}:…"),
+                        Some(format!(
+                            "Sdílený disk „{}“ pak najdete jako složku {letter}:\\{} v Průzkumníku.",
+                            drive.name, drive.name
+                        )),
+                    );
+                    spawn_mount(
+                        self.rt.handle(),
+                        self.http.clone(),
+                        acc.clone(),
+                        true,
+                        Arc::clone(&self.sync_statuses),
+                        Arc::clone(&self.banner),
+                        self.wake.clone(),
+                        true,
+                    );
+                    return;
+                }
+                match sync::shared_drive_local_path(letter, &drive.name) {
+                    Some(path) => Self::open_external(
+                        &self.banner,
+                        &path,
+                        "otevřít sdílený disk v Průzkumníku",
+                    ),
+                    None => Self::open_external(
+                        &self.banner,
+                        &format!("{}/shared-drives", acc.server_base()),
+                        "otevřít sdílené disky v prohlížeči",
+                    ),
+                }
+            }
+            SyncMode::Mirror => Self::open_external(
+                &self.banner,
+                &format!("{}/shared-drives", acc.server_base()),
+                "otevřít sdílené disky v prohlížeči",
+            ),
+        }
     }
 
     fn open_primary_drive_folder(&self) {
@@ -968,6 +1088,7 @@ impl App {
             self.save_cfg();
             self.refresh_token_presence();
             self.spawn_mounted_probe();
+            self.refresh_shared_drives();
             if first_account {
                 // First run: let the user choose drive letter / offline
                 // folder before mounting anything (wizard in the UI).
@@ -987,12 +1108,17 @@ impl App {
     fn snapshot(&self) -> String {
         let (state_color, state_label) = self.overall_state();
         let statuses = self.sync_statuses.lock().ok();
+        let shared = self.shared_drives.lock().ok();
         let accounts: Vec<serde_json::Value> = self
             .cfg
             .accounts
             .iter()
             .map(|a| {
                 let st = statuses
+                    .as_ref()
+                    .and_then(|m| m.get(&a.id).cloned())
+                    .unwrap_or_default();
+                let sd = shared
                     .as_ref()
                     .and_then(|m| m.get(&a.id).cloned())
                     .unwrap_or_default();
@@ -1011,6 +1137,20 @@ impl App {
                     "mounted": self.is_mounted(a.drive_letter_char()),
                     "enabled": a.enabled,
                     "tokenPresent": self.token_present.get(&a.id).copied().unwrap_or(false),
+                    "sharedDrivesLoaded": sd.loaded,
+                    "sharedDrivesError": sd.error,
+                    "sharedDrives": sd.drives.iter().map(|d| serde_json::json!({
+                        "id": d.id,
+                        "name": d.name,
+                        "description": d.description,
+                        "role": d.role,
+                        "memberCount": d.member_count,
+                        "localPath": match a.sync_mode {
+                            SyncMode::WebDavStream =>
+                                sync::shared_drive_local_path(a.drive_letter_char(), &d.name),
+                            SyncMode::Mirror => None,
+                        },
+                    })).collect::<Vec<_>>(),
                     "notifications": {
                         "mail": a.notifications.mail,
                         "chat": a.notifications.chat,
@@ -1183,8 +1323,16 @@ impl App {
         match action {
             "ready" => {
                 self.refresh_token_presence();
+                self.refresh_shared_drives();
                 self.last_snapshot.clear();
                 self.push_theme(webview);
+            }
+            "refreshSharedDrives" => self.refresh_shared_drives(),
+            "openSharedDrive" => {
+                if let Some(acc) = self.account(&id) {
+                    let drive_id = msg["driveId"].as_str().unwrap_or_default();
+                    self.open_shared_drive(&acc, drive_id);
+                }
             }
             "refreshTokens" => self.refresh_token_presence(),
             "notificationsSeen" => {
@@ -1247,7 +1395,10 @@ impl App {
                     self.unmount_account(acc);
                 }
             }
-            "syncNow" => self.trigger_sync_all(),
+            "syncNow" => {
+                self.refresh_shared_drives();
+                self.trigger_sync_all();
+            }
             "togglePause" => {
                 self.cfg.sync_paused = !self.cfg.sync_paused;
                 self.save_cfg();
@@ -1366,6 +1517,8 @@ impl App {
                 self.save_cfg();
                 if let Some(acc) = unmount {
                     self.unmount_account(acc);
+                } else {
+                    self.refresh_shared_drives();
                 }
             }
             "removeAccount" => self.remove_account(&id),
@@ -1375,6 +1528,9 @@ impl App {
                     acc.enabled = value;
                 }
                 self.save_cfg();
+                if value {
+                    self.refresh_shared_drives();
+                }
             }
             "accountMode" => {
                 let mode = if msg["value"].as_str() == Some("mirror") {
