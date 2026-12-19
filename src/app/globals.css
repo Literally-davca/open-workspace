@@ -1893,7 +1893,7 @@ input[type="checkbox"].ep-check:indeterminate {
 }
 
 /* Global press / nav / tab feedback. Components layer so Tailwind
-   transition-*/scale utilities on a given element still win; the `scale`
+   transition and scale utilities on a given element still win; the `scale`
    property composes with translate utilities instead of overriding them.
    Tabs, menu items, switches and sliders keep their own feedback. */
 @media (prefers-reduced-motion: no-preference) {
