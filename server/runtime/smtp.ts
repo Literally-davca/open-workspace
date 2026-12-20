@@ -164,7 +164,7 @@ async function recipientRejectReason(env: CloudflareEnv, from: string, to: strin
 	const hostname = to.slice(to.lastIndexOf("@") + 1).toLowerCase();
 	const [domain] = await db.select({ id: domains.id }).from(domains).where(eq(domains.hostname, hostname)).limit(1);
 	if (!domain) return "Relay access denied";
-	const decision = await resolveInboundAddress(db, to, from);
+	const decision = await resolveInboundAddress(db, to, from, { rawDb: env.DB });
 	if (decision?.action !== "reject") return null;
 	if (decision.ruleId) await recordRuleMatch(db, decision.ruleId).catch(() => undefined);
 	return decision.rejectReason ?? "Message rejected by routing rule";

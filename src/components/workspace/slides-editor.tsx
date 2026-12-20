@@ -20,6 +20,8 @@ import {
 import { buildSlidePrintPages } from "@/lib/workspace/print-content";
 import type { PrintPage } from "@/lib/workspace/print";
 import { InsertLinkedChartDialog, LinkedChartView } from "@/components/workspace/linked-chart";
+import { SlidesWave1Dialog, type SlidesWave1DialogKind } from "@/components/workspace/slides-wave1-panel";
+import { wave1Text } from "@/lib/workspace/wave1-i18n";
 import type { LinkedChartRef } from "@/lib/workspace/linked-chart";
 import { WorkspaceImagePicker, imageFileFromClipboard, imageFileFromDrop, uploadImageFileToWorkspaceMedia } from "@/components/workspace/workspace-image-picker";
 import { FontPicker } from "@/components/workspace/font-picker";
@@ -212,7 +214,7 @@ function newSlide(title: string, bg: SlideBg = "dark"): SlideItem {
 }
 
 export function SlidesEditor({ fileId }: { fileId: string }) {
-	const { t } = useLanguage();
+	const { t, locale } = useLanguage();
 	const { appName } = useBranding();
 	const [meta, setMeta] = useState<SlideMeta | null>(null);
 	const [title, setTitle] = useState(() => t("slides.untitled"));
@@ -236,6 +238,10 @@ export function SlidesEditor({ fileId }: { fileId: string }) {
 	selectedShapeIdRef.current = selectedShapeId;
 	const [shapeColor, setShapeColor] = useState(SHAPE_COLORS[0]!);
 	const [chartDialogOpen, setChartDialogOpen] = useState(false);
+	// Wave 1: AI deck edit / present in Meet / unlock encrypted PPTX.
+	const [wave1Dialog, setWave1Dialog] = useState<SlidesWave1DialogKind | null>(null);
+	const [aiUndoDeck, setAiUndoDeck] = useState<SlideItem[] | null>(null);
+	const [encryptedPptx, setEncryptedPptx] = useState(false);
 	const [templateModalOpen, setTemplateModalOpen] = useState(false);
 	const [templateName, setTemplateName] = useState("");
 	const [templateShared, setTemplateShared] = useState(false);
@@ -719,6 +725,57 @@ export function SlidesEditor({ fileId }: { fileId: string }) {
 		setPresenting(true);
 	}, []);
 
+	/** Applies a confirmed AI deck proposal; the previous deck stays undoable. */
+	const applyAiDeck = useCallback(
+		(next: SlideItem[]) => {
+			setAiUndoDeck(slidesRef.current);
+			setSlides(next);
+			slidesRef.current = next;
+			setActiveIndex((index) => Math.min(index, next.length - 1));
+			scheduleSave(next);
+		},
+		[scheduleSave],
+	);
+
+	const undoAiDeck = useCallback(() => {
+		if (!aiUndoDeck) return;
+		const previous = aiUndoDeck;
+		setAiUndoDeck(null);
+		setSlides(previous);
+		slidesRef.current = previous;
+		setActiveIndex((index) => Math.min(index, previous.length - 1));
+		scheduleSave(previous);
+	}, [aiUndoDeck, scheduleSave]);
+
+	/** A password-encrypted PPTX opens as a placeholder deck; offer unlock. */
+	useEffect(() => {
+		if (!meta?.canWrite) return;
+		let active = true;
+		void authFetch(`/api/workspace/files/${encodeURIComponent(fileId)}/slides-wave1`)
+			.then(async (res) => (res.ok ? ((await res.json()) as { encryptedPptx?: boolean }) : null))
+			.then((data) => {
+				if (active && data?.encryptedPptx) {
+					setEncryptedPptx(true);
+					setWave1Dialog("unlock");
+				}
+			})
+			.catch(() => undefined);
+		return () => {
+			active = false;
+		};
+	}, [fileId, meta?.canWrite]);
+
+	const handleUnlockedPptx = useCallback(
+		(next: SlideItem[]) => {
+			setEncryptedPptx(false);
+			setSlides(next);
+			slidesRef.current = next;
+			setActiveIndex(0);
+			scheduleSave(next);
+		},
+		[scheduleSave],
+	);
+
 	/** Review tab: open the header comments dialog pinned to this slide. */
 	const commentOnSlide = useCallback(() => {
 		const slide = slidesRef.current[activeIndex];
@@ -912,6 +969,9 @@ export function SlidesEditor({ fileId }: { fileId: string }) {
 							disabled: !meta?.canWrite || meta?.publicShare,
 						},
 						{ label: t("slides.exportHandout"), onClick: exportHandout },
+					...(encryptedPptx
+						? [{ label: wave1Text(locale, "slides.wave1.unlockPptx"), onClick: () => setWave1Dialog("unlock"), disabled: !canEdit }]
+						: []),
 					{
 						label: t("workspace.saveAsTemplate"),
 						onClick: () => {
@@ -931,12 +991,15 @@ export function SlidesEditor({ fileId }: { fileId: string }) {
 						{ label: t("slides.shapeBringForward"), onClick: () => moveSelectedShapeLayer(1), disabled: !canEdit || !selectedShapeId },
 						{ label: t("slides.shapeSendBackward"), onClick: () => moveSelectedShapeLayer(-1), disabled: !canEdit || !selectedShapeId },
 						{ label: t("slides.shapeRotate"), onClick: rotateSelectedShape, disabled: !canEdit || !selectedShapeId },
+					{ label: wave1Text(locale, "slides.wave1.aiDeck"), dividerBefore: true, onClick: () => setWave1Dialog("ai"), disabled: !canEdit },
+					{ label: wave1Text(locale, "slides.wave1.aiUndo"), onClick: undoAiDeck, disabled: !canEdit || !aiUndoDeck },
 					],
 				},
 				{
 					label: t("workspace.menu.view"),
 					items: [
 						{ label: t("slides.presentSlideshow"), onClick: () => setPresenting(true) },
+					{ label: wave1Text(locale, "slides.wave1.presentMeet"), onClick: () => setWave1Dialog("meet"), disabled: meta?.publicShare },
 					{
 						label: `${toolbarMode === "compact" ? "✓ " : ""}${t("workspace.toolbar.compact")}`,
 						dividerBefore: true,
@@ -991,7 +1054,7 @@ export function SlidesEditor({ fileId }: { fileId: string }) {
 				},
 			];
 		},
-		[activeIndex, addShape, addSlide, applyTheme, applyThemeToAll, deleteSlide, duplicateSelectedShape, duplicateSlide, exportHandout, exportPptx, fileId, meta?.canWrite, meta?.collaboraUrl, mode, moveSelectedShapeLayer, moveSlide, moveToTrash, persistSlides, promptImage, rotateSelectedShape, selectedShapeId, setToolbarMode, slides.length, t, toolbarMode, updateActiveSlide],
+		[activeIndex, addShape, addSlide, aiUndoDeck, applyTheme, applyThemeToAll, deleteSlide, duplicateSelectedShape, duplicateSlide, encryptedPptx, exportHandout, exportPptx, fileId, locale, meta?.canWrite, meta?.collaboraUrl, meta?.publicShare, mode, moveSelectedShapeLayer, moveSlide, moveToTrash, persistSlides, promptImage, rotateSelectedShape, selectedShapeId, setToolbarMode, slides.length, t, toolbarMode, undoAiDeck, updateActiveSlide],
 	);
 
 	// Controls shared by the compact toolbar and the ribbon.
@@ -2021,6 +2084,19 @@ export function SlidesEditor({ fileId }: { fileId: string }) {
 				<div role="status" className="fixed bottom-6 left-1/2 z-[300] -translate-x-1/2 rounded-full bg-neutral-900 px-4 py-2.5 text-sm text-white shadow-xl dark:bg-neutral-100 dark:text-neutral-900">
 					{t("workspace.templateSaved")}
 				</div>
+			)}
+
+			{wave1Dialog && (
+				<SlidesWave1Dialog
+					kind={wave1Dialog}
+					fileId={fileId}
+					title={title}
+					slides={slides}
+					onApplyDeck={applyAiDeck}
+					onStartPresenting={() => presentFrom(activeIndex)}
+					onUnlocked={handleUnlockedPptx}
+					onClose={() => setWave1Dialog(null)}
+				/>
 			)}
 
 			{templateModalOpen && (

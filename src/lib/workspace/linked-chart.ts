@@ -19,6 +19,7 @@ import {
 	type ChartData,
 	type SheetChart,
 } from "./sheets-charts";
+import { boxStats } from "./sheets-wave1";
 
 export type LinkedChartRef = {
 	/** Instance id inside the host file (unique per insertion). */
@@ -299,7 +300,33 @@ export function buildChartSvg(
 				);
 			}
 		}
-		if (chart.type === "bar") {
+		if (chart.type === "box") {
+			const boxes = data.series
+				.map((series, sIdx) => ({ name: series.name, sIdx, stats: boxStats(series.values) }))
+				.filter((entry) => entry.stats !== null);
+			const boxBand = plotW / Math.max(boxes.length, 1);
+			boxes.forEach((box, i) => {
+				const stats = box.stats!;
+				const cx = pad.left + i * boxBand + boxBand / 2;
+				const boxW = Math.min(130, boxBand * 0.55);
+				const color = chartSeriesColor(view, box.sIdx);
+				parts.push(
+					`<line x1="${round(cx)}" x2="${round(cx)}" y1="${round(y(stats.whiskerHigh))}" y2="${round(y(stats.whiskerLow))}" stroke="${color}" stroke-width="4"/>`,
+					`<line x1="${round(cx - boxW / 4)}" x2="${round(cx + boxW / 4)}" y1="${round(y(stats.whiskerHigh))}" y2="${round(y(stats.whiskerHigh))}" stroke="${color}" stroke-width="4"/>`,
+					`<line x1="${round(cx - boxW / 4)}" x2="${round(cx + boxW / 4)}" y1="${round(y(stats.whiskerLow))}" y2="${round(y(stats.whiskerLow))}" stroke="${color}" stroke-width="4"/>`,
+					`<rect x="${round(cx - boxW / 2)}" y="${round(y(stats.q3))}" width="${round(boxW)}" height="${round(Math.max(2, y(stats.q1) - y(stats.q3)))}" rx="5" fill="${color}" fill-opacity="0.35" stroke="${color}" stroke-width="4"><title>${escapeXml(box.name)}: median ${escapeXml(format.format(stats.median))} (n=${stats.count})</title></rect>`,
+					`<line x1="${round(cx - boxW / 2)}" x2="${round(cx + boxW / 2)}" y1="${round(y(stats.median))}" y2="${round(y(stats.median))}" stroke="${color}" stroke-width="5"/>`,
+				);
+				for (const outlier of stats.outliers) {
+					parts.push(`<circle cx="${round(cx)}" cy="${round(y(outlier))}" r="6" fill="none" stroke="${color}" stroke-width="3"/>`);
+				}
+				if (showAxisLabels) {
+					parts.push(
+						`<text x="${round(cx)}" y="${H - pad.bottom + 34}" text-anchor="middle" font-family="system-ui, sans-serif" font-size="20" fill="${ink}">${escapeXml(truncate(box.name, boxes.length > 6 ? 8 : 16))}</text>`,
+					);
+				}
+			});
+		} else if (chart.type === "bar") {
 			data.series.forEach((series, sIdx) => {
 				const barW = Math.min(84, (band * 0.72) / data.series.length);
 				series.values.forEach((value, i) => {
@@ -340,7 +367,7 @@ export function buildChartSvg(
 				}
 			});
 		}
-		if (showAxisLabels) {
+		if (showAxisLabels && chart.type !== "box") {
 			const step = Math.max(1, Math.ceil(data.labels.length / 12));
 			data.labels.forEach((label, i) => {
 				if (i % step !== 0) return;

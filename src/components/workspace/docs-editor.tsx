@@ -76,6 +76,14 @@ import {
 	selectEditorRange,
 } from "@/components/workspace/docs-review";
 import type { CommentAnchor } from "@/lib/workspace/doc-review";
+import { DocTabNode, DocsTabsBar, HelpMeCreateDialog, VoiceTypingButton, tf } from "@/components/workspace/docs-wave1";
+import {
+	addDocTab,
+	exportDocTabsHtml,
+	removeDocTab,
+	renameDocTab,
+	type DocTab,
+} from "@/lib/workspace/doc-tabs";
 
 type DocMeta = {
 	id: string;
@@ -371,6 +379,10 @@ export function DocsEditor({ fileId }: { fileId: string }) {
 	const [hasSelection, setHasSelection] = useState(false);
 	const [reviewNotice, setReviewNotice] = useState<string | null>(null);
 	const [chartDialogOpen, setChartDialogOpen] = useState(false);
+	// Document tabs (karty): derived from the HTML sections in the document.
+	const [docTabs, setDocTabs] = useState<DocTab[]>([]);
+	const [activeTabId, setActiveTabId] = useState<string | null>(null);
+	const [helpMeCreateOpen, setHelpMeCreateOpen] = useState(false);
 	const [printOpen, setPrintOpen] = useState(false);
 	// Last used colours, re-applied by the split-button main half.
 	const [textColor, setTextColor] = useState("#202124");
@@ -499,7 +511,15 @@ export function DocsEditor({ fileId }: { fileId: string }) {
 
 	const syncDocStats = useCallback((instance: NonNullable<ReturnType<typeof useEditor>>) => {
 		const nextHeadings: OutlineHeading[] = [];
+		const nextTabs: DocTab[] = [];
 		instance.state.doc.descendants((node, pos) => {
+			if (node.type.name === "docTab") {
+				nextTabs.push({
+					id: String(node.attrs.tabId ?? ""),
+					title: String(node.attrs.title ?? ""),
+					html: "",
+				});
+			}
 			if (node.type.name === "heading") {
 				const text = node.textContent.trim();
 				if (text) {
@@ -512,6 +532,24 @@ export function DocsEditor({ fileId }: { fileId: string }) {
 			}
 		});
 		setHeadings(nextHeadings);
+		if (nextTabs.length) {
+			let hasOutside = false;
+			instance.state.doc.forEach((node) => {
+				if (node.type.name !== "docTab" && node.textContent.trim()) hasOutside = true;
+			});
+			if (hasOutside) nextTabs.unshift({ id: "", title: "", html: "" });
+		}
+		setDocTabs((previous) =>
+			previous.length === nextTabs.length
+				&& previous.every((tab, index) => tab.id === nextTabs[index].id && tab.title === nextTabs[index].title)
+				? previous
+				: nextTabs,
+		);
+		setActiveTabId((previous) =>
+			nextTabs.length === 0 ? null
+				: previous !== null && nextTabs.some((tab) => tab.id === previous) ? previous
+				: nextTabs[0].id,
+		);
 		const plain = instance.getText().trim();
 		setCharCount(plain.length);
 		setWordCount(plain ? plain.split(/\s+/).length : 0);
@@ -544,6 +582,7 @@ export function DocsEditor({ fileId }: { fileId: string }) {
 			RemoteCursors,
 			LinkedChartNode,
 			InlineChartNode,
+			DocTabNode,
 		],
 		content: "<p></p>",
 		editorProps: {
@@ -792,7 +831,7 @@ export function DocsEditor({ fileId }: { fileId: string }) {
 	const exportPdf = useCallback(async () => {
 		if (!editor) return;
 		setError(null);
-		const html = `<!doctype html><html><head><meta charset="utf-8"><style>body{font-family:system-ui,-apple-system,sans-serif;max-width:740px;margin:24px auto;line-height:1.6}table{border-collapse:collapse;width:100%}td,th{border:1px solid #d1d5db;padding:6px 10px}</style></head><body>${editor.getHTML()}</body></html>`;
+		const html = `<!doctype html><html><head><meta charset="utf-8"><style>body{font-family:system-ui,-apple-system,sans-serif;max-width:740px;margin:24px auto;line-height:1.6}table{border-collapse:collapse;width:100%}td,th{border:1px solid #d1d5db;padding:6px 10px}</style></head><body>${exportDocTabsHtml(editor.getHTML())}</body></html>`;
 		const res = await authFetch("/api/drive/convert", {
 			method: "POST",
 			headers: { "Content-Type": "application/json" },
@@ -816,19 +855,19 @@ export function DocsEditor({ fileId }: { fileId: string }) {
 
 	const exportHtml = useCallback(() => {
 		if (!editor) return;
-		const html = `<!doctype html>\n<html lang="${escapeHtml(document.documentElement.lang || "en")}">\n<head><meta charset="utf-8"><title>${escapeHtml(title)}</title><style>body{font-family:system-ui,-apple-system,sans-serif;max-width:740px;margin:24px auto;padding:0 16px;line-height:1.6}table{border-collapse:collapse;width:100%}td,th{border:1px solid #d1d5db;padding:6px 10px}</style></head>\n<body>${editor.getHTML()}</body>\n</html>\n`;
+		const html = `<!doctype html>\n<html lang="${escapeHtml(document.documentElement.lang || "en")}">\n<head><meta charset="utf-8"><title>${escapeHtml(title)}</title><style>body{font-family:system-ui,-apple-system,sans-serif;max-width:740px;margin:24px auto;padding:0 16px;line-height:1.6}table{border-collapse:collapse;width:100%}td,th{border:1px solid #d1d5db;padding:6px 10px}</style></head>\n<body>${exportDocTabsHtml(editor.getHTML())}</body>\n</html>\n`;
 		downloadTextFile(`${exportBaseName}.html`, html, "text/html;charset=utf-8");
 	}, [editor, exportBaseName, title]);
 
 	const exportMarkdown = useCallback(() => {
 		if (!editor) return;
-		downloadTextFile(`${exportBaseName}.md`, htmlToMarkdown(editor.getHTML()), "text/markdown;charset=utf-8");
+		downloadTextFile(`${exportBaseName}.md`, htmlToMarkdown(exportDocTabsHtml(editor.getHTML())), "text/markdown;charset=utf-8");
 	}, [editor, exportBaseName]);
 
 	const exportDocx = useCallback(() => {
 		if (!editor) return;
 		try {
-			const bytes = createDocxFromHtml(editor.getHTML());
+			const bytes = createDocxFromHtml(exportDocTabsHtml(editor.getHTML()));
 			const url = URL.createObjectURL(
 				new Blob([bytes as BlobPart], {
 					type: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
@@ -843,6 +882,47 @@ export function DocsEditor({ fileId }: { fileId: string }) {
 			setError(t("workspace.editor.exportFailed"));
 		}
 	}, [editor, exportBaseName, t]);
+
+	/** Export only the active tab (HTML / Markdown), when the document has tabs. */
+	const exportCurrentTab = useCallback((format: "html" | "markdown") => {
+		if (!editor || !activeTabId) return;
+		const tab = docTabs.find((entry) => entry.id === activeTabId);
+		const body = exportDocTabsHtml(editor.getHTML(), activeTabId);
+		const suffix = tab?.title ? `-${tab.title.replace(/[^\p{L}\p{N}]+/gu, "-").replace(/^-|-$/g, "")}` : "";
+		if (format === "markdown") {
+			downloadTextFile(`${exportBaseName}${suffix}.md`, htmlToMarkdown(body), "text/markdown;charset=utf-8");
+		} else {
+			const html = `<!doctype html>\n<html lang="${escapeHtml(document.documentElement.lang || "en")}">\n<head><meta charset="utf-8"><title>${escapeHtml(tab?.title || title)}</title><style>body{font-family:system-ui,-apple-system,sans-serif;max-width:740px;margin:24px auto;padding:0 16px;line-height:1.6}table{border-collapse:collapse;width:100%}td,th{border:1px solid #d1d5db;padding:6px 10px}</style></head>\n<body>${body}</body>\n</html>\n`;
+			downloadTextFile(`${exportBaseName}${suffix}.html`, html, "text/html;charset=utf-8");
+		}
+	}, [activeTabId, docTabs, editor, exportBaseName, title]);
+
+	/** Applies a tab operation to the stored HTML and marks the document dirty. */
+	const applyTabHtml = useCallback((html: string, nextActiveTabId: string | null) => {
+		if (!editor) return;
+		editor.commands.setContent(html);
+		appliedHtmlRef.current = editor.getHTML();
+		collabStateRef.current = editor.getHTML();
+		setActiveTabId(nextActiveTabId);
+		syncDocStats(editor);
+	}, [editor, syncDocStats]);
+
+	const selectDocTab = useCallback((tabId: string) => {
+		setActiveTabId(tabId);
+		if (!editor || !tabId) return;
+		let target: number | null = null;
+		editor.state.doc.descendants((node, pos) => {
+			if (target === null && node.type.name === "docTab" && node.attrs.tabId === tabId) target = pos + 2;
+		});
+		if (target !== null) {
+			try {
+				editor.chain().focus().setTextSelection(Math.min(target, editor.state.doc.content.size)).run();
+			} catch {
+				// Selection inside an empty tab can be invalid; focus alone is fine.
+				editor.commands.focus();
+			}
+		}
+	}, [editor]);
 
 	// Companion panel -> editor: insert a Keep note at the cursor (Keep module
 	// gate lives in the panel, which only renders when the module is enabled).
@@ -995,7 +1075,7 @@ export function DocsEditor({ fileId }: { fileId: string }) {
 	const buildPrintPages = useCallback(
 		(settings: PrintSettings): PrintPage[] => {
 			if (!editor) return [{ label: "1", html: "<p></p>" }];
-			const pages = chunkDocHtml(editor.getHTML(), docCharsPerPage(settings)).map((html, index) => ({
+			const pages = chunkDocHtml(exportDocTabsHtml(editor.getHTML()), docCharsPerPage(settings)).map((html, index) => ({
 				label: String(index + 1),
 				html,
 			}));
@@ -1188,6 +1268,8 @@ export function DocsEditor({ fileId }: { fileId: string }) {
 					{ label: t("docs.exportHtml"), onClick: exportHtml },
 					{ label: t("docs.exportMarkdown"), onClick: exportMarkdown },
 					{ label: t("docs.exportDocx"), onClick: exportDocx },
+					{ label: tf(t, "docs.tabs.exportCurrentHtml", "Export current tab (HTML)"), onClick: () => exportCurrentTab("html"), disabled: !activeTabId },
+					{ label: tf(t, "docs.tabs.exportCurrentMarkdown", "Export current tab (Markdown)"), onClick: () => exportCurrentTab("markdown"), disabled: !activeTabId },
 					{ label: t("drive.moveToTrash"), dividerBefore: true, onClick: () => void moveToTrash(), disabled: !meta?.canWrite || meta?.publicShare },
 					{ label: t("workspace.print"), shortcut: "Ctrl+P", onClick: () => setPrintOpen(true) },
 				],
@@ -1276,6 +1358,7 @@ export function DocsEditor({ fileId }: { fileId: string }) {
 					{ label: t("docs.findReplace"), shortcut: "Ctrl+H", onClick: openFind },
 					{ label: t("docs.suggestions"), onClick: () => setSuggestionsOpen((v) => !v) },
 					{ label: t("workspace.editor.wordCount"), onClick: () => setWordCountOpen(true) },
+					{ label: tf(t, "docs.helpMeCreate.title", "Help me create"), onClick: () => setHelpMeCreateOpen(true), disabled: !meta?.canWrite },
 					{ label: t("workspace.saveAsTemplate"), onClick: openTemplateModal },
 				],
 			},
@@ -1284,7 +1367,7 @@ export function DocsEditor({ fileId }: { fileId: string }) {
 				items: [{ label: t("workspace.editor.helpCenter"), onClick: () => window.open("/help", "_blank", "noopener") }],
 			},
 		],
-		[commentOnSelection, copySelection, cutSelection, editor, exportPdf, exportHtml, exportMarkdown, exportDocx, hasSelection, insertChecklist, insertFootnote, insertTableOfContents, meta?.canWrite, meta?.role, moveToTrash, openFind, openTemplateModal, pasteClipboard, persist, promptImage, promptLink, setToolbarMode, title, toolbarMode, t],
+		[activeTabId, commentOnSelection, copySelection, cutSelection, editor, exportCurrentTab, exportPdf, exportHtml, exportMarkdown, exportDocx, hasSelection, insertChecklist, insertFootnote, insertTableOfContents, meta?.canWrite, meta?.role, moveToTrash, openFind, openTemplateModal, pasteClipboard, persist, promptImage, promptLink, setToolbarMode, title, toolbarMode, t],
 	);
 
 	const activeFontCss = FONT_FAMILIES.find((f) => f.id === fontFamily)?.value ?? fontFamily;
@@ -1892,6 +1975,23 @@ export function DocsEditor({ fileId }: { fileId: string }) {
 								{t("docs.suggestChange")}
 							</button>
 						)}
+						{meta?.canWrite && mode === "editing" && (
+							<>
+								<VoiceTypingButton
+									disabled={!editor}
+									onTranscript={(text) => {
+										editor?.chain().focus().insertContent(`${escapeHtml(text)} `).run();
+									}}
+								/>
+								<button
+									type="button"
+									onClick={() => setHelpMeCreateOpen(true)}
+									className="hidden whitespace-nowrap rounded-full border border-line px-3 py-1.5 text-xs font-medium text-fg-body transition-colors hover:bg-surface-muted active:scale-[0.97] motion-reduce:transition-none lg:inline-flex"
+								>
+									{tf(t, "docs.helpMeCreate.title", "Help me create")}
+								</button>
+							</>
+						)}
 						<button
 							type="button"
 							onClick={() => setSuggestionsOpen((v) => !v)}
@@ -1930,6 +2030,37 @@ export function DocsEditor({ fileId }: { fileId: string }) {
 				<p role="status" className="ep-no-print border-b border-amber-200 bg-amber-50 px-4 py-1.5 text-center text-xs font-medium text-amber-900 dark:border-amber-900/60 dark:bg-amber-950/40 dark:text-amber-200">
 					{t("docs.suggestingHint")}
 				</p>
+			)}
+
+			<DocsTabsBar
+				tabs={docTabs}
+				activeTabId={activeTabId}
+				canWrite={Boolean(meta?.canWrite) && mode === "editing"}
+				onSelect={selectDocTab}
+				onAdd={() => {
+					if (!editor) return;
+					const next = addDocTab(
+						editor.getHTML(),
+						tf(t, "docs.tabs.document", "Document"),
+						tf(t, "docs.tabs.newTab", "Tab {count}", { count: docTabs.filter((tab) => tab.id).length + 2 }),
+					);
+					applyTabHtml(next.html, next.activeTabId);
+				}}
+				onRename={(tabId, title) => {
+					if (editor) applyTabHtml(renameDocTab(editor.getHTML(), tabId, title), tabId);
+				}}
+				onRemove={(tabId) => {
+					if (!editor) return;
+					const tab = docTabs.find((entry) => entry.id === tabId);
+					if (!window.confirm(tf(t, "docs.tabs.deleteConfirm", "Delete tab “{title}” and its content?", { title: tab?.title ?? "" }))) return;
+					const next = removeDocTab(editor.getHTML(), tabId);
+					applyTabHtml(next.html, next.activeTabId);
+				}}
+			/>
+			{docTabs.length > 0 && activeTabId !== null && (
+				<style>{activeTabId && /^[A-Za-z0-9_-]+$/.test(activeTabId)
+					? `.ep-doc-paper section[data-ow-tab]:not([data-ow-tab="${activeTabId}"]){display:none}`
+					: ".ep-doc-paper section[data-ow-tab]{display:none}"}</style>
 			)}
 
 			{/* Main workspace: Collapsible Document Outline + Paper + Ruler */}
@@ -2211,6 +2342,15 @@ export function DocsEditor({ fileId }: { fileId: string }) {
 				currentIndex={printCurrentIndex}
 				currentLabel={String(printCurrentIndex + 1)}
 				hasSelection={hasSelection}
+			/>
+
+			<HelpMeCreateDialog
+				fileId={fileId}
+				open={helpMeCreateOpen}
+				onClose={() => setHelpMeCreateOpen(false)}
+				onInsert={(html) => {
+					editor?.chain().focus().insertContent(html).run();
+				}}
 			/>
 
 			{templateModalOpen && (

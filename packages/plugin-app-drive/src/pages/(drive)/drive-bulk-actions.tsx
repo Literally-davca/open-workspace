@@ -15,6 +15,7 @@ import { Select } from "@mailflare/plugin-sdk/host/components/ui/select";
 import { authFetch } from "@mailflare/plugin-sdk/host/lib/auth/client";
 import { planBulkRename, type BulkRenameSpec } from "@mailflare/plugin-sdk/host/lib/drive/bulk-rename";
 import type { DriveItemDto } from "@mailflare/plugin-sdk/host/lib/drive/types";
+import { DriveAiOrganizeButton } from "./drive-ai-organize";
 
 type FolderNode = { id: string; name: string; parentId: string | null };
 type FolderRow = FolderNode & { depth: number; disabled: boolean };
@@ -348,6 +349,7 @@ export function DriveBulkActions({ selected, trashView, starredIds, onBulkStar, 
 							</DropdownMenu.Content>
 						</DropdownMenu.Portal>
 					</DropdownMenu.Root>
+					<DriveAiOrganizeButton selected={driveItems} onDone={() => onDone()} />
 					<Button type="button" variant="ghost" className={buttonClass} disabled={busy} onClick={() => void downloadZip()}><Download size={16} />{t("drive.bulkDownloadZip")}</Button>
 				</>
 			)}

@@ -5,6 +5,7 @@ import { getMailboxAccessLevel } from "@/lib/mailboxes/access";
 import { formatEmailAddress, getEmailAddress } from "@/lib/email/address";
 import { getMailboxAliasForAddress, getMailboxDomainAddresses } from "@/lib/mailboxes/domain-addresses";
 import { resolveMailboxDisplayName } from "@/lib/profile/identity-utils";
+import { findSendAsGroup, groupReplyTo } from "@/lib/email/groups";
 
 export async function getAuthorizedSenderAddress(
 	env: CloudflareEnv,
@@ -13,7 +14,7 @@ export async function getAuthorizedSenderAddress(
 		from: string;
 		mailboxId?: string | null;
 	},
-): Promise<{ fromAddr: string; mailboxId: string }> {
+): Promise<{ fromAddr: string; mailboxId: string; replyTo?: string }> {
 	if (!input.mailboxId) throw new Error("Mailbox is required");
 
 	const db = getDb(env);
@@ -40,13 +41,25 @@ export async function getAuthorizedSenderAddress(
 	if (!actor || actor.disabled || actor.deletedAt) throw new Error("Sender account not found");
 
 	const access = await getMailboxAccessLevel(db, actor, mailbox.id);
-	if (!access?.canSendOnBehalf) {
-		throw new Error("You do not have permission to send from this mailbox");
-	}
-
 	const requestedAddress = getEmailAddress(input.from);
 	const permittedAddresses = await getMailboxDomainAddresses(db, mailbox);
-	if (!permittedAddresses.includes(requestedAddress.toLowerCase())) {
+	if (!access?.canSendOnBehalf || !permittedAddresses.includes(requestedAddress.toLowerCase())) {
+		// Distribution-group send-as: only members flagged can_send_as may send
+		// as the group address; plain membership is refused here. The sent copy
+		// still lands in the selected mailbox, so read access to it is required.
+		const group = access?.canRead
+			? await findSendAsGroup(env.DB, actor.email, requestedAddress).catch(() => null)
+			: null;
+		if (group) {
+			return {
+				fromAddr: formatEmailAddress(group.groupAddress, group.displayName),
+				mailboxId: mailbox.id,
+				replyTo: groupReplyTo(group.replyToMode, group.groupAddress, actor.email),
+			};
+		}
+		if (!access?.canSendOnBehalf) {
+			throw new Error("You do not have permission to send from this mailbox");
+		}
 		throw new Error("Sender address does not match the selected mailbox");
 	}
 	const senderAddress = requestedAddress.toLowerCase();

@@ -4,7 +4,7 @@ import { isReportAddressReserved } from "@mailflare/plugin-sdk/host/lib/delivera
 import { and, eq } from "drizzle-orm";
 import { getEnv } from "@mailflare/plugin-sdk/host/lib/cloudflare";
 import { getDb } from "@mailflare/plugin-sdk/host/db";
-import { domains, mailboxAliases, mailboxes, users } from "@mailflare/plugin-sdk/host/db/schema";
+import { domains, mailboxAccess, mailboxAliases, mailboxes, users } from "@mailflare/plugin-sdk/host/db/schema";
 import { requireUser } from "@mailflare/plugin-sdk/host/lib/auth/cookies";
 import { canManageUserAccount } from "@mailflare/plugin-sdk/host/lib/auth/admin";
 import { newId } from "@mailflare/plugin-sdk/host/lib/ids";
@@ -16,6 +16,7 @@ import { ensurePersonalMailbox } from "./utils";
 import { tracksAccountIdentity } from "@mailflare/plugin-sdk/host/lib/profile/identity-utils";
 import { readJsonBody } from "@mailflare/plugin-sdk/host/lib/http/request";
 import { appGate } from "@mailflare/plugin-sdk/host/lib/apps/gate";
+import { listSendAsGroupAddresses } from "@mailflare/plugin-sdk/host/lib/email/groups";
 
 async function getHandler(request: Request) {
 	const env = getEnv();
@@ -31,9 +32,16 @@ async function getHandler(request: Request) {
 	}));
 	if (view === "selection") return NextResponse.json({ mailboxes: options });
 
-	const senderOptions = Promise.all(rows.map(async (mailbox) => ({
+	// Distribution groups the user may send as ride on their primary mailbox,
+	// so the composer From picker offers them next to mailbox addresses.
+	const groupSendAs = await listSendAsGroupAddresses(env.DB, user.email).catch(() => [] as string[]);
+	const primaryIndex = Math.max(0, rows.findIndex((mailbox) => mailbox.isPrimary));
+	const senderOptions = Promise.all(rows.map(async (mailbox, index) => ({
 		id: mailbox.id,
-		senderAddresses: await getMailboxDomainAddresses(db, mailbox),
+		senderAddresses: [
+			...(await getMailboxDomainAddresses(db, mailbox)),
+			...(index === primaryIndex ? groupSendAs : []),
+		],
 	})));
 	if (view === "senders") return NextResponse.json({ mailboxes: await senderOptions });
 
@@ -106,18 +114,45 @@ async function postHandler(request: Request) {
 	}
 
 	const id = newId("mbx");
+	// A shared mailbox belongs to a dedicated system account that cannot sign
+	// in (disabled, passwordless sentinel), never to a person: the mailbox
+	// survives staff changes, and people reach it only through mailbox_access
+	// grants. The creating admin is the first assigned user (full_access).
+	let systemUserId: string | null = null;
+	if (mailboxType === "shared") {
+		systemUserId = newId("usr");
+		await db.insert(users).values({
+			id: systemUserId,
+			email: `${localPart}@${domain.hostname}`,
+			passwordHash: "!passkey-only",
+			name: parsed.data.displayName?.trim() || localPart,
+			role: "user",
+			disabled: true,
+			createdByUserId: user.id,
+		});
+	}
 	await db.insert(mailboxes).values({
 		id,
-		userId: ownerUserId,
+		userId: systemUserId ?? ownerUserId,
 		domainId: parsed.data.domainId,
 		localPart,
 		displayName: parsed.data.displayName,
 		type: mailboxType,
 	});
+	if (systemUserId) {
+		await db.insert(mailboxAccess).values({
+			id: newId("mba"),
+			mailboxId: id,
+			userId: user.id,
+			permission: "full_access",
+			createdByUserId: user.id,
+		});
+	}
 	try {
 		await ensureMailboxDomainRouting(env, db, { id, domainId: domain.id, localPart, useAllDomains: true });
 	} catch (err) {
 		await db.delete(mailboxes).where(eq(mailboxes.id, id));
+		if (systemUserId) await db.delete(users).where(eq(users.id, systemUserId));
 		const message = err instanceof Error ? err.message : "Failed to create Cloudflare routing rule";
 		return NextResponse.json({ error: message }, { status: 502 });
 	}
@@ -126,7 +161,7 @@ async function postHandler(request: Request) {
 
 	// The primary mailbox shows the account's name, so a name given for it belongs to the account.
 	const displayName = parsed.data.displayName?.trim();
-	if (displayName && ownerUserId === user.id && address === user.email) {
+	if (displayName && mailboxType !== "shared" && ownerUserId === user.id && address === user.email) {
 		await db.update(users).set({ name: displayName }).where(eq(users.id, user.id));
 	}
 

@@ -13,6 +13,7 @@ import {
 	pieSlices,
 	type SheetChart,
 } from "@/lib/workspace/sheets-charts";
+import { boxStats } from "@/lib/workspace/sheets-wave1";
 
 /** Categorical palette, colour-blind friendly order, works on light and dark surfaces. */
 export const CHART_COLORS = CHART_PALETTE;
@@ -148,6 +149,83 @@ export function SheetChartView({
 					)}
 				</>
 			);
+	} else if (!empty && chart.type === "box") {
+		// Box plot: one box per series (column), Tukey 1.5·IQR whiskers,
+		// outliers as dots. Statistics live in sheets-wave1.boxStats.
+		const boxes = data.series
+			.map((series, sIdx) => ({ name: series.name, sIdx, stats: boxStats(series.values) }))
+			.filter((entry): entry is { name: string; sIdx: number; stats: NonNullable<ReturnType<typeof boxStats>> } => entry.stats !== null);
+		if (boxes.length === 0) {
+			body = null;
+		} else {
+			const rawMax = Math.max(...boxes.map((b) => b.stats.max));
+			const rawMin = Math.min(...boxes.map((b) => b.stats.min));
+			const span = rawMax - rawMin || 1;
+			const max = rawMax + span * 0.08;
+			const min = rawMin - span * 0.08;
+			const y = (v: number) => pad.top + plotH - ((v - min) / (max - min)) * plotH;
+			const band = plotW / boxes.length;
+			const ticks = [0, 0.25, 0.5, 0.75, 1].map((f) => min + f * (max - min));
+			body = (
+				<>
+					{ticks.map((tick, i) => (
+						<g key={i}>
+							{showGridlines && (
+								<line x1={pad.left} x2={W - pad.right} y1={y(tick)} y2={y(tick)} stroke="currentColor" strokeOpacity={0.12} />
+							)}
+							{showAxisLabels && (
+								<text x={pad.left - 8} y={y(tick) + 4} textAnchor="end" fontSize={11} fill="currentColor" opacity={0.65}>
+									{format.format(tick)}
+								</text>
+							)}
+						</g>
+					))}
+					{boxes.map((box, i) => {
+						const cx = pad.left + i * band + band / 2;
+						const boxW = Math.min(72, band * 0.55);
+						const color = chartSeriesColor(options, box.sIdx);
+						const s = box.stats;
+						return (
+							<g key={box.name + i}>
+								<title>
+									{box.name}: min {format.format(s.min)} · Q1 {format.format(s.q1)} · median {format.format(s.median)} · Q3 {format.format(s.q3)} · max {format.format(s.max)} (n={s.count})
+								</title>
+								<line x1={cx} x2={cx} y1={y(s.whiskerHigh)} y2={y(s.whiskerLow)} stroke={color} strokeWidth={2} />
+								<line x1={cx - boxW / 4} x2={cx + boxW / 4} y1={y(s.whiskerHigh)} y2={y(s.whiskerHigh)} stroke={color} strokeWidth={2} />
+								<line x1={cx - boxW / 4} x2={cx + boxW / 4} y1={y(s.whiskerLow)} y2={y(s.whiskerLow)} stroke={color} strokeWidth={2} />
+								<rect
+									x={cx - boxW / 2}
+									y={y(s.q3)}
+									width={boxW}
+									height={Math.max(1, y(s.q1) - y(s.q3))}
+									rx={3}
+									fill={color}
+									fillOpacity={0.35}
+									stroke={color}
+									strokeWidth={2}
+									className="ep-chart-in"
+									style={{ animationDelay: `${i * 40}ms`, transformOrigin: `${cx}px ${y(s.median)}px` }}
+								/>
+								<line x1={cx - boxW / 2} x2={cx + boxW / 2} y1={y(s.median)} y2={y(s.median)} stroke={color} strokeWidth={2.5} />
+								{s.outliers.map((value, oIdx) => (
+									<circle key={oIdx} cx={cx} cy={y(value)} r={3} fill="none" stroke={color} strokeWidth={1.8} />
+								))}
+								{showDataLabels && (
+									<text x={cx} y={y(s.whiskerHigh) - 6} textAnchor="middle" fontSize={10} fill="currentColor" opacity={0.8}>
+										{format.format(s.median)}
+									</text>
+								)}
+								{showAxisLabels && (
+									<text x={cx} y={H - pad.bottom + 18} textAnchor="middle" fontSize={11} fill="currentColor" opacity={0.75}>
+										{truncate(box.name, boxes.length > 6 ? 8 : 16)}
+									</text>
+								)}
+							</g>
+						);
+					})}
+				</>
+			);
+		}
 	} else if (!empty) {
 		const all = data.series.flatMap((s) => s.values.filter((v): v is number => v !== null));
 		const rawMax = Math.max(...all, 0);

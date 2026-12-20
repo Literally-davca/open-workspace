@@ -11,35 +11,48 @@ const createGroupSchema = z.object({
 	localPart: z.string().trim().min(1).max(64).regex(/^[a-z0-9._+-]+$/i, "Invalid local part"),
 	displayName: z.string().trim().max(120).optional(),
 	allowExternalSenders: z.boolean().optional(),
+	managerUserId: z.string().trim().max(160).nullable().optional(),
+	replyToMode: z.enum(["group", "sender"]).optional(),
 });
 
-async function requireGroupsAdmin(env: CloudflareEnv, request: Request): Promise<NextResponse | null> {
+async function requireGroupsUser(env: CloudflareEnv, request: Request) {
 	try {
 		const user = await requireUser(env, request);
-		const perms = getRolePermissions(resolveWorkspaceRole(user));
-		if (!perms.canManageDomainsAndGroups) {
-			return NextResponse.json({ error: "Forbidden" }, { status: 403 });
-		}
-		return null;
+		const isAdmin = getRolePermissions(resolveWorkspaceRole(user)).canManageDomainsAndGroups;
+		return { user, isAdmin };
 	} catch {
-		return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+		return null;
 	}
 }
 
 export async function GET(request: Request) {
 	const env = getEnv();
-	const denied = await requireGroupsAdmin(env, request);
-	if (denied) return denied;
+	const auth = await requireGroupsUser(env, request);
+	if (!auth) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 
 	const domainId = new URL(request.url).searchParams.get("domainId") ?? undefined;
 	const groups = await listMailGroups(env.DB, domainId);
-	return NextResponse.json({ groups }, { headers: { "Cache-Control": "no-store" } });
+	// Admins see every group; a group manager sees only the groups they manage.
+	const visible = auth.isAdmin ? groups : groups.filter((group) => group.managerUserId === auth.user.id);
+	if (!auth.isAdmin && visible.length === 0) {
+		return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+	}
+	// Domain hostnames let the UI show full group addresses and flag external members.
+	const { results: domainRows } = await env.DB
+		.prepare(`SELECT id, hostname FROM domains ORDER BY hostname ASC`)
+		.all<{ id: string; hostname: string }>()
+		.catch(() => ({ results: [] as { id: string; hostname: string }[] }));
+	return NextResponse.json(
+		{ groups: visible, domains: domainRows ?? [], isAdmin: auth.isAdmin },
+		{ headers: { "Cache-Control": "no-store" } },
+	);
 }
 
 export async function POST(request: Request) {
 	const env = getEnv();
-	const denied = await requireGroupsAdmin(env, request);
-	if (denied) return denied;
+	const auth = await requireGroupsUser(env, request);
+	if (!auth) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+	if (!auth.isAdmin) return NextResponse.json({ error: "Forbidden" }, { status: 403 });
 
 	let rawBody: unknown;
 	try {

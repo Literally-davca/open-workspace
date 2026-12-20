@@ -10,7 +10,87 @@ export type FormFieldType =
 	| "checkboxes"
 	| "dropdown"
 	| "email"
-	| "rating";
+	| "rating"
+	| "file_upload";
+
+/** Where a file-upload answer lands: a shared drive (optionally a folder in it). */
+export type FormUploadConfig = {
+	sharedDriveId: string;
+	/** Drive folder id inside the shared drive; absent = the drive root. */
+	folderId?: string;
+	maxFiles: number;
+	maxSizeMb: number;
+	/** Lower-case extensions without the dot; empty = the safe default set. */
+	allowedExtensions: string[];
+};
+
+/** Extensions a public upload may never carry, whatever the owner configures. */
+export const FORM_UPLOAD_BLOCKED_EXTENSIONS = [
+	"exe", "dll", "com", "bat", "cmd", "sh", "ps1", "msi", "jar", "scr", "vbs", "js", "mjs", "html", "htm", "svg",
+] as const;
+
+export const FORM_UPLOAD_DEFAULT_EXTENSIONS = [
+	"pdf", "png", "jpg", "jpeg", "gif", "webp", "txt", "md", "csv", "doc", "docx", "xls", "xlsx", "ppt", "pptx", "odt", "ods", "odp", "zip",
+] as const;
+
+export const FORM_UPLOAD_MAX_FILES = 10;
+export const FORM_UPLOAD_MAX_SIZE_MB = 100;
+
+/** Normalises an owner's upload config; null when it cannot be used safely. */
+export function normalizeUploadConfig(raw: unknown): FormUploadConfig | null {
+	if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
+	const input = raw as Record<string, unknown>;
+	const sharedDriveId = typeof input.sharedDriveId === "string" ? input.sharedDriveId.trim() : "";
+	if (!sharedDriveId || sharedDriveId.length > 191) return null;
+	const folderId = typeof input.folderId === "string" && input.folderId.trim() ? input.folderId.trim() : undefined;
+	if (folderId && folderId.length > 191) return null;
+	const maxFiles = Math.min(FORM_UPLOAD_MAX_FILES, Math.max(1, Math.floor(Number(input.maxFiles) || 1)));
+	const maxSizeMb = Math.min(FORM_UPLOAD_MAX_SIZE_MB, Math.max(1, Math.floor(Number(input.maxSizeMb) || 10)));
+	const requested = Array.isArray(input.allowedExtensions)
+		? input.allowedExtensions
+				.filter((v): v is string => typeof v === "string")
+				.map((v) => v.trim().toLowerCase().replace(/^\./, ""))
+				.filter((v) => /^[a-z0-9]{1,10}$/.test(v) && !(FORM_UPLOAD_BLOCKED_EXTENSIONS as readonly string[]).includes(v))
+		: [];
+	return {
+		sharedDriveId,
+		...(folderId ? { folderId } : {}),
+		maxFiles,
+		maxSizeMb,
+		allowedExtensions: [...new Set(requested)].slice(0, 40),
+	};
+}
+
+export function uploadExtensionAllowed(config: FormUploadConfig, fileName: string): boolean {
+	const match = /\.([a-z0-9]+)$/i.exec(fileName.trim());
+	if (!match) return false;
+	const ext = match[1]!.toLowerCase();
+	if ((FORM_UPLOAD_BLOCKED_EXTENSIONS as readonly string[]).includes(ext)) return false;
+	const allowed = config.allowedExtensions.length > 0 ? config.allowedExtensions : [...FORM_UPLOAD_DEFAULT_EXTENSIONS];
+	return allowed.includes(ext);
+}
+
+/** One uploaded file as stored in an answer (JSON-encoded string in the answers map). */
+export type FormFileAnswer = { uploadId: string; driveItemId: string; name: string; size: number };
+
+export function encodeFileAnswer(file: FormFileAnswer): string {
+	return JSON.stringify(file);
+}
+
+export function decodeFileAnswer(value: unknown): FormFileAnswer | null {
+	if (typeof value !== "string" || value.length > 1000) return null;
+	try {
+		const parsed = JSON.parse(value) as Record<string, unknown>;
+		if (typeof parsed.uploadId !== "string" || !parsed.uploadId) return null;
+		if (typeof parsed.driveItemId !== "string" || !parsed.driveItemId) return null;
+		if (typeof parsed.name !== "string" || !parsed.name) return null;
+		const size = Number(parsed.size);
+		if (!Number.isFinite(size) || size < 0) return null;
+		return { uploadId: parsed.uploadId, driveItemId: parsed.driveItemId, name: parsed.name.slice(0, 300), size };
+	} catch {
+		return null;
+	}
+}
 
 export type FormField = {
 	id: string;
@@ -23,7 +103,182 @@ export type FormField = {
 	scaleMaxLabel?: string;
 	/** Optional image attached to the question. */
 	imageUrl?: string;
+	/** file_upload only: destination shared drive + limits. Stripped of ids in the public view. */
+	upload?: FormUploadConfig;
+	/** Quiz: points this question is worth. Absent/0 = not graded. */
+	points?: number;
+	/** Quiz: accepted answer(s). Choice fields list option labels; text fields match case/diacritic-insensitively. Never sent to respondents. */
+	correctAnswers?: string[];
+	/** Quiz feedback shown with released results. Never sent before release. */
+	feedbackCorrect?: string;
+	feedbackIncorrect?: string;
+	/** Quiz: always wait for the owner to score this question by hand. */
+	manualReview?: boolean;
 };
+
+/** Form-level quiz behaviour, stored in ep_forms.settings_json. */
+export type FormSettings = {
+	quizEnabled: boolean;
+	/** immediately = score in the submit response; after_review = owner releases; never = owner only. */
+	releaseResults: "immediately" | "after_review" | "never";
+};
+
+export const DEFAULT_FORM_SETTINGS: FormSettings = { quizEnabled: false, releaseResults: "after_review" };
+
+export function parseFormSettings(raw: string | null | undefined): FormSettings {
+	if (!raw) return { ...DEFAULT_FORM_SETTINGS };
+	try {
+		const parsed = JSON.parse(raw) as Record<string, unknown>;
+		return {
+			quizEnabled: parsed.quizEnabled === true,
+			releaseResults:
+				parsed.releaseResults === "immediately" || parsed.releaseResults === "never"
+					? parsed.releaseResults
+					: "after_review",
+		};
+	} catch {
+		return { ...DEFAULT_FORM_SETTINGS };
+	}
+}
+
+export type FieldGrade = {
+	fieldId: string;
+	label?: string;
+	earned: number;
+	max: number;
+	status: "auto" | "pending" | "manual";
+	correct: boolean | null;
+	feedback: string;
+};
+
+export type ResponseGrade = {
+	fields: FieldGrade[];
+	earned: number;
+	max: number;
+	percent: number | null;
+	/** True while at least one graded question still waits for manual scoring. */
+	pendingManual: boolean;
+	releasedAt: number | null;
+	gradedAt: number;
+};
+
+function normalizeAnswerText(value: string): string {
+	return value
+		.normalize("NFD")
+		.replace(/[\u0300-\u036f]/g, "")
+		.trim()
+		.toLowerCase()
+		.replace(/\s+/g, " ");
+}
+
+/**
+ * Grades one response. Choice/text questions with correctAnswers score
+ * automatically (checkboxes: proportional credit, wrong picks cancel right
+ * ones, floored at 0). Questions worth points without an answer key — and
+ * any question flagged manualReview — stay "pending" until the owner scores
+ * them; `manualScores` carries those decisions (and may override an auto
+ * score). Ungraded questions (no points) are omitted.
+ */
+export function gradeFormResponse(
+	fields: FormField[],
+	answers: Record<string, string | string[]>,
+	manualScores: Record<string, { earned: number; feedback?: string }> = {},
+	now = Date.now(),
+): ResponseGrade {
+	const graded: FieldGrade[] = [];
+	for (const field of fields) {
+		const max = Math.max(0, Math.min(1000, Number(field.points) || 0));
+		if (max <= 0) continue;
+		const manual = manualScores[field.id];
+		if (manual && Number.isFinite(manual.earned)) {
+			const earned = Math.max(0, Math.min(max, manual.earned));
+			graded.push({
+				fieldId: field.id,
+				label: field.label,
+				earned,
+				max,
+				status: "manual",
+				correct: earned >= max,
+				feedback: (manual.feedback ?? "").slice(0, 1000),
+			});
+			continue;
+		}
+		const key = (field.correctAnswers ?? []).map((v) => v.trim()).filter(Boolean);
+		if (field.manualReview || key.length === 0) {
+			graded.push({ fieldId: field.id,
+				label: field.label, earned: 0, max, status: "pending", correct: null, feedback: "" });
+			continue;
+		}
+		const raw = answers[field.id];
+		let earned = 0;
+		if (field.type === "checkboxes") {
+			const picked = new Set((Array.isArray(raw) ? raw : []).map(normalizeAnswerText));
+			const wanted = new Set(key.map(normalizeAnswerText));
+			let right = 0;
+			let wrong = 0;
+			for (const value of picked) {
+				if (wanted.has(value)) right += 1;
+				else wrong += 1;
+			}
+			earned = wanted.size > 0 ? (max * Math.max(0, right - wrong)) / wanted.size : 0;
+		} else {
+			const value = typeof raw === "string" ? normalizeAnswerText(raw) : "";
+			earned = value && key.some((candidate) => normalizeAnswerText(candidate) === value) ? max : 0;
+		}
+		earned = Math.round(earned * 100) / 100;
+		const correct = earned >= max;
+		graded.push({
+			fieldId: field.id,
+			label: field.label,
+			earned,
+			max,
+			status: "auto",
+			correct,
+			feedback: ((correct ? field.feedbackCorrect : field.feedbackIncorrect) ?? "").slice(0, 1000),
+		});
+	}
+	const earnedTotal = Math.round(graded.reduce((sum, f) => sum + f.earned, 0) * 100) / 100;
+	const maxTotal = graded.reduce((sum, f) => sum + f.max, 0);
+	return {
+		fields: graded,
+		earned: earnedTotal,
+		max: maxTotal,
+		percent: maxTotal > 0 ? Math.round((earnedTotal / maxTotal) * 1000) / 10 : null,
+		pendingManual: graded.some((f) => f.status === "pending"),
+		releasedAt: null,
+		gradedAt: now,
+	};
+}
+
+/** Whether a respondent may see this grade yet, per the form's release mode. */
+export function gradeVisibleToRespondent(settings: FormSettings, grade: ResponseGrade | null): boolean {
+	if (!settings.quizEnabled || !grade) return false;
+	if (settings.releaseResults === "never") return false;
+	if (settings.releaseResults === "immediately") return !grade.pendingManual;
+	return grade.releasedAt !== null;
+}
+
+/**
+ * The respondent-safe view of a field: answer keys and feedback never leave
+ * the server before release, and the upload destination ids are the owner's
+ * business — only the limits a respondent needs are kept.
+ */
+export function publicFormField(field: FormField): FormField {
+	const { correctAnswers: _key, feedbackCorrect: _fc, feedbackIncorrect: _fi, manualReview: _mr, upload, ...rest } = field;
+	return {
+		...rest,
+		...(upload
+			? {
+					upload: {
+						sharedDriveId: "",
+						maxFiles: upload.maxFiles,
+						maxSizeMb: upload.maxSizeMb,
+						allowedExtensions: upload.allowedExtensions,
+					},
+				}
+			: {}),
+	};
+}
 
 export type WorkspaceForm = {
 	id: string;
@@ -35,6 +290,7 @@ export type WorkspaceForm = {
 	fieldCount?: number;
 	acceptingResponses: boolean;
 	themeColor: string;
+	settings?: FormSettings;
 	responseCount?: number;
 	createdAt: number;
 	updatedAt: number;
@@ -46,6 +302,8 @@ export type FormResponseItem = {
 	respondentEmail: string | null;
 	answers: Record<string, string | string[]>;
 	submittedAt: number;
+	/** Quiz grade; present for the owner, and for respondents only once released. */
+	grade?: ResponseGrade | null;
 };
 
 export type FormTemplate = {
@@ -273,6 +531,37 @@ async function createFormsTables(db: CloudflareEnv["DB"]): Promise<void> {
 	]) {
 		await db.prepare(ddl).run().catch(() => undefined);
 	}
+	// Wave 1 (quiz settings, grades, upload claims) as lazy additive DDL, the
+	// same pattern as ep_keep_notes: re-adding an existing column errors and
+	// is ignored, so this is safe on SQLite, Postgres and MySQL alike.
+	for (const ddl of [
+		`ALTER TABLE ep_forms ADD COLUMN settings_json TEXT`,
+		`ALTER TABLE ep_form_responses ADD COLUMN grade_json TEXT`,
+		`ALTER TABLE ep_form_responses ADD COLUMN result_token_hash TEXT`,
+	]) {
+		await db.prepare(ddl).run().catch(() => undefined);
+	}
+	// A public upload lands in the destination shared drive immediately; this
+	// row is the claim ticket a submission must present, so a respondent can
+	// only attach files they uploaded for this exact form and question.
+	await db
+		.prepare(
+			`CREATE TABLE IF NOT EXISTS ep_form_uploads (
+				id TEXT PRIMARY KEY,
+				form_id TEXT NOT NULL,
+				field_id TEXT NOT NULL,
+				drive_item_id TEXT NOT NULL,
+				file_name TEXT NOT NULL,
+				size_bytes BIGINT NOT NULL DEFAULT 0,
+				claimed_response_id TEXT,
+				created_at BIGINT NOT NULL
+			)`,
+		)
+		.run();
+	await db
+		.prepare(`CREATE INDEX ep_form_uploads_form_idx ON ep_form_uploads (form_id, field_id)`)
+		.run()
+		.catch(() => undefined);
 }
 
 /** Longest answer accepted per field type, so one public submission cannot store unbounded text. */
@@ -284,6 +573,7 @@ export const FORM_ANSWER_MAX_LENGTH: Record<FormFieldType, number> = {
 	dropdown: 200,
 	email: 254,
 	rating: 1,
+	file_upload: 1000,
 };
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -313,7 +603,23 @@ export function validateFormSubmission(
 	for (const field of fields) {
 		const raw = answers[field.id];
 		const options = (field.options ?? []).map((o) => o.trim()).filter(Boolean);
-		if (field.type === "checkboxes") {
+		if (field.type === "file_upload") {
+			const maxFiles = field.upload?.maxFiles ?? 1;
+			const list = Array.isArray(raw) ? raw : raw ? [raw] : [];
+			if (list.length > maxFiles) {
+				return { ok: false, error: `Question "${field.label}" accepts at most ${maxFiles} file(s).` };
+			}
+			const files: string[] = [];
+			for (const entry of list) {
+				const decoded = decodeFileAnswer(entry);
+				if (!decoded) return { ok: false, error: `Question "${field.label}" has an invalid file reference.` };
+				files.push(encodeFileAnswer(decoded));
+			}
+			if (field.required && files.length === 0) {
+				return { ok: false, error: `Question "${field.label}" is required.` };
+			}
+			cleaned[field.id] = files;
+		} else if (field.type === "checkboxes") {
 			if (Array.isArray(raw) && raw.length > (options.length > 0 ? options.length : 50)) {
 				return { ok: false, error: `Question "${field.label}" has an invalid choice.` };
 			}
@@ -371,6 +677,9 @@ export function responsesToCsv(fields: FormField[], responses: FormResponseItem[
 			r.respondentEmail ?? "",
 			...fields.map((f) => {
 				const v = r.answers[f.id];
+				if (f.type === "file_upload" && Array.isArray(v)) {
+					return v.map((entry) => decodeFileAnswer(entry)?.name ?? "").filter(Boolean).join("; ");
+				}
 				return Array.isArray(v) ? v.join("; ") : (v ?? "");
 			}),
 		];
@@ -460,6 +769,13 @@ export function summarizeFieldResponses(field: FormField, responses: FormRespons
 	const entries: { text: string; submittedAt: number }[] = [];
 	for (const r of responses) {
 		const raw = r.answers[field.id];
+		if (field.type === "file_upload") {
+			const names = (Array.isArray(raw) ? raw : [])
+				.map((entry) => decodeFileAnswer(entry)?.name ?? "")
+				.filter(Boolean);
+			if (names.length > 0) entries.push({ text: names.join(", "), submittedAt: r.submittedAt });
+			continue;
+		}
 		const text = typeof raw === "string" ? raw.trim() : "";
 		if (text) entries.push({ text, submittedAt: r.submittedAt });
 	}
@@ -485,6 +801,7 @@ const FORM_FIELD_TYPES: FormFieldType[] = [
 	"dropdown",
 	"email",
 	"rating",
+	"file_upload",
 ];
 
 /**
@@ -524,6 +841,18 @@ export function parseFormTemplateContent(content: string): FormTemplateContent |
 		const scaleMinLabel = scaleLabel(field.scaleMinLabel);
 		const scaleMaxLabel = scaleLabel(field.scaleMaxLabel);
 		if (scaleMinLabel === null || scaleMaxLabel === null) return null;
+		const points =
+			typeof field.points === "number" && Number.isFinite(field.points)
+				? Math.max(0, Math.min(1000, field.points))
+				: undefined;
+		const correctAnswers = Array.isArray(field.correctAnswers)
+			? field.correctAnswers
+					.filter((v): v is string => typeof v === "string" && v.trim().length > 0)
+					.map((v) => v.trim().slice(0, 300))
+					.slice(0, 50)
+			: undefined;
+		const feedback = (value: unknown): string | undefined =>
+			typeof value === "string" && value.trim() ? value.trim().slice(0, 1000) : undefined;
 		fields.push({
 			id: field.id,
 			type: field.type as FormFieldType,
@@ -532,6 +861,13 @@ export function parseFormTemplateContent(content: string): FormTemplateContent |
 			...(options ? { options } : {}),
 			...(scaleMinLabel ? { scaleMinLabel } : {}),
 			...(scaleMaxLabel ? { scaleMaxLabel } : {}),
+			...(points ? { points } : {}),
+			...(correctAnswers?.length ? { correctAnswers } : {}),
+			...(feedback(field.feedbackCorrect) ? { feedbackCorrect: feedback(field.feedbackCorrect) } : {}),
+			...(feedback(field.feedbackIncorrect) ? { feedbackIncorrect: feedback(field.feedbackIncorrect) } : {}),
+			...(field.manualReview === true ? { manualReview: true } : {}),
+			// Upload destinations are deliberately not templated: the shared
+			// drive belongs to the template author's workspace, not the copier's.
 		});
 	}
 	if (hasDuplicateFieldIds(fields)) return null;

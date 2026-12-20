@@ -7,6 +7,13 @@ import { useLanguage } from "@mailflare/plugin-sdk/host/components/language-prov
 import { authFetch } from "@mailflare/plugin-sdk/host/lib/auth/client";
 import { formatDriveSize } from "@mailflare/plugin-sdk/host/lib/drive/utils";
 import { canPreview, formatDriveDateTime } from "./drive-utils";
+import { buildSandboxedHtmlDocument, HTML_PREVIEW_MAX_BYTES, isHtmlPreviewFile } from "./drive-html-preview";
+
+/** i18n fallback for wave-1 keys not yet in the catalogs: t() returns the key itself when missing. */
+function tf(t: (key: never, vars?: Record<string, string | number>) => string, key: string, fallback: string, vars?: Record<string, string | number>): string {
+	const value = t(key as never, vars);
+	return value === key ? fallback.replace(/\{(\w+)\}/g, (whole, name: string) => String(vars?.[name] ?? whole)) : value;
+}
 
 type ArchiveEntry = {
 	index: number;
@@ -167,11 +174,75 @@ function ArchivePreview({ itemId, downloadHref, onDownload }: { itemId: string; 
 	);
 }
 
+/**
+ * HTML preview in a fully sandboxed iframe: the bytes are fetched (the
+ * content route keeps serving HTML as an opaque download), wrapped with a
+ * deny-by-default CSP and rendered via srcDoc with sandbox="" — no
+ * scripts, forms, popups or same-origin access, and no external
+ * subresources. A banner says so, because a static render of a scripted
+ * page can look broken without explanation.
+ */
+function HtmlPreview({ src, name, downloadHref, onDownload }: { src: string; name: string; downloadHref?: string; onDownload?: (event: MouseEvent) => void }) {
+	const { t } = useLanguage();
+	const [documentHtml, setDocumentHtml] = useState<string | null>(null);
+	const [failed, setFailed] = useState<"tooLarge" | "generic" | null>(null);
+
+	useEffect(() => {
+		let cancelled = false;
+		setDocumentHtml(null);
+		setFailed(null);
+		authFetch(src, { redirectOnUnauthorized: false })
+			.then(async (response) => {
+				if (!response.ok) throw new Error("generic");
+				const declared = Number(response.headers.get("content-length") ?? 0);
+				if (declared > HTML_PREVIEW_MAX_BYTES) throw new Error("tooLarge");
+				const buffer = await response.arrayBuffer();
+				if (buffer.byteLength > HTML_PREVIEW_MAX_BYTES) throw new Error("tooLarge");
+				if (cancelled) return;
+				setDocumentHtml(buildSandboxedHtmlDocument(new TextDecoder("utf-8", { fatal: false }).decode(buffer)));
+			})
+			.catch((error: unknown) => {
+				if (!cancelled) setFailed(error instanceof Error && error.message === "tooLarge" ? "tooLarge" : "generic");
+			});
+		return () => { cancelled = true; };
+	}, [src]);
+
+	if (failed) {
+		return (
+			<div className="flex h-full flex-col items-center justify-center gap-4 px-6 text-center text-sm text-[#e8eaed]">
+				<p className="max-w-md">{failed === "tooLarge"
+					? tf(t, "drive.htmlPreview.tooLarge", "This HTML file is too large for a safe preview. Download it to open it locally.")
+					: t("drive.noPreview")}</p>
+				{downloadHref && <a href={downloadHref} onClick={onDownload} className="inline-flex items-center gap-2 rounded-full bg-[#e8eaed] px-4 py-2 font-medium text-[#202124]"><Download size={16} />{t("drive.download")}</a>}
+			</div>
+		);
+	}
+	if (documentHtml === null) {
+		return <div className="flex h-full items-center justify-center text-sm text-[#e8eaed]">{tf(t, "drive.htmlPreview.loading", "Loading preview…")}</div>;
+	}
+	return (
+		<div className="flex h-full flex-col gap-2">
+			<p role="note" className="rounded-lg bg-[rgb(255_255_255/0.08)] px-3 py-1.5 text-xs text-[#bdc1c6]">
+				{tf(t, "drive.htmlPreview.sandboxNote", "Safe preview: scripts and external content are blocked, so interactive parts of this page will not run.")}
+			</p>
+			<iframe
+				title={name}
+				srcDoc={documentHtml}
+				sandbox=""
+				referrerPolicy="no-referrer"
+				className="min-h-0 w-full flex-1 rounded-lg"
+				style={{ background: "#fff", colorScheme: "light" }}
+			/>
+		</div>
+	);
+}
+
 export function DrivePreviewBody({ src, downloadHref, onDownload, contentType, name }: { src: string; downloadHref?: string; onDownload?: (event: MouseEvent) => void; contentType: string; name: string }) {
 	const { t } = useLanguage();
 	const itemId = isArchive(name, contentType) ? driveItemId(src) : null;
 	if (itemId && downloadHref) return <ArchivePreview itemId={itemId} downloadHref={downloadHref} onDownload={onDownload} />;
-	if (!canPreview(contentType)) {
+	if (isHtmlPreviewFile(name, contentType)) return <HtmlPreview src={src} name={name} downloadHref={downloadHref} onDownload={onDownload} />;
+	if (!canPreview(contentType, name)) {
 		return (
 			<div className="flex h-full flex-col items-center justify-center gap-4 text-sm text-[#e8eaed]">
 				<p>{t("drive.noPreview")}</p>

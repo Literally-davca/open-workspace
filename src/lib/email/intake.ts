@@ -32,6 +32,20 @@ export async function intakeIncomingMail(env: CloudflareEnv, input: IntakeInput,
 	}
 
 	let forwardedTo: string | null = null;
+	const groupDeliveredTo: string[] = [];
+	if (decision?.action === "group" && decision.group) {
+		// Distribution list: one forwarded copy per member. Reply-To defaults
+		// to the group so replies reach everyone, not just the sender.
+		for (const target of decision.group.targets) {
+			const delivered = await actions.forward?.(target, { ...marker, "Reply-To": decision.group.replyTo });
+			if (delivered) groupDeliveredTo.push(target);
+		}
+		if (groupDeliveredTo.length === decision.group.targets.length) {
+			return { action: "forward", forwardedTo: groupDeliveredTo.join(",") };
+		}
+		// Some copies failed: fall through and queue the original; the consumer
+		// fans out to the members that did not get a live forward.
+	}
 	if (decision?.action === "forward" && decision.forwardTo) {
 		const forwarded = await actions.forward?.(decision.forwardTo, marker);
 		if (forwarded) forwardedTo = decision.forwardTo;
@@ -39,7 +53,7 @@ export async function intakeIncomingMail(env: CloudflareEnv, input: IntakeInput,
 	}
 
 	// Report mail is never forwarded, by a rule or by the account's forwarding address.
-	if (!alreadyForwarded && decision?.action !== "report") {
+	if (!alreadyForwarded && decision?.action !== "report" && decision?.action !== "group") {
 		const destination = await getAccountForwardingDestination(env, input.to);
 		if (destination) await actions.forward?.(destination, marker);
 	}
@@ -51,7 +65,7 @@ export async function intakeIncomingMail(env: CloudflareEnv, input: IntakeInput,
 		httpMetadata: { contentType: "message/rfc822" },
 		customMetadata: { from: input.from, to: input.to },
 	});
-	const payload: InboundQueueMessage = { from: input.from, to: input.to, rawR2Key, headers: input.headers, verdicts: input.verdicts, senderIp: input.senderIp };
+	const payload: InboundQueueMessage = { from: input.from, to: input.to, rawR2Key, headers: input.headers, verdicts: input.verdicts, senderIp: input.senderIp, ...(groupDeliveredTo.length ? { groupDeliveredTo } : {}) };
 	await env.INBOUND_QUEUE.send(payload);
 	return { action: "store", rawR2Key, forwardedTo };
 }

@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { DragEvent } from "react";
-import { AlertCircle, BellRing, ChevronUp, FileText, Link2, Loader2, Maximize2, Minimize2, Minus, Paperclip, Pencil, Trash2, X } from "@/components/icons";
+import { AlertCircle, BellRing, ChevronUp, FileText, Link2, Loader2, Maximize2, Minimize2, Minus, Paperclip, Pencil, ShieldCheck, Trash2, X } from "@/components/icons";
 import { useRouter } from "next/navigation";
 import { useLanguage } from "@/components/language-provider";
 import { Button } from "@/components/ui/button";
@@ -34,6 +34,8 @@ import { prepareUpload } from "@/lib/uploads/client";
 import { RecipientInput } from "./recipient-input";
 import { RichTextEditor } from "./rich-text-editor";
 import { ScheduleSendMenu } from "./schedule-send-menu";
+import { Wave1ComposePanel, emptyWave1Options, type Wave1ComposeOptions } from "./wave1-options";
+import { tx } from "@/components/mail-i18n-fallback";
 import { isPastSchedule } from "./schedule-send-utils";
 import { DELIVERY_WAIT_MS, SCHEDULED_NOTICE_MS, SENT_NOTICE_MS, resolveSendNotice, splitSendTemplate } from "./send-notice-utils";
 import type { SendNoticeParts, SendResult } from "./send-notice-utils";
@@ -106,6 +108,8 @@ export function ComposeForm({
 	const [scheduledAt, setScheduledAt] = useState<Date | null>(null);
 	const [pluginOptions, setPluginOptions] = useState<ComposePluginOptions>({});
 	const [followUpDays, setFollowUpDays] = useState<number | null>(null);
+	const [wave1, setWave1] = useState<Wave1ComposeOptions>(emptyWave1Options);
+	const [wave1Open, setWave1Open] = useState(false);
 	const [loadedDraftMailboxId, setLoadedDraftMailboxId] = useState<string | null>(null);
 	const [loadedDraftFrom, setLoadedDraftFrom] = useState<string | null>(null);
 	const [selectedFrom, setSelectedFrom] = useState("");
@@ -397,7 +401,7 @@ export function ComposeForm({
 
 	async function onSubmit(event: React.FormEvent<HTMLFormElement>) {
 		event.preventDefault();
-		if (to.length === 0) {
+		if (to.length === 0 && !wave1.mergeCsv.trim()) {
 			setToast({ type: "error", message: t("compose.error.noRecipient") });
 			return;
 		}
@@ -469,12 +473,14 @@ export function ComposeForm({
 			return;
 		}
 		let res: Response;
-		let data: SendResult & { error?: string; code?: string; addresses?: string[] };
+		let data: SendResult & { error?: string; code?: string; addresses?: string[]; mergeCount?: number; confidential?: { recipient: string; code: string }[] };
 		try {
 			const prepared = await prepareUpload(buildSendFormData({
 				attachments: unsentAttachments,
 				from: fromAddr,
-				to: recipientsToHeader(to),
+				to: recipientsToHeader(to) || fromAddr,
+				mailMergeCsv: wave1.mergeCsv,
+				confidentialDays: wave1.confidentialDays,
 				cc: recipientsToHeader(cc),
 				bcc: recipientsToHeader(bcc),
 				subject,
@@ -489,7 +495,7 @@ export function ComposeForm({
 				followUpDays,
 			}));
 			res = await authFetch("/api/send", { method: "POST", ...prepared });
-			data = (await res.json()) as SendResult & { error?: string; code?: string; addresses?: string[] };
+			data = (await res.json()) as SendResult & { error?: string; code?: string; addresses?: string[]; mergeCount?: number; confidential?: { recipient: string; code: string }[] };
 		} catch {
 			setLoading(false);
 			setToast({ type: "error", message: t("compose.error.sendFailed") });
@@ -526,6 +532,22 @@ export function ComposeForm({
 		setQuotedHtml(null);
 		setAttachments([]);
 		setScheduledAt(null);
+		if (data.confidential?.length) {
+			// The code is the recipient's key: show it to the sender to share out of band.
+			setToast({
+				type: "success",
+				message: tx(t, "mail.confidential.codes", "Confidential access code(s): {codes}", {
+					codes: data.confidential.map((entry) => `${entry.recipient}: ${entry.code}`).join(", "),
+				}),
+			});
+		} else if (data.mergeCount) {
+			setToast({
+				type: "success",
+				message: tx(t, "mail.merge.sent", "Mail merge sent to {count} recipients.", { count: data.mergeCount }),
+			});
+		}
+		setWave1(emptyWave1Options);
+		setWave1Open(false);
 		const notice = resolveSendNotice(data);
 		const subjectLabel = subject.trim() || t("list.noSubject");
 		if (notice.kind === "undo") {
@@ -1054,6 +1076,7 @@ export function ComposeForm({
 						/>
 					</div>
 				)}
+				{wave1Open && <Wave1ComposePanel value={wave1} onChange={setWave1} disabled={loading || loadingDraft} />}
 				<Label htmlFor={`${mode}-text`} className="sr-only">{t("compose.body")}</Label>
 				<RichTextEditor
 					id={`${mode}-text`}
@@ -1114,7 +1137,22 @@ export function ComposeForm({
 								</button>
 							</Tooltip>
 							<ComposePluginToolbar options={pluginOptions} onChange={setPluginOptions} disabled={loading || loadingDraft} />
-							<Tooltip label={followUpDays ? t("followUp.remindOn", { when: t(followUpOptionKey(followUpDays)) }) : t("followUp.remindMe")}>
+							<Tooltip label={tx(t, "mail.wave1.options", "Mail merge & confidential mode")}>
+						<button
+							type="button"
+							aria-label={tx(t, "mail.wave1.options", "Mail merge & confidential mode")}
+							aria-expanded={wave1Open}
+							onClick={() => setWave1Open((open) => !open)}
+							disabled={loading || loadingDraft}
+							className={cn(
+								"rounded-md p-1.5 hover:bg-neutral-100 disabled:pointer-events-none disabled:opacity-50 max-md:px-2",
+								wave1.confidentialDays !== null || wave1.mergeCsv.trim() ? "text-blue-700" : "text-neutral-500 hover:text-neutral-900",
+							)}
+						>
+							<ShieldCheck className="h-4 w-4" />
+						</button>
+					</Tooltip>
+					<Tooltip label={followUpDays ? t("followUp.remindOn", { when: t(followUpOptionKey(followUpDays)) }) : t("followUp.remindMe")}>
 								<FollowUpMenu
 									disabled={loading || loadingDraft}
 									onPick={setFollowUpDays}

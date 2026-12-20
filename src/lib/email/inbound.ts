@@ -55,6 +55,10 @@ export type InboundQueueMessage = {
 	headers?: Record<string, string>;
 	verdicts?: ProviderVerdicts;
 	senderIp?: string;
+	/** Group members that already received a live forward; the queue fan-out skips them. */
+	groupDeliveredTo?: string[];
+	/** Stored as the message Reply-To (group mail replies to the group by default). */
+	replyToOverride?: string;
 };
 
 /** True when the address is a mailbox or alias owned by the user, so their own mail never counts as unread. */
@@ -80,7 +84,7 @@ export async function processInboundMessage(
 	// The sender is passed so that sender-based block rules resolve the same way here as they
 	// do in the Worker email handler.
 	const marker = Object.entries(payload.headers ?? {}).find(([name]) => name.toLowerCase() === MAILFLARE_FORWARDED_HEADER.toLowerCase())?.[1];
-	const decision = await resolveInboundAddress(db, payload.to, payload.from, { headers: payload.headers, alreadyForwarded: await isForwardedMarkerValid(env, marker, payload.headers ?? {}) });
+	const decision = await resolveInboundAddress(db, payload.to, payload.from, { rawDb: env.DB, headers: payload.headers, alreadyForwarded: await isForwardedMarkerValid(env, marker, payload.headers ?? {}) });
 
 	// Nothing references the raw object on these paths, so keep it from piling up in storage.
 	const dropRaw = () => env.BUCKET.delete(payload.rawR2Key).catch((error) => console.error(`Raw cleanup failed for ${payload.rawR2Key}`, error));
@@ -93,6 +97,44 @@ export async function processInboundMessage(
 
 	if (decision.action === "reject") {
 		console.warn(`Rejected inbound: ${payload.to}`);
+		await dropRaw();
+		return;
+	}
+
+	// Distribution-group fallback: the live forward in intake/handler normally
+	// delivers every copy; anything left is fanned out here. Each internal
+	// member gets their own copy (own read state); external members cannot be
+	// reached from the queue and are logged instead of silently dropped.
+	if (decision.action === "group" && decision.group) {
+		const alreadyDelivered = new Set((payload.groupDeliveredTo ?? []).map((addr) => addr.toLowerCase()));
+		const raw = await env.BUCKET.get(payload.rawR2Key);
+		if (!raw) {
+			console.error(`Missing R2 object: ${payload.rawR2Key}`);
+			return;
+		}
+		const buffer = await raw.arrayBuffer();
+		for (const target of decision.group.targets) {
+			if (alreadyDelivered.has(target.toLowerCase())) continue;
+			const targetDecision = await resolveInboundAddress(db, target, payload.from, { rawDb: env.DB }).catch(() => null);
+			if (!targetDecision?.mailbox) {
+				console.warn(`Group ${decision.group.address}: no local mailbox for member ${target}; external delivery needs the live forward path`);
+				continue;
+			}
+			const copyKey = `inbound/group/${decision.group.id}/${Date.now()}-${target.replace(/[^a-z0-9@._-]/gi, "_")}.eml`;
+			await env.BUCKET.put(copyKey, buffer, {
+				httpMetadata: { contentType: "message/rfc822" },
+				customMetadata: { from: payload.from, to: target },
+			});
+			await env.INBOUND_QUEUE.send({
+				from: payload.from,
+				to: target,
+				rawR2Key: copyKey,
+				headers: payload.headers,
+				verdicts: payload.verdicts,
+				senderIp: payload.senderIp,
+				replyToOverride: decision.group.replyTo,
+			});
+		}
 		await dropRaw();
 		return;
 	}
@@ -237,7 +279,7 @@ export async function processInboundMessage(
 			fromAddr,
 			toAddr,
 			ccAddr: parsed.ccAddr,
-			replyTo: parsed.replyTo,
+			replyTo: payload.replyToOverride ?? parsed.replyTo,
 			subject: parsed.subject,
 			snippet,
 			textBody: parsed.text,

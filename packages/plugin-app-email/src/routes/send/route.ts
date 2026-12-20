@@ -17,6 +17,12 @@ import { userOwnsDraft } from "../drafts/utils";
 import { getRequestLocale } from "@mailflare/plugin-sdk/host/lib/i18n/server";
 import { resolveUploadedRequest } from "@mailflare/plugin-sdk/host/lib/uploads/direct";
 import { appGate } from "@mailflare/plugin-sdk/host/lib/apps/gate";
+import {
+	createConfidentialMessage,
+	parseMergeCsv,
+	renderMergeTemplate,
+} from "@mailflare/plugin-sdk/host/lib/email/wave1";
+import { getEmailAddressList } from "@mailflare/plugin-sdk/host/lib/email/address";
 
 async function postHandler(request: Request) {
 	const env = getEnv();
@@ -29,7 +35,7 @@ async function postHandler(request: Request) {
 		const status = error instanceof RequestBodyTooLargeError ? 413 : 400;
 		return NextResponse.json({ error: "Invalid send request" }, { status });
 	}
-	const { attachments = [], draftId, ...fields } = input;
+	const { attachments = [], draftId, mailMergeCsv, confidentialDays, ...fields } = input;
 	const parsed = sendEmailSchema.omit({ attachments: true }).safeParse(fields);
 	if (!parsed.success) {
 		return NextResponse.json({ error: parsed.error.flatten() }, { status: 400 });
@@ -53,12 +59,110 @@ async function postHandler(request: Request) {
 	}
 
 	try {
+		const origin = new URL(request.url).origin;
+		const locale = await getRequestLocale();
+		const confidential = typeof confidentialDays === "number" && confidentialDays > 0;
+		if (confidential && attachments.length > 0) {
+			return NextResponse.json(
+				{ error: "Confidential mode does not support attachments yet" },
+				{ status: 400 },
+			);
+		}
+
+		// One personalised message per recipient. In confidential mode the body
+		// never leaves the server: the recipient gets a secure link and the
+		// access code is returned to the sender to share out of band.
+		const sendOne = async (recipient: string, subject: string, html: string | undefined, text: string | undefined, personalised = false) => {
+			if (!confidential) {
+				return sendEmail(env, {
+					userId: user.id,
+					...parsed.data,
+					// A personalised copy goes to its row's recipient only.
+					...(personalised ? { cc: undefined, bcc: undefined } : {}),
+					to: recipient,
+					subject,
+					html,
+					text,
+					attachments,
+					publicOrigin: origin,
+					locale,
+				});
+			}
+			const created = await createConfidentialMessage(env.DB, {
+				ownerUserId: user.id,
+				mailboxId: parsed.data.mailboxId,
+				recipient,
+				subject,
+				html: html ?? null,
+				text: text ?? null,
+				expiresInDays: confidentialDays ?? 7,
+			});
+			const link = `${origin}/mail/confidential/${created.id}`;
+			const expiry = new Date(created.expiresAt).toISOString().slice(0, 10);
+			const result = await sendEmail(env, {
+				userId: user.id,
+				...parsed.data,
+				to: recipient,
+				cc: undefined,
+				bcc: undefined,
+				subject,
+				html: `<p>You received a confidential message.</p><p><a href="${link}">Open the secure message</a></p><p>It expires on ${expiry}. The sender will share the access code with you separately.</p>`,
+				text: `You received a confidential message. Open it securely: ${link} (expires ${expiry}). The sender will share the access code with you separately.`,
+				attachments: [],
+				publicOrigin: origin,
+				locale,
+			});
+			return { ...result, confidentialId: created.id, confidentialCode: created.code, confidentialRecipient: recipient };
+		};
+
+		if (mailMergeCsv?.trim()) {
+			const rows = parseMergeCsv(mailMergeCsv);
+			const results: Awaited<ReturnType<typeof sendOne>>[] = [];
+			for (const row of rows) {
+				results.push(await sendOne(
+					row.email,
+					renderMergeTemplate(parsed.data.subject, row.fields),
+					parsed.data.html ? renderMergeTemplate(parsed.data.html, row.fields, true) : undefined,
+					parsed.data.text ? renderMergeTemplate(parsed.data.text, row.fields) : undefined,
+					true,
+				));
+			}
+			return NextResponse.json({
+				...results[0],
+				mergeCount: results.length,
+				messageIds: results.map((result) => result.messageId),
+				confidential: results
+					.filter((result) => "confidentialCode" in result)
+					.map((result) => ({
+						recipient: (result as { confidentialRecipient: string }).confidentialRecipient,
+						code: (result as { confidentialCode: string }).confidentialCode,
+					})),
+			});
+		}
+
+		if (confidential) {
+			const recipients = parsed.data.to.flatMap((value) => getEmailAddressList(value));
+			if (recipients.length === 0) return NextResponse.json({ error: "At least one recipient is required" }, { status: 400 });
+			const results: Awaited<ReturnType<typeof sendOne>>[] = [];
+			for (const recipient of recipients) {
+				results.push(await sendOne(recipient, parsed.data.subject, parsed.data.html, parsed.data.text));
+			}
+			return NextResponse.json({
+				...results[0],
+				messageIds: results.map((result) => result.messageId),
+				confidential: results.map((result) => ({
+					recipient: (result as { confidentialRecipient: string }).confidentialRecipient,
+					code: (result as { confidentialCode: string }).confidentialCode,
+				})),
+			});
+		}
+
 		const result = await sendEmail(env, {
 			userId: user.id,
 			...parsed.data,
 			attachments,
-			publicOrigin: new URL(request.url).origin,
-			locale: await getRequestLocale(),
+			publicOrigin: origin,
+			locale,
 		});
 		return NextResponse.json(result);
 	} catch (err) {

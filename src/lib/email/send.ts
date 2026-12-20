@@ -124,6 +124,10 @@ export async function sendEmail(
 		? input.references.map((id) => normalizeMessageId(id)).filter((id): id is string => !!id)
 		: parseMessageIdList(input.references);
 	const headers: Record<string, string> = { ...input.headers };
+	// Group send-as defaults Reply-To to the group (unless the caller set one).
+	if (sender.replyTo && !Object.keys(headers).some((name) => name.toLowerCase() === "reply-to")) {
+		headers["Reply-To"] = sender.replyTo;
+	}
 	if (inReplyTo) headers["In-Reply-To"] = `<${inReplyTo}>`;
 	if (references.length > 0) headers.References = formatMessageIdHeader(references);
 	if (new TextEncoder().encode(Object.entries(headers).map(([name, value]) => `${name}: ${value}\r\n`).join("")).byteLength > 16 * 1024) {

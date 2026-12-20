@@ -11,6 +11,7 @@ import type { TranslationKey } from "@/lib/i18n/types";
 import { WORKSPACE_APP_ICONS } from "@/lib/apps/workspace-icons";
 import { authFetch } from "@/lib/auth/client";
 import { WorkspaceImagePicker } from "@/components/workspace/workspace-image-picker";
+import { LocationRemindersPanel } from "./location-panel";
 
 function resolveKeepImageSrc(key: string): string {
 	return key.startsWith("/") || key.startsWith("http://") || key.startsWith("https://")
@@ -840,6 +841,7 @@ export default function KeepPage() {
 							<button type="button" onClick={() => setError(null)} aria-label={t("navigation.close")} className="shrink-0 rounded-full p-1 hover:bg-red-100 dark:hover:bg-red-900/40"><X size={14} /></button>
 						</div>
 					)}
+					<LocationRemindersPanel targetKind="keep" targets={notes.map((n) => ({ id: n.id, title: n.title || n.content.slice(0, 60) }))} />
 					{/* Google Keep collapsed-by-default Create Bar */}
 					{view !== "archive" && view !== "trash" && (
 						<div data-keep-composer className="mx-auto mb-8 max-w-xl">

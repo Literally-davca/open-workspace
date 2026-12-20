@@ -127,6 +127,8 @@ const EXEMPT = {
 	"workspace/automate/webhook/[id]/route.ts": "OpenAutomate webhook, proves the per-flow secret token (hash compared constant-time); no session cookie",
 	"drive/public/[token]/route.ts": "public share link, proves the link token (and password grant cookie); no session cookie authority",
 	"workspace/forms/[id]/submit/route.ts": "public form submission, designed to be posted unauthenticated (rate limited per client)",
+	"workspace/forms/[id]/upload/route.ts": "public form file upload, designed to be posted unauthenticated (rate limited per client, claim ticket bound to form/question)",
+	"mail/confidential/[id]/route.ts": "confidential message view, proves the sender-shared access code (hash compared constant-time); no session cookie authority",
 };
 const exemptReason = (relative) => Object.entries(EXEMPT).find(([prefix]) => relative === prefix || (prefix.endsWith("/") && relative.startsWith(prefix)))?.[1];
 // Handlers that read the session cookie themselves instead of through getCurrentUser must carry their own check.

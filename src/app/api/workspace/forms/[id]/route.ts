@@ -4,28 +4,19 @@ import { requireUser } from "@/lib/auth/cookies";
 import { hasValidSessionMutationOrigin } from "@/lib/auth/origin";
 import { getEnv } from "@/lib/cloudflare";
 import { readJsonBody } from "@/lib/http/request";
-import { ensureFormsTables, hasDuplicateFieldIds, isValidThemeColor, type FormField, type FormResponseItem } from "@/lib/workspace/forms";
+import { ensureFormsTables, isValidThemeColor, parseFormSettings, publicFormField, type FormField, type FormResponseItem, type ResponseGrade } from "@/lib/workspace/forms";
+import { formFieldsSchema, formSettingsSchema } from "../field-schema";
 import { isWorkspaceModuleEnabled } from "@/lib/workspace/modules";
 
 type Params = { params: Promise<{ id: string }> };
 
-const fieldSchema = z.object({
-	id: z.string().min(1).max(64),
-	type: z.enum(["short_text", "paragraph", "multiple_choice", "checkboxes", "dropdown", "email", "rating"]),
-	label: z.string().trim().min(1).max(300),
-	required: z.boolean().default(false),
-	options: z.array(z.string().trim().min(1).max(200)).max(50).optional(),
-	scaleMinLabel: z.string().trim().max(100).optional(),
-	scaleMaxLabel: z.string().trim().max(100).optional(),
-	imageUrl: z.string().trim().max(500).optional(),
-});
-
 const updateFormSchema = z.object({
 	title: z.string().trim().min(1).max(200).optional(),
 	description: z.string().max(2000).optional(),
-	fields: z.array(fieldSchema).min(1).max(100).refine((fields) => !hasDuplicateFieldIds(fields), "Duplicate field id").optional(),
+	fields: formFieldsSchema.min(1).optional(),
 	acceptingResponses: z.boolean().optional(),
 	themeColor: z.string().refine(isValidThemeColor, "Invalid theme color").optional(),
+	settings: formSettingsSchema.optional(),
 });
 
 export async function GET(request: Request, { params }: Params) {
@@ -38,7 +29,7 @@ export async function GET(request: Request, { params }: Params) {
 
 	const row = await env.DB
 		.prepare(
-			`SELECT id, owner_id, title, description, fields_json, accepting_responses, theme_color, created_at, updated_at
+			`SELECT id, owner_id, title, description, fields_json, accepting_responses, theme_color, settings_json, created_at, updated_at
 			 FROM ep_forms WHERE id = ?`,
 		)
 		.bind(id)
@@ -50,6 +41,7 @@ export async function GET(request: Request, { params }: Params) {
 			fields_json: string;
 			accepting_responses: number;
 			theme_color: string;
+			settings_json: string | null;
 			created_at: number;
 			updated_at: number;
 		}>();
@@ -69,6 +61,7 @@ export async function GET(request: Request, { params }: Params) {
 		fields: JSON.parse(row.fields_json || "[]") as FormField[],
 		acceptingResponses: Boolean(row.accepting_responses),
 		themeColor: row.theme_color || "#7c3aed",
+		settings: parseFormSettings(row.settings_json),
 		createdAt: Number(row.created_at),
 		updatedAt: Number(row.updated_at),
 	};
@@ -80,9 +73,11 @@ export async function GET(request: Request, { params }: Params) {
 					id: form.id,
 					title: form.title,
 					description: form.description,
-					fields: form.fields,
+					// Answer keys/feedback and upload destinations never go public.
+					fields: form.fields.map(publicFormField),
 					acceptingResponses: form.acceptingResponses,
 					themeColor: form.themeColor,
+					settings: { quizEnabled: form.settings.quizEnabled, releaseResults: form.settings.releaseResults },
 				},
 			},
 			{ headers: { "Cache-Control": "no-store" } },
@@ -113,7 +108,7 @@ export async function GET(request: Request, { params }: Params) {
 
 	const { results } = await env.DB
 		.prepare(
-			`SELECT id, form_id, respondent_email, answers_json, submitted_at
+			`SELECT id, form_id, respondent_email, answers_json, grade_json, submitted_at
 			 FROM ep_form_responses WHERE form_id = ? ORDER BY submitted_at DESC, id DESC LIMIT ? OFFSET ?`,
 		)
 		.bind(id, limit, offset)
@@ -122,6 +117,7 @@ export async function GET(request: Request, { params }: Params) {
 			form_id: string;
 			respondent_email: string | null;
 			answers_json: string;
+			grade_json: string | null;
 			submitted_at: number;
 		}>();
 
@@ -130,6 +126,7 @@ export async function GET(request: Request, { params }: Params) {
 		formId: r.form_id,
 		respondentEmail: r.respondent_email,
 		answers: JSON.parse(r.answers_json || "{}") as Record<string, string | string[]>,
+		grade: r.grade_json ? (JSON.parse(r.grade_json) as ResponseGrade) : null,
 		submittedAt: Number(r.submitted_at),
 	}));
 
@@ -155,7 +152,7 @@ export async function PUT(request: Request, { params }: Params) {
 	await ensureFormsTables(env.DB);
 
 	const existing = await env.DB
-		.prepare(`SELECT id, owner_id, title, description, fields_json, accepting_responses, theme_color FROM ep_forms WHERE id = ?`)
+		.prepare(`SELECT id, owner_id, title, description, fields_json, accepting_responses, theme_color, settings_json FROM ep_forms WHERE id = ?`)
 		.bind(id)
 		.first<{
 			id: string;
@@ -165,6 +162,7 @@ export async function PUT(request: Request, { params }: Params) {
 			fields_json: string;
 			accepting_responses: number;
 			theme_color: string;
+			settings_json: string | null;
 		}>();
 	if (!existing) return NextResponse.json({ error: "Form not found" }, { status: 404 });
 	if (existing.owner_id !== user.id) return NextResponse.json({ error: "Forbidden" }, { status: 403 });
@@ -182,7 +180,7 @@ export async function PUT(request: Request, { params }: Params) {
 	await env.DB
 		.prepare(
 			`UPDATE ep_forms
-			 SET title = ?, description = ?, fields_json = ?, accepting_responses = ?, theme_color = ?, updated_at = ?
+			 SET title = ?, description = ?, fields_json = ?, accepting_responses = ?, theme_color = ?, settings_json = ?, updated_at = ?
 			 WHERE id = ?`,
 		)
 		.bind(
@@ -191,6 +189,7 @@ export async function PUT(request: Request, { params }: Params) {
 			parsed.data.fields ? JSON.stringify(parsed.data.fields) : existing.fields_json,
 			parsed.data.acceptingResponses === undefined ? existing.accepting_responses : parsed.data.acceptingResponses ? 1 : 0,
 			parsed.data.themeColor ?? existing.theme_color,
+			parsed.data.settings ? JSON.stringify(parsed.data.settings) : existing.settings_json,
 			now,
 			id,
 		)
@@ -218,6 +217,7 @@ export async function DELETE(request: Request, { params }: Params) {
 	if (!existing) return NextResponse.json({ error: "Form not found" }, { status: 404 });
 	if (existing.owner_id !== user.id) return NextResponse.json({ error: "Forbidden" }, { status: 403 });
 
+	await env.DB.prepare(`DELETE FROM ep_form_uploads WHERE form_id = ?`).bind(id).run().catch(() => undefined);
 	await env.DB.prepare(`DELETE FROM ep_form_responses WHERE form_id = ?`).bind(id).run();
 	await env.DB.prepare(`DELETE FROM ep_forms WHERE id = ?`).bind(id).run();
 	return NextResponse.json({ ok: true });

@@ -27,6 +27,7 @@ import { SectionRowSkeleton } from "@/components/page-skeletons";
 import { clearMailboxesCache } from "@/components/mailbox-provider-utils";
 import { ProgressiveAvatarImage } from "@/components/progressive-avatar-image";
 import { authFetch } from "@/lib/auth/client";
+import { ConfidentialSentList } from "@/components/confidential-sent-list";
 import type { CurrentAccountResponse, Domain, MailboxOwner, MailboxesResponse } from "./types";
 import { formatAccountDateTime } from "../accounts/utils";
 import { getMailboxAddress, getMailboxesBase, getMailboxName } from "./utils";
@@ -325,6 +326,7 @@ export default function MailboxesPage() {
 					})}
 				</List>
 			</section>
+			<ConfidentialSentList />
 		</div>
 	);
 }

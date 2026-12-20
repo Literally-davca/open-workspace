@@ -5,6 +5,7 @@ import { getEnv } from "@/lib/cloudflare";
 import { readJsonBody } from "@/lib/http/request";
 import { newId } from "@/lib/ids";
 import { isWorkspaceModuleEnabled } from "@/lib/workspace/modules";
+import { orgAllowsModule } from "@/lib/admin/org";
 
 async function ensureKeepTable(db: D1Database) {
 	await db
@@ -98,6 +99,9 @@ export async function GET(request: Request) {
 	} catch {
 		return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 	}
+	if (!(await orgAllowsModule(env.DB, user.id, "keep"))) {
+		return NextResponse.json({ error: "Keep is disabled for your organization unit" }, { status: 403 });
+	}
 	await ensureKeepTable(env.DB);
 
 	const url = new URL(request.url);
@@ -166,6 +170,9 @@ export async function POST(request: Request) {
 		user = await requireUser(env, request);
 	} catch {
 		return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+	}
+	if (!(await orgAllowsModule(env.DB, user.id, "keep"))) {
+		return NextResponse.json({ error: "Keep is disabled for your organization unit" }, { status: 403 });
 	}
 	await ensureKeepTable(env.DB);
 
@@ -237,6 +244,9 @@ export async function PUT(request: Request) {
 		user = await requireUser(env, request);
 	} catch {
 		return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+	}
+	if (!(await orgAllowsModule(env.DB, user.id, "keep"))) {
+		return NextResponse.json({ error: "Keep is disabled for your organization unit" }, { status: 403 });
 	}
 	await ensureKeepTable(env.DB);
 
@@ -323,6 +333,9 @@ export async function DELETE(request: Request) {
 		user = await requireUser(env, request);
 	} catch {
 		return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+	}
+	if (!(await orgAllowsModule(env.DB, user.id, "keep"))) {
+		return NextResponse.json({ error: "Keep is disabled for your organization unit" }, { status: 403 });
 	}
 	await ensureKeepTable(env.DB);
 	const id = new URL(request.url).searchParams.get("id")?.trim();

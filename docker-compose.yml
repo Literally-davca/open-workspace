@@ -26,6 +26,9 @@ services:
       # back to DRIVE_ENCRYPTION_KEY; with neither set, AI memory stays disabled.
       AI_MEMORY_ENCRYPTION_KEY: "${AI_MEMORY_ENCRYPTION_KEY:-}"
       CLAMAV_HOST: "${CLAMAV_HOST:-open-workspace-clamav}"
+      # Security Sandbox (profile "sandbox") is off unless started explicitly;
+      # this only tells the app where it would live. See the service below.
+      SECURITY_SANDBOX_HOST: "${SECURITY_SANDBOX_HOST:-open-workspace-sandbox}"
       CLAMAV_PORT: "${CLAMAV_PORT:-3310}"
       FEATURE_REGISTRATION_LOCKED: "${FEATURE_REGISTRATION_LOCKED:-1}"
       FEATURE_COLLABORA: "${FEATURE_COLLABORA:-0}"
@@ -259,6 +262,48 @@ services:
       resources:
         limits:
           memory: "${CLAMAV_MEM_LIMIT:-3g}"
+
+  # Optional Security Sandbox for detonating suspicious attachments/URLs by
+  # hand (Admin -> Scanning workflow). It does NOT run by default and uses no
+  # RAM/CPU until started:
+  #   docker compose --profile sandbox up -d open-workspace-sandbox
+  #   docker compose exec open-workspace-sandbox sh
+  # On Coolify set COMPOSE_PROFILES=sandbox (combine: scanning,sandbox) and
+  # redeploy; remove it again to stop the sandbox.
+  #
+  # Isolation: its own internal network (no route to the app, database or the
+  # internet), read-only root filesystem, all capabilities dropped, no new
+  # privileges, unprivileged user, small tmpfs scratch space and hard
+  # memory/PID limits. Nothing is published on the host. The app never sends
+  # files here automatically; an admin copies a sample in deliberately
+  # (docker compose cp) and inspects it inside.
+  open-workspace-sandbox:
+    profiles: ["sandbox"]
+    image: alpine:3.21
+    restart: "no"
+    command: ["sleep", "infinity"]
+    user: "65534:65534"
+    read_only: true
+    cap_drop: ["ALL"]
+    security_opt: ["no-new-privileges:true"]
+    networks: ["sandbox-isolated"]
+    tmpfs:
+      - /tmp:size=64m,mode=1777
+      - /sandbox:size=128m,mode=1777
+    pids_limit: 128
+    mem_limit: "${SANDBOX_MEM_LIMIT:-256m}"
+    cpus: "${SANDBOX_CPUS:-0.5}"
+    logging:
+      driver: json-file
+      options:
+        max-size: "5m"
+        max-file: "2"
+
+networks:
+  # Internal only: no gateway, so the sandbox cannot reach the internet or
+  # the other Compose services.
+  sandbox-isolated:
+    internal: true
 
 volumes:
   workspace_data:

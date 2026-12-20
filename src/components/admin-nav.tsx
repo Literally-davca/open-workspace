@@ -52,6 +52,7 @@ const sections: { id?: string; labelKey?: TranslationKey; links: AdminNavLink[] 
     labelKey: "admin.nav.email",
     links: [
       { href: "/mailboxes", labelKey: "admin.nav.mailboxes", icon: Mail },
+      { href: "/groups", labelKey: "mail.groups.title" as TranslationKey, icon: Users, permission: "domains" },
       { href: "/domains", labelKey: "admin.nav.domains", icon: Globe2, permission: "domains" },
       { href: "/deliverability", labelKey: "admin.nav.deliverability", icon: ShieldAlert, permission: "domains" },
       { href: "/routing", labelKey: "admin.nav.routing", icon: Route, permission: "domains" },
@@ -66,6 +67,8 @@ const sections: { id?: string; labelKey?: TranslationKey; links: AdminNavLink[] 
     links: [
       { href: "/general", labelKey: "admin.nav.general", icon: Settings, permission: "primary" },
       { href: "/accounts", labelKey: "admin.nav.accounts", icon: Users },
+      { href: "/organization", label: "Organization", icon: Users, permission: "primary" },
+      { href: "/ai-usage", label: "AI usage", icon: Bot, permission: "primary" },
       { href: "/oidc", label: "SSO / OIDC", icon: ShieldCheck, permission: "primary" },
       { href: "/agent", labelKey: "admin.nav.agent", icon: Bot, permission: "primary" },
       { href: "/api-keys", labelKey: "admin.nav.apiKeys", icon: KeyRound, permission: "primary" },

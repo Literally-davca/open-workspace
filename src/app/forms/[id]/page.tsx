@@ -14,8 +14,10 @@ import { WORKSPACE_APP_ICONS } from "@/lib/apps/workspace-icons";
 import { authFetch } from "@/lib/auth/client";
 import type { TranslationKey } from "@/lib/i18n/types";
 import { responsesToCsv, summarizeFieldResponses, type FormField, type FormFieldType, type FormResponseItem, type WorkspaceForm } from "@/lib/workspace/forms";
+import { w1 } from "@/lib/workspace/forms-admin-i18n";
+import { FieldWave1Controls, FormsAiPanel, QuizSettingsPanel, ResponsesWave1Panel } from "./wave1-panels";
 
-const FIELD_TYPES: { value: FormFieldType; labelKey: TranslationKey }[] = [
+const FIELD_TYPES: { value: FormFieldType; labelKey?: TranslationKey; wave1Label?: boolean }[] = [
 	{ value: "short_text", labelKey: "forms.type.shortText" },
 	{ value: "paragraph", labelKey: "forms.type.paragraph" },
 	{ value: "multiple_choice", labelKey: "forms.type.multipleChoice" },
@@ -23,6 +25,7 @@ const FIELD_TYPES: { value: FormFieldType; labelKey: TranslationKey }[] = [
 	{ value: "dropdown", labelKey: "forms.type.dropdown" },
 	{ value: "email", labelKey: "forms.type.email" },
 	{ value: "rating", labelKey: "forms.type.rating" },
+	{ value: "file_upload", wave1Label: true },
 ];
 
 const THEME_COLORS = ["#7c3aed", "#2563eb", "#059669", "#d97706", "#dc2626", "#475569"];
@@ -95,6 +98,7 @@ export default function FormBuilderPage() {
 					})),
 					acceptingResponses: target.acceptingResponses,
 					themeColor: target.themeColor,
+					settings: target.settings,
 				}),
 			});
 			if (!res.ok) throw new Error(t("forms.saveFailedHttp", { status: res.status }));
@@ -142,6 +146,9 @@ export default function FormBuilderPage() {
 				(!merged.options || merged.options.length === 0)
 			) {
 				merged.options = [t("forms.option", { number: 1 }), t("forms.option", { number: 2 })];
+			}
+			if (merged.type === "file_upload" && !merged.upload) {
+				merged.upload = { sharedDriveId: "", maxFiles: 1, maxSizeMb: 10, allowedExtensions: [] };
 			}
 			return merged;
 		});
@@ -311,8 +318,11 @@ export default function FormBuilderPage() {
 										/>
 									))}
 								</div>
+								<QuizSettingsPanel form={form} locale={locale} onChange={(settings) => setForm({ ...form, settings })} />
 							</div>
 						</div>
+
+						<FormsAiPanel formId={formId} locale={locale} onAppendFields={(fields) => setForm((prev) => (prev ? { ...prev, fields: [...prev.fields, ...fields] } : prev))} onError={setError} />
 
 						{/* Questions */}
 						{form.fields.map((field, idx) => (
@@ -361,7 +371,7 @@ export default function FormBuilderPage() {
 										className="h-9 px-1 text-xs font-medium"
 									>
 										{FIELD_TYPES.map((ft) => (
-											<option key={ft.value} value={ft.value}>{t(ft.labelKey)}</option>
+											<option key={ft.value} value={ft.value}>{ft.labelKey ? t(ft.labelKey) : w1(locale, "forms.type.fileUpload")}</option>
 										))}
 									</Select>
 									<button
@@ -443,7 +453,8 @@ export default function FormBuilderPage() {
 									</div>
 								)}
 
-								<div className="mt-4 flex items-center justify-between border-t border-line pt-3 text-xs text-fg-muted">
+								<FieldWave1Controls field={field} quizEnabled={Boolean(form.settings?.quizEnabled)} locale={locale} onChange={(patch) => updateField(idx, patch)} />
+							<div className="mt-4 flex items-center justify-between border-t border-line pt-3 text-xs text-fg-muted">
 									<label className="flex cursor-pointer items-center gap-2">
 										<Checkbox
 											checked={field.required}
@@ -506,6 +517,8 @@ export default function FormBuilderPage() {
 								</button>
 							</div>
 						</div>
+
+						<ResponsesWave1Panel form={form} responses={responses} locale={locale} onReload={() => void load()} onError={setError} />
 
 						{responses.length > 0 && (
 							<div className="flex items-center gap-1 self-start rounded-full border border-line bg-surface p-1" role="group" aria-label={t("forms.analytics.title")}>

@@ -1,20 +1,23 @@
 "use client";
 
 import { useState } from "react";
-import { ArrowDownToLine, Check, Copy, Download, Eye, HardDrive, Play } from "@mailflare/plugin-sdk/host/components/icons";
+import { ArrowDownToLine, Check, Copy, Download, Eye, HardDrive, Pencil, Play } from "@mailflare/plugin-sdk/host/components/icons";
 import { formatAttachmentSize } from "../lib/email/reader/utils";
 import { useLanguage } from "@mailflare/plugin-sdk/host/components/language-provider";
 import { useCurrentUser } from "@mailflare/plugin-sdk/host/hooks/use-current-user";
 import type { MessageAttachmentCardProps } from "./message-attachment-card-types";
 import { getAttachmentFileUrl } from "./message-attachment-viewer-utils";
 import { getAttachmentVisual } from "./message-attachment-card-utils";
-import { saveAttachmentToDrive } from "./message-attachment-save-utils";
+import { officeEditorPath, saveAttachmentToDrive } from "./message-attachment-save-utils";
+import { tx } from "@mailflare/plugin-sdk/host/components/mail-i18n-fallback";
+import { authFetch } from "@mailflare/plugin-sdk/host/lib/auth/client";
 import { openContextMenu } from "@mailflare/plugin-sdk/host/components/context-menu";
 
 export function MessageAttachmentCard({
 	attachment,
 	messageId,
 	onPreview,
+	replyDraft,
 }: MessageAttachmentCardProps) {
 	const { t } = useLanguage();
 	const user = useCurrentUser();
@@ -22,6 +25,8 @@ export function MessageAttachmentCard({
 	const Icon = visual.icon;
 	const previewUrl = getAttachmentFileUrl(messageId, attachment.id, "preview");
 	const [saveState, setSaveState] = useState<"idle" | "saving" | "saved" | "error">("idle");
+	const [editState, setEditState] = useState<"idle" | "working" | "done" | "error">("idle");
+	const editable = officeEditorPath(attachment.filename, "x") !== null && user?.driveEnabled !== false;
 
 	async function saveToDrive() {
 		if (saveState === "saving" || saveState === "saved") return;
@@ -31,6 +36,43 @@ export function MessageAttachmentCard({
 			setSaveState("saved");
 		} catch {
 			setSaveState("error");
+		}
+	}
+
+	/**
+	 * Edit an Office attachment: save it to Drive, prepare a reply draft that
+	 * links the edited file, then open the native editor in a new tab.
+	 */
+	async function editAttachment() {
+		if (editState === "working") return;
+		setEditState("working");
+		try {
+			const itemId = await saveAttachmentToDrive(messageId, attachment.id);
+			if (!itemId) throw new Error("no drive item");
+			setSaveState("saved");
+			const editorPath = officeEditorPath(attachment.filename, itemId);
+			if (!editorPath) throw new Error("not editable");
+			if (replyDraft?.from && replyDraft.to) {
+				const subject = /^re:/i.test(replyDraft.subject) ? replyDraft.subject : `Re: ${replyDraft.subject}`;
+				const link = `${window.location.origin}${editorPath}`;
+				await authFetch("/api/drafts", {
+					method: "POST",
+					headers: { "Content-Type": "application/json" },
+					body: JSON.stringify({
+						mailboxId: replyDraft.mailboxId,
+						from: replyDraft.from,
+						to: replyDraft.to,
+						subject,
+						threadId: replyDraft.threadId ?? null,
+						html: `<p>${tx(t, "mail.attachment.editedDraft", "I edited the attachment {filename}:", { filename: attachment.filename })}</p><p><a href="${link}">${attachment.filename}</a></p>`,
+						text: `${tx(t, "mail.attachment.editedDraft", "I edited the attachment {filename}:", { filename: attachment.filename })} ${link}`,
+					}),
+				});
+			}
+			setEditState("done");
+			window.open(editorPath, "_blank", "noopener");
+		} catch {
+			setEditState("error");
 		}
 	}
 
@@ -52,6 +94,7 @@ export function MessageAttachmentCard({
 								link.click();
 							},
 						},
+						...(editable ? [{ label: tx(t, "mail.attachment.edit", "Edit attachment"), icon: <Pencil size={16} />, onSelect: () => void editAttachment() }] : []),
 						...(user?.driveEnabled !== false ? [{ label: t("attachment.saveToDrive"), icon: <HardDrive size={16} />, disabled: saveState === "saving" || saveState === "saved", onSelect: () => void saveToDrive() }] : []),
 						{ label: t("contextMenu.copyName"), icon: <Copy size={16} />, onSelect: () => void navigator.clipboard?.writeText(attachment.filename).catch(() => undefined) },
 					],
@@ -98,10 +141,24 @@ export function MessageAttachmentCard({
 						{t(visual.labelKey)} · {formatAttachmentSize(attachment.size)}
 						{saveState === "saved" && <> · {t("attachment.savedToDrive")}</>}
 						{saveState === "error" && <span className="text-red-600"> · {t("attachment.saveToDriveFailed")}</span>}
+						{editState === "done" && <> · {tx(t, "mail.attachment.replyDraftReady", "Reply draft prepared")}</>}
+						{editState === "error" && <span className="text-red-600"> · {tx(t, "mail.attachment.editFailed", "Could not open the editor")}</span>}
 					</span>
 				</span>
 				<ArrowDownToLine className="h-4 w-4 shrink-0 text-neutral-400 transition-colors group-hover:text-blue-600" />
 			</button>
+			{editable && (
+				<button
+					type="button"
+					onClick={() => void editAttachment()}
+					disabled={editState === "working"}
+					aria-label={tx(t, "mail.attachment.edit", "Edit attachment")}
+					title={tx(t, "mail.attachment.edit", "Edit attachment")}
+					className="shrink-0 rounded-md p-2 text-neutral-400 transition-colors hover:bg-blue-100/70 hover:text-blue-700 disabled:opacity-50"
+				>
+					<Pencil className="h-4 w-4" />
+				</button>
+			)}
 			{user?.driveEnabled !== false && (
 				<button
 					type="button"

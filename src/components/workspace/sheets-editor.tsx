@@ -100,6 +100,24 @@ import {
 	SheetsAiDialog,
 	type SheetsAiDialogKind,
 } from "@/components/workspace/sheets-ai-dialogs";
+import {
+	callSheetsWave1,
+	SheetsWave1Dialog,
+	type SheetsWave1DialogKind,
+} from "@/components/workspace/sheets-wave1-panel";
+import {
+	connectedRefreshDue,
+	sanitizeConnectedSources,
+	sanitizeImportSpills,
+	sanitizeSlicers,
+	scanImportRangeFormulas,
+	slicerHiddenRows,
+	type ConnectedSource,
+	type ImportRangeSpill,
+	type SheetSlicer,
+} from "@/lib/workspace/sheets-wave1";
+import { extractGrid as extractWave1Grid, type GridValue } from "@/lib/workspace/sheets-charts";
+import { wave1Text } from "@/lib/workspace/wave1-i18n";
 import type { ThemeId } from "@/components/theme-utils";
 
 type SheetMeta = {
@@ -133,6 +151,8 @@ type UniverRangeLike = {
 
 type UniverSheetLike = {
 	getSheetId: () => string;
+	hideRows?: (rowIndex: number, numRows?: number) => unknown;
+	showRows?: (rowIndex: number, numRows?: number) => unknown;
 	getActiveRange: () => UniverRangeLike | null;
 	getRange: ((a1: string) => UniverRangeLike) &
 		((row: number, col: number, numRows?: number, numCols?: number) => UniverRangeLike);
@@ -162,7 +182,7 @@ type UniverApiLike = {
 	getFormula?: () => {
 		registerAsyncFunction: (
 			name: string,
-			func: (...args: unknown[]) => Promise<string>,
+			func: (...args: unknown[]) => Promise<string | number>,
 			description?: string,
 		) => { dispose: () => void };
 		executeCalculation: () => void;
@@ -197,6 +217,9 @@ function stripEpCharts(json: string): string {
 		delete parsed.epCharts;
 		delete parsed.epImages;
 		delete parsed.epAiCache;
+		delete parsed.epSlicers;
+		delete parsed.epConnected;
+		delete parsed.epImportRanges;
 		return JSON.stringify(parsed);
 	} catch {
 		return json;
@@ -291,10 +314,21 @@ export function SheetsEditor({ fileId }: { fileId: string }) {
 	const [chartDialog, setChartDialog] = useState<{ type: SheetChartType; sheetId: string; rangeText: string; title: string; options?: SheetChartOptions } | null>(null);
 	const [pivotDialog, setPivotDialog] = useState<{ sheetId: string; rangeText: string; groupCol: number; valueCol: number; agg: PivotAgg } | null>(null);
 	const [aiDialog, setAiDialog] = useState<{ kind: SheetsAiDialogKind; sheetId: string; rangeText: string } | null>(null);
+	// Wave 1 extras ride along in the workbook JSON like epCharts:
+	// epSlicers (filters), epConnected (source configs, never secrets) and
+	// epImportRanges (materialised IMPORTRANGE spill bookkeeping).
+	const [wave1Dialog, setWave1Dialog] = useState<{ kind: SheetsWave1DialogKind; sheetId: string; rangeText: string } | null>(null);
+	const [slicers, setSlicers] = useState<SheetSlicer[]>([]);
+	const slicersRef = useRef<SheetSlicer[]>([]);
+	const [connected, setConnected] = useState<ConnectedSource[]>([]);
+	const connectedRef = useRef<ConnectedSource[]>([]);
+	const importSpillsRef = useRef<ImportRangeSpill[]>([]);
+	const financeCacheRef = useRef(new Map<string, { value: string | number; at: number }>());
+	const importRefreshRef = useRef<(() => Promise<void>) | null>(null);
 	// =AI() result cache, persisted in the workbook JSON as epAiCache (like
 	// epCharts) so reopening a file does not call the provider again.
 	const snapshotConsumersOpenRef = useRef(false);
-	snapshotConsumersOpenRef.current = chartsPanelOpen || chartDialog !== null || pivotDialog !== null || aiDialog !== null;
+	snapshotConsumersOpenRef.current = chartsPanelOpen || chartDialog !== null || pivotDialog !== null || aiDialog !== null || wave1Dialog !== null;
 	const aiCacheRef = useRef<AiCache>({});
 	const aiInflightRef = useRef(new Map<string, Promise<string>>());
 	const aiFailedRef = useRef(new Map<string, string>());
@@ -382,7 +416,12 @@ export function SheetsEditor({ fileId }: { fileId: string }) {
 		// Chart specs and the =AI() cache ride along in the workbook JSON;
 		// Univer never sees them.
 		const hasExtras =
-			chartsRef.current.length > 0 || sheetImagesRef.current.length > 0 || Object.keys(aiCacheRef.current).length > 0;
+			chartsRef.current.length > 0 ||
+			sheetImagesRef.current.length > 0 ||
+			Object.keys(aiCacheRef.current).length > 0 ||
+			slicersRef.current.length > 0 ||
+			connectedRef.current.length > 0 ||
+			importSpillsRef.current.length > 0;
 		const content =
 			prebuilt && !hasExtras
 				? prebuilt.json
@@ -391,6 +430,9 @@ export function SheetsEditor({ fileId }: { fileId: string }) {
 						...(chartsRef.current.length ? { epCharts: chartsRef.current } : {}),
 						...(sheetImagesRef.current.length ? { epImages: sheetImagesRef.current } : {}),
 						...(Object.keys(aiCacheRef.current).length ? { epAiCache: aiCacheRef.current } : {}),
+						...(slicersRef.current.length ? { epSlicers: slicersRef.current } : {}),
+						...(connectedRef.current.length ? { epConnected: connectedRef.current } : {}),
+						...(importSpillsRef.current.length ? { epImportRanges: importSpillsRef.current } : {}),
 					});
 		const rawName = (nextTitle ?? titleRef.current).trim() || t("sheets.untitled");
 		const finalName = /\.(opensheets|epsheet)$/i.test(rawName) ? rawName.replace(/\.epsheet$/i, ".opensheets") : rawName.includes(".") ? rawName : `${rawName}.opensheets`;
@@ -811,6 +853,7 @@ export function SheetsEditor({ fileId }: { fileId: string }) {
 		let univerInstance: { dispose: () => void } | null = null;
 		let commandDisposable: { dispose: () => void } | null = null;
 		let aiFunctionDisposable: { dispose: () => void } | null = null;
+		const wave1Disposables: { dispose: () => void }[] = [];
 		let themeObserver: MutationObserver | null = null;
 		const containerEl = containerRef.current;
 
@@ -966,6 +1009,16 @@ export function SheetsEditor({ fileId }: { fileId: string }) {
 				);
 				delete workbookData.epAiCache;
 				aiFailedRef.current.clear();
+				const loadedSlicers = sanitizeSlicers(workbookData.epSlicers);
+				delete workbookData.epSlicers;
+				slicersRef.current = loadedSlicers;
+				setSlicers(loadedSlicers);
+				const loadedConnected = sanitizeConnectedSources(workbookData.epConnected);
+				delete workbookData.epConnected;
+				connectedRef.current = loadedConnected;
+				setConnected(loadedConnected);
+				importSpillsRef.current = sanitizeImportSpills(workbookData.epImportRanges);
+				delete workbookData.epImportRanges;
 
 				// Register =AI("prompt", refs...) before the workbook loads so
 				// the initial calculation already resolves through the cache.
@@ -1034,6 +1087,65 @@ export function SheetsEditor({ fileId }: { fileId: string }) {
 					// Older Univer without async functions: =AI cells show the
 					// engine's own error; the dialogs still work.
 					aiFunctionDisposable = null;
+				}
+				// Wave 1 formula functions. FINANCE/GOOGLEFINANCE return one
+				// value from the admin-configured provider (server-cached);
+				// IMPORTRANGE returns the top-left imported value and the
+				// spill refresh below materialises the rest of the range
+				// into the neighbouring cells. Only editors may call them —
+				// the server re-checks access to both files for imports.
+				try {
+					const formulaApi = apiRef.current.getFormula?.();
+					if (formulaApi) {
+						const financeFn = async (...args: unknown[]) => {
+							const symbol = typeof args[0] === "string" ? args[0].trim().toUpperCase() : "";
+							const rawAttribute = typeof args[1] === "string" && args[1].trim() ? args[1].trim().toLowerCase().replace(/[\s_-]/g, "") : "price";
+							const attribute = rawAttribute === "close" ? "price" : rawAttribute;
+							if (!symbol) return "#FINANCE: symbol";
+							if (!canWriteAi) return "#FINANCE: forbidden";
+							const cacheKey = `${symbol}:${attribute}`;
+							const cached = financeCacheRef.current.get(cacheKey);
+							if (cached && Date.now() - cached.at < 60_000) return cached.value;
+							try {
+								const data = await callSheetsWave1(fileId, { kind: "finance", symbol, attribute });
+								const value = typeof data.value === "number" || typeof data.value === "string" ? data.value : "";
+								financeCacheRef.current.set(cacheKey, { value, at: Date.now() });
+								return value;
+							} catch (err) {
+								return `#FINANCE: ${err instanceof Error ? err.message : "provider_failed"}`;
+							}
+						};
+						wave1Disposables.push(
+							formulaApi.registerAsyncFunction("FINANCE", financeFn, 'FINANCE("AAPL", "price") — quote from the configured finance provider'),
+							formulaApi.registerAsyncFunction("GOOGLEFINANCE", financeFn, 'GOOGLEFINANCE("AAPL", "price") — alias of FINANCE'),
+							formulaApi.registerAsyncFunction(
+								"IMPORTRANGE",
+								async (...args: unknown[]) => {
+									const sourceId = typeof args[0] === "string" ? args[0].trim() : "";
+									const rangeText = typeof args[1] === "string" ? args[1].trim() : "";
+									if (!sourceId || !rangeText) return "#IMPORTRANGE: arguments";
+									if (!canWriteAi) return "#IMPORTRANGE: forbidden";
+									try {
+										const data = await callSheetsWave1(fileId, {
+											kind: "importrange",
+											formula: `=IMPORTRANGE("${sourceId.replace(/"/g, '""')}", "${rangeText.replace(/"/g, '""')}")`,
+										});
+										const grid = (data.grid as GridValue[][]) ?? [];
+										// Materialise the spill once the formula cell
+										// itself is in the snapshot.
+										setTimeout(() => void importRefreshRef.current?.(), 800);
+										const topLeft = grid[0]?.[0];
+										return typeof topLeft === "number" || typeof topLeft === "string" ? topLeft : "";
+									} catch (err) {
+										return `#IMPORTRANGE: ${err instanceof Error ? err.message : "provider_failed"}`;
+									}
+								},
+								'IMPORTRANGE("fileId", "Sheet!A1:B5") — import a range from another spreadsheet you can view',
+							),
+						);
+					}
+				} catch {
+					// Older Univer without async functions: the dialogs still work.
 				}
 				apiRef.current.createWorkbook(workbookData);
 
@@ -1173,6 +1285,13 @@ export function SheetsEditor({ fileId }: { fileId: string }) {
 			} catch {
 				// ignore
 			}
+			for (const disposable of wave1Disposables) {
+				try {
+					disposable.dispose();
+				} catch {
+					// ignore
+				}
+			}
 			try {
 				univerInstance?.dispose();
 			} catch {
@@ -1198,6 +1317,8 @@ export function SheetsEditor({ fileId }: { fileId: string }) {
 					...wb.save(),
 					...(chartsRef.current.length ? { epCharts: chartsRef.current } : {}),
 					...(Object.keys(aiCacheRef.current).length ? { epAiCache: aiCacheRef.current } : {}),
+					...(slicersRef.current.length ? { epSlicers: slicersRef.current } : {}),
+					...(connectedRef.current.length ? { epConnected: connectedRef.current } : {}),
 				}),
 				isShared: templateShared,
 			}),
@@ -1263,6 +1384,259 @@ export function SheetsEditor({ fileId }: { fileId: string }) {
 		},
 		[scheduleAutosave],
 	);
+
+	/* ------------------------------------------------------ wave 1 extras */
+
+	const applySlicerVisibility = useCallback((next: SheetSlicer[], prev: SheetSlicer[]) => {
+		const wb = apiRef.current?.getActiveWorkbook();
+		if (!wb || !snapshotRef.current) return;
+		try {
+			const sheetIds = new Set([...prev, ...next].map((slicer) => slicer.sheetId));
+			for (const sheetId of sheetIds) {
+				const sheet = wb.getSheetBySheetId(sheetId);
+				if (!sheet?.hideRows || !sheet.showRows) continue;
+				// Show everything any slicer on this sheet may have hidden,
+				// then hide the union of the current slicers' filtered rows.
+				for (const slicer of [...prev, ...next].filter((entry) => entry.sheetId === sheetId)) {
+					sheet.showRows(slicer.range.startRow, slicer.range.endRow - slicer.range.startRow + 1);
+				}
+				const hidden = new Set<number>();
+				for (const slicer of next.filter((entry) => entry.sheetId === sheetId)) {
+					const grid = extractWave1Grid(snapshotRef.current, sheetId, slicer.range);
+					for (const row of slicerHiddenRows(slicer, grid)) hidden.add(row);
+				}
+				for (const row of [...hidden].sort((a, b) => a - b)) sheet.hideRows(row, 1);
+			}
+		} catch {
+			// Univer not mounted yet; visibility reapplies on dialog change.
+		}
+	}, []);
+
+	const applySlicers = useCallback(
+		(next: SheetSlicer[]) => {
+			const prev = slicersRef.current;
+			slicersRef.current = next;
+			setSlicers(next);
+			applySlicerVisibility(next, prev);
+			scheduleAutosave();
+		},
+		[applySlicerVisibility, scheduleAutosave],
+	);
+
+	const applyConnected = useCallback(
+		(next: ConnectedSource[]) => {
+			connectedRef.current = next;
+			setConnected(next);
+			scheduleAutosave();
+		},
+		[scheduleAutosave],
+	);
+
+	/** Writes a connected source grid into its sheet, clearing the old tail. */
+	const materializeConnected = useCallback(
+		(source: ConnectedSource, grid: GridValue[][]) => {
+			const wb = apiRef.current?.getActiveWorkbook();
+			if (!wb) return;
+			try {
+				const previous = connectedRef.current.find((entry) => entry.id === source.id);
+				const previousRows = (previous?.lastRowCount ?? 0) + 1;
+				let sheet = wb.getSheetByName(source.sheetName);
+				if (!sheet) sheet = wb.insertSheet(source.sheetName);
+				const width = Math.max(1, ...grid.map((row) => row.length));
+				if (grid.length > 0) {
+					sheet
+						.getRange(0, 0, grid.length, width)
+						.setValues(
+						grid.map((row) =>
+							Array.from({ length: width }, (_, i) => {
+								const cell = row[i] ?? null;
+								return typeof cell === "boolean" ? String(cell) : cell;
+							}),
+						),
+					);
+					// Values starting with "=" must stay values, not formulas.
+					grid.forEach((row, r) => {
+						row.forEach((cell, c) => {
+							if (typeof cell === "string" && cell.startsWith("=")) {
+								sheet!.getRange(r, c).setValue({ v: cell });
+							}
+						});
+					});
+				}
+				if (previousRows > grid.length) {
+					sheet
+						.getRange(grid.length, 0, previousRows - grid.length, width)
+						.setValues(
+							Array.from({ length: previousRows - grid.length }, () => Array.from({ length: width }, () => null)),
+						);
+				}
+				checkForSnapshotChanges();
+				scheduleAutosave();
+			} catch {
+				setError(t("workspace.editor.exportFailed"));
+			}
+		},
+		[checkForSnapshotChanges, scheduleAutosave, t],
+	);
+
+	/**
+	 * Refreshes every IMPORTRANGE spill: fetches each source range (the
+	 * server checks access to both files) and writes the values next to /
+	 * below the formula cell, clearing cells a previous larger spill used.
+	 * Only cells whose value actually changes are written.
+	 */
+	const refreshImports = useCallback(async () => {
+		const wb = apiRef.current?.getActiveWorkbook();
+		if (!wb || !canWriteRef.current) return;
+		const snapshotNow = wb.save();
+		const anchors = scanImportRangeFormulas(snapshotNow);
+		if (anchors.length === 0) return;
+		const cellValue = (sheetId: string, row: number, col: number): unknown => {
+			const sheets = (snapshotNow.sheets ?? {}) as Record<
+				string,
+				{ cellData?: Record<string, Record<string, { v?: unknown }>> }
+			>;
+			return sheets[sheetId]?.cellData?.[String(row)]?.[String(col)]?.v;
+		};
+		const nextSpills: ImportRangeSpill[] = [];
+		let changed = false;
+		for (const anchor of anchors) {
+			try {
+				const data = await callSheetsWave1(fileId, {
+					kind: "importrange",
+					formula: `=IMPORTRANGE("${anchor.call.fileId}", "${anchor.call.rangeText.replace(/"/g, '""')}")`,
+				});
+				const grid = (data.grid as GridValue[][]) ?? [];
+				const sheet = wb.getSheetBySheetId(anchor.sheetId);
+				if (!sheet) continue;
+				const previous = importSpillsRef.current.find(
+					(spill) => spill.sheetId === anchor.sheetId && spill.row === anchor.row && spill.col === anchor.col,
+				);
+				const rows = grid.length;
+				const cols = Math.max(0, ...grid.map((row) => row.length));
+				// Never overwrite the user's own cells: if a spill target
+				// outside the previous spill already holds a value, skip
+				// this import (Google Sheets shows #REF! in that case).
+				let conflict = false;
+				for (let r = 0; r < rows && !conflict; r += 1) {
+					for (let c = 0; c < cols; c += 1) {
+						if (r === 0 && c === 0) continue;
+						if (previous && r < previous.rows && c < previous.cols) continue;
+						const existing = cellValue(anchor.sheetId, anchor.row + r, anchor.col + c);
+						if (existing !== undefined && existing !== null && existing !== "") conflict = true;
+					}
+				}
+				if (conflict) {
+					if (previous) nextSpills.push(previous);
+					continue;
+				}
+				for (let r = 0; r < Math.max(rows, previous?.rows ?? 0); r += 1) {
+					for (let c = 0; c < Math.max(cols, previous?.cols ?? 0); c += 1) {
+						if (r === 0 && c === 0) continue; // the formula cell itself
+						const value = r < rows && c < cols ? (grid[r]?.[c] ?? null) : null;
+						if (cellValue(anchor.sheetId, anchor.row + r, anchor.col + c) === value) continue;
+						sheet.getRange(anchor.row + r, anchor.col + c).setValue({ v: value });
+						changed = true;
+					}
+				}
+				nextSpills.push({
+					sheetId: anchor.sheetId,
+					row: anchor.row,
+					col: anchor.col,
+					fileId: anchor.call.fileId,
+					rangeText: anchor.call.rangeText,
+					rows,
+					cols,
+					fetchedAt: Date.now(),
+				});
+			} catch {
+				// Keep the previous spill bookkeeping so a later refresh can
+				// still clear it; the formula cell shows the error itself.
+				const previous = importSpillsRef.current.find(
+					(spill) => spill.sheetId === anchor.sheetId && spill.row === anchor.row && spill.col === anchor.col,
+				);
+				if (previous) nextSpills.push(previous);
+			}
+		}
+		importSpillsRef.current = nextSpills;
+		if (changed) {
+			checkForSnapshotChanges();
+			scheduleAutosave();
+		}
+	}, [checkForSnapshotChanges, fileId, scheduleAutosave]);
+	importRefreshRef.current = refreshImports;
+
+	const openWave1Dialog = useCallback(
+		(kind: SheetsWave1DialogKind) => {
+			checkForSnapshotChanges(true);
+			const { sheetId, rangeText } = activeSelection();
+			setWave1Dialog({ kind, sheetId, rangeText });
+		},
+		[activeSelection, checkForSnapshotChanges],
+	);
+
+	const insertWave1Formula = useCallback(
+		(formula: string) => {
+			if (!wave1Dialog) return;
+			const wb = apiRef.current?.getActiveWorkbook();
+			const range = parseA1Range(wave1Dialog.rangeText);
+			if (!wb || !range) return;
+			try {
+				wb.getSheetBySheetId(wave1Dialog.sheetId)
+					?.getRange(range.startRow, range.startCol)
+					.setValue({ f: formula });
+				checkForSnapshotChanges();
+				scheduleAutosave();
+				if (/^=IMPORTRANGE/i.test(formula)) {
+					setTimeout(() => void refreshImports(), 600);
+				}
+			} catch {
+				setError(t("workspace.editor.exportFailed"));
+			}
+		},
+		[checkForSnapshotChanges, refreshImports, scheduleAutosave, t, wave1Dialog],
+	);
+
+	// Formula of the cell the repair dialog was opened on.
+	const wave1SelectedFormula = useMemo(() => {
+		if (!wave1Dialog || wave1Dialog.kind !== "repair") return null;
+		const range = parseA1Range(wave1Dialog.rangeText);
+		if (!range) return null;
+		const sheets = (snapshot?.sheets ?? {}) as Record<
+			string,
+			{ cellData?: Record<string, Record<string, { f?: string }>> }
+		>;
+		return sheets[wave1Dialog.sheetId]?.cellData?.[String(range.startRow)]?.[String(range.startCol)]?.f ?? null;
+	}, [snapshot, wave1Dialog]);
+
+	// On open (editors only): reapply slicer visibility, refresh imports
+	// and any connected source whose auto-refresh interval has elapsed.
+	const wave1OpenedForRef = useRef(-1);
+	useEffect(() => {
+		if (!meta?.canWrite || wave1OpenedForRef.current === reloadNonce) return;
+		const timer = setTimeout(() => {
+			if (wave1OpenedForRef.current === reloadNonce) return;
+			wave1OpenedForRef.current = reloadNonce;
+			applySlicerVisibility(slicersRef.current, []);
+			void refreshImports();
+			for (const source of connectedRef.current) {
+				if (!connectedRefreshDue(source, Date.now())) continue;
+				void callSheetsWave1(fileId, { kind: "connected-refresh", source })
+					.then((data) => {
+						const grid = (data.grid as GridValue[][]) ?? [];
+						const updated: ConnectedSource = {
+							...source,
+							lastRefreshedAt: typeof data.fetchedAt === "number" ? data.fetchedAt : Date.now(),
+							lastRowCount: typeof data.rowCount === "number" ? data.rowCount : Math.max(0, grid.length - 1),
+						};
+						materializeConnected(updated, grid);
+						applyConnected(connectedRef.current.map((entry) => (entry.id === source.id ? updated : entry)));
+					})
+					.catch(() => undefined);
+			}
+		}, 1_800);
+		return () => clearTimeout(timer);
+	}, [applyConnected, applySlicerVisibility, fileId, materializeConnected, meta?.canWrite, refreshImports, reloadNonce]);
 
 	// Publish live Sheets selection (highlighted cells) & charts to the AI assistant bridge
 	useEffect(() => {
@@ -1740,6 +2114,9 @@ export function SheetsEditor({ fileId }: { fileId: string }) {
 					{ label: t("sheets.chartBar"), dividerBefore: true, onClick: () => openChartDialog("bar"), disabled: !meta?.canWrite },
 					{ label: t("sheets.chartLine"), onClick: () => openChartDialog("line"), disabled: !meta?.canWrite },
 					{ label: t("sheets.chartPie"), onClick: () => openChartDialog("pie"), disabled: !meta?.canWrite },
+					{ label: wave1Text(locale, "sheets.wave1.chartBox"), onClick: () => openChartDialog("box"), disabled: !meta?.canWrite },
+					{ label: wave1Text(locale, "sheets.wave1.importRange"), dividerBefore: true, onClick: () => openWave1Dialog("import"), disabled: !meta?.canWrite },
+					{ label: wave1Text(locale, "sheets.wave1.finance"), onClick: () => openWave1Dialog("finance"), disabled: !meta?.canWrite },
 					{ label: t("sheets.aiGenerateTable"), dividerBefore: true, onClick: () => openAiDialog("table"), disabled: !meta?.canWrite },
 					{ label: t("sheets.aiGenerateChart"), onClick: () => openAiDialog("chart"), disabled: !meta?.canWrite },
 					{ label: t("sheets.aiFunction"), onClick: () => openAiDialog("function"), disabled: !meta?.canWrite },
@@ -1763,6 +2140,9 @@ export function SheetsEditor({ fileId }: { fileId: string }) {
 				items: [
 					{ label: t("sheets.pivot"), onClick: openPivotDialog, disabled: !meta?.canWrite },
 					{ label: t("sheets.smartFill"), onClick: () => openAiDialog("smart-fill"), disabled: !meta?.canWrite },
+					{ label: wave1Text(locale, "sheets.wave1.slicers"), dividerBefore: true, onClick: () => openWave1Dialog("slicers"), disabled: !meta?.canWrite },
+					{ label: wave1Text(locale, "sheets.wave1.connected"), onClick: () => openWave1Dialog("connected"), disabled: !meta?.canWrite },
+					{ label: wave1Text(locale, "sheets.wave1.importRefresh"), onClick: () => void refreshImports(), disabled: !meta?.canWrite },
 					{ label: t("workspace.editor.clearContent"), dividerBefore: true, onClick: () => runCommand("sheet.command.clear-selection-content"), disabled: !meta?.canWrite },
 					{ label: t("workspace.editor.clearFormat"), onClick: () => runCommand("sheet.command.clear-selection-format"), disabled: !meta?.canWrite },
 					{ label: t("sheets.deleteRow"), dividerBefore: true, onClick: () => runCommand("sheet.command.remove-row"), disabled: !meta?.canWrite },
@@ -1776,6 +2156,7 @@ export function SheetsEditor({ fileId }: { fileId: string }) {
 					{ label: t("sheets.aiFunction"), onClick: () => openAiDialog("function"), disabled: !meta?.canWrite },
 					{ label: t("sheets.smartFill"), onClick: () => openAiDialog("smart-fill"), disabled: !meta?.canWrite },
 					{ label: t("sheets.aiRetry"), onClick: retryAiCells, disabled: !meta?.canWrite },
+					{ label: wave1Text(locale, "sheets.wave1.repairFormula"), onClick: () => openWave1Dialog("repair"), disabled: !meta?.canWrite },
 					{ label: t("workspace.saveAsTemplate"), dividerBefore: true, onClick: openTemplateModal },
 					{ label: t("sheets.syncTheme"), onClick: syncTheme },
 				],
@@ -1785,7 +2166,7 @@ export function SheetsEditor({ fileId }: { fileId: string }) {
 				items: [{ label: t("workspace.editor.helpCenter"), onClick: () => window.open("/help", "_blank", "noopener") }],
 			},
 		],
-		[exportCsv, exportXlsx, meta?.canWrite, moveToTrash, openAiDialog, openChartDialog, openPivotDialog, openPrint, openTemplateModal, retryAiCells, runCommand, saveWorkbook, setToolbarMode, syncTheme, t, toolbarMode],
+		[exportCsv, exportXlsx, locale, meta?.canWrite, moveToTrash, openAiDialog, openChartDialog, openPivotDialog, openPrint, openTemplateModal, openWave1Dialog, refreshImports, retryAiCells, runCommand, saveWorkbook, setToolbarMode, syncTheme, t, toolbarMode],
 	);
 
 	return (
@@ -2044,7 +2425,7 @@ export function SheetsEditor({ fileId }: { fileId: string }) {
 						<div className="min-h-0 flex-1 space-y-4 overflow-y-auto overscroll-contain p-5 pb-4">
 						<h3 className="text-base font-semibold text-fg">{t("sheets.insertChart")}</h3>
 						<div className="flex flex-wrap gap-1.5" role="group" aria-label={t("sheets.insertChart")}>
-							{(["bar", "line", "pie"] as SheetChartType[]).map((type) => (
+							{(["bar", "line", "pie", "box"] as SheetChartType[]).map((type) => (
 								<button
 									key={type}
 									type="button"
@@ -2052,7 +2433,9 @@ export function SheetsEditor({ fileId }: { fileId: string }) {
 									onClick={() => setChartDialog({ ...chartDialog, type })}
 									className={`whitespace-nowrap rounded-full px-3 py-1.5 text-xs font-medium transition-colors ${chartDialog.type === type ? "bg-emerald-600 text-white" : "bg-surface-muted text-fg-body hover:text-fg"}`}
 								>
-									{t(type === "bar" ? "sheets.chartBar" : type === "line" ? "sheets.chartLine" : "sheets.chartPie")}
+									{type === "box"
+									? wave1Text(locale, "sheets.wave1.chartBox")
+									: t(type === "bar" ? "sheets.chartBar" : type === "line" ? "sheets.chartLine" : "sheets.chartPie")}
 								</button>
 							))}
 						</div>
@@ -2242,6 +2625,26 @@ export function SheetsEditor({ fileId }: { fileId: string }) {
 				currentLabel={printActiveSheet.label || undefined}
 				initialSettings={printPreset}
 			/>
+
+			{wave1Dialog && (
+				<SheetsWave1Dialog
+					key={`${wave1Dialog.kind}-${wave1Dialog.sheetId}-${wave1Dialog.rangeText}`}
+					kind={wave1Dialog.kind}
+					fileId={fileId}
+					snapshot={snapshot}
+					sheetId={wave1Dialog.sheetId}
+					selectionRangeText={wave1Dialog.rangeText}
+					selectedFormula={wave1SelectedFormula}
+					slicers={slicers}
+					onSlicersChange={applySlicers}
+					connected={connected}
+					onConnectedChange={applyConnected}
+					onMaterializeConnected={materializeConnected}
+					onInsertFormula={insertWave1Formula}
+					onApplyRepairedFormula={insertWave1Formula}
+					onClose={() => setWave1Dialog(null)}
+				/>
+			)}
 
 			{aiDialog && (
 				<SheetsAiDialog

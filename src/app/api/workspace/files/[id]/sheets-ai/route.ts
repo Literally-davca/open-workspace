@@ -44,6 +44,13 @@ const requestSchema = z.discriminatedUnion("kind", [
 	}),
 	z.object({ kind: z.literal("table"), prompt }),
 	z.object({
+		kind: z.literal("formula-repair"),
+		cell: z.string().trim().min(1).max(40),
+		formula: z.string().trim().min(2).max(2_000),
+		errorText: z.string().trim().max(500).optional(),
+		context: z.string().max(4_000).optional(),
+	}),
+	z.object({
 		kind: z.literal("chart"),
 		prompt,
 		rangeText: z.string().trim().min(2).max(40),

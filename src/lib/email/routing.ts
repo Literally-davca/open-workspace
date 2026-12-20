@@ -7,6 +7,7 @@ import { isBulkMail, type MailHeaders } from "@/lib/email/bulk-mail";
 import { MAIL_TYPE_BULK } from "@/lib/email/mail-type-rule";
 import { normalizeRecipientLocalPart, parseRecipientAddress } from "@/lib/email/recipient-address";
 import { isBacktrackingRisk, MAX_REGEX_INPUT } from "@/lib/email/rule-regex-utils";
+import { resolveMailGroup } from "@/lib/email/groups";
 
 export type ResolvedMailbox = {
 	mailboxId: string;
@@ -19,9 +20,11 @@ export type ResolvedMailbox = {
 };
 
 export type RoutingDecision = {
-	action: "store" | "forward" | "reject";
+	action: "store" | "forward" | "reject" | "group";
 	mailbox?: ResolvedMailbox;
 	forwardTo?: string;
+	/** Distribution group fan-out: deliver a copy to every target, replies default to Reply-To. */
+	group?: { id: string; address: string; targets: string[]; replyTo: string };
 	/** Forward rules drop the message unless the rule also keeps a copy in the mailbox. */
 	keepCopy?: boolean;
 	rejectReason?: string;
@@ -46,6 +49,8 @@ export type RuleMatchInput = {
 };
 
 export type ResolveInboundOptions = {
+	/** Raw DB handle for the lazy ep_mail_groups tables; without it group delivery is skipped. */
+	rawDb?: Pick<D1Database, "prepare">;
 	/** Message headers, so domain and mailbox-forward rules can match `mail_type`. */
 	headers?: MailHeaders | null;
 	/** The message carries our forward marker: no rule forwards it again. */
@@ -143,6 +148,38 @@ export async function resolveInboundAddress(
 			};
 		}
 		return { action: "store", mailbox: resolved };
+	}
+
+	// Phase 2.5 — a distribution group owns its address ahead of any catch-all,
+	// but a real mailbox (phase 2) still wins over a group with the same local part.
+	if (options.rawDb) {
+		const groupResolution = await resolveMailGroup(
+			options.rawDb,
+			domain.id,
+			domain.hostname,
+			parsed.localPart,
+			fromAddress,
+		).catch((error) => {
+			console.error(`Mail group resolution failed for ${toAddress}`, error);
+			return { matched: false } as const;
+		});
+		if (groupResolution.matched && groupResolution.rejected) {
+			return { action: "reject", rejectReason: groupResolution.reason };
+		}
+		if (groupResolution.matched && !groupResolution.rejected) {
+			if (groupResolution.targetAddresses.length === 0) {
+				return { action: "reject", rejectReason: "Distribution group has no members" };
+			}
+			return {
+				action: "group",
+				group: {
+					id: groupResolution.group.id,
+					address: groupResolution.groupAddress,
+					targets: groupResolution.targetAddresses,
+					replyTo: groupResolution.replyTo,
+				},
+			};
+		}
 	}
 
 	// Phase 3 — catch-all and forwarding fallbacks.

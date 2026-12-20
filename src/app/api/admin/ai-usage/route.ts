@@ -1,1 +1,1 @@
-export { GET } from "./utils";
+export { GET, POST } from "./utils";

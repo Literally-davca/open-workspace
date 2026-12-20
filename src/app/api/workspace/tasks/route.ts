@@ -10,6 +10,7 @@ import { newId } from "@/lib/ids";
 import { getMessageWithAccess } from "@/lib/mailboxes/access";
 import { getRequestLocale } from "@/lib/i18n/server";
 import { isWorkspaceModuleEnabled } from "@/lib/workspace/modules";
+import { orgAllowsModule } from "@/lib/admin/org";
 import {
 	createTaskFromMail,
 	ensureTaskTables,
@@ -293,6 +294,9 @@ async function requireTasksUser(request: Request) {
 	}
 	try {
 		const user = await requireUser(env, request);
+		if (!(await orgAllowsModule(env.DB, user.id, "tasks"))) {
+			return { env, user: null, error: NextResponse.json({ error: "Tasks is disabled for your organization unit" }, { status: 403 }) };
+		}
 		return { env, user, error: null };
 	} catch {
 		return { env, user: null, error: NextResponse.json({ error: "Unauthorized" }, { status: 401 }) };

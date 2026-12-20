@@ -113,8 +113,11 @@ export function driveEditorTarget(item: Pick<DriveItemDto, "id" | "kind" | "name
 	return { kind, appId: EDITOR_APP_ID[kind], url: workspaceFileUrl(kind, item.id) };
 }
 
-export function canPreview(contentType: string): boolean {
-	return contentType.startsWith("image/") && contentType !== "image/svg+xml" || contentType.startsWith("video/") || contentType.startsWith("audio/") || contentType === "application/pdf" || contentType === "text/plain" || contentType === "text/csv" || contentType === "application/json";
+export function canPreview(contentType: string, name = ""): boolean {
+	// HTML previews render only through the sandboxed srcDoc path in
+	// drive-preview.tsx (sandbox="" + deny-by-default CSP), never as a
+	// same-origin iframe src.
+	return contentType.startsWith("image/") && contentType !== "image/svg+xml" || contentType.startsWith("video/") || contentType.startsWith("audio/") || contentType === "application/pdf" || contentType === "text/plain" || contentType === "text/csv" || contentType === "application/json" || contentType === "text/html" || contentType === "application/xhtml+xml" || /\.html?$/i.test(name);
 }
 
 /** "před 2 hodinami" / "2 hours ago" for the last week, then a plain locale date. */

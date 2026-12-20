@@ -26,6 +26,7 @@ import {
   Trash2,
 } from "@mailflare/plugin-sdk/host/components/icons";
 import { useSelectedMailbox } from "@mailflare/plugin-sdk/host/components/mailbox-provider";
+import { tx } from "@mailflare/plugin-sdk/host/components/mail-i18n-fallback";
 import { Button } from "@mailflare/plugin-sdk/host/components/ui/button";
 import {
   Dialog,
@@ -124,7 +125,7 @@ export function DashboardNav({ className }: { className?: string }) {
   const moreOpen = moreOpenChoice ?? (hydrated && readStorage(MORE_OPEN_KEY, false));
   const foldersOpen = foldersOpenChoice ?? (hydrated && readStorage(FOLDERS_OPEN_KEY, false));
   const [foldersSectionOpen, toggleFoldersSection] = useSectionOpen("mailflare:nav:folders-section-open");
-  const { selectedMailbox, isLoading } = useSelectedMailbox();
+  const { selectedMailbox, setSelectedMailbox, mailboxes, isLoading } = useSelectedMailbox();
   const { counts } = useMessageCounts(selectedMailbox?.id, !isLoading);
   const [folders, setFolders] = useState<CustomFolder[]>([]);
   const [foldersMailboxId, setFoldersMailboxId] = useState(selectedMailbox?.id);
@@ -300,6 +301,33 @@ export function DashboardNav({ className }: { className?: string }) {
   return (
     <SidebarScaffold className={className} header={<SidebarHeader href="/inbox" icon="/icons/apps/mail.svg" label="Mail" />} footer={<SidebarFooter />}>
       {composeLink && !mobile && <NavItem labelClassName="font-medium" link={composeLink} />}
+      {/* Delegated/shared mailboxes are switchable on phones too, not only via the header avatar menu. */}
+      {mailboxes.length > 1 && (
+        <div className="px-4 pb-2 md:hidden">
+          <label className="mb-1 block text-xs font-medium text-neutral-500" htmlFor="mail-mobile-mailbox-switcher">
+            {tx(t, "mail.switcher.label", "Mailbox")}
+          </label>
+          <select
+            id="mail-mobile-mailbox-switcher"
+            value={selectedMailbox?.id ?? ""}
+            onChange={(event) => {
+              const next = mailboxes.find((mailbox) => mailbox.id === event.target.value);
+              if (next) setSelectedMailbox(next);
+            }}
+            className="h-11 w-full rounded-xl border border-neutral-300 bg-white px-3 text-base"
+          >
+            {mailboxes.map((mailbox) => (
+              <option key={mailbox.id} value={mailbox.id}>
+                {mailbox.displayName || `${mailbox.localPart}@${mailbox.hostname}`}
+                {mailbox.type === "shared" ? ` · ${tx(t, "mail.switcher.shared", "Shared")}` : ""}
+                {mailbox.permission && mailbox.permission !== "full_access"
+                  ? ` · ${tx(t, `mail.switcher.permission.${mailbox.permission}`, mailbox.permission.replace(/_/g, " "))}`
+                  : ""}
+              </option>
+            ))}
+          </select>
+        </div>
+      )}
       {minimal && <hr className="mx-6 my-2 border-neutral-200/70" />}
       <PluginSlot name="mail.navigation" fallback={<>
       <ReorderableList

@@ -24,4 +24,8 @@ export interface SendRequestPayload {
 	pluginOptions?: unknown;
 	/** Remind the sender after this many days without a reply. */
 	followUpDays?: number;
+	/** Mail merge CSV (header row with an email column); one personalised message per row. */
+	mailMergeCsv?: string;
+	/** Confidential mode: recipients get a secure link + code instead of the body. Days until expiry. */
+	confidentialDays?: number;
 }

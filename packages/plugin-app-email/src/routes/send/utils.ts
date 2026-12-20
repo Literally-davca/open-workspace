@@ -45,6 +45,8 @@ export async function parseSendRequest(request: Request, maxBytes: number): Prom
 		trackOpens: form.has("trackOpens") ? form.get("trackOpens") === "true" : undefined,
 		pluginOptions: parseJsonField(getOptionalFormValue(form, "pluginOptions")),
 		followUpDays: parseFollowUpDays(form.get("followUpDays")) ?? undefined,
+		mailMergeCsv: getOptionalFormValue(form, "mailMergeCsv"),
+		confidentialDays: form.get("confidentialDays") ? Number(form.get("confidentialDays")) : undefined,
 		subject: String(form.get("subject") ?? ""),
 		text: getOptionalFormValue(form, "text"),
 		html: getOptionalFormValue(form, "html"),

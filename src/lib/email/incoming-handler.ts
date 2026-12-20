@@ -48,6 +48,14 @@ export async function handleIncomingMail(env: CloudflareEnv, message: IncomingMa
 			return;
 		}
 
+		const groupDeliveredTo: string[] = [];
+		if (decision?.action === "group" && decision.group) {
+			for (const target of decision.group.targets) {
+				const delivered = await forwardMessage(env, message, target, { "Reply-To": decision.group.replyTo });
+				if (delivered) groupDeliveredTo.push(target);
+			}
+			if (groupDeliveredTo.length === decision.group.targets.length) return;
+		}
 		if (decision?.action === "forward" && decision.forwardTo) {
 			const forwarded = await forwardMessage(env, message, decision.forwardTo);
 			// A forward rule drops the message unless it was explicitly asked to keep a copy.
@@ -56,7 +64,7 @@ export async function handleIncomingMail(env: CloudflareEnv, message: IncomingMa
 		}
 
 		// Report mail is never forwarded, by a rule or by the account's forwarding address.
-		if (!alreadyForwarded && decision?.action !== "report") {
+		if (!alreadyForwarded && decision?.action !== "report" && decision?.action !== "group") {
 			const forwardingDestination = await getAccountForwardingDestination(env, message.to);
 			if (forwardingDestination) {
 				await forwardMessage(env, message, forwardingDestination);
@@ -68,6 +76,7 @@ export async function handleIncomingMail(env: CloudflareEnv, message: IncomingMa
 			to: message.to,
 			rawR2Key,
 			headers: headerMap,
+			...(groupDeliveredTo.length ? { groupDeliveredTo } : {}),
 		};
 		await env.INBOUND_QUEUE.send(payload);
 	} catch (err) {

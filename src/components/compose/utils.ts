@@ -32,6 +32,10 @@ export function buildSendFormData(input: {
 	pluginOptions?: Record<string, Record<string, unknown>>;
 	/** Remind the sender after this many days without a reply. */
 	followUpDays?: number | null;
+	/** Mail merge CSV; one personalised message per row. */
+	mailMergeCsv?: string;
+	/** Confidential mode expiry in days. */
+	confidentialDays?: number | null;
 }): FormData {
 	const form = new FormData();
 	form.set("from", input.from);
@@ -50,6 +54,8 @@ export function buildSendFormData(input: {
 	else if (input.undoSend) form.set("undoSend", "true");
 	if (input.pluginOptions && Object.keys(input.pluginOptions).length) form.set("pluginOptions", JSON.stringify(input.pluginOptions));
 	if (input.followUpDays) form.set("followUpDays", String(input.followUpDays));
+	if (input.mailMergeCsv?.trim()) form.set("mailMergeCsv", input.mailMergeCsv);
+	if (input.confidentialDays) form.set("confidentialDays", String(input.confidentialDays));
 	for (const attachment of input.attachments) {
 		form.append("attachments", attachment.file);
 	}

@@ -13,9 +13,20 @@ export function summarizeSaveResults(results: boolean[]): SaveAllSummary {
  * (an already-saved attachment returns its existing item), so a repeat click
  * or a save-all over partly saved files never duplicates anything.
  */
-export async function saveAttachmentToDrive(messageId: string, attachmentId: string): Promise<void> {
+export async function saveAttachmentToDrive(messageId: string, attachmentId: string): Promise<string | null> {
 	const response = await authFetch(`/api/messages/${messageId}/attachments/${attachmentId}/save-to-drive`, { method: "POST" });
 	if (!response.ok) throw new Error(`Save to Drive failed (${response.status})`);
+	const data = (await response.json().catch(() => ({}))) as { item?: { id?: string } };
+	return data.item?.id ?? null;
+}
+
+/** Native editor route for an Office attachment, or null when it is not editable here. */
+export function officeEditorPath(filename: string, itemId: string): string | null {
+	const ext = filename.toLowerCase().split(".").pop() ?? "";
+	if (["docx", "doc", "odt", "rtf"].includes(ext)) return `/docs/${itemId}`;
+	if (["xlsx", "xls", "ods", "csv"].includes(ext)) return `/sheets/${itemId}`;
+	if (["pptx", "ppt", "odp"].includes(ext)) return `/slides/${itemId}`;
+	return null;
 }
 
 /**

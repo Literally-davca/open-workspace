@@ -26,6 +26,7 @@ import { ConversationThread } from "./conversation-thread";
 import { getConversationSender } from "./conversation-thread-utils";
 import { ConversationLabels } from "../labels/conversation-labels";
 import { ConversationNotes } from "./conversation-notes";
+import { MeetCallButton, SharedThreadPanel } from "./shared-thread-panel";
 import { ConversationNotesProvider } from "./conversation-notes-context";
 import { MessageDetailNavigation } from "./message-detail-navigation";
 import { MessageReadingHeaderButton } from "./message-reading-header-button";
@@ -374,6 +375,15 @@ function MessageDetailContent({ messageId }: { messageId: string }) {
       />
       <MessageCodes subject={message.subject} textBody={body?.textBody} htmlBody={body?.htmlBody} />
       <MessageInviteCard key={message.id} messageId={message.id} hasCalendarAttachment={!!findInviteAttachment(attachments)} className={clsx("sm:ml-[var(--reader-indent,30px)] mx-4 mb-3 sm:mr-6")} />
+      <SharedThreadPanel
+        threadId={message.threadId ?? message.id}
+        className={clsx("sm:pl-[var(--reader-indent,30px)] px-4 pb-2 sm:pr-6")}
+      />
+      {message.direction === "inbound" && (
+        <div className={clsx("sm:pl-[var(--reader-indent,30px)] px-4 pb-2 sm:pr-6")}>
+          <MeetCallButton email={fromAddress} name={fromName} />
+        </div>
+      )}
       <ConversationNotes
         className={clsx("sm:pl-[var(--reader-indent,30px)] px-4 sm:pr-6")}
       />
@@ -572,6 +582,13 @@ function MessageDetailContent({ messageId }: { messageId: string }) {
                     attachment={attachment}
                     messageId={message.id}
                     onPreview={setPreviewAttachment}
+                    replyDraft={{
+                      mailboxId: message.mailboxId ?? "",
+                      from: ownAddress ?? "",
+                      to: message.replyTo || fromAddress,
+                      subject: message.subject ?? "",
+                      threadId: message.threadId ?? "",
+                    }}
                   />
                 ))}
               </div>

@@ -48,6 +48,7 @@ import {
 	type TaskPriority,
 } from "@/lib/workspace/planner-utils";
 import { PLAN_COLOR_VAR, PlanCharts, PlanGlyph } from "@/components/workspace/task-planner";
+import { LocationRemindersPanel } from "../keep/location-panel";
 import { SaveAsTemplateButton, TemplateGallery } from "@/components/workspace/template-gallery";
 import { planTemplateContentFromPlan } from "@/lib/workspace/planner-utils";
 import type { TranslationKey } from "@/lib/i18n/types";
@@ -2015,6 +2016,8 @@ export default function TasksPage() {
 							{error}
 						</p>
 					)}
+
+					<LocationRemindersPanel targetKind="task" targets={tasks.filter((task) => !task.completed).map((task) => ({ id: task.id, title: task.title }))} />
 
 					{renderPlanForm()}
 

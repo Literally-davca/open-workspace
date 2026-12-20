@@ -25,6 +25,7 @@ export async function resolveIncomingMail(
 		// forwarding, may apply to it. Callers store it and queue it for the report consumer, nothing else.
 		if (await matchReportAddress(env, to)) return { action: "report" };
 		const decision = await resolveInboundAddress(db, to, from, {
+			rawDb: env.DB,
 			headers: headers?.all,
 			alreadyForwarded: headers?.alreadyForwarded,
 			// A message that already went through a forward is never forwarded again by a
@@ -51,9 +52,10 @@ export async function forwardMessage(
 	env: CloudflareEnv,
 	message: IncomingMailAdapter,
 	destination: string,
+	extraHeaders: Record<string, string> = {},
 ): Promise<boolean> {
 	try {
-		await message.forward(destination, { [MAILFLARE_FORWARDED_HEADER]: await forwardedMarker(env, message.headers) });
+		await message.forward(destination, { [MAILFLARE_FORWARDED_HEADER]: await forwardedMarker(env, message.headers), ...extraHeaders });
 		return true;
 	} catch (error) {
 		console.error(`Forwarding failed for ${message.to} -> ${destination}`, error);

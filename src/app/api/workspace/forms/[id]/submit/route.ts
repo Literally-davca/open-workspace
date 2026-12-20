@@ -3,7 +3,16 @@ import { getClientIp } from "@/lib/auth/client-ip";
 import { getEnv } from "@/lib/cloudflare";
 import { readJsonBody } from "@/lib/http/request";
 import { newId } from "@/lib/ids";
-import { ensureFormsTables, isValidRespondentEmail, validateFormSubmission, type FormField } from "@/lib/workspace/forms";
+import {
+	decodeFileAnswer,
+	ensureFormsTables,
+	gradeFormResponse,
+	gradeVisibleToRespondent,
+	isValidRespondentEmail,
+	parseFormSettings,
+	validateFormSubmission,
+	type FormField,
+} from "@/lib/workspace/forms";
 import { isWorkspaceModuleEnabled } from "@/lib/workspace/modules";
 import { dispatchFormTrigger } from "@/lib/automate/service";
 
@@ -34,9 +43,9 @@ export async function POST(request: Request, { params }: Params) {
 	await ensureFormsTables(env.DB);
 
 	const form = await env.DB
-		.prepare(`SELECT id, owner_id, title, fields_json, accepting_responses FROM ep_forms WHERE id = ?`)
+		.prepare(`SELECT id, owner_id, title, fields_json, accepting_responses, settings_json FROM ep_forms WHERE id = ?`)
 		.bind(id)
-		.first<{ id: string; owner_id: string; title: string; fields_json: string; accepting_responses: number }>();
+		.first<{ id: string; owner_id: string; title: string; fields_json: string; accepting_responses: number; settings_json: string | null }>();
 
 	if (!form) {
 		return NextResponse.json({ error: "Form not found" }, { status: 404 });
@@ -71,12 +80,74 @@ export async function POST(request: Request, { params }: Params) {
 	}
 	const responseId = newId("fresp");
 	const now = Date.now();
+	const settings = parseFormSettings(form.settings_json);
+
+	// Claim uploaded files: each reference must be an unclaimed upload made
+	// for this form and question, so answers cannot point at arbitrary files.
+	// Pre-check every claim first so a bad reference cannot leave earlier
+	// files claimed by a response that never gets created.
+	for (const field of fields) {
+		if (field.type !== "file_upload") continue;
+		for (const ref of (validation.cleaned[field.id] as string[] | undefined) ?? []) {
+			const decoded = decodeFileAnswer(ref);
+			if (!decoded) return NextResponse.json({ error: "Invalid file reference." }, { status: 400 });
+			const claimable = await env.DB
+				.prepare(
+					`SELECT id FROM ep_form_uploads
+					 WHERE id = ? AND form_id = ? AND field_id = ? AND drive_item_id = ? AND claimed_response_id IS NULL LIMIT 1`,
+				)
+				.bind(decoded.uploadId, id, field.id, decoded.driveItemId)
+				.first()
+				.catch(() => null);
+			if (!claimable) {
+				return NextResponse.json({ error: "An uploaded file could not be attached. Please upload it again." }, { status: 400 });
+			}
+		}
+	}
+	for (const field of fields) {
+		if (field.type !== "file_upload") continue;
+		const refs = (validation.cleaned[field.id] as string[] | undefined) ?? [];
+		for (const ref of refs) {
+			const decoded = decodeFileAnswer(ref);
+			if (!decoded) return NextResponse.json({ error: "Invalid file reference." }, { status: 400 });
+			const claim = await env.DB
+				.prepare(
+					`UPDATE ep_form_uploads SET claimed_response_id = ?
+					 WHERE id = ? AND form_id = ? AND field_id = ? AND drive_item_id = ? AND claimed_response_id IS NULL`,
+				)
+				.bind(responseId, decoded.uploadId, id, field.id, decoded.driveItemId)
+				.run()
+				.catch(() => null);
+			const changed = Number((claim as { meta?: { changes?: number } } | null)?.meta?.changes ?? 0);
+			if (!claim || changed === 0) {
+				return NextResponse.json({ error: "An uploaded file could not be attached. Please upload it again." }, { status: 400 });
+			}
+		}
+	}
+
+	const grade = settings.quizEnabled ? gradeFormResponse(fields, validation.cleaned, {}, now) : null;
+	if (grade && settings.releaseResults === "immediately" && !grade.pendingManual) {
+		grade.releasedAt = now;
+	}
+	// The respondent keeps this token to fetch a later-released result; only
+	// its hash is stored.
+	const resultToken = newId("frt") + newId();
+	const tokenDigest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(resultToken));
+	const resultTokenHash = Array.from(new Uint8Array(tokenDigest), (b) => b.toString(16).padStart(2, "0")).join("");
 	await env.DB
 		.prepare(
-			`INSERT INTO ep_form_responses (id, form_id, respondent_email, answers_json, submitted_at)
-			 VALUES (?, ?, ?, ?, ?)`,
+			`INSERT INTO ep_form_responses (id, form_id, respondent_email, answers_json, grade_json, result_token_hash, submitted_at)
+			 VALUES (?, ?, ?, ?, ?, ?, ?)`,
 		)
-		.bind(responseId, id, respondentEmail, JSON.stringify(validation.cleaned), now)
+		.bind(
+			responseId,
+			id,
+			respondentEmail,
+			JSON.stringify(validation.cleaned),
+			grade ? JSON.stringify(grade) : null,
+			resultTokenHash,
+			now,
+		)
 		.run();
 
 	// OpenAutomate flows of the form owner (never blocks the submission).
@@ -89,5 +160,17 @@ export async function POST(request: Request, { params }: Params) {
 		answers: validation.cleaned,
 	});
 
-	return NextResponse.json({ ok: true, id: responseId, submittedAt: now }, { status: 201 });
+	const visible = gradeVisibleToRespondent(settings, grade);
+	return NextResponse.json(
+		{
+			ok: true,
+			id: responseId,
+			submittedAt: now,
+			resultToken,
+			quiz: settings.quizEnabled,
+			grade: visible ? grade : null,
+			resultPending: settings.quizEnabled && !visible,
+		},
+		{ status: 201 },
+	);
 }

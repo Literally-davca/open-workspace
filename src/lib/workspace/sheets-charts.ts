@@ -11,7 +11,7 @@
  * carries the underlying cells; native Excel chart parts are not generated.
  */
 
-export type SheetChartType = "bar" | "line" | "pie";
+export type SheetChartType = "bar" | "line" | "pie" | "box";
 
 export type CellRange = {
 	startRow: number;
@@ -182,7 +182,7 @@ export function sanitizeSheetCharts(value: unknown): SheetChart[] {
 	for (const entry of value.slice(0, MAX_CHARTS)) {
 		if (!entry || typeof entry !== "object") continue;
 		const c = entry as Record<string, unknown>;
-		if (c.type !== "bar" && c.type !== "line" && c.type !== "pie") continue;
+		if (c.type !== "bar" && c.type !== "line" && c.type !== "pie" && c.type !== "box") continue;
 		if (typeof c.sheetId !== "string" || !c.sheetId) continue;
 		if (!isValidRange(c.range)) continue;
 		const range: CellRange = {

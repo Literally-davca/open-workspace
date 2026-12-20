@@ -5,6 +5,12 @@ import { allowAgentRequest } from "@/lib/agent/rate-limit";
 import { recordAiUsage } from "@/lib/ai/usage";
 import type { GridValue } from "./sheets-charts";
 import {
+	formulaRepairSystemPrompt,
+	formulaRepairUserPrompt,
+	parseFormulaRepairProposal,
+	type FormulaRepairProposal,
+} from "./sheets-wave1";
+import {
 	cellAiSystemPrompt,
 	cellAiUserPrompt,
 	generateChartSystemPrompt,
@@ -35,19 +41,22 @@ export type SheetsAiRequest =
 	| { kind: "cell"; prompt: string; inputs: string[] }
 	| { kind: "smart-fill"; examples: SmartFillExample[]; rows: GridValue[][] }
 	| { kind: "table"; prompt: string }
-	| { kind: "chart"; prompt: string; rangeText: string; grid: GridValue[][] };
+	| { kind: "chart"; prompt: string; rangeText: string; grid: GridValue[][] }
+	| { kind: "formula-repair"; cell: string; formula: string; errorText?: string; context?: string };
 
 export type SheetsAiResult =
 	| { kind: "cell"; result: string }
 	| { kind: "smart-fill"; values: (string | null)[] }
 	| { kind: "table"; proposal: TableProposal }
-	| { kind: "chart"; proposal: ChartProposal };
+	| { kind: "chart"; proposal: ChartProposal }
+	| { kind: "formula-repair"; proposal: FormulaRepairProposal };
 
 const MAX_OUTPUT_TOKENS: Record<SheetsAiRequest["kind"], number> = {
 	cell: 600,
 	"smart-fill": 4_000,
 	table: 4_000,
 	chart: 300,
+	"formula-repair": 800,
 };
 
 /**
@@ -78,6 +87,8 @@ export async function runSheetsAi(
 				? smartFillSystemPrompt(input.locale)
 				: request.kind === "table"
 					? generateTableSystemPrompt(input.locale)
+					: request.kind === "formula-repair"
+					? formulaRepairSystemPrompt(input.locale)
 					: generateChartSystemPrompt(input.locale);
 	const prompt =
 		request.kind === "cell"
@@ -86,6 +97,8 @@ export async function runSheetsAi(
 				? smartFillUserPrompt(request.examples, request.rows)
 				: request.kind === "table"
 					? `Request: ${request.prompt}`
+					: request.kind === "formula-repair"
+					? formulaRepairUserPrompt(request)
 					: generateChartUserPrompt(request.prompt, request.rangeText, request.grid);
 
 	let text: string;
@@ -122,6 +135,11 @@ export async function runSheetsAi(
 			const proposal = parseChartProposal(text, request.rangeText);
 			if (!proposal) throw new SheetsAiError("invalid_proposal");
 			return { kind: "chart", proposal };
+		}
+		case "formula-repair": {
+			const proposal = parseFormulaRepairProposal(text);
+			if (!proposal) throw new SheetsAiError("invalid_proposal");
+			return { kind: "formula-repair", proposal };
 		}
 	}
 }

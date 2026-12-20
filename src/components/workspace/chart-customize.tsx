@@ -14,6 +14,7 @@ import {
 	type SheetChartOptions,
 	type SheetChartType,
 } from "@/lib/workspace/sheets-charts";
+import { wave1Text } from "@/lib/workspace/wave1-i18n";
 
 const BACKGROUND_SWATCHES = ["#ffffff", "#f1f3f4", "#fef7e0", "#e6f4ea", "#e8f0fe", "#202124", "#0b3d2e", "#172554"];
 
@@ -37,7 +38,7 @@ export function ChartCustomize({
 	onChange: (chart: SheetChart) => void;
 	variant: "dialog" | "panel";
 }) {
-	const { t } = useLanguage();
+	const { t, locale } = useLanguage();
 	const options = chart.options ?? {};
 	const data = useMemo(
 		() => chartDataFromGrid(extractGrid(snapshot, chart.sheetId, chart.range)),
@@ -135,7 +136,7 @@ export function ChartCustomize({
 			{variant === "panel" && (
 				<>
 					<div className="flex flex-wrap gap-1.5" role="group" aria-label={t("sheets.chartType")}>
-						{(["bar", "line", "pie"] as SheetChartType[]).map((type) => (
+						{(["bar", "line", "pie", "box"] as SheetChartType[]).map((type) => (
 							<button
 								key={type}
 								type="button"
@@ -143,7 +144,7 @@ export function ChartCustomize({
 								onClick={() => onChange({ ...chart, type })}
 								className={`whitespace-nowrap rounded-full px-3 py-1.5 text-xs font-medium transition-colors ${chart.type === type ? "bg-emerald-600 text-white" : "bg-surface-muted text-fg-body hover:text-fg"}`}
 							>
-								{t(type === "bar" ? "sheets.chartBar" : type === "line" ? "sheets.chartLine" : "sheets.chartPie")}
+								{type === "box" ? wave1Text(locale, "sheets.wave1.chartBox") : t(type === "bar" ? "sheets.chartBar" : type === "line" ? "sheets.chartLine" : "sheets.chartPie")}
 							</button>
 						))}
 					</div>

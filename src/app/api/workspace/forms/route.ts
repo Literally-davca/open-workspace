@@ -6,25 +6,18 @@ import { getEnv } from "@/lib/cloudflare";
 import { readJsonBody } from "@/lib/http/request";
 import { newId } from "@/lib/ids";
 import { getRequestLocale } from "@/lib/i18n/server";
-import { ensureFormsTables, FORM_TEMPLATES, hasDuplicateFieldIds, isValidThemeColor, localizeFormTemplate, parseFormTemplateContent, type FormField } from "@/lib/workspace/forms";
+import { ensureFormsTables, FORM_TEMPLATES, isValidThemeColor, localizeFormTemplate, parseFormSettings, parseFormTemplateContent, type FormField } from "@/lib/workspace/forms";
+import { orgAllowsModule } from "@/lib/admin/org";
+import { formFieldsSchema, formSettingsSchema } from "./field-schema";
 import { isWorkspaceModuleEnabled } from "@/lib/workspace/modules";
-
-const fieldSchema = z.object({
-	id: z.string().min(1).max(64),
-	type: z.enum(["short_text", "paragraph", "multiple_choice", "checkboxes", "dropdown", "email", "rating"]),
-	label: z.string().trim().min(1).max(300),
-	required: z.boolean().default(false),
-	options: z.array(z.string().trim().min(1).max(200)).max(50).optional(),
-	scaleMinLabel: z.string().trim().max(100).optional(),
-	scaleMaxLabel: z.string().trim().max(100).optional(),
-});
 
 const createFormSchema = z.object({
 	title: z.string().trim().min(1).max(200).optional(),
 	description: z.string().max(2000).optional(),
 	templateId: z.string().optional(),
-	fields: z.array(fieldSchema).max(100).refine((fields) => !hasDuplicateFieldIds(fields), "Duplicate field id").optional(),
+	fields: formFieldsSchema.optional(),
 	themeColor: z.string().refine(isValidThemeColor, "Invalid theme color").optional(),
+	settings: formSettingsSchema.optional(),
 });
 
 export async function GET(request: Request) {
@@ -39,10 +32,13 @@ export async function GET(request: Request) {
 		return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 	}
 
+	if (!(await orgAllowsModule(env.DB, user.id, "forms"))) {
+		return NextResponse.json({ error: "Forms is disabled for your organization unit" }, { status: 403 });
+	}
 	await ensureFormsTables(env.DB);
 	const { results } = await env.DB
 		.prepare(
-			`SELECT f.id, f.owner_id, f.title, f.description, f.fields_json, f.accepting_responses, f.theme_color, f.created_at, f.updated_at,
+			`SELECT f.id, f.owner_id, f.title, f.description, f.fields_json, f.accepting_responses, f.theme_color, f.settings_json, f.created_at, f.updated_at,
 			        (SELECT COUNT(*) FROM ep_form_responses r WHERE r.form_id = f.id) AS response_count
 			 FROM ep_forms f
 			 WHERE f.owner_id = ?
@@ -57,6 +53,7 @@ export async function GET(request: Request) {
 			fields_json: string;
 			accepting_responses: number;
 			theme_color: string;
+			settings_json: string | null;
 			created_at: number;
 			updated_at: number;
 			response_count: number;
@@ -73,6 +70,7 @@ export async function GET(request: Request) {
 		fieldCount: (JSON.parse(row.fields_json || "[]") as FormField[]).length,
 		acceptingResponses: Boolean(row.accepting_responses),
 		themeColor: row.theme_color || "#7c3aed",
+		settings: parseFormSettings(row.settings_json),
 		responseCount: Number(row.response_count ?? 0),
 		createdAt: Number(row.created_at),
 		updatedAt: Number(row.updated_at),
@@ -93,6 +91,9 @@ export async function POST(request: Request) {
 		return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 	}
 	if (!hasValidSessionMutationOrigin(request)) return NextResponse.json({ error: "Invalid origin" }, { status: 403 });
+	if (!(await orgAllowsModule(env.DB, user.id, "forms"))) {
+		return NextResponse.json({ error: "Forms is disabled for your organization unit" }, { status: 403 });
+	}
 
 	let raw: unknown;
 	try {
@@ -157,10 +158,10 @@ export async function POST(request: Request) {
 	await ensureFormsTables(env.DB);
 	await env.DB
 		.prepare(
-			`INSERT INTO ep_forms (id, owner_id, title, description, fields_json, accepting_responses, theme_color, created_at, updated_at)
-			 VALUES (?, ?, ?, ?, ?, 1, ?, ?, ?)`,
+			`INSERT INTO ep_forms (id, owner_id, title, description, fields_json, accepting_responses, theme_color, settings_json, created_at, updated_at)
+			 VALUES (?, ?, ?, ?, ?, 1, ?, ?, ?, ?)`,
 		)
-		.bind(id, user.id, title, description, JSON.stringify(fields), themeColor, now, now)
+		.bind(id, user.id, title, description, JSON.stringify(fields), themeColor, JSON.stringify(parsed.data.settings ?? parseFormSettings(null)), now, now)
 		.run();
 
 	return NextResponse.json(
@@ -173,6 +174,7 @@ export async function POST(request: Request) {
 				fields,
 				acceptingResponses: true,
 				themeColor,
+				settings: parsed.data.settings ?? parseFormSettings(null),
 				responseCount: 0,
 				createdAt: now,
 				updatedAt: now,
