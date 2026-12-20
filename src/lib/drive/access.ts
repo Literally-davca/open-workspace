@@ -5,6 +5,7 @@ import { DRIVE_MAX_DEPTH, driveObjectKey } from "./utils";
 import type { DriveItemDto, DriveListRow, DriveRole, DriveRow } from "./types";
 import { deleteUnreferencedObjects } from "@/lib/drive/shared-objects";
 import { purgeRagItems } from "@/lib/rag/store";
+import { VaultHoldError, heldItemIds } from "@/lib/vault/holds";
 
 type Db = ReturnType<typeof getDb>;
 
@@ -235,11 +236,37 @@ export async function collectDriveDescendants(db: Db, rootIds: string[]): Promis
 	return found;
 }
 
-/** Permanently removes items, their descendants and the stored objects. */
+/**
+ * Permanently removes items, their descendants and the stored objects.
+ *
+ * OpenVault legal holds win over every caller (trash emptying, retention,
+ * account cleanup): held items — and their ancestors inside the deletion
+ * set, so a held file never loses its folder chain — are kept, the rest
+ * is deleted, and a VaultHoldError is thrown so the refusal is loud
+ * rather than silent. A single held item therefore deletes nothing.
+ */
 export async function deleteDriveItems(env: CloudflareEnv, roots: DriveRow[]): Promise<void> {
 	const db = getDb(env);
 	const descendants = await collectDriveDescendants(db, roots.filter((row) => row.kind === "folder").map((row) => row.id));
-	const all = [...roots, ...descendants];
+	const everything = [...roots, ...descendants];
+	const held = await heldItemIds(env.DB, "drive", everything);
+	let all = everything;
+	if (held.size) {
+		const byId = new Map(everything.map((row) => [row.id, row]));
+		const keep = new Set<string>(held);
+		for (const id of held) {
+			let parentId = byId.get(id)?.parentId ?? null;
+			while (parentId && byId.has(parentId) && !keep.has(parentId)) {
+				keep.add(parentId);
+				parentId = byId.get(parentId)?.parentId ?? null;
+			}
+		}
+		all = everything.filter((row) => !keep.has(row.id));
+	}
+	if (!all.length) {
+		if (held.size) throw new VaultHoldError("drive", [...held]);
+		return;
+	}
 	const keys = all.filter((row) => row.kind === "file").map((row) => row.r2Key ?? driveObjectKey(row.ownerId, row.id));
 	const ids = all.map((row) => row.id);
 	// A file saved from an email shares that attachment's object, which must outlive the Drive item.
@@ -284,6 +311,7 @@ export async function deleteDriveItems(env: CloudflareEnv, roots: DriveRow[]): P
 		await db.delete(driveUploadParts).where(inArray(driveUploadParts.itemId, slice));
 		await db.delete(driveItems).where(inArray(driveItems.id, slice));
 	}
+	if (held.size) throw new VaultHoldError("drive", [...held]);
 }
 
 /** Drops rows that sit under a trashed folder; only the folder itself carries `trashedAt`. Ancestors are fetched level-batched, not one query per folder. */

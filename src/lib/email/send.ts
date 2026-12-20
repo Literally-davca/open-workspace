@@ -25,6 +25,7 @@ import { setFollowUp } from "@/lib/follow-ups/service";
 import { getComposePreferences } from "@/lib/compose/preferences";
 import { getMailboxDomainAddresses } from "@/lib/mailboxes/domain-addresses";
 import { assertNoSuppressedRecipients, dropSuppressedRecipients } from "@/lib/deliverability/suppression";
+import { enforceGuardFile, enforceGuardText } from "@/lib/guard/enforce";
 
 export type SendEmailInput = {
 	userId: string;
@@ -112,6 +113,31 @@ export async function sendEmail(
 	}
 	// Before anything is stored: a refused send leaves no draft, contact or job behind.
 	await assertNoSuppressedRecipients(env, sender.fromAddr, [...to, ...cc, ...bcc]);
+	// OpenGuard (DLP): no-op while the guard module is off or no mail rules
+	// match; monitor records an incident, block/quarantine throws here —
+	// before anything is stored. Warn is recorded but this API has no
+	// warning channel back to the composer, so the send proceeds.
+	if (!input.automatic) {
+		const guardActor = { id: input.userId, email: sender.fromAddr };
+		const bodyText = input.text ?? (input.html ?? "").replace(/<[^>]+>/g, " ");
+		await enforceGuardText(env, {
+			actor: guardActor,
+			scope: "mail",
+			text: `${input.subject}\n${bodyText}`,
+			sourceRef: `mail:${sender.fromAddr}`,
+		});
+		for (const attachment of attachments) {
+			if (!attachment.content || attachment.disposition === "inline") continue;
+			await enforceGuardFile(env, {
+				actor: guardActor,
+				scope: "mail",
+				bytes: new Uint8Array(attachment.content),
+				contentType: attachment.type,
+				name: attachment.filename,
+				sourceRef: `mail-attachment:${attachment.filename}`,
+			});
+		}
+	}
 	// Verify an outbound provider exists before queueing so missing SMTP/relay fails visibly in Compose.
 	const accountSender = await findAccountSender(env, sender.mailboxId);
 	if (!accountSender) {

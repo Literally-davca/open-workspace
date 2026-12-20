@@ -18,7 +18,7 @@ import { authError } from "@/lib/http/auth-error";
 
 const createKeySchema = z.object({
 	name: z.string().trim().min(1).max(100),
-	scopes: z.array(z.enum([...API_KEY_SCOPES])).min(1),
+	scopes: z.array(z.enum([...API_KEY_SCOPES, "api:read", "api:write"])).min(1),
 	mailboxIds: z.array(z.string().min(1)).max(30),
 	stepUpToken: z.string().min(8).max(200).optional(),
 });
@@ -59,12 +59,12 @@ export async function POST(request: Request) {
 	const { fullKey, prefix, hash, sha256 } = isAppPassword ? await generateAppPassword() : await generateApiKey();
 	const db = getDb(env);
 	const mailboxIds = [...new Set(parsed.data.mailboxIds)];
-	if (!mailboxIds.length && parsed.data.scopes.some((scope) => !scope.startsWith("calendar:"))) return NextResponse.json({ error: "Choose a mailbox for mail permissions" }, { status: 400 });
+	if (!mailboxIds.length && parsed.data.scopes.some((scope) => !scope.startsWith("calendar:") && !scope.startsWith("api:"))) return NextResponse.json({ error: "Choose a mailbox for mail permissions" }, { status: 400 });
 	for (const mailboxId of mailboxIds) if (!(await getMailboxAccessLevel(db, user, mailboxId))?.canRead) return NextResponse.json({ error: "Mailbox not found" }, { status: 403 });
 	// A key that reads or sends mail works without a second step, so minting one needs a fresh confirmation
 	// (a jmap key signs in like an app password and uses that action). Calendar-only keys do not.
 	// It is checked after the request validated, so a typo does not burn the grant.
-	if (parsed.data.scopes.some((scope) => !scope.startsWith("calendar:"))) {
+	if (parsed.data.scopes.some((scope) => !scope.startsWith("calendar:") && !scope.startsWith("api:"))) {
 		const sessionToken = getSessionTokenFromRequestHeaders(request);
 		const action = parsed.data.scopes.includes("jmap") ? "app_password.create" : "api_key.create";
 		if (!parsed.data.stepUpToken || !sessionToken) return authError("verification_required", 400);

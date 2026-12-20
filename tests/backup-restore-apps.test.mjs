@@ -19,7 +19,7 @@ await build({
 	target: "node22",
 	logLevel: "silent",
 	alias: { "@": join(root, "src") },
-	banner: { js: 'import { createRequire } from "node:module"; const require = createRequire(import.meta.url);' },
+	banner: { js: 'import { createRequire as __bannerCreateRequire } from "node:module"; const require = __bannerCreateRequire(import.meta.url);' },
 });
 const lib = await import(pathToFileURL(join(outDir, "backup.mjs")).href);
 const { migrations } = JSON.parse(readFileSync(join(root, "src/lib/migrations/bundle.json"), "utf8"));

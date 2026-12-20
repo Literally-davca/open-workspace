@@ -25,6 +25,8 @@ import { driveObjectKey, normalizeDriveName } from "@/lib/drive/utils";
 import { isWorkspaceModuleEnabled, type WorkspaceModuleId } from "@/lib/workspace/modules";
 import { escapeHtml, zonedParts, type AutomateContext, type AutomateStep } from "./definition";
 import { runAiStep } from "./ai";
+import { runCodeStep } from "./code-step";
+import { parseAllowedDomains } from "./definition";
 import { recordArtifact } from "./store";
 
 type Db = CloudflareEnv["DB"];
@@ -420,6 +422,32 @@ export function createStepExecutor(runtime: ActionRuntime) {
 				});
 			case "set_variable":
 				return { value: params.value ?? "" };
+			case "code": {
+				// App Script runs as the flow owner in the sandbox (see
+				// code-step.ts for the honest isolation limits). params.code
+				// and allowedDomains arrive un-rendered from the engine.
+				const output = await runCodeStep({
+					code: params.code ?? "",
+					allowedDomains: params.allowedDomains,
+					timeoutSeconds: params.timeoutSeconds,
+					variables: context.variables,
+					trigger: context.trigger,
+					steps: context.steps,
+					flow: runtime.flow,
+					owner: { id: runtime.owner.id, email: runtime.owner.email, name: runtime.owner.name },
+				});
+				await createAuditLog(runtime.env, {
+					actorUserId: runtime.owner.id,
+					action: "automate.code",
+					metadata: {
+						flowId: runtime.flow.id,
+						flowName: runtime.flow.name,
+						allowedDomains: parseAllowedDomains(params.allowedDomains).domains,
+						logLines: output.log.length,
+					},
+				}).catch(() => undefined);
+				return { text: output.text, result: output.result, log: output.log, variables: output.variables };
+			}
 			case "day_brief":
 				return dayBriefAction(runtime);
 			case "send_mail":

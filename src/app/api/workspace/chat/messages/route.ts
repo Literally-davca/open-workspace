@@ -6,6 +6,7 @@ import { readJsonBody } from "@/lib/http/request";
 import { newId } from "@/lib/ids";
 import { isWorkspaceModuleEnabled } from "@/lib/workspace/modules";
 import { ensureOnce } from "@/lib/ensure-once";
+import { GuardBlockedError, enforceGuardText } from "@/lib/guard/enforce";
 
 async function canAccessChatRoom(db: D1Database, roomId: string, userId: string): Promise<boolean> {
 	const room = await db
@@ -158,6 +159,24 @@ export async function POST(request: Request) {
 		return NextResponse.json({ error: "Forbidden" }, { status: 403 });
 	}
 
+	// OpenGuard (DLP): no-op while the guard module is off; block/quarantine
+	// refuses the post, warn posts and flags guardWarning in the response.
+	let guardWarning = false;
+	try {
+		const guard = await enforceGuardText(env, {
+			actor: { id: user.id, email: user.email },
+			scope: "chat",
+			text: parsed.data.body,
+			sourceRef: `chat:${parsed.data.roomId}`,
+		});
+		guardWarning = guard.decision === "warn";
+	} catch (error) {
+		if (error instanceof GuardBlockedError) {
+			return NextResponse.json({ error: error.message, guard: "blocked" }, { status: 403 });
+		}
+		throw error;
+	}
+
 	const id = newId("cmsg");
 	const now = Date.now();
 	const authorName = user.name || user.email;
@@ -180,6 +199,7 @@ export async function POST(request: Request) {
 
 	return NextResponse.json(
 		{
+			...(guardWarning ? { guardWarning: true } : {}),
 			message: {
 				id,
 				roomId: parsed.data.roomId,

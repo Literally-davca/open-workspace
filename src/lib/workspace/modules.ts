@@ -20,6 +20,9 @@ export type WorkspaceModuleId =
 	| "automate"
 	| "mind"
 	| "sign"
+	| "guard"
+	| "vault"
+	| "market"
 	| "pdfcraft"
 	| "figcraft"
 	| "photocraft"
@@ -54,6 +57,9 @@ export const WORKSPACE_MODULES: WorkspaceModuleDef[] = [
 	{ id: "automate", name: "OpenAutomate", description: "Automation flows across mail, Drive, forms, calendar, tasks and Chat, with approvals and AI steps", defaultEnabled: false, appId: "app-automate" },
 	{ id: "mind", name: "OpenMind", description: "Realtime mind maps stored as .openmind files in Drive, with templates and branch conversion to tasks/documents", defaultEnabled: false, appId: "app-mind" },
 	{ id: "sign", name: "OpenSign", description: "Simple electronic signatures on PDF documents, with external signers, reminders and an audit certificate", defaultEnabled: false, appId: "app-sign" },
+	{ id: "guard", name: "OpenGuard", description: "Data loss prevention for mail, Drive, Chat and forms, with OCR scanning and admin rules", defaultEnabled: false, appId: "app-guard" },
+	{ id: "vault", name: "OpenVault", description: "Retention policies, legal holds, archive search and eDiscovery export", defaultEnabled: false, appId: "app-vault" },
+	{ id: "market", name: "OpenMarket", description: "Curated add-on catalog and private instance add-ons with scoped API tokens", defaultEnabled: false, appId: "app-market" },
 	{ id: "figcraft", name: "FigCraft (Design & Whiteboard WASM)", description: "Collaborative interface design & prototyping in WebAssembly", defaultEnabled: false, appId: "app-figcraft" },
 	{ id: "photocraft", name: "PhotoCraft (Photo Editor WASM)", description: "Non-destructive raster photo editor in WebAssembly", defaultEnabled: false, appId: "app-photocraft" },
 	{ id: "vectorcraft", name: "VectorCraft (Vector Studio WASM)", description: "Precision SVG & vector illustration studio in WebAssembly", defaultEnabled: false, appId: "app-vectorcraft" },

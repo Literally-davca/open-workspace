@@ -442,6 +442,13 @@
       "when": 1796004417183,
       "tag": "0062_ep_sites_mind_sign",
       "breakpoints": true
+    },
+    {
+      "idx": 63,
+      "version": "6",
+      "when": 1796004418183,
+      "tag": "0063_ep_guard_vault_market",
+      "breakpoints": true
     }
   ]
 }

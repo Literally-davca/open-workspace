@@ -1,13 +1,13 @@
 import { and, eq, lt, or, isNull } from "drizzle-orm";
 import { getDb } from "@/db";
 import { apiKeys, mcpKeyMailboxes, users } from "@/db/schema";
-import { parseScopes } from "@/lib/api-keys";
+import { MCP_SCOPES as MCP_SCOPE_LIST, PUBLIC_API_SCOPES, parseScopes } from "@/lib/api-keys";
 import { findApiKeyForSecret } from "@/lib/api/find-api-key";
 import { getMailboxAccessLevel } from "@/lib/mailboxes/access";
 import { ADMIN_API_KEY_SCOPES } from "@/lib/api/scopes";
 import type { McpPrincipal } from "./types";
 
-const MCP_SCOPES = new Set(["mcp:read", "mcp:draft", "mcp:organize", "mcp:request-send", "mcp:calendar-read", "mcp:calendar-write", "mcp:drive-read", "mcp:drive-write", "mcp:workspace-read", "mcp:workspace-write"]);
+const MCP_SCOPES = new Set<string>([...MCP_SCOPE_LIST, ...PUBLIC_API_SCOPES]);
 const ADMIN_SCOPES = new Set<string>(ADMIN_API_KEY_SCOPES);
 
 export async function authenticateMcpRequest(env: CloudflareEnv, request: Request): Promise<McpPrincipal | null> {

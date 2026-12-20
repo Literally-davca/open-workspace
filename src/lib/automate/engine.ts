@@ -109,7 +109,7 @@ export async function executeDefinition(
 			startedAt,
 			finishedAt: now(),
 			durationMs: Math.max(0, now() - startedAt),
-			input: historyValue(renderParams(step.params, context)),
+			input: historyValue(step.type === "code" ? { ...step.params, code: `[${(step.params.code ?? "").length} chars of code]` } : renderParams(step.params, context)),
 			...partial,
 		});
 
@@ -162,9 +162,18 @@ export async function executeDefinition(
 			continue;
 		}
 
-		const rendered = renderParams(step.params, context);
+		// Code steps: the code and its domain allowlist are NEVER template-rendered.
+		// Substituting {{trigger.*}} into source would let whoever sent the
+		// triggering mail/form inject code running as the flow owner; scripts
+		// read ow.variables / ow.trigger instead. Only saveAs is rendered.
+		const rendered = step.type === "code"
+			? { ...step.params, ...(step.params.saveAs ? { saveAs: renderParams({ saveAs: step.params.saveAs }, context).saveAs } : {}) }
+			: renderParams(step.params, context);
 		try {
-			const timeoutMs = options.stepTimeoutMs ?? (step.type === "ai" ? AUTOMATE_AI_STEP_TIMEOUT_MS : AUTOMATE_STEP_TIMEOUT_MS);
+			const codeTimeoutMs = step.type === "code"
+				? (Math.min(Math.max(Number(step.params.timeoutSeconds) || 5, 1), 30) + 5) * 1000
+				: undefined;
+			const timeoutMs = options.stepTimeoutMs ?? codeTimeoutMs ?? (step.type === "ai" ? AUTOMATE_AI_STEP_TIMEOUT_MS : AUTOMATE_STEP_TIMEOUT_MS);
 			const output = await withTimeout(executor(step, rendered, context), timeoutMs, `Step "${step.id}" (${step.type})`);
 			context.steps[step.id] = output ?? {};
 			const saveAs = rendered.saveAs?.trim();
@@ -172,10 +181,15 @@ export async function executeDefinition(
 			if (step.type === "set_variable" && rendered.name) {
 				context.variables[rendered.name] = rendered.value ?? "";
 			}
-			await record(finish({ input: historyValue(rendered), output: historyValue(output ?? {}) }));
+			if (step.type === "code" && output && typeof output.variables === "object" && output.variables !== null) {
+				for (const [name, value] of Object.entries(output.variables as Record<string, unknown>)) {
+					if (/^[A-Za-z_][A-Za-z0-9_]{0,63}$/.test(name) && typeof value === "string") context.variables[name] = value.slice(0, 20_000);
+				}
+			}
+			await record(finish({ input: historyValue(step.type === "code" ? { ...rendered, code: `[${(rendered.code ?? "").length} chars of code]` } : rendered), output: historyValue(output ?? {}) }));
 		} catch (error) {
 			const message = error instanceof Error ? error.message : String(error);
-			await record(finish({ input: historyValue(rendered), status: "failed", error: message.slice(0, 1_000) }));
+			await record(finish({ input: historyValue(step.type === "code" ? { ...rendered, code: `[${(rendered.code ?? "").length} chars of code]` } : rendered), status: "failed", error: message.slice(0, 1_000) }));
 			return { status: "failed", nextIndex: index, stepResults, context, error: message };
 		}
 	}

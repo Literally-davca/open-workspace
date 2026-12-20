@@ -21,6 +21,11 @@ export const AUTOMATE_STEP_TIMEOUT_MS = 30_000;
 export const AUTOMATE_AI_STEP_TIMEOUT_MS = 90_000;
 export const AUTOMATE_RUN_TIMEOUT_MS = 5 * 60_000;
 export const AUTOMATE_APPROVAL_TTL_MS = 7 * 24 * 60 * 60_000;
+/** App Script ("code" step) limits; enforced again in the sandbox runner. */
+export const AUTOMATE_CODE_MAX_CHARS = 16_000;
+export const AUTOMATE_CODE_DEFAULT_TIMEOUT_SECONDS = 5;
+export const AUTOMATE_CODE_MAX_TIMEOUT_SECONDS = 30;
+export const AUTOMATE_CODE_MAX_ALLOWED_DOMAINS = 20;
 
 export type AutomateTriggerType = "manual" | "mail" | "form" | "drive" | "schedule" | "webhook";
 
@@ -37,7 +42,8 @@ export type AutomateStepType =
 	| "create_drive_folder"
 	| "send_chat"
 	| "notify"
-	| "move_mail";
+	| "move_mail"
+	| "code";
 
 export type AutomateConditionOperator =
 	| "equals"
@@ -352,10 +358,60 @@ export const STEP_CATALOG: AutomateCatalogEntry<AutomateStepType>[] = [
 		],
 		outputs: ["messageId", "destination"],
 	},
+	{
+		type: "code", en: "App Script (code)", cs: "App Script (kód)",
+		descriptionEn: "Runs your JavaScript in a sandbox as you. No require/process/filesystem; ow.variables, ow.trigger, ow.log and ow.fetch (only to the domains you list, HTTPS only). Return a value or call ow.setVariable(name, value).",
+		descriptionCs: "Spustí váš JavaScript v sandboxu vaším jménem. Bez require/process/souborů; ow.variables, ow.trigger, ow.log a ow.fetch (jen na uvedené domény, jen HTTPS). Vraťte hodnotu, nebo zavolejte ow.setVariable(nazev, hodnota).",
+		fields: [
+			field({ key: "code", kind: "textarea", required: true, en: "JavaScript code", cs: "JavaScript kód", placeholder: "return ow.trigger.subject?.toUpperCase();",
+				hintEn: "Async is allowed (await ow.fetch(...)). {{variables}} are NOT substituted into code — read ow.variables instead, so trigger data can never inject code.",
+				hintCs: "Async je povolené (await ow.fetch(...)). {{proměnné}} se do kódu NEDOSAZUJÍ — čtěte ow.variables, aby data triggeru nikdy nemohla vložit kód." }),
+			field({ key: "allowedDomains", kind: "text", en: "Allowed fetch domains (comma-separated, empty = no internet)", cs: "Povolené domény pro fetch (oddělené čárkou, prázdné = bez internetu)", placeholder: "api.example.com, *.example.org",
+				hintEn: "Exact hosts or *.domain. Private/localhost/metadata addresses are always blocked.",
+				hintCs: "Přesné hosty nebo *.doména. Privátní/localhost/metadata adresy jsou vždy blokované." }),
+			field({ key: "timeoutSeconds", kind: "number", en: "Timeout (seconds, 1–30, default 5)", cs: "Časový limit (sekundy, 1–30, výchozí 5)" }),
+			field({ key: "saveAs", kind: "text", en: "Save result text as variable", cs: "Uložit text výsledku jako proměnnou", placeholder: "scriptResult" }),
+		],
+		outputs: ["text", "result", "log"],
+	},
 ];
 
 export const TRIGGER_TYPES = TRIGGER_CATALOG.map((entry) => entry.type);
 export const STEP_TYPES = STEP_CATALOG.map((entry) => entry.type);
+
+/* ------------------------------------------------------------ code step */
+
+/**
+ * Parses the code step's allowedDomains parameter: comma/space separated exact
+ * hosts or `*.domain` wildcards. Schemes, paths, ports, userinfo, localhost,
+ * *.local/*.internal and IP literals are rejected here; the runner re-checks
+ * every fetch (including DNS results and redirects) at run time.
+ */
+export function parseAllowedDomains(raw: string | undefined): { domains: string[]; errors: string[] } {
+	const domains: string[] = [];
+	const errors: string[] = [];
+	for (const part of (raw ?? "").split(/[,\s]+/).filter(Boolean)) {
+		const host = part.trim().toLowerCase().replace(/\.$/, "");
+		const bare = host.startsWith("*.") ? host.slice(2) : host;
+		if (domains.length >= AUTOMATE_CODE_MAX_ALLOWED_DOMAINS) { errors.push(`at most ${AUTOMATE_CODE_MAX_ALLOWED_DOMAINS} allowed domains`); break; }
+		if (!/^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$/.test(bare) || bare.length > 253) {
+			errors.push(`"${part}" is not a valid domain (use example.com or *.example.com, no scheme/port/path)`);
+			continue;
+		}
+		if (bare === "localhost" || bare.endsWith(".localhost") || bare.endsWith(".local") || bare.endsWith(".internal") || /^\d+\.\d+\.\d+\.\d+$/.test(bare)) {
+			errors.push(`"${part}" is a local/private address and can never be allowed`);
+			continue;
+		}
+		if (!domains.includes(host)) domains.push(host);
+	}
+	return { domains, errors };
+}
+
+/** True when `hostname` is allowed by a parsed allowedDomains list. */
+export function hostAllowedByDomains(hostname: string, domains: string[]): boolean {
+	const host = hostname.toLowerCase().replace(/\.$/, "");
+	return domains.some((domain) => domain.startsWith("*.") ? host.endsWith(domain.slice(1)) && host !== domain.slice(2) : host === domain);
+}
 
 /* --------------------------------------------------------------- validation */
 
@@ -480,6 +536,15 @@ export function validateDefinition(input: unknown): DefinitionValidation {
 		}
 		if (type === "set_variable" && params.name && !VARIABLE_PATTERN.test(params.name)) {
 			errors.push(`${where} (set_variable): "name" must be a variable name`);
+		}
+		if (type === "code") {
+			if (params.code && params.code.length > AUTOMATE_CODE_MAX_CHARS) errors.push(`${where} (code): code is longer than ${AUTOMATE_CODE_MAX_CHARS} characters`);
+			for (const error of parseAllowedDomains(params.allowedDomains).errors) errors.push(`${where} (code): ${error}`);
+			if (params.timeoutSeconds) {
+				const timeout = Number(params.timeoutSeconds);
+				if (!Number.isInteger(timeout) || timeout < 1 || timeout > AUTOMATE_CODE_MAX_TIMEOUT_SECONDS) errors.push(`${where} (code): "timeoutSeconds" must be an integer 1–${AUTOMATE_CODE_MAX_TIMEOUT_SECONDS}`);
+			}
+			if (params.saveAs && !VARIABLE_PATTERN.test(params.saveAs)) errors.push(`${where} (code): "saveAs" must be a variable name`);
 		}
 		const condition = cleanCondition(record.condition, errors, where);
 		steps.push({ id, type, params, ...(condition ? { condition } : {}) });

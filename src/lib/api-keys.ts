@@ -78,3 +78,45 @@ export function parseScopes(scopesJson: string): string[] {
 export function scopesToJson(scopes: string[]): string {
 	return JSON.stringify(scopes);
 }
+
+/* ------------------------------------------------ public API / MCP scopes */
+
+/**
+ * Public REST API (`/api/v1/documents|spreadsheets|presentations`, see
+ * docs/api-mcp.md). Read-only by default: a key needs `api:read` to read and
+ * the separate `api:write` to create/comment; `api:write` implies read.
+ * Revocation is deleting the key (Settings -> API keys), which already exists.
+ */
+export const PUBLIC_API_SCOPES = ["api:read", "api:write"] as const;
+export type PublicApiScope = (typeof PUBLIC_API_SCOPES)[number];
+
+/**
+ * MCP scopes grouped by module. Existing mail/calendar/drive/workspace scopes
+ * keep their meaning; `mcp:tasks-*` and `mcp:editors-*` are new in wave 3.
+ * Write scopes are always separate from read scopes — a read key can never
+ * write. Tools are additionally gated by the module being enabled.
+ */
+export const MCP_MODULE_SCOPES = {
+	mail: { read: ["mcp:read"], write: ["mcp:draft", "mcp:organize", "mcp:request-send"] },
+	calendar: { read: ["mcp:calendar-read"], write: ["mcp:calendar-write"] },
+	drive: { read: ["mcp:drive-read"], write: ["mcp:drive-write"] },
+	tasks: { read: ["mcp:tasks-read"], write: ["mcp:tasks-write"] },
+	workspace: { read: ["mcp:workspace-read"], write: ["mcp:workspace-write"] },
+	editors: { read: ["mcp:editors-read"], write: ["mcp:editors-write"] },
+} as const;
+
+export type McpModuleId = keyof typeof MCP_MODULE_SCOPES;
+
+export const MCP_SCOPES: string[] = Object.values(MCP_MODULE_SCOPES).flatMap((group) => [...group.read, ...group.write]);
+
+/** True when the key may use the public REST API; `write` requires api:write. */
+export function hasPublicApiScope(scopes: string[], write: boolean): boolean {
+	if (write) return scopes.includes("api:write") || scopes.includes("mcp:editors-write");
+	return scopes.includes("api:read") || scopes.includes("api:write") || scopes.includes("mcp:editors-read") || scopes.includes("mcp:editors-write");
+}
+
+/** True when the key holds a read (or, with `write`, a write) scope for a module. */
+export function hasMcpModuleScope(scopes: string[], moduleId: McpModuleId, write = false): boolean {
+	const group = MCP_MODULE_SCOPES[moduleId];
+	return (write ? group.write : [...group.read, ...group.write]).some((scope) => scopes.includes(scope));
+}

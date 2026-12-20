@@ -9,6 +9,10 @@ import { getDriveChain, getDriveItem } from "./access";
 import type { DriveRow } from "./types";
 import { nativeMetadataKind, type WorkspaceFileKind } from "@/lib/workspace/files";
 import { isWorkspaceModuleEnabled, type WorkspaceModuleId } from "@/lib/workspace/modules";
+import { decryptDriveBytes } from "./encryption";
+import { driveObjectKey } from "./utils";
+import { enforceGuardFile, enforceGuardUnscannable } from "@/lib/guard/enforce";
+import { GUARD_MAX_FILE_BYTES } from "@/lib/guard/core";
 
 /**
  * Public share links for Drive items, replacing the single plaintext
@@ -215,6 +219,40 @@ export async function createShareLink(
 	input: ShareLinkInput,
 	request?: Request,
 ): Promise<{ link: ShareLinkDto; token: string }> {
+	// OpenGuard (DLP): scan the file before a public link exists. No-op
+	// while the guard module is off; block/quarantine throws and no link is
+	// created. Folders and oversized files cannot be scanned here, so they
+	// go through the unscannable decision (fail-closed only under an
+	// explicit block/quarantine drive rule). Warn has no channel in this
+	// return shape, so it is recorded and the link is created.
+	const guardActor = { id: ownerId, email: "" };
+	if (item.kind === "file" && Number(item.size) <= GUARD_MAX_FILE_BYTES) {
+		const object = await env.BUCKET.get(item.r2Key ?? driveObjectKey(item.ownerId, item.id)).catch(() => null);
+		if (object) {
+			await enforceGuardFile(env, {
+				actor: guardActor,
+				scope: "drive",
+				bytes: decryptDriveBytes(new Uint8Array(await object.arrayBuffer()), env),
+				contentType: item.contentType ?? "application/octet-stream",
+				name: item.name,
+				sourceRef: `drive-share:${item.id}`,
+			});
+		} else {
+			await enforceGuardUnscannable(env, {
+				actor: guardActor,
+				scope: "drive",
+				sourceRef: `drive-share:${item.id}`,
+				extractionStatus: "skipped-unsupported",
+			});
+		}
+	} else {
+		await enforceGuardUnscannable(env, {
+			actor: guardActor,
+			scope: "drive",
+			sourceRef: `drive-share:${item.id}`,
+			extractionStatus: "skipped-unsupported",
+		});
+	}
 	const token = generateShareToken();
 	const now = new Date();
 	const row: ShareLinkRow = {
