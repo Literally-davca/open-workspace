@@ -3,7 +3,8 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
-import { AppHeader } from "@/components/app-header";
+import toast from "react-hot-toast";
+import { AppHeader, HeaderPaletteSearch } from "@/components/app-header";
 import { useLanguage } from "@/components/language-provider";
 import { WORKSPACE_APP_ICONS } from "@/lib/apps/workspace-icons";
 import { authFetch } from "@/lib/auth/client";
@@ -62,14 +63,15 @@ export default function MindPage() {
 			router.push(data.map.url);
 		} catch {
 			setError(t("mind.createFailed"));
+			toast.error(t("mind.createFailed"));
 			setCreating(null);
 		}
 	}
 
 	return (
-		<div className="min-h-dvh bg-canvas text-fg">
-			<AppHeader sticky icon={WORKSPACE_APP_ICONS.mind} title={t("mind.title")} href="/mind" />
-			<main className="mx-auto w-full max-w-5xl px-4 py-8">
+		<div className="min-h-dvh bg-canvas text-fg lg:pr-(--ep-right-rail-width) transition-[padding-right] duration-200 motion-reduce:transition-none">
+			<AppHeader sticky icon={WORKSPACE_APP_ICONS.mind} title={t("mind.title")} href="/mind" search={<HeaderPaletteSearch />} />
+			<main className="mx-auto w-full max-w-5xl px-4 py-8 max-md:pb-24 sm:px-6">
 				<p className="max-w-2xl text-sm text-fg-muted">{t("mind.subtitle")}</p>
 
 				<section className="mt-6 rounded-2xl border border-line bg-surface p-5 shadow-sm">

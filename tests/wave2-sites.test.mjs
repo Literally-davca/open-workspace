@@ -261,3 +261,31 @@ test("every sites API route goes through the module gate", () => {
 	assert.match(proxy, /resolveSiteSlugForDomain/);
 	assert.match(proxy, /x-ow-sites-host/);
 });
+
+test("published header wraps long unbroken titles instead of overflowing", () => {
+	const snapshot = {
+		title: "Supercalifragilisticexpialidocious".repeat(4),
+		description: "x".repeat(200),
+		themeColor: "#2563eb",
+		visibility: "public",
+		publishedAt: 1,
+		pages: [{ path: "", title: "Home", blocks: [] }],
+	};
+	const html = blocks.renderSitePageHtml(snapshot, snapshot.pages[0], {
+		basePath: "/s/demo",
+		appOrigin: "",
+		locale: "en",
+		embeddableFormIds: new Set(),
+		labels: { formUnavailable: "n/a", documentDownload: "Download", calendarEmpty: "None", poweredBy: "OpenSites" },
+	});
+	assert.match(html, /header h1\{[^}]*overflow-wrap:anywhere/);
+	assert.match(html, /nav a\{[^}]*overflow-wrap:anywhere/);
+});
+
+test("validation/undo strings exist in EN and CS", () => {
+	for (const key of ["sites.titleRequired", "sites.pageTitleRequired", "sites.slugInvalid", "sites.addPageHint", "sites.pageDeleted", "sites.undo", "sites.domainRemoveConfirm"]) {
+		assert.ok(i18n.siteText("en", key), key);
+		assert.notEqual(i18n.siteText("cs", key), i18n.siteText("en", key), `${key} translated`);
+	}
+	assert.match(i18n.siteText("en", "sites.deleteSiteConfirm"), /cannot be undone/);
+});

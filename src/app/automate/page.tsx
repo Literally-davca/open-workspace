@@ -8,7 +8,8 @@
  * catalog does not describe.
  */
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import toast from "react-hot-toast";
 import {
 	ArrowDown,
 	ArrowUp,
@@ -34,6 +35,7 @@ import {
 	STEP_CATALOG,
 	TRIGGER_CATALOG,
 	definitionSendsMail,
+	validateCodeSyntax,
 	type AutomateConditionOperator,
 	type AutomateDefinition,
 	type AutomateField,
@@ -130,11 +132,30 @@ export default function AutomatePage() {
 	const [saving, setSaving] = useState(false);
 	const [running, setRunning] = useState(false);
 	const [runs, setRuns] = useState<Run[]>([]);
+	const [runsLoading, setRunsLoading] = useState(false);
+	const [runsError, setRunsError] = useState(false);
 	const [openRunId, setOpenRunId] = useState<string | null>(null);
+	const runsSectionRef = useRef<HTMLElement | null>(null);
 	const [webhookToken, setWebhookToken] = useState("");
 	const [aiDescription, setAiDescription] = useState("");
 	const [aiBusy, setAiBusy] = useState(false);
 	const [addStepType, setAddStepType] = useState<AutomateStepType>("create_task");
+
+	// The inline banner lives at the top of a long editor, so an error from
+	// Save/Run at the bottom (e.g. a code-step timeout) landed off-screen.
+	// Every error/notice therefore also goes through a toast, which is
+	// visible wherever the page is scrolled; the banner stays as the
+	// persistent copy.
+	const showError = useCallback((message: string) => {
+		setError(message);
+		setNotice("");
+		toast.error(message, { id: "automate-error" });
+	}, []);
+	const showNotice = useCallback((message: string) => {
+		setNotice(message);
+		setError("");
+		toast.success(message, { id: "automate-notice" });
+	}, []);
 
 	const load = useCallback(async () => {
 		try {
@@ -146,24 +167,31 @@ export default function AutomatePage() {
 			setMeId(data.meId);
 			setError("");
 		} catch {
-			setError(t("automate.loadError"));
+			showError(t("automate.loadError"));
 		} finally {
 			setLoading(false);
 		}
-	}, [t]);
+	}, [showError, t]);
 
 	useEffect(() => {
 		void load();
 	}, [load]);
 
-	const loadRuns = useCallback(async (flowId: string) => {
+	const loadRuns = useCallback(async (flowId: string): Promise<Run[] | null> => {
+		setRunsLoading(true);
 		try {
 			const response = await authFetch(`/api/workspace/automate/${flowId}/runs?limit=30`);
-			if (!response.ok) return;
+			if (!response.ok) throw new Error(`HTTP ${response.status}`);
 			const data = (await response.json()) as { runs: Run[] };
 			setRuns(data.runs);
+			setRunsError(false);
+			return data.runs;
 		} catch {
-			// History is best-effort; the editor keeps working without it.
+			// A failed history load must not look like "no runs yet".
+			setRunsError(true);
+			return null;
+		} finally {
+			setRunsLoading(false);
 		}
 	}, []);
 
@@ -181,6 +209,9 @@ export default function AutomatePage() {
 			setDirty(false);
 			setWebhookToken("");
 			setNotice("");
+			setRuns([]);
+			setRunsError(false);
+			setOpenRunId(null);
 			void loadRuns(flow.id);
 		},
 		[loadRuns, meId],
@@ -198,6 +229,8 @@ export default function AutomatePage() {
 		});
 		setDirty(true);
 		setRuns([]);
+		setRunsError(false);
+		setOpenRunId(null);
 		setWebhookToken("");
 		setNotice("");
 	}, []);
@@ -231,6 +264,22 @@ export default function AutomatePage() {
 
 	async function save() {
 		if (!draft || draft.readOnly) return;
+		// Broken App Script code must not save (the server rejects it too);
+		// point at the offending step instead of failing at the top banner.
+		const badStepIndex = draft.definition.steps.findIndex(
+			(step) => step.type === "code" && step.params.code && validateCodeSyntax(step.params.code),
+		);
+		if (badStepIndex >= 0) {
+			const step = draft.definition.steps[badStepIndex];
+			showError(t("automate.codeSyntaxError", {
+				step: badStepIndex + 1,
+				message: validateCodeSyntax(step.params.code) ?? "",
+			}));
+			const card = document.getElementById(`automate-step-${badStepIndex}`);
+			card?.scrollIntoView({ behavior: "smooth", block: "center" });
+			card?.querySelector("textarea")?.focus({ preventScroll: true });
+			return;
+		}
 		setSaving(true);
 		setError("");
 		try {
@@ -267,10 +316,10 @@ export default function AutomatePage() {
 			await load();
 			openFlow(savedFlow);
 			// openFlow clears the notice, so set it after reopening.
-			setNotice(t("automate.saved"));
+			showNotice(t("automate.saved"));
 			if (data.webhookToken) setWebhookToken(data.webhookToken);
 		} catch (saveError) {
-			setError(saveError instanceof Error ? saveError.message : t("automate.saveError"));
+			showError(saveError instanceof Error ? saveError.message : t("automate.saveError"));
 		} finally {
 			setSaving(false);
 		}
@@ -285,7 +334,28 @@ export default function AutomatePage() {
 			headers: { "Content-Type": "application/json" },
 			body: JSON.stringify({ enabled }),
 		}).catch(() => null);
-		if (!response?.ok) void load();
+		if (!response?.ok) {
+			showError(t("automate.saveError"));
+			void load();
+		}
+	}
+
+	async function reportRun(flowId: string, data: { status?: string; run?: Run | null }) {
+		const run = data.run ?? null;
+		const status = data.status ?? run?.status ?? "";
+		await loadRuns(flowId);
+		await load();
+		if (run) setOpenRunId(run.id);
+		if (status === "failed" || status === "rejected") {
+			// The run error (e.g. "Code step timed out after 5s") is the
+			// headline, not a "finished" notice at the top of the page.
+			showError(run?.error || t("automate.runStarted", { status: statusLabel(status) }));
+		} else {
+			showNotice(t("automate.runStarted", { status: statusLabel(status) }));
+		}
+		requestAnimationFrame(() => {
+			runsSectionRef.current?.scrollIntoView({ behavior: "smooth", block: "nearest" });
+		});
 	}
 
 	async function runTest() {
@@ -294,13 +364,11 @@ export default function AutomatePage() {
 		setError("");
 		try {
 			const response = await authFetch(`/api/workspace/automate/${draft.flowId}/run`, { method: "POST" });
-			const data = (await response.json().catch(() => ({}))) as { status?: string; error?: string };
+			const data = (await response.json().catch(() => ({}))) as { status?: string; error?: string; run?: Run | null };
 			if (!response.ok) throw new Error(data.error ?? t("automate.saveError"));
-			setNotice(t("automate.runStarted", { status: statusLabel(data.status ?? "") }));
-			await loadRuns(draft.flowId);
-			await load();
+			await reportRun(draft.flowId, data);
 		} catch (runError) {
-			setError(runError instanceof Error ? runError.message : t("automate.saveError"));
+			showError(runError instanceof Error ? runError.message : t("automate.saveError"));
 		} finally {
 			setRunning(false);
 		}
@@ -315,18 +383,26 @@ export default function AutomatePage() {
 			setDraft(null);
 			setRuns([]);
 			await load();
+		} else {
+			showError(t("automate.saveError"));
 		}
 	}
 
 	async function runFlowNow(flow: Flow) {
 		const response = await authFetch(`/api/workspace/automate/${flow.id}/run`, { method: "POST" }).catch(() => null);
-		const data = (await response?.json().catch(() => ({}))) as { status?: string; error?: string };
+		const data = (await response?.json().catch(() => ({}))) as { status?: string; error?: string; run?: Run | null };
 		if (response?.ok) {
-			setNotice(t("automate.runStarted", { status: statusLabel(data.status ?? "") }));
-			if (draft?.flowId === flow.id) await loadRuns(flow.id);
-			await load();
+			if (draft?.flowId === flow.id) {
+				await reportRun(flow.id, data);
+			} else if (data.status === "failed" || data.status === "rejected") {
+				showError(data.run?.error || t("automate.runStarted", { status: statusLabel(data.status) }));
+				await load();
+			} else {
+				showNotice(t("automate.runStarted", { status: statusLabel(data.status ?? "") }));
+				await load();
+			}
 		} else {
-			setError(data.error ?? t("automate.saveError"));
+			showError(data.error ?? t("automate.saveError"));
 		}
 	}
 
@@ -338,6 +414,8 @@ export default function AutomatePage() {
 			setFlows((current) => current.filter((item) => item.id !== flow.id));
 			if (draft?.flowId === flow.id) { setDraft(null); setRuns([]); }
 			await load();
+		} else {
+			showError(t("automate.saveError"));
 		}
 	}
 
@@ -350,6 +428,7 @@ export default function AutomatePage() {
 		}).catch(() => null);
 		const data = (await response?.json().catch(() => ({}))) as { webhookToken?: string };
 		if (data.webhookToken) setWebhookToken(data.webhookToken);
+		else showError(t("automate.saveError"));
 	}
 
 	async function proposeWithAi() {
@@ -370,9 +449,9 @@ export default function AutomatePage() {
 			};
 			if (!response.ok || !data.definition) throw new Error(data.error ?? t("automate.aiError"));
 			startDraft(data.name ?? t("automate.newFlow"), data.definition);
-			setNotice(t("automate.aiDraftNote"));
+			showNotice(t("automate.aiDraftNote"));
 		} catch (aiError) {
-			setError(aiError instanceof Error ? aiError.message : t("automate.aiError"));
+			showError(aiError instanceof Error ? aiError.message : t("automate.aiError"));
 		} finally {
 			setAiBusy(false);
 		}
@@ -387,12 +466,19 @@ export default function AutomatePage() {
 		if (response?.ok) {
 			await load();
 			if (draft?.flowId) await loadRuns(draft.flowId);
+		} else {
+			showError(t("automate.saveError"));
 		}
 	}
 
 	async function retry(run: Run) {
 		const response = await authFetch(`/api/workspace/automate/runs/${run.id}/retry`, { method: "POST" }).catch(() => null);
-		if (response?.ok && draft?.flowId) await loadRuns(draft.flowId);
+		const data = (await response?.json().catch(() => ({}))) as { status?: string; error?: string; run?: Run | null };
+		if (response?.ok && draft?.flowId) {
+			await reportRun(draft.flowId, data);
+		} else {
+			showError(data.error ?? t("automate.saveError"));
+		}
 	}
 
 	function statusLabel(status: string): string {
@@ -411,6 +497,7 @@ export default function AutomatePage() {
 		value: string,
 		onChange: (value: string) => void,
 		disabled: boolean,
+		options: { invalid?: boolean; code?: boolean } = {},
 	) {
 		const common = { value, disabled, "aria-label": pick(fieldDef) } as const;
 		if (fieldDef.kind === "select") {
@@ -428,10 +515,12 @@ export default function AutomatePage() {
 			return (
 				<textarea
 					{...common}
-					rows={3}
+					rows={options.code ? 8 : 3}
 					placeholder={fieldDef.placeholder}
 					onChange={(event) => onChange(event.target.value)}
-					className={inputClass}
+					aria-invalid={options.invalid || undefined}
+					spellCheck={options.code ? false : undefined}
+					className={`${inputClass}${options.code ? " font-mono text-[13px] leading-relaxed" : ""}${options.invalid ? " border-danger focus:border-danger" : ""}`}
 				/>
 			);
 		}
@@ -461,16 +550,15 @@ export default function AutomatePage() {
 	const sendsMail = draft ? definitionSendsMail(draft.definition) : false;
 
 	return (
-		<div className="min-h-dvh bg-canvas text-fg">
+		<div className="min-h-dvh bg-canvas text-fg lg:pr-(--ep-right-rail-width) transition-[padding-right] duration-200 motion-reduce:transition-none">
 			<AppHeader
 				sticky
-				className="lg:pr-[calc(var(--ep-right-rail-width)+0.5rem)] transition-[padding-right] duration-200 motion-reduce:transition-none"
 				icon={WORKSPACE_APP_ICONS.automate}
 				title={t("apps.automate")}
-				href="/launch"
+				href="/automate"
 				search={<HeaderPaletteSearch placeholder={t("tasks.searchWorkspace")} />}
 			/>
-			<div className="mx-auto flex max-w-7xl flex-col gap-4 px-4 py-4 sm:px-6 lg:flex-row lg:gap-6 lg:py-6">
+			<div className="mx-auto flex max-w-7xl flex-col gap-4 px-4 py-4 max-md:pb-24 sm:px-6 lg:flex-row lg:gap-6 lg:py-6">
 				{/* ---------------------------------------------------------- list */}
 				<aside className="lg:w-80 lg:shrink-0">
 					<p className="mb-3 text-sm text-fg-muted">{t("automate.subtitle")}</p>
@@ -789,10 +877,14 @@ export default function AutomatePage() {
 								<div className="space-y-3">
 									{draft.definition.steps.map((step, index) => {
 										const entry = STEP_CATALOG.find((item) => item.type === step.type) ?? STEP_CATALOG[0];
+										const codeSyntaxError = step.type === "code" && step.params.code
+											? validateCodeSyntax(step.params.code)
+											: null;
 										return (
 											<article
 												key={`${step.id}-${index}`}
-												className="ep-popover-in rounded-2xl border border-line bg-surface p-4 shadow-sm"
+												id={`automate-step-${index}`}
+												className="ep-popover-in scroll-mt-24 rounded-2xl border border-line bg-surface p-4 shadow-sm"
 											>
 												<div className="flex flex-wrap items-center gap-2">
 													<span className="flex h-6 w-6 items-center justify-center rounded-full bg-accent-tint text-xs font-semibold text-accent-strong">
@@ -880,6 +972,14 @@ export default function AutomatePage() {
 																		params: { ...current.params, [fieldDef.key]: value },
 																	})),
 																draft.readOnly,
+																step.type === "code" && fieldDef.key === "code"
+																	? { code: true, invalid: Boolean(codeSyntaxError) }
+																	: {},
+															)}
+															{step.type === "code" && fieldDef.key === "code" && codeSyntaxError && (
+																<p role="alert" className="mt-1 text-xs text-danger">
+																	{t("automate.codeSyntaxError", { step: index + 1, message: codeSyntaxError })}
+																</p>
 															)}
 														</div>
 													))}
@@ -1034,10 +1134,36 @@ export default function AutomatePage() {
 							)}
 
 							{/* runs */}
-							{draft.flowId && (
+							{!draft.flowId && (
 								<section className="rounded-2xl border border-line bg-surface p-4 shadow-sm">
 									<h2 className="mb-2 text-sm font-semibold text-fg">{t("automate.runs")}</h2>
-									{runs.length === 0 && <p className="text-sm text-fg-muted">{t("automate.noRuns")}</p>}
+									<p className="text-sm text-fg-muted">{t("automate.runsSaveFirst")}</p>
+								</section>
+							)}
+							{draft.flowId && (
+								<section ref={runsSectionRef} className="scroll-mt-24 rounded-2xl border border-line bg-surface p-4 shadow-sm">
+									<div className="mb-2 flex items-center gap-2">
+										<h2 className="text-sm font-semibold text-fg">{t("automate.runs")}</h2>
+										<button
+											type="button"
+											className={`${ghostButton} ml-auto`}
+											disabled={runsLoading}
+											onClick={() => void loadRuns(draft.flowId!)}
+										>
+											<RefreshCw size={14} /> {t("automate.refreshRuns")}
+										</button>
+									</div>
+									{runsLoading && runs.length === 0 && (
+										<p className="text-sm text-fg-muted">{t("automate.loading")}</p>
+									)}
+									{runsError && (
+										<p role="alert" className="mb-2 rounded-xl bg-danger-tint px-3 py-2 text-sm text-danger">
+											{t("automate.runsLoadError")}
+										</p>
+									)}
+									{!runsLoading && !runsError && runs.length === 0 && (
+										<p className="text-sm text-fg-muted">{t("automate.noRuns")}</p>
+									)}
 									<div className="space-y-2">
 										{runs.map((run) => (
 											<div key={run.id} className="rounded-xl bg-surface-subtle p-3" onContextMenu={(event) => {
@@ -1061,6 +1187,14 @@ export default function AutomatePage() {
 														{statusLabel(run.status)}
 													</span>
 													<span className="text-fg-secondary">{formatDate(run.startedAt)}</span>
+													{run.triggerType && (
+														<span className="text-xs text-fg-muted">
+															{(() => {
+																const entry = TRIGGER_CATALOG.find((item) => item.type === run.triggerType);
+																return entry ? pick(entry) : run.triggerType;
+															})()}
+														</span>
+													)}
 													{run.durationMs !== null && (
 														<span className="text-xs text-fg-muted">{(run.durationMs / 1000).toFixed(1)} s</span>
 													)}
@@ -1082,6 +1216,9 @@ export default function AutomatePage() {
 												{run.error && <p className="mt-1 text-xs text-danger">{run.error}</p>}
 												{openRunId === run.id && (
 													<div className="ep-popover-in mt-2 space-y-2">
+														{run.steps.length === 0 && (
+															<p className="text-xs text-fg-muted">{t("automate.noStepResults")}</p>
+														)}
 														{run.steps.map((stepResult, index) => (
 															<div key={`${stepResult.stepId}-${index}`} className="rounded-lg bg-surface p-2 text-xs">
 																<p className="font-medium text-fg">

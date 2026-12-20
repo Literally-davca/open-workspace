@@ -6,7 +6,6 @@ import { useRouter, useSearchParams } from "next/navigation";
 import type { DragEvent, PointerEvent as ReactPointerEvent } from "react";
 import { createPortal } from "react-dom";
 import toast from "react-hot-toast";
-import { AppToaster } from "@mailflare/plugin-sdk/host/components/app-toaster";
 import { openContextMenu } from "@mailflare/plugin-sdk/host/components/context-menu";
 import type { ContextMenuItem } from "@mailflare/plugin-sdk/host/components/context-menu";
 import { AlignLeft, Check, ChevronDown, ChevronLeft, ChevronRight, Clock3, Copy, Link2, MapPin, Palette, Bell, Pencil, Plus, RefreshCw, Trash2, UsersRound, X } from "@mailflare/plugin-sdk/host/components/icons";
@@ -754,7 +753,6 @@ export default function CalendarPage() {
 
   return (
     <div className={clsx("flex h-full min-h-0 flex-col bg-[#f6f8fc] pl-3 max-md:pl-0 md:flex-row transition-[gap] duration-200 ease-in-out motion-reduce:transition-none", minimal ? "gap-0" : "gap-3")}>
-      <AppToaster />
       <h1 className="sr-only">{t("account.calendar")}</h1>
       {loading && <RouteLoadingBarPortal />}
       {headerTarget && createPortal(

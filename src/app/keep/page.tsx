@@ -813,7 +813,7 @@ export default function KeepPage() {
 				)}
 
 				<main
-					className="min-w-0 flex-1 px-4 py-6 sm:px-8"
+					className="min-w-0 flex-1 px-4 py-6 max-md:pb-24 sm:px-8"
 					onContextMenu={(event) => {
 						if ((event.target as Element).closest("[data-keep-note], [data-keep-composer], input, textarea, select, [contenteditable], button, a")) return;
 						event.preventDefault();

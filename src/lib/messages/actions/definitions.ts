@@ -110,7 +110,10 @@ export function getMessageActionPatch(
 		case "snooze": {
 			const snoozedUntil = parseFutureDate(input.snoozedUntil);
 			if (!snoozedUntil || message.direction !== "inbound") return { reason: "invalid_target" };
-			return { patch: { snoozedUntil } };
+			// Snoozing marks the thread unread, so when the time comes it
+			// returns to the inbox as something to look at again, not as
+			// mail that was already dealt with.
+			return { patch: { snoozedUntil, read: false } };
 		}
 		case "unsnooze":
 			return message.direction === "inbound"

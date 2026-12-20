@@ -292,6 +292,8 @@ export type WorkspaceForm = {
 	themeColor: string;
 	settings?: FormSettings;
 	responseCount?: number;
+	/** Set while the form sits in the trash (soft-deleted, restorable). */
+	trashedAt?: number | null;
 	createdAt: number;
 	updatedAt: number;
 };
@@ -535,6 +537,10 @@ async function createFormsTables(db: CloudflareEnv["DB"]): Promise<void> {
 	// same pattern as ep_keep_notes: re-adding an existing column errors and
 	// is ignored, so this is safe on SQLite, Postgres and MySQL alike.
 	for (const ddl of [
+		// Trash (soft delete, the ep_keep_notes trashed_at model): deleting a
+		// form only stamps this; responses/uploads survive until the owner
+		// deletes it forever from the trash.
+		`ALTER TABLE ep_forms ADD COLUMN trashed_at BIGINT`,
 		`ALTER TABLE ep_forms ADD COLUMN settings_json TEXT`,
 		`ALTER TABLE ep_form_responses ADD COLUMN grade_json TEXT`,
 		`ALTER TABLE ep_form_responses ADD COLUMN result_token_hash TEXT`,

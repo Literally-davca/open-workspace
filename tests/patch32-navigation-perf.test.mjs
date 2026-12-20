@@ -148,9 +148,9 @@ test("listings do not ship heavy columns", () => {
 
 test("chat poll is indexed and returns the latest messages", () => {
 	const messages = read("src/app/api/workspace/chat/messages/route.ts");
-	assert.match(messages, /CREATE INDEX ep_chat_messages_room_created_idx/);
+	assert.match(read("src/lib/workspace/chat.ts"), /CREATE INDEX ep_chat_messages_room_created_idx/);
 	assert.match(messages, /ORDER BY created_at DESC/);
-	assert.match(messages, /\.reverse\(\)\.map\(/);
+	assert.match(messages, /\.reverse\(\)/);
 });
 
 test("route fallback replaces content with a skeleton, not just a bar", () => {

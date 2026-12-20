@@ -31,7 +31,7 @@ export async function GET(request: Request, { params }: Params) {
 		.prepare(
 			`SELECT r.id, r.grade_json, r.submitted_at, f.title, f.fields_json, f.settings_json
 			 FROM ep_form_responses r INNER JOIN ep_forms f ON f.id = r.form_id
-			 WHERE r.form_id = ? AND r.result_token_hash = ? LIMIT 1`,
+			 WHERE r.form_id = ? AND r.result_token_hash = ? AND f.trashed_at IS NULL LIMIT 1`,
 		)
 		.bind(id, hash)
 		.first<{

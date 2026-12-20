@@ -92,7 +92,7 @@ export async function ensureMarketTables(db: Db): Promise<void> {
 
 export async function listPrivateAddons(db: Db): Promise<MarketAddonRow[]> {
 	const { results } = await db
-		.prepare("SELECT * FROM ep_market_addons ORDER BY created_at ASC LIMIT 200")
+		.prepare("SELECT * FROM ep_market_addons ORDER BY created_at ASC, id ASC LIMIT 200")
 		.all<MarketAddonRow>();
 	return results ?? [];
 }
@@ -119,7 +119,7 @@ export async function deletePrivateAddon(db: Db, id: string): Promise<void> {
 
 export async function listInstalls(db: Db): Promise<MarketInstallRow[]> {
 	const { results } = await db
-		.prepare("SELECT * FROM ep_market_installs ORDER BY created_at ASC LIMIT 200")
+		.prepare("SELECT * FROM ep_market_installs ORDER BY created_at ASC, id ASC LIMIT 200")
 		.all<MarketInstallRow>();
 	return results ?? [];
 }

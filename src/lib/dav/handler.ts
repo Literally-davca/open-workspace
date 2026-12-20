@@ -6,13 +6,14 @@ import { getSecurityHeaders } from "@/lib/security/headers";
 import { davArea, loadDavArea } from "./area";
 import { collectionIdFor, collectionProperties, collectionPath, memberResponse, propfindCollection, type Area, type DavContext } from "./collections";
 import { BASE_HEADERS, collection, el, etagListed, etagMatches, href, NS, precondition, readXmlBody, selectProps, text, wantedProps, XML_HEADERS, type Property } from "./common";
+import { handleProppatch } from "./proppatch";
 import { handleReport } from "./reports";
 import { getDavSwitches } from "./settings";
 import type { DavElement } from "./xml";
 import { escapeXml, multistatus } from "./xml-writer";
 
 const DAV_CLASSES = "1, 3, calendar-access, addressbook";
-const ALLOW = "OPTIONS, PROPFIND, REPORT, GET, HEAD, PUT, DELETE";
+const ALLOW = "OPTIONS, PROPFIND, PROPPATCH, REPORT, GET, HEAD, PUT, DELETE";
 const MAX_ADDRESSES = 50;
 const MEMBER_NAME = /^[A-Za-z0-9._~@+=-]{1,200}$/;
 
@@ -214,6 +215,12 @@ async function route(request: Request, env: CloudflareEnv): Promise<Response | n
 		return handleReport(target.area, ctx, root);
 	}
 
+	if (request.method === "PROPPATCH") {
+		if (target.kind !== "collection") return text(405, "Method not allowed", { Allow: ALLOW });
+		if (!(await withinWriteBudget(env, auth.userId))) return text(503, "Too many requests", { "Retry-After": "30" });
+		return handleProppatch(target.area, ctx, request);
+	}
+
 	if (request.method === "PUT" || request.method === "DELETE") {
 		if (target.kind === "collection" && request.method === "DELETE") return text(403, "A collection cannot be deleted");
 		if (target.kind !== "resource") return text(405, "Method not allowed", { Allow: ALLOW });
@@ -240,7 +247,7 @@ async function route(request: Request, env: CloudflareEnv): Promise<Response | n
 	const addresses = target.kind === "principal" ? await userAddresses(env, user) : [];
 	const responses = [await selectProps(wanted, properties(target.kind, target.area, user, addresses))];
 	// The home set's one child is the collection itself.
-	if (target.kind === "home" && depth === "1") responses.push(await selectProps(wanted, { href: collectionPath(target.area!, ctx.userId), props: collectionProperties(target.area!, ctx) }));
+	if (target.kind === "home" && depth === "1") responses.push(await selectProps(wanted, { href: collectionPath(target.area!, ctx.userId), props: await collectionProperties(target.area!, ctx) }));
 	return new Response(multistatus(responses), { status: 207, headers: XML_HEADERS });
 }
 

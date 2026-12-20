@@ -24,6 +24,8 @@ export type DriveItemDto = {
 	updatedAt: string;
 	/** The signed-in user's own labels on this item, when the listing resolved them. */
 	labels?: { id: string; name: string; color: string }[];
+	/** Full-text search snippet around the match, when the listing is a content search. */
+	contentSnippet?: string;
 	/** Set for files that come from an email rather than from Drive. */
 	source?: { messageId: string; subject: string; direction: "inbound" | "outbound"; canDelete: boolean };
 };

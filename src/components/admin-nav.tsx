@@ -16,6 +16,7 @@ import {
   Bot,
   ShieldCheck,
   ShieldAlert,
+  Archive,
   Server,
 } from "@/components/icons";
 import { cn } from "@/lib/utils";
@@ -52,7 +53,7 @@ const sections: { id?: string; labelKey?: TranslationKey; links: AdminNavLink[] 
     labelKey: "admin.nav.email",
     links: [
       { href: "/mailboxes", labelKey: "admin.nav.mailboxes", icon: Mail },
-      { href: "/groups", labelKey: "mail.groups.title" as TranslationKey, icon: Users, permission: "domains" },
+      { href: "/groups", labelKey: "mail.groups.title", icon: Users },
       { href: "/domains", labelKey: "admin.nav.domains", icon: Globe2, permission: "domains" },
       { href: "/deliverability", labelKey: "admin.nav.deliverability", icon: ShieldAlert, permission: "domains" },
       { href: "/routing", labelKey: "admin.nav.routing", icon: Route, permission: "domains" },
@@ -73,6 +74,8 @@ const sections: { id?: string; labelKey?: TranslationKey; links: AdminNavLink[] 
       { href: "/agent", labelKey: "admin.nav.agent", icon: Bot, permission: "primary" },
       { href: "/api-keys", labelKey: "admin.nav.apiKeys", icon: KeyRound, permission: "primary" },
       { href: "/plugins", labelKey: "admin.nav.plugins", icon: Puzzle, permission: "primary" },
+      { href: "/guard", labelKey: "apps.guard", icon: ShieldCheck },
+      { href: "/vault", labelKey: "apps.vault", icon: Archive },
       { href: "/system", labelKey: "admin.nav.system", icon: Server, permission: "primary" },
       { href: "/activity", labelKey: "admin.nav.activity", icon: Activity, permission: "primary" },
       { href: "/backups", labelKey: "admin.nav.backups", icon: DatabaseBackup, permission: "primary" },

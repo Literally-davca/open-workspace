@@ -19,6 +19,7 @@ import { purgeAuditLogs } from "@/lib/audit/audit-log";
 import { pruneShareLinkAttempts } from "@/lib/drive/share-links";
 import { runMemoryExtractionSweep } from "@/lib/agent/memory/producers";
 import { runSignSweep } from "@/lib/sign/reminders";
+import { runDriveTextIndexSweep } from "@/lib/drive-search/service";
 
 /*
  * The recurring jobs of every runtime: the Worker cron triggers (worker.ts), the self-hosted scheduler
@@ -48,6 +49,8 @@ export function frequentJobs(env: CloudflareEnv, now: Date): ScheduledJob[] {
 		{ name: "AI memory extraction", run: () => runMemoryExtractionSweep(env), everyFiveMinutes: true },
 		// OpenSign: expire overdue requests, automatic reminders, finalize retries (module-gated inside).
 		{ name: "OpenSign sweep", run: () => runSignSweep(env, now), everyFiveMinutes: true },
+		// Drive full-text index: one bounded batch of new/changed files per tick.
+		{ name: "Drive full-text indexing", run: () => runDriveTextIndexSweep(env), everyFiveMinutes: true },
 	];
 }
 

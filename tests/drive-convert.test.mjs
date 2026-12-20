@@ -11,7 +11,7 @@ const dir = mkdtempSync(join(tmpdir(), "ow-drive-convert-"));
 after(() => rmSync(dir, { recursive: true, force: true }));
 await build({
 	entryPoints: {
-		convert: join(root, "packages/plugin-app-drive/src/pages/(drive)/drive-convert.ts"),
+		convert: join(root, "src/lib/convert/drive-convert.ts"),
 		files: join(root, "src/lib/workspace/files.ts"),
 		headers: join(root, "src/lib/security/headers.ts"),
 	},
@@ -177,7 +177,7 @@ test("ffmpeg class loads as a static asset, never through the bundler", () => {
 	// cannot resolve that and the production build fails (patch21 CI).
 	// The class therefore ships in public/convert/ffmpeg/ and is imported
 	// with turbopackIgnore. Guard both halves of that arrangement.
-	const source = readFileSync(join(root, "packages/plugin-app-drive/src/pages/(drive)/drive-convert.ts"), "utf8");
+	const source = readFileSync(join(root, "src/lib/convert/drive-convert.ts"), "utf8");
 	assert.doesNotMatch(source, /(?<!typeof )import\(\s*"@ffmpeg\/ffmpeg"\s*\)/);
 	assert.match(source, /import\(\/\* turbopackIgnore: true \*\/ "\/convert\/ffmpeg\/index\.js"\)/);
 	const copyScript = readFileSync(join(root, "scripts/copy-ffmpeg-assets.mjs"), "utf8");

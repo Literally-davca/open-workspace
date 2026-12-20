@@ -36,13 +36,16 @@ export async function GET(request: Request) {
 		return NextResponse.json({ error: "Forms is disabled for your organization unit" }, { status: 403 });
 	}
 	await ensureFormsTables(env.DB);
+	// Trash is a separate listing (?trashed=1); the hub's main list never
+	// mixes soft-deleted forms back in.
+	const trashedOnly = new URL(request.url).searchParams.get("trashed") === "1";
 	const { results } = await env.DB
 		.prepare(
-			`SELECT f.id, f.owner_id, f.title, f.description, f.fields_json, f.accepting_responses, f.theme_color, f.settings_json, f.created_at, f.updated_at,
+			`SELECT f.id, f.owner_id, f.title, f.description, f.fields_json, f.accepting_responses, f.theme_color, f.settings_json, f.trashed_at, f.created_at, f.updated_at,
 			        (SELECT COUNT(*) FROM ep_form_responses r WHERE r.form_id = f.id) AS response_count
 			 FROM ep_forms f
-			 WHERE f.owner_id = ?
-			 ORDER BY f.updated_at DESC LIMIT 500`,
+			 WHERE f.owner_id = ? AND f.trashed_at IS ${trashedOnly ? "NOT NULL" : "NULL"}
+			 ORDER BY ${trashedOnly ? "f.trashed_at" : "f.updated_at"} DESC LIMIT 500`,
 		)
 		.bind(user.id)
 		.all<{
@@ -54,6 +57,7 @@ export async function GET(request: Request) {
 			accepting_responses: number;
 			theme_color: string;
 			settings_json: string | null;
+			trashed_at: number | null;
 			created_at: number;
 			updated_at: number;
 			response_count: number;
@@ -72,6 +76,7 @@ export async function GET(request: Request) {
 		themeColor: row.theme_color || "#7c3aed",
 		settings: parseFormSettings(row.settings_json),
 		responseCount: Number(row.response_count ?? 0),
+		trashedAt: row.trashed_at ? Number(row.trashed_at) : null,
 		createdAt: Number(row.created_at),
 		updatedAt: Number(row.updated_at),
 	}));

@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import test, { after } from "node:test";
@@ -32,6 +32,8 @@ const {
 	defaultGrantedScopes,
 	grantedNeedsMailboxes,
 	isWriteScope,
+	marketGrantBlockers,
+	mergeStableOrder,
 	marketScopesForToken,
 	tokenNeedsStepUp,
 	tokenScopesFor,
@@ -190,18 +192,19 @@ test("the official catalog is truthful and installable only when available", () 
 			assert.equal(entry.launchPath, null, entry.id);
 		}
 	}
-	// The proposal list is covered.
+	// The proposal list is covered. CRM/accounting/dashboards are NOT here:
+	// they moved to Admin -> Plugins as unavailable modules (2026-12-20).
+	for (const id of ["crm-helpdesk", "accounting", "dashboards"]) {
+		assert.equal(ids.has(id), false, `${id} must not be a market add-on`);
+	}
 	for (const id of [
 		"github-gitlab",
 		"import-nextcloud-m365",
 		"backups-s3-webdav",
-		"crm-helpdesk",
-		"accounting",
 		"rss-reader",
 		"ocr-translate",
 		"qualified-signatures",
 		"booking-meet",
-		"dashboards",
 		"media-convert",
 		"ai-providers",
 	]) {
@@ -219,4 +222,42 @@ test("EN and CS strings cover the same keys, including every scope", () => {
 	}
 	assert.equal(i18n.marketText("cs-CZ", "market.title"), "OpenMarket");
 	assert.match(i18n.marketText("en", "market.tokenActive", { prefix: "ep_abc" }), /ep_abc/);
+});
+
+test("grant blockers explain a disabled install/token button", () => {
+	const base = { granted: ["drive:read"], approveWrite: false, mailboxCount: 0, tokenWillBeIssued: true, requireScopes: true };
+	assert.deepEqual(marketGrantBlockers(base), []);
+	assert.deepEqual(marketGrantBlockers({ ...base, granted: [] }), ["no-scopes"]);
+	assert.deepEqual(marketGrantBlockers({ ...base, granted: ["drive:write"] }), ["write-approval"]);
+	assert.deepEqual(marketGrantBlockers({ ...base, granted: ["drive:write"], approveWrite: true }), []);
+	assert.deepEqual(marketGrantBlockers({ ...base, granted: ["mail:read"] }), ["mailboxes"]);
+	assert.deepEqual(marketGrantBlockers({ ...base, granted: ["mail:read"], mailboxCount: 1 }), []);
+	// Installing without a token: no scopes and no mailbox needed.
+	assert.deepEqual(
+		marketGrantBlockers({ granted: [], approveWrite: false, mailboxCount: 0, tokenWillBeIssued: false, requireScopes: false }),
+		[],
+	);
+	assert.deepEqual(
+		marketGrantBlockers({ granted: ["mail:read"], approveWrite: false, mailboxCount: 0, tokenWillBeIssued: false, requireScopes: false }),
+		[],
+	);
+});
+
+test("catalog order is stable across reloads", () => {
+	const previous = [{ id: "a" }, { id: "b" }, { id: "c" }];
+	// Server returns a different order plus a new item and drops "b":
+	// on-screen items keep their places, the new one appends.
+	assert.deepEqual(
+		mergeStableOrder(previous, [{ id: "c" }, { id: "d" }, { id: "a" }]).map((item) => item.id),
+		["a", "c", "d"],
+	);
+	assert.deepEqual(mergeStableOrder([], previous).map((item) => item.id), ["a", "b", "c"]);
+	const read = (path) => readFileSync(join(root, path), "utf8");
+	const page = read("src/app/market/page.tsx");
+	assert.ok(page.includes("mergeStableOrder"));
+	assert.ok(page.includes("<Dialog open={selected !== null}"), "detail is a dialog over the catalog, not below it");
+	assert.ok(page.includes("tokenRef"), "one-time token scrolls into view");
+	assert.ok(page.includes("manifestError"), "manifest error renders at the form");
+	assert.ok(read("src/app/market/layout.tsx").includes("AppToaster"));
+	assert.ok(read("src/lib/market/store.ts").includes("ORDER BY created_at ASC, id ASC"));
 });

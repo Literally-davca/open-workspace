@@ -315,22 +315,41 @@ const CAPTURERS: Record<VaultSource, (db: Db, now: number) => Promise<number>> =
 	ai: captureAi,
 };
 
+export type VaultIndexResult = {
+	captured: Record<string, number>;
+	skipped: VaultSource[];
+	/** Per-source failures; one broken source must not abort the others. */
+	errors: { source: VaultSource; error: string }[];
+	ranAt: number;
+};
+
 /** One capture run over every enabled source. Disabled sources are skipped. */
 export async function runVaultIndex(
 	env: CloudflareEnv,
 	actorUserId: string,
 	now = Date.now(),
-): Promise<{ captured: Record<string, number>; skipped: VaultSource[] }> {
+): Promise<VaultIndexResult> {
 	await ensureVaultTables(env.DB);
 	const policies = await getPolicies(env.DB);
 	const captured: Record<string, number> = {};
 	const skipped: VaultSource[] = [];
+	const errors: VaultIndexResult["errors"] = [];
 	for (const policy of policies) {
 		if (!policy.enabled) {
 			skipped.push(policy.source);
 			continue;
 		}
-		captured[policy.source] = await CAPTURERS[policy.source](env.DB, now);
+		try {
+			captured[policy.source] = await CAPTURERS[policy.source](env.DB, now);
+		} catch (error) {
+			// Report the failing source and keep going: previously one source
+			// throwing failed the whole run with a generic UI error, hid the
+			// sources that had already captured, and left counts stale.
+			errors.push({
+				source: policy.source,
+				error: error instanceof Error ? error.message : "Indexing failed",
+			});
+		}
 	}
 	await recordAudit(env, {
 		actorUserId,
@@ -340,9 +359,10 @@ export async function runVaultIndex(
 			drive: captured.drive ?? 0,
 			chat: captured.chat ?? 0,
 			ai: captured.ai ?? 0,
+			errors: errors.length,
 		},
 	});
-	return { captured, skipped };
+	return { captured, skipped, errors, ranAt: now };
 }
 
 /* ------------------------------------------------------------------ */

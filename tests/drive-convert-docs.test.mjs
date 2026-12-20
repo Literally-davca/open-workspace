@@ -11,9 +11,9 @@ const dir = mkdtempSync(join(tmpdir(), "ow-drive-convert-docs-"));
 after(() => rmSync(dir, { recursive: true, force: true }));
 await build({
 	entryPoints: {
-		convert: join(root, "packages/plugin-app-drive/src/pages/(drive)/drive-convert.ts"),
-		docs: join(root, "packages/plugin-app-drive/src/pages/(drive)/drive-convert-docs.ts"),
-		data: join(root, "packages/plugin-app-drive/src/pages/(drive)/drive-convert-data.ts"),
+		convert: join(root, "src/lib/convert/drive-convert.ts"),
+		docs: join(root, "src/lib/convert/drive-convert-docs.ts"),
+		data: join(root, "src/lib/convert/drive-convert-data.ts"),
 		converter: join(root, "src/lib/drive/converter.ts"),
 	},
 	outdir: dir, outExtension: { ".js": ".mjs" }, bundle: true, platform: "node", format: "esm", logLevel: "silent",

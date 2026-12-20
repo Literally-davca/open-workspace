@@ -12,6 +12,7 @@ import {
 	type PointerEvent as ReactPointerEvent,
 	type WheelEvent as ReactWheelEvent,
 } from "react";
+import toast from "react-hot-toast";
 import { AppHeader } from "@/components/app-header";
 import { useLanguage } from "@/components/language-provider";
 import { WORKSPACE_APP_ICONS } from "@/lib/apps/workspace-icons";
@@ -284,7 +285,7 @@ export default function MindEditorPage() {
 				const data = (await response.json()) as { seq: number; conflicts: string[] };
 				// Our op is sequenced; peers' ops between baseSeq and seq arrive
 				// over SSE/poll and apply on top (per-node last-write-wins).
-				if (data.conflicts.length > 0) setNotice(t("mind.conflict"));
+				if (data.conflicts.length > 0) { setNotice(t("mind.conflict")); toast(t("mind.conflict")); }
 			} catch {
 				ownOpIds.current.delete(opId);
 				await refetch().catch(() => undefined);
@@ -464,6 +465,7 @@ export default function MindEditorPage() {
 			}
 		} catch {
 			setNotice(t("mind.convertFailed"));
+			toast.error(t("mind.convertFailed"));
 		}
 	}
 
@@ -475,7 +477,7 @@ export default function MindEditorPage() {
 
 	if (loadError) {
 		return (
-			<div className="min-h-dvh bg-canvas text-fg">
+			<div className="min-h-dvh bg-canvas text-fg lg:pr-(--ep-right-rail-width) transition-[padding-right] duration-200 motion-reduce:transition-none">
 				<AppHeader sticky icon={WORKSPACE_APP_ICONS.mind} title={t("mind.title")} href="/mind" />
 				<main className="mx-auto max-w-2xl px-4 py-10">
 					<p className="text-sm text-fg-muted">{t("mind.notFound")}</p>
@@ -488,7 +490,7 @@ export default function MindEditorPage() {
 	}
 
 	return (
-		<div className="flex min-h-dvh flex-col bg-canvas text-fg">
+		<div className="flex min-h-dvh flex-col bg-canvas text-fg lg:pr-(--ep-right-rail-width) transition-[padding-right] duration-200 motion-reduce:transition-none">
 			<AppHeader
 				sticky
 				icon={WORKSPACE_APP_ICONS.mind}
@@ -549,12 +551,14 @@ export default function MindEditorPage() {
 				<button type="button" onClick={fit} className="rounded-full border border-line px-3 py-1 hover:bg-surface-muted">
 					{t("mind.fit")}
 				</button>
-				<Link
-					href={parentId ? `/drive?folder=${encodeURIComponent(parentId)}` : "/drive"}
-					className="ml-auto text-purple-700 hover:underline"
-				>
-					{t("mind.openInDrive")}
-				</Link>
+				{doc ? (
+					<Link
+						href={parentId ? `/drive?folder=${encodeURIComponent(parentId)}` : "/drive"}
+						className="ml-auto shrink-0 whitespace-nowrap text-purple-700 hover:underline"
+					>
+						{t("mind.openInDrive")}
+					</Link>
+				) : null}
 			</div>
 
 			<div className="flex flex-wrap items-center gap-x-4 gap-y-1 px-4 py-1.5 text-xs text-fg-muted">

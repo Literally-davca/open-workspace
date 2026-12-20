@@ -2,7 +2,8 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import toast from "react-hot-toast";
 import { AppHeader, HeaderPaletteSearch } from "@/components/app-header";
 import { ExternalLink, Globe2, Plus } from "@/components/icons";
 import { useLanguage } from "@/components/language-provider";
@@ -26,6 +27,8 @@ export default function SitesHubPage() {
 	const [creating, setCreating] = useState(false);
 	const [newTitle, setNewTitle] = useState("");
 	const [error, setError] = useState<string | null>(null);
+	const [titleError, setTitleError] = useState<string | null>(null);
+	const titleRef = useRef<HTMLInputElement>(null);
 
 	const load = useCallback(async () => {
 		setLoading(true);
@@ -47,7 +50,15 @@ export default function SitesHubPage() {
 	}, [load]);
 
 	async function createSite() {
-		const title = newTitle.trim() || t("sites.untitled");
+		const title = newTitle.trim();
+		if (!title) {
+			// An empty title used to silently become "Untitled site"; say so
+			// next to the field and put the cursor there instead.
+			setTitleError(t("sites.titleRequired"));
+			titleRef.current?.focus();
+			return;
+		}
+		setTitleError(null);
 		setCreating(true);
 		setError(null);
 		try {
@@ -59,12 +70,14 @@ export default function SitesHubPage() {
 			const data = (await res.json().catch(() => ({}))) as { site?: SiteListItem; error?: string };
 			if (!res.ok || !data.site) {
 				setError(data.error || t("sites.errorCreate"));
+				toast.error(data.error || t("sites.errorCreate"));
 				setCreating(false);
 				return;
 			}
 			router.push(`/sites/${data.site.id}`);
 		} catch {
 			setError(t("sites.errorCreate"));
+			toast.error(t("sites.errorCreate"));
 			setCreating(false);
 		}
 	}
@@ -72,17 +85,23 @@ export default function SitesHubPage() {
 	return (
 		<div className="min-h-dvh bg-canvas text-fg lg:pr-(--ep-right-rail-width) transition-[padding-right] duration-200 motion-reduce:transition-none">
 			<AppHeader sticky icon={WORKSPACE_APP_ICONS.sites} title={t("sites.title")} href="/sites" search={<HeaderPaletteSearch />} />
-			<main className="mx-auto w-full max-w-5xl px-4 py-8 sm:px-6">
+			<main className="mx-auto w-full max-w-5xl px-4 py-8 max-md:pb-24 sm:px-6">
 				<p className="text-sm text-fg-muted">{t("sites.subtitle")}</p>
 				<div className="mt-6 flex flex-wrap items-center gap-3">
 					<input
+						ref={titleRef}
 						value={newTitle}
-						onChange={(event) => setNewTitle(event.target.value)}
+						aria-invalid={titleError ? true : undefined}
+						aria-describedby={titleError ? "sites-new-title-error" : undefined}
+						onChange={(event) => {
+							setNewTitle(event.target.value);
+							if (event.target.value.trim()) setTitleError(null);
+						}}
 						onKeyDown={(event) => {
 							if (event.key === "Enter") void createSite();
 						}}
 						placeholder={t("sites.siteTitle")}
-						className="min-w-56 flex-1 rounded-full border border-line bg-surface px-4 py-2 text-sm text-fg outline-none focus:border-blue-500"
+						className={`min-w-56 flex-1 rounded-full border bg-surface px-4 py-2 text-sm text-fg outline-none focus:border-blue-500 ${titleError ? "border-red-500" : "border-line"}`}
 					/>
 					<button
 						type="button"
@@ -93,6 +112,9 @@ export default function SitesHubPage() {
 						<Plus size={16} /> {t("sites.new")}
 					</button>
 				</div>
+				{titleError && (
+					<p id="sites-new-title-error" role="alert" className="mt-2 text-sm text-red-600 dark:text-red-400">{titleError}</p>
+				)}
 				{error && <p className="mt-4 rounded-xl border border-red-300 bg-red-50 px-4 py-3 text-sm text-red-700 dark:border-red-900 dark:bg-red-950 dark:text-red-300">{error}</p>}
 				{loading ? (
 					<p className="mt-10 text-sm text-fg-muted">{t("sites.loading")}</p>

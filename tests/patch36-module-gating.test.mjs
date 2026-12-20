@@ -91,11 +91,15 @@ test("heading presets cannot overwrite another user's preset and run on MySQL", 
 test("deletes report a missing row instead of silent success", () => {
 	for (const path of [
 		"src/app/api/workspace/keep/route.ts",
-		"src/app/api/workspace/chat/messages/route.ts",
 		"src/app/api/workspace/heading-presets/route.ts",
 	]) {
 		assert.match(read(path), /result\.meta\?\.changes/, `${path} checks the delete result`);
 	}
+	// Chat delete first proves the message is the caller's own (404 otherwise),
+	// then removes the thread and its reactions.
+	const chatDelete = read("src/app/api/workspace/chat/messages/route.ts");
+	assert.match(chatDelete, /SELECT id FROM ep_chat_messages WHERE id = \? AND user_id = \?/);
+	assert.match(chatDelete, /Message not found/);
 });
 
 test("drive version size is BIGINT with a widening path for existing tables", () => {

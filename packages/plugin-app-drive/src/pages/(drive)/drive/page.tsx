@@ -7,7 +7,6 @@ import { createPortal } from "react-dom";
 import { HeaderSearch } from "@mailflare/plugin-sdk/host/components/header-search";
 import { useRouter, useSearchParams } from "next/navigation";
 import toast from "react-hot-toast";
-import { AppToaster } from "@mailflare/plugin-sdk/host/components/app-toaster";
 import { openContextMenu } from "@mailflare/plugin-sdk/host/components/context-menu";
 import type { ContextMenuItem } from "@mailflare/plugin-sdk/host/components/context-menu";
 import * as DropdownMenu from "@radix-ui/react-dropdown-menu";
@@ -31,6 +30,7 @@ import type { DriveSortKey } from "../drive-utils";
 import { attachmentAction, bulk, DriveBulkActions, LABEL_COLOR_CLASSES, showUndoToast } from "../drive-bulk-actions";
 import { DriveDetailsDrawer } from "../drive-details-drawer";
 import { DriveStorageView } from "../drive-storage-view";
+import { DriveExternalView } from "../drive-external-view";
 import { DriveLinksView } from "../drive-links-view";
 import { Checkbox } from "@mailflare/plugin-sdk/host/components/ui/checkbox";
 import { Select } from "@mailflare/plugin-sdk/host/design-system";
@@ -460,7 +460,7 @@ export default function DrivePage() {
 	useEffect(() => { if (selectAllRef.current) selectAllRef.current.indeterminate = selectedItems.length > 0 && !allSelected; }, [selectedItems.length, allSelected]);
 	const toggleItem = (id: string) => setSelectedIds((current) => { const next = new Set(current); if (!next.delete(id)) next.add(id); return next; });
 	const attachmentsView = view === "attachments" && !folder;
-	const title = view === "links" ? t("drive.linksTitle") : view === "storage" ? t("drive.storage") : view === "attachments" ? t("drive.attachments") : view === "trash" ? t("drive.trash") : view === "shared" ? t("drive.sharedWithMe") : query ? t("drive.search") : t("drive.myDrive");
+	const title = view === "links" ? t("drive.linksTitle") : view === "external" ? (locale.toLowerCase().startsWith("cs") ? "Externí úložiště" : "External storage") : view === "storage" ? t("drive.storage") : view === "attachments" ? t("drive.attachments") : view === "trash" ? t("drive.trash") : view === "shared" ? t("drive.sharedWithMe") : query ? t("drive.search") : t("drive.myDrive");
 	const rootHref = view === "shared" ? "/drive?view=shared" : "/drive";
 	const filtersActive = types.length > 0 || modifiedFilter !== "any" || ownerFilter !== "any";
 	const emptyText = filtersActive && items.length > 0 ? t("drive.emptyFiltered") : view === "attachments" ? t("drive.emptyAttachments") : view === "trash" ? t("drive.emptyTrash") : view === "shared" ? t("drive.emptyShared") : query ? t("drive.emptySearch") : t("drive.empty");
@@ -626,8 +626,6 @@ export default function DrivePage() {
 
 	return (
 		<div className="relative flex h-full min-h-0 flex-col" onDragEnter={onDragEnter} onDragOver={(event) => { if (canWrite && event.dataTransfer.types.includes("Files")) event.preventDefault(); }} onDragLeave={onDragLeave} onDrop={onDrop}>
-			<AppToaster bottomOffset={132} />
-
 			{headerTarget && createPortal(
 				<HeaderSearch value={search} onChange={setSearch} label={t("drive.search")} onSubmit={() => router.push(search.trim() ? `/drive?q=${encodeURIComponent(search.trim())}` : "/drive")} />,
 				headerTarget,
@@ -757,7 +755,9 @@ export default function DrivePage() {
 						</Button>
 					</div>
 				)}
-				{view === "links" ? (
+				{view === "external" ? (
+					<div className="min-h-0 flex-1 overflow-y-auto overscroll-contain"><DriveExternalView /></div>
+				) : view === "links" ? (
 					<div className="min-h-0 flex-1 overflow-y-auto overscroll-contain"><DriveLinksView /></div>
 				) : view === "storage" ? (
 					<div className="min-h-0 flex-1 overflow-y-auto overscroll-contain"><DriveStorageView onOpen={(item) => void open(item)} /></div>
@@ -818,6 +818,7 @@ export default function DrivePage() {
 													</div>
 													<div className="mt-4">
 														<p className="truncate text-sm font-medium text-neutral-900" title={item.name}>{driveDisplayName(item)}</p>
+										{item.contentSnippet && <p className="mt-1 line-clamp-2 text-[11px] text-neutral-500" title={item.contentSnippet}>{item.contentSnippet}</p>}
 								{item.labels && item.labels.length > 0 && (
 									<p className="mt-1 flex flex-wrap gap-1">
 										{item.labels.slice(0, 3).map((label) => (
@@ -846,7 +847,7 @@ export default function DrivePage() {
 											<span className="flex min-w-0 items-center gap-1">
 												<button type="button" onClick={() => open(item)} aria-disabled={item.trashedAt ? true : undefined} className="flex min-w-0 flex-1 items-center gap-3 py-3 text-left aria-disabled:cursor-default">
 													<DriveFileIcon item={item} size={16} />
-													<span className="truncate text-neutral-900" title={item.name}>{driveDisplayName(item)}</span>
+													<span className="min-w-0"><span className="block truncate text-neutral-900" title={item.name}>{driveDisplayName(item)}</span>{item.contentSnippet && <span className="block truncate text-xs text-neutral-500" title={item.contentSnippet}>{item.contentSnippet}</span>}</span>
 													{driveTypeLabelKey(item) && <span className="hidden shrink-0 text-xs text-neutral-500 lg:inline">{t(driveTypeLabelKey(item)!)}</span>}
 													{starredIds.has(item.id) && <Star size={12} className="shrink-0 fill-amber-400 text-amber-500" aria-label={t("drive.starredAdded")} />}
 													{item.shared && item.role === "owner" && <Share2 size={12} className="shrink-0 text-neutral-500" aria-label={t("drive.share")} />}

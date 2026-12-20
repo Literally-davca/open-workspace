@@ -16,10 +16,13 @@ const AgentPanel = lazy(() => import("./agent-panel").then((module) => ({ defaul
 
 /**
  * Surfaces whose layout has no assistant button of its own. Mail, Drive, Calendar, Admin and the
- * launcher already place the panel in their header, so they are not listed here; every other app
- * (Docs, Sheets, Slides, Keep, Tasks, Chat, Meet, Forms, Contacts, OpenAutomate) gets this right-edge drawer.
+ * launcher already place the panel in their header (OpenGuard/OpenVault live in Admin, so they
+ * get that header panel too), so they are not listed here; every other app
+ * (Docs, Sheets, Slides, Keep, Tasks, Chat, Meet, Forms, Contacts, OpenAutomate and the newer
+ * OpenSites/OpenMind/OpenMarket, plus Overview, Calls and Craft,
+ * whose headers use the default controls without an AI button) gets this right-edge drawer.
  */
-const FLOATING_PREFIXES = ["/docs", "/sheets", "/slides", "/keep", "/tasks", "/chat", "/meet", "/forms", "/contacts", "/settings", "/shared-drives", "/automate"];
+const FLOATING_PREFIXES = ["/docs", "/sheets", "/slides", "/keep", "/tasks", "/chat", "/meet", "/forms", "/contacts", "/settings", "/shared-drives", "/automate", "/sites", "/mind", "/market", "/tables", "/overview", "/calls", "/craft"];
 
 /**
  * Floating AI assistant side panel for the surfaces without a header button. It is gated only by

@@ -101,16 +101,15 @@ export default function SignDetailPage() {
 	const canSign = !!detail && detail.request.status === "pending" && me?.status === "pending" && me.active;
 
 	return (
-		<div className="min-h-dvh bg-canvas text-fg">
+		<div className="min-h-dvh bg-canvas text-fg lg:pr-(--ep-right-rail-width) transition-[padding-right] duration-200 motion-reduce:transition-none">
 			<AppHeader
 				sticky
-				className="lg:pr-[calc(var(--ep-right-rail-width)+0.5rem)] transition-[padding-right] duration-200 motion-reduce:transition-none"
 				icon={WORKSPACE_APP_ICONS.sign}
 				title={t("apps.sign")}
 				href="/sign"
 				search={<HeaderPaletteSearch placeholder={t("tasks.searchWorkspace")} />}
 			/>
-			<div className="mx-auto max-w-5xl space-y-6 px-4 py-6 sm:px-6">
+			<div className="mx-auto max-w-5xl space-y-6 px-4 py-6 max-md:pb-24 sm:px-6">
 				{error && <p className="text-sm text-red-600">{error}</p>}
 				{!detail && !error && <p className="text-sm text-fg-muted">{s("sign.loading")}</p>}
 				{detail && (

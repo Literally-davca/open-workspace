@@ -7,6 +7,7 @@ import { getEnv } from "@/lib/cloudflare";
 import { classifyDriveFile, workspaceFileUrl } from "@/lib/workspace/files";
 import { getEnabledModulesMap, isWorkspaceModuleEnabled, WORKSPACE_KIND_MODULE } from "@/lib/workspace/modules";
 import { parseWorkspaceSearchQuery, type DriveTypeFilter, type SearchScope } from "@/lib/workspace/search-query";
+import { searchDriveContent } from "@/lib/drive-search/service";
 
 export type WorkspaceSearchResult = {
 	id: string;
@@ -219,6 +220,32 @@ export async function GET(request: Request) {
 							badge: item.kind === "folder" ? "Folder" : docKind?.toUpperCase(),
 						});
 						count += 1;
+					}
+
+					// Full-text: files whose *content* matches (PDF/Office/text,
+					// OCR when configured), with a snippet. Permission and
+					// version are re-checked inside searchDriveContent; name
+					// matches above are not repeated.
+					if (text.trim().length >= 2 && !starredOnly) {
+						const seen = new Set(results.filter((r) => r.category === "drive").map((r) => r.id));
+						const hits = await searchDriveContent(env, user, text, 12).catch(() => []);
+						for (const hit of hits) {
+							if (seen.has(`drive:${hit.itemId}`)) continue;
+							const docKind = classifyDriveFile(hit.name, hit.contentType);
+							if (driveType && !matchesDriveType({ kind: "file", name: hit.name, contentType: hit.contentType }, driveType)) continue;
+							results.push({
+								id: `drive:${hit.itemId}`,
+								category: "drive",
+								title: hit.name.replace(/\.(opendocs|opensheets|openslides|epdoc|epsheet)$/i, ""),
+								subtitle: hit.snippet,
+								href: docKind && enabledModules[WORKSPACE_KIND_MODULE[docKind]]
+									? workspaceFileUrl(docKind, hit.itemId)
+									: "/drive",
+								icon: "/icons/apps/drive.svg",
+								timestamp: hit.updatedAt,
+								badge: "In file",
+							});
+						}
 					}
 				} catch {
 					// Ignore if drive tables are unavailable.

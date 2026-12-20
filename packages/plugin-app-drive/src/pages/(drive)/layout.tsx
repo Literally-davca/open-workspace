@@ -13,6 +13,7 @@ import { MailSearchProvider } from "@mailflare/plugin-sdk/host/components/mail-s
 import { MailboxProvider } from "@mailflare/plugin-sdk/host/components/mailbox-provider";
 import { MailboxSelector } from "@mailflare/plugin-sdk/host/components/mailbox-selector";
 import { AppHeader } from "@mailflare/plugin-sdk/host/components/app-header";
+import { AppToaster } from "@mailflare/plugin-sdk/host/components/app-toaster";
 import { SidebarAside, MobileMenuButton } from "@mailflare/plugin-sdk/host/components/sidebar-aside";
 import { SidebarHeader } from "@mailflare/plugin-sdk/host/components/sidebar-header";
 import { SidebarResizeBoundary } from "@mailflare/plugin-sdk/host/components/sidebar-resize-boundary";
@@ -59,6 +60,10 @@ function DriveFrame({ children }: { children: React.ReactNode }) {
 				</div>
 			</div>
 			<FloatingComposer />
+			{/* One outlet for the whole Drive frame: sidebar actions and the
+			    pdf-tools page toast too, not just the file list. bottomOffset
+			    lifts desktop toasts above the sidebar storage block. */}
+			<AppToaster bottomOffset={132} />
 		</div>
 	);
 }

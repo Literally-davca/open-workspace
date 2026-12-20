@@ -17,7 +17,7 @@ export function ContactRow({ mailboxId, contact, onEmail, onEdit, onDelete }: Co
 
 	return (
 		<ListRow
-			className={`${CONTACT_COLUMNS} group px-5 py-4 transition-colors hover:bg-blue-50/40`}
+			className={`${CONTACT_COLUMNS} group px-4 py-4 sm:px-5 transition-colors hover:bg-blue-50/40`}
 			onContextMenu={(event) => {
 				event.preventDefault();
 				event.stopPropagation();

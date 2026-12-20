@@ -9,8 +9,9 @@ admin enables it in Admin → Modules. Until then every hook is a no-op and the
 
 ## Rules
 
-Admins manage rules at `/guard` (rules and incidents are admin-only; any
-signed-in user can run a test scan there). A rule has:
+Admins manage rules in Admin → OpenGuard (`/guard`); it is an admin
+setting, not an app, so it never appears in the launcher/apps menu, and
+the test scan there is admin-only too. A rule has:
 
 - **Detectors** — payment card (Luhn), IBAN (mod-97 + country length), Czech
   birth number (date validity incl. the +50/+20/+70 month offsets, 10-digit

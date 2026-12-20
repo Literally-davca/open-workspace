@@ -302,6 +302,15 @@ export async function processInboundMessage(
 		}).onConflictDoNothing().returning({ id: messages.id });
 		if (filedLabelId) await applyFolderLabel(db, decision.mailbox.mailboxId, threadId || messageId, filedLabelId);
 		if (!inserted.length) return;
+		// A new reply wakes a snoozed conversation: the whole thread comes
+		// back to the inbox instead of the reply arriving alone.
+		if (status === "received" && threadId) {
+			await db.update(messages).set({ snoozedUntil: null }).where(and(
+				eq(messages.mailboxId, decision.mailbox.mailboxId),
+				eq(messages.threadId, threadId),
+				eq(messages.direction, "inbound"),
+			));
+		}
 		const storedAttachments = await storeMessageAttachments(env, messageId, parsed.attachments);
 		await scanMailAttachments(env, { source: "mail-inbound", ownerId: decision.mailbox.userId, stored: storedAttachments, contents: parsed.attachments });
 		if (status !== "spam" && status !== "trash") {

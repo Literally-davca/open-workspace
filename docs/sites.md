@@ -9,9 +9,9 @@ the workspace host and, optionally, on a verified custom domain.
 
 - A site has pages; a page is a list of typed blocks (heading, text, image
   from Drive, button/link, OpenForms form, document from Drive, upcoming
-  calendar events, divider). There is no raw-HTML block: block content is
-  normalised on save and escaped on render, and published pages ship no
-  JavaScript (`script-src 'none'` CSP).
+  calendar events, custom HTML, divider). Block content is normalised on
+  save and escaped on render, and published pages ship no JavaScript
+  (`script-src 'none'` CSP).
 - Image/document/form blocks may only reference the site owner's own Drive
   files and forms. Publishing re-checks this and drops references that are
   no longer the owner's; calendar blocks copy the owner's upcoming events
@@ -24,6 +24,29 @@ the workspace host and, optionally, on a verified custom domain.
 - Roles: owner (everything, incl. slug/visibility/members/domains/delete),
   editor (edit + publish), viewer (read the draft). Collaborators are
   workspace accounts added by email.
+
+## Custom HTML and CSS
+
+Three places accept custom code, all sanitized on save and again at render
+(`sanitizeSiteHtml` / `sanitizeSiteCss` in `src/lib/sites/blocks.ts`), and
+all part of the publish snapshot:
+
+- an **HTML block** inside a page;
+- a page's **HTML source**, which replaces its blocks when non-empty (the
+  site header, navigation and footer stay);
+- **CSS** site-wide (site settings) and per page (page CSS applies after
+  the site-wide CSS and can override it).
+
+The sanitizers are allowlists: no script/iframe/form/SVG/MathML, no event
+handlers, no `javascript:`/`data:` URLs, images only from this site, inline
+`style` attributes allowed after declaration sanitizing. CSS drops
+`@import`/`@font-face` and other at-rules except `@media`, `@supports`,
+`@keyframes` and `@page`; `url()` may only reference this site, and
+`expression()`/`javascript:`/`behavior` declarations are removed. Limits:
+100 000 characters of HTML per block/page source, 50 000 of CSS per
+stylesheet. Storage: `ep_sites.custom_css`,
+`ep_sites_pages.custom_html` / `custom_css` (migration 0141/0065, also
+added lazily by `ensureSitesTables`; both tables are already in backups).
 
 ## Custom domains
 

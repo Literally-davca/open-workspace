@@ -14,6 +14,7 @@ export const WORKSPACE_APP_ICONS = {
 	guard: "/icons/apps/guard.svg",
 	vault: "/icons/apps/vault.svg",
 	market: "/icons/apps/market.svg",
+	tables: "/icons/apps/tables.svg",
 	meet: "/icons/apps/meet.svg",
 	chat: "/icons/apps/chat.svg",
 	forms: "/icons/apps/forms.svg",
@@ -27,6 +28,7 @@ export const WORKSPACE_APP_ICONS = {
 	photocraft: "/icons/apps/photocraft.svg",
 	vectorcraft: "/icons/apps/vectorcraft.svg",
 	designcraft: "/icons/apps/designcraft.svg",
+	admin: "/icons/apps/admin.svg",
 } as const;
 
 /**
@@ -70,6 +72,7 @@ export const APP_ID_TO_WORKSPACE_ICON: Record<string, string> = {
 	"app-guard": WORKSPACE_APP_ICONS.guard,
 	"app-vault": WORKSPACE_APP_ICONS.vault,
 	"app-market": WORKSPACE_APP_ICONS.market,
+	"app-tables": WORKSPACE_APP_ICONS.tables,
 	"app-meet": WORKSPACE_APP_ICONS.meet,
 	"app-chat": WORKSPACE_APP_ICONS.chat,
 	"app-forms": WORKSPACE_APP_ICONS.forms,
@@ -83,6 +86,7 @@ export const APP_ID_TO_WORKSPACE_ICON: Record<string, string> = {
 	"app-photocraft": WORKSPACE_APP_ICONS.photocraft,
 	"app-vectorcraft": WORKSPACE_APP_ICONS.vectorcraft,
 	"app-designcraft": WORKSPACE_APP_ICONS.designcraft,
+	"app-admin": WORKSPACE_APP_ICONS.admin,
 };
 
 /** Icon per workspace module id (Admin → Modules), so every module shows its own app icon there too. */
@@ -106,6 +110,7 @@ export const MODULE_ID_TO_WORKSPACE_ICON: Record<string, string> = {
 	guard: WORKSPACE_APP_ICONS.guard,
 	vault: WORKSPACE_APP_ICONS.vault,
 	market: WORKSPACE_APP_ICONS.market,
+	tables: WORKSPACE_APP_ICONS.tables,
 	booking: WORKSPACE_APP_ICONS.booking,
 	pdfcraft: WORKSPACE_APP_ICONS.pdfcraft,
 	figcraft: WORKSPACE_APP_ICONS.figcraft,

@@ -50,7 +50,7 @@ function flattenFolders(folders: FolderNode[]): (FolderNode & { depth: number })
 }
 
 export function DriveNav({ onNavigate }: { onNavigate?: () => void }) {
-	const { t } = useLanguage();
+	const { t, locale } = useLanguage();
 	const { minimal, mobile } = useSidebar();
 	const router = useRouter();
 	const pathname = usePathname();
@@ -250,6 +250,7 @@ export function DriveNav({ onNavigate }: { onNavigate?: () => void }) {
 		{ key: "shared", href: "/drive?view=shared", label: t("drive.sharedWithMe"), icon: UsersRound },
 		{ key: "attachments", href: "/drive?view=attachments", label: t("drive.attachments"), icon: Paperclip },
 		{ key: "links", href: "/drive?view=links", label: t("drive.linksTitle"), icon: Link2 },
+		{ key: "external", href: "/drive?view=external", label: locale.toLowerCase().startsWith("cs") ? "Externí úložiště" : "External storage", icon: Server },
 		{ key: "trash", href: "/drive?view=trash", label: t("drive.trash"), icon: Trash2 },
 	];
 	const percent = storage?.limit ? Math.min(100, Math.round((storage.used / storage.limit) * 100)) : 0;

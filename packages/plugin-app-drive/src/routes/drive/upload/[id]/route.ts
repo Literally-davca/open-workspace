@@ -10,6 +10,7 @@ import type { DriveItemParams } from "../../items/[id]/types";
 import { appGate } from "@mailflare/plugin-sdk/host/lib/apps/gate";
 import { MAX_SCAN_BYTES, scanAndRecord } from "@mailflare/plugin-sdk/host/lib/scanning/service";
 import { recordDriveVersionFromObject } from "@mailflare/plugin-sdk/host/lib/drive/versions";
+import { indexDriveFileById } from "@mailflare/plugin-sdk/host/lib/drive-search/service";
 import {
 	NATIVE_METADATA_MAX_BYTES,
 	embedNativeMetadata,
@@ -127,6 +128,9 @@ async function postHandler(request: Request, { params }: DriveItemParams) {
 		itemId: ctx.item.id, objectKey: key, contentType: ctx.item.contentType || "application/octet-stream",
 		createdBy: ctx.user.id, ownerId: ctx.item.ownerId, message: "Uploaded",
 	}).catch(() => null);
+	// Full-text index the new file right away; the background sweep is the
+	// backstop if this isolate goes away before extraction finishes.
+	void indexDriveFileById(ctx.env, ctx.item.id).catch(() => undefined);
 	const [item] = await toDriveItemDtos(ctx.db, [row], ctx.user.id, () => ctx.role);
 	return NextResponse.json({ item });
 }

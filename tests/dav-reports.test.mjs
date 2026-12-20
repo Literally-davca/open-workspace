@@ -130,10 +130,8 @@ test("the calendar collection carries the properties clients ask for", async (t)
 	const token = text.match(/<D:sync-token>([^<]*)<\/D:sync-token>/)[1];
 	assert.match(token, /^https:\/\/mail\.example\.test\/dav\/sync\/cal%3Au1\/[0-9a-f-]{36}\/0$/);
 	assert.match(text, new RegExp(`<CS:getctag>${token.replace(/[/.]/g, "\\$&")}</CS:getctag>`));
-	for (const report of ["calendar-multiget", "calendar-query", "sync-collection"]) assert.match(text, new RegExp(`<D:report><[A-Z]+:${report}/></D:report>`));
-	// PUT and DELETE are served, PROPPATCH is not: no write-properties.
-	for (const privilege of ["read", "write", "write-content", "bind", "unbind", "read-current-user-privilege-set"]) assert.match(text, new RegExp(`<D:privilege><D:${privilege}/></D:privilege>`), privilege);
-	assert.doesNotMatch(text, /write-properties/);
+	for (const report of ["calendar-multiget", "calendar-query", "free-busy-query", "sync-collection"]) assert.match(text, new RegExp(`<D:report><[A-Z]+:${report}/></D:report>`));
+	for (const privilege of ["read", "write", "write-content", "write-properties", "bind", "unbind", "read-current-user-privilege-set"]) assert.match(text, new RegExp(`<D:privilege><D:${privilege}/></D:privilege>`), privilege);
 	assert.match(text, /<D:owner><D:href>\/dav\/principals\/u1\/<\/D:href><\/D:owner>/);
 });
 

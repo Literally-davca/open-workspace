@@ -56,11 +56,11 @@ export async function POST(request: Request, { params }: Params) {
 	await ctx.env.DB.prepare(`DELETE FROM ep_sites_pages WHERE site_id = ?`).bind(site.id).run();
 	for (const [index, page] of snapshot.pages.entries()) {
 		await ctx.env.DB.prepare(
-			`INSERT INTO ep_sites_pages (id, site_id, path, title, blocks_json, sort_order, created_at, updated_at)
-			 VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-		).bind(newId("spg"), site.id, page.path, page.title, JSON.stringify(page.blocks), index, now, now).run();
+			`INSERT INTO ep_sites_pages (id, site_id, path, title, blocks_json, custom_html, custom_css, sort_order, created_at, updated_at)
+			 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		).bind(newId("spg"), site.id, page.path, page.title, JSON.stringify(page.blocks), page.html, page.css, index, now, now).run();
 	}
-	await ctx.env.DB.prepare(`UPDATE ep_sites SET updated_at = ? WHERE id = ?`).bind(now, site.id).run();
+	await ctx.env.DB.prepare(`UPDATE ep_sites SET custom_css = ?, updated_at = ? WHERE id = ?`).bind(snapshot.customCss, now, site.id).run();
 	await auditSite(ctx, request, "sites.version_copied_to_draft", { siteId: site.id, slug: site.slug, versionId });
 	return NextResponse.json({ ok: true });
 }

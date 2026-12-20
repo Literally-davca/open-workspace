@@ -23,6 +23,11 @@ export type WorkspaceModuleId =
 	| "guard"
 	| "vault"
 	| "market"
+	| "tables"
+	| "whiteboard"
+	| "crm"
+	| "accounting"
+	| "dashboards"
 	| "pdfcraft"
 	| "figcraft"
 	| "photocraft"
@@ -35,6 +40,11 @@ export type WorkspaceModuleDef = {
 	description: string;
 	defaultEnabled: boolean;
 	appId?: string;
+	/** Admin settings only: never listed among the apps (launcher, apps menu, Ctrl+K, right rail). */
+	adminOnly?: boolean;
+	/** Hard-disabled in code: cannot be enabled until this flag is removed, whatever the DB says. */
+	unavailable?: boolean;
+	unavailableReason?: string;
 };
 
 /** By default, ONLY Drive is enabled. Admins enable any additional modules they want in Admin -> Plugins / Modules. */
@@ -56,10 +66,22 @@ export const WORKSPACE_MODULES: WorkspaceModuleDef[] = [
 	{ id: "booking", name: "OpenBooking", description: "Public appointment scheduling pages", defaultEnabled: false, appId: "app-booking" },
 	{ id: "automate", name: "OpenAutomate", description: "Automation flows across mail, Drive, forms, calendar, tasks and Chat, with approvals and AI steps", defaultEnabled: false, appId: "app-automate" },
 	{ id: "mind", name: "OpenMind", description: "Realtime mind maps stored as .openmind files in Drive, with templates and branch conversion to tasks/documents", defaultEnabled: false, appId: "app-mind" },
-	{ id: "sign", name: "OpenSign", description: "Simple electronic signatures on PDF documents, with external signers, reminders and an audit certificate", defaultEnabled: false, appId: "app-sign" },
-	{ id: "guard", name: "OpenGuard", description: "Data loss prevention for mail, Drive, Chat and forms, with OCR scanning and admin rules", defaultEnabled: false, appId: "app-guard" },
-	{ id: "vault", name: "OpenVault", description: "Retention policies, legal holds, archive search and eDiscovery export", defaultEnabled: false, appId: "app-vault" },
+	// OpenSign is completely disabled (David, 2026-12-20) until there is a signing authority / certification behind it: no app tile, the module cannot be switched on, and every gate answers as if it were off. The code stays dormant for that day.
+	{ id: "sign", name: "OpenSign", description: "Simple electronic signatures on PDF documents, with external signers, reminders and an audit certificate", defaultEnabled: false, unavailable: true, unavailableReason: "Disabled until a signing authority / certification is in place." },
+	// OpenGuard and OpenVault are admin settings, not apps (David, 2026-12-20): plugin toggles here, screens under Admin, no app tile.
+	{ id: "guard", name: "OpenGuard", description: "Data loss prevention for mail, Drive, Chat and forms, with OCR scanning and admin rules", defaultEnabled: false, adminOnly: true },
+	{ id: "vault", name: "OpenVault", description: "Retention policies, legal holds, archive search and eDiscovery export", defaultEnabled: false, adminOnly: true },
 	{ id: "market", name: "OpenMarket", description: "Curated add-on catalog and private instance add-ons with scoped API tokens", defaultEnabled: false, appId: "app-market" },
+	{ id: "tables", name: "OpenTables", description: "Relational tables like Airtable: bases, typed columns, linked records, kanban/calendar/gallery views, sharing and CSV", defaultEnabled: false, appId: "app-tables" },
+	// Whiteboard is still in the thinking phase (David, 2026-12-20): listed in Admin -> Plugins as unavailable like OpenSign, no app tile, cannot be switched on. No code behind it yet.
+	{ id: "whiteboard", name: "OpenWhiteboard", description: "Collaborative whiteboard for sketches, diagrams and workshops", defaultEnabled: false, unavailable: true, unavailableReason: "Still in the thinking phase — not available yet." },
+	// CRM, accounting and dashboards moved here from the OpenMarket catalog
+	// (David, 2026-12-20): first-party product areas in the thinking phase,
+	// not add-ons. OpenMarket keeps integrations/extensions of external
+	// services only. Same unavailable pattern: no tile, cannot be enabled.
+	{ id: "crm", name: "OpenCRM", description: "Customer records and support tickets linked to mail threads, contacts and tasks", defaultEnabled: false, unavailable: true, unavailableReason: "Still in the thinking phase — not available yet." },
+	{ id: "accounting", name: "OpenAccounting", description: "Invoices, expenses and exports for your accountant, stored as documents in Drive", defaultEnabled: false, unavailable: true, unavailableReason: "Still in the thinking phase — not available yet." },
+	{ id: "dashboards", name: "OpenDashboards", description: "Instance dashboards over mail, Drive, tasks and AI usage, with scheduled report exports", defaultEnabled: false, unavailable: true, unavailableReason: "Still in the thinking phase — not available yet." },
 	{ id: "figcraft", name: "FigCraft (Design & Whiteboard WASM)", description: "Collaborative interface design & prototyping in WebAssembly", defaultEnabled: false, appId: "app-figcraft" },
 	{ id: "photocraft", name: "PhotoCraft (Photo Editor WASM)", description: "Non-destructive raster photo editor in WebAssembly", defaultEnabled: false, appId: "app-photocraft" },
 	{ id: "vectorcraft", name: "VectorCraft (Vector Studio WASM)", description: "Precision SVG & vector illustration studio in WebAssembly", defaultEnabled: false, appId: "app-vectorcraft" },
@@ -103,9 +125,14 @@ export const WORKSPACE_MEDIA_MODULES: WorkspaceModuleId[] = [
 export function defaultEnabledModulesMap(): Record<WorkspaceModuleId, boolean> {
 	const map = {} as Record<WorkspaceModuleId, boolean>;
 	for (const mod of WORKSPACE_MODULES) {
-		map[mod.id] = mod.defaultEnabled;
+		map[mod.id] = mod.defaultEnabled && !mod.unavailable;
 	}
 	return map;
+}
+
+/** Whether a module is hard-disabled in code and can never be switched on. */
+export function isWorkspaceModuleUnavailable(moduleId: WorkspaceModuleId): boolean {
+	return WORKSPACE_MODULES.some((mod) => mod.id === moduleId && mod.unavailable);
 }
 
 type ModuleDb = Pick<D1Database, "prepare">;
@@ -146,6 +173,11 @@ export async function getEnabledModulesMap(db: ModuleDb | undefined): Promise<Re
 			if (row.module_id in map) {
 				map[row.module_id as WorkspaceModuleId] = Boolean(row.enabled);
 			}
+		}
+		// A hard-disabled module stays off even if an older deployment had it
+		// switched on in the DB (OpenSign, until a signing authority exists).
+		for (const mod of WORKSPACE_MODULES) {
+			if (mod.unavailable) map[mod.id] = false;
 		}
 		modulesCache.set(db, { at: Date.now(), map });
 	} catch {
@@ -189,6 +221,8 @@ export async function setWorkspaceModuleEnabled(
 	moduleId: WorkspaceModuleId,
 	enabled: boolean,
 ): Promise<Record<WorkspaceModuleId, boolean>> {
+	// Hard-disabled modules cannot be switched on; turning one off is fine.
+	if (enabled && isWorkspaceModuleUnavailable(moduleId)) enabled = false;
 	await ensureWorkspaceModulesTable(db);
 	const now = Date.now();
 	const existing = await db

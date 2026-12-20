@@ -12,6 +12,11 @@
  *
  * No catalog entry carries executable code, and none ever will: an add-on
  * is a manifest + link/sandboxed iframe + scoped token (see core.ts).
+ * The catalog holds integrations/extensions of external services only
+ * (David, 2026-12-20): first-party product areas that do not exist yet —
+ * Whiteboard, CRM, accounting, dashboards & reports — are unavailable
+ * modules in Admin -> Plugins (see lib/workspace/modules.ts), not
+ * coming-soon add-ons here.
  */
 
 import type { MarketScope } from "./core";
@@ -96,7 +101,7 @@ export const MARKET_CATALOG: readonly MarketCatalogEntry[] = [
 			cs: "Rozpoznávejte text ve skenovaných PDF a překládejte dokumenty a poštu pomocí asistenta.",
 		},
 		note: {
-			en: "Built in today: OCR runs in the browser inside the PDF tools (nothing is uploaded to a third party) and translation is an assistant tool. A server-side OCR engine for bulk/DLP scanning is not part of this entry.",
+			en: "Built in today: OCR runs in the browser inside Tools (nothing is uploaded to a third party) and translation is an assistant tool. A server-side OCR engine for bulk/DLP scanning is not part of this entry.",
 			cs: "Dnes vestavěné: OCR běží v prohlížeči v PDF nástrojích (nic se neposílá třetí straně) a překlad je nástroj asistenta. Serverové OCR pro hromadné/DLP skenování součástí této položky není.",
 		},
 		category: "ai",
@@ -179,42 +184,6 @@ export const MARKET_CATALOG: readonly MarketCatalogEntry[] = [
 		scopes: ["drive:read", "workspace:read", "calendar:read", "mail:read"],
 	},
 	{
-		id: "crm-helpdesk",
-		name: { en: "CRM / helpdesk", cs: "CRM / helpdesk" },
-		description: {
-			en: "Customer records and support tickets linked to mail threads, contacts and tasks.",
-			cs: "Zákaznické záznamy a tickety podpory propojené s vlákny pošty, kontakty a úkoly.",
-		},
-		note: {
-			en: "Not available yet. Shared mailboxes with thread assignment exist in OpenMail; a CRM/helpdesk add-on does not.",
-			cs: "Zatím nedostupné. Sdílené schránky s přiřazováním vláken v OpenMail existují; CRM/helpdesk add-on nikoli.",
-		},
-		category: "business",
-		status: "coming-soon",
-		version: "0.1.0",
-		vendor: "Open Workspace",
-		launchPath: null,
-		scopes: ["mail:read", "mail:draft", "mail:organize", "workspace:read", "workspace:write"],
-	},
-	{
-		id: "accounting",
-		name: { en: "Accounting", cs: "Účetnictví" },
-		description: {
-			en: "Invoices, expenses and exports for your accountant, stored as documents in Drive.",
-			cs: "Faktury, výdaje a exporty pro účetní, uložené jako dokumenty v Drive.",
-		},
-		note: {
-			en: "Not available yet — no accounting module or integration ships today.",
-			cs: "Zatím nedostupné — žádný účetní modul ani integrace dnes neexistuje.",
-		},
-		category: "business",
-		status: "coming-soon",
-		version: "0.1.0",
-		vendor: "Open Workspace",
-		launchPath: null,
-		scopes: ["drive:read", "drive:write", "workspace:read", "workspace:write", "mail:read"],
-	},
-	{
 		id: "rss-reader",
 		name: { en: "RSS reader", cs: "RSS čtečka" },
 		description: {
@@ -249,24 +218,6 @@ export const MARKET_CATALOG: readonly MarketCatalogEntry[] = [
 		vendor: "Open Workspace",
 		launchPath: null,
 		scopes: ["drive:read", "drive:write", "mail:request-send"],
-	},
-	{
-		id: "dashboards",
-		name: { en: "Dashboards & reports", cs: "Dashboardy a reporty" },
-		description: {
-			en: "Instance dashboards over mail, Drive, tasks and AI usage, with scheduled report exports.",
-			cs: "Dashboardy instance nad poštou, Drive, úkoly a využitím AI, s plánovanými exporty reportů.",
-		},
-		note: {
-			en: "Not available yet as an add-on. Admin pages show AI usage and system state today; configurable dashboards do not exist.",
-			cs: "Jako add-on zatím nedostupné. Admin stránky dnes ukazují využití AI a stav systému; konfigurovatelné dashboardy neexistují.",
-		},
-		category: "admin",
-		status: "coming-soon",
-		version: "0.1.0",
-		vendor: "Open Workspace",
-		launchPath: null,
-		scopes: ["drive:read", "workspace:read", "calendar:read", "mail:read"],
 	},
 ];
 

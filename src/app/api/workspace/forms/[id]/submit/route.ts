@@ -43,7 +43,7 @@ export async function POST(request: Request, { params }: Params) {
 	await ensureFormsTables(env.DB);
 
 	const form = await env.DB
-		.prepare(`SELECT id, owner_id, title, fields_json, accepting_responses, settings_json FROM ep_forms WHERE id = ?`)
+		.prepare(`SELECT id, owner_id, title, fields_json, accepting_responses, settings_json FROM ep_forms WHERE id = ? AND trashed_at IS NULL`)
 		.bind(id)
 		.first<{ id: string; owner_id: string; title: string; fields_json: string; accepting_responses: number; settings_json: string | null }>();
 

@@ -1075,9 +1075,14 @@ export function nativeWorkspaceKind(name: string, contentType: string): NativeWo
 	return null;
 }
 
-/** File name for display: the native `.open*` (or legacy) extension is hidden, everything else is untouched. */
+/**
+ * File name for display: the native `.open*` (or legacy) extension is hidden,
+ * everything else is untouched. Covers every file-backed format, not just
+ * doc/sheet/slide — a `.openmind` map in Drive showed its extension while
+ * `.opendocs` did not, because this gated on `nativeWorkspaceKind` alone.
+ */
 export function workspaceDisplayName(name: string, contentType: string): string {
-	if (!nativeWorkspaceKind(name, contentType)) return name;
+	if (!nativeWorkspaceKind(name, contentType) && !openFormatFor(name, contentType)?.fileBacked) return name;
 	return stripWorkspaceExtension(name);
 }
 

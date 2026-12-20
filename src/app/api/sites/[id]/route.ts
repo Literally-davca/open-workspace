@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { readJsonBody } from "@/lib/http/request";
-import { isValidSiteSlug, isValidThemeColor } from "@/lib/sites/blocks";
+import { isValidSiteSlug, isValidThemeColor, sanitizeSiteCss, SITE_MAX_CSS_CHARS } from "@/lib/sites/blocks";
 import { siteTxtRecordName, siteTxtRecordValue } from "@/lib/sites/domains";
 import { auditSite, isErrorResponse, requireSiteRole, requireSitesUser } from "@/lib/sites/server";
 import {
@@ -22,6 +22,7 @@ const patchSiteSchema = z.object({
 	themeColor: z.string().refine(isValidThemeColor, "Invalid theme colour").optional(),
 	slug: z.string().trim().max(63).optional(),
 	visibility: z.enum(["internal", "public"]).optional(),
+	customCss: z.string().max(SITE_MAX_CSS_CHARS).optional(),
 });
 
 export async function GET(request: Request, { params }: Params) {
@@ -70,7 +71,7 @@ export async function PATCH(request: Request, { params }: Params) {
 
 	let raw: unknown;
 	try {
-		raw = await readJsonBody(request, 16 * 1024);
+		raw = await readJsonBody(request, 128 * 1024);
 	} catch {
 		return NextResponse.json({ error: "Invalid JSON body" }, { status: 400 });
 	}
@@ -95,12 +96,13 @@ export async function PATCH(request: Request, { params }: Params) {
 	const now = Date.now();
 	try {
 		await ctx.env.DB.prepare(
-			`UPDATE ep_sites SET title = ?, description = ?, theme_color = ?, slug = ?, visibility = ?, updated_at = ?
+			`UPDATE ep_sites SET title = ?, description = ?, theme_color = ?, custom_css = ?, slug = ?, visibility = ?, updated_at = ?
 			 WHERE id = ?`,
 		).bind(
 			data.title ?? site.title,
 			data.description ?? site.description,
 			data.themeColor ?? site.themeColor,
+			data.customCss !== undefined ? sanitizeSiteCss(data.customCss) : site.customCss,
 			slug,
 			data.visibility ?? site.visibility,
 			now,
@@ -121,6 +123,7 @@ export async function PATCH(request: Request, { params }: Params) {
 			title: data.title ?? site.title,
 			description: data.description ?? site.description,
 			themeColor: data.themeColor ?? site.themeColor,
+			customCss: data.customCss !== undefined ? sanitizeSiteCss(data.customCss) : site.customCss,
 			slug,
 			visibility: data.visibility ?? site.visibility,
 			updatedAt: now,

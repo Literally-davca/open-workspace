@@ -7,6 +7,7 @@
  */
 
 import { useEffect, useRef, useState } from "react";
+import toast from "react-hot-toast";
 import { Checkbox, Select } from "@/design-system";
 import { authFetch } from "@/lib/auth/client";
 import type { SignStringKey } from "@/lib/sign/i18n";
@@ -51,8 +52,8 @@ export function NewSignRequest({
 	const [title, setTitle] = useState("");
 	const [message, setMessage] = useState("");
 	const [mode, setMode] = useState<"sequential" | "parallel">("sequential");
-	const [expiresInDays, setExpiresInDays] = useState(30);
-	const [reminderDays, setReminderDays] = useState(3);
+	const [expiresInDays, setExpiresInDays] = useState("30");
+	const [reminderDays, setReminderDays] = useState("3");
 	const [signers, setSigners] = useState<{ name: string; email: string }[]>([{ name: "", email: "" }]);
 	const [fields, setFields] = useState<DraftField[]>([]);
 	const [fieldSigner, setFieldSigner] = useState(0);
@@ -61,6 +62,7 @@ export function NewSignRequest({
 	const [busy, setBusy] = useState(false);
 	const [error, setError] = useState("");
 	const drag = useRef<{ key: string; dx: number; dy: number } | null>(null);
+	const errorRef = useRef<HTMLParagraphElement>(null);
 
 	useEffect(() => {
 		void authFetch("/api/sign/drive-pdfs")
@@ -133,8 +135,8 @@ export function NewSignRequest({
 					title: title.trim() || documentName.replace(/\.pdf$/i, ""),
 					message,
 					mode,
-					expiresInDays,
-					reminderDays,
+					expiresInDays: Number(expiresInDays),
+					reminderDays: Number(reminderDays),
 					signers,
 					fields: fields.map((field) => ({
 						signerIndex: field.signerIndex,
@@ -160,15 +162,29 @@ export function NewSignRequest({
 			if (!response.ok || !data.request) throw new Error(data.error || s("sign.error"));
 			onCreated(data.request.id, !!data.mailFailed);
 		} catch (sendError) {
-			setError(sendError instanceof Error ? sendError.message : s("sign.error"));
+			const message = sendError instanceof Error ? sendError.message : s("sign.error");
+			setError(message);
+			// Send sits below every rendered page; the inline error at the
+			// top of the wizard is off-screen by then.
+			toast.error(message);
+			errorRef.current?.scrollIntoView({ block: "center", behavior: "smooth" });
 			setBusy(false);
 		}
 	};
 
-	const signersValid = signers.every((signer) => signer.name.trim() && signer.email.includes("@"));
-	const fieldsValid = signers.every((_, index) =>
-		fields.some((field) => field.signerIndex === index && field.type === "signature"),
+	const signersValid = signers.every(
+		(signer) => signer.name.trim() && /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(signer.email.trim()),
 	);
+	const missingSignature = signers.filter(
+		(_, index) => !fields.some((field) => field.signerIndex === index && field.type === "signature"),
+	);
+	const fieldsValid = missingSignature.length === 0;
+	// Same ranges the server enforces (core.ts clampInt); flag them here so
+	// a negative value is caught on step 1, not as a Send failure on step 3.
+	const expiresValid = /^\d+$/.test(expiresInDays.trim()) && Number(expiresInDays) >= 1 && Number(expiresInDays) <= 90;
+	const reminderValid = /^\d+$/.test(reminderDays.trim()) && Number(reminderDays) <= 30;
+	const step1Reason = !documentName ? s("sign.needDocument") : !expiresValid ? s("sign.expiresRange") : !reminderValid ? s("sign.reminderRange") : null;
+	const nextReason = step === 1 ? step1Reason : step === 2 && !signersValid ? s("sign.needSigners") : null;
 	const selected = fields.find((field) => field.key === selectedField) ?? null;
 
 	return (
@@ -183,7 +199,7 @@ export function NewSignRequest({
 					</span>
 				))}
 			</div>
-			{error && <p className="mb-3 text-sm text-red-600">{error}</p>}
+			{error && <p ref={errorRef} role="alert" className="mb-3 text-sm text-red-600">{error}</p>}
 
 			{step === 1 && (
 				<div className="space-y-4">
@@ -236,11 +252,33 @@ export function NewSignRequest({
 						</label>
 						<label>
 							<span className={labelClass}>{s("sign.expiresInDays")}</span>
-							<input type="number" min={1} max={90} className={inputClass} value={expiresInDays} onChange={(event) => setExpiresInDays(Number(event.target.value))} />
+							<input
+								type="number"
+								min={1}
+								max={90}
+								step={1}
+								inputMode="numeric"
+								aria-invalid={!expiresValid || undefined}
+								className={`${inputClass} ${expiresValid ? "" : "border-red-500"}`}
+								value={expiresInDays}
+								onChange={(event) => setExpiresInDays(event.target.value)}
+							/>
+							{!expiresValid && <span role="alert" className="mt-1 block text-xs text-red-600">{s("sign.expiresRange")}</span>}
 						</label>
 						<label>
 							<span className={labelClass}>{s("sign.reminderDays")}</span>
-							<input type="number" min={0} max={30} className={inputClass} value={reminderDays} onChange={(event) => setReminderDays(Number(event.target.value))} />
+							<input
+								type="number"
+								min={0}
+								max={30}
+								step={1}
+								inputMode="numeric"
+								aria-invalid={!reminderValid || undefined}
+								className={`${inputClass} ${reminderValid ? "" : "border-red-500"}`}
+								value={reminderDays}
+								onChange={(event) => setReminderDays(event.target.value)}
+							/>
+							{!reminderValid && <span role="alert" className="mt-1 block text-xs text-red-600">{s("sign.reminderRange")}</span>}
 						</label>
 					</div>
 					<label className="block">
@@ -422,7 +460,7 @@ export function NewSignRequest({
 				</div>
 			)}
 
-			<div className="mt-5 flex flex-wrap gap-2">
+			<div className="mt-5 flex flex-wrap items-center gap-2">
 				{step > 1 && (
 					<button type="button" className={ghostButton} onClick={() => setStep(step - 1)}>
 						{s("sign.back")}
@@ -432,19 +470,36 @@ export function NewSignRequest({
 					<button
 						type="button"
 						className={primaryButton}
-						disabled={step === 1 ? !documentName : !signersValid}
+						disabled={nextReason !== null}
+						aria-describedby={nextReason ? "sign-next-reason" : undefined}
 						onClick={() => setStep(step + 1)}
 					>
 						{s("sign.next")}
 					</button>
 				) : (
-					<button type="button" className={primaryButton} disabled={!fieldsValid || busy} onClick={() => void send()}>
+					<button
+						type="button"
+						className={primaryButton}
+						disabled={!fieldsValid || busy}
+						aria-describedby={!fieldsValid ? "sign-next-reason" : undefined}
+						onClick={() => void send()}
+					>
 						{busy ? s("sign.sending") : s("sign.sendRequest")}
 					</button>
 				)}
 				<button type="button" className={ghostButton} onClick={onCancel}>
-					{s("sign.back")}
+					{s("sign.cancel")}
 				</button>
+				{nextReason && (
+					<p id="sign-next-reason" className="w-full text-xs text-fg-muted">{nextReason}</p>
+				)}
+				{step === 3 && !fieldsValid && (
+					<p id="sign-next-reason" className="w-full text-xs text-fg-muted">
+						{s("sign.needSignatureFields", {
+							names: missingSignature.map((signer) => signer.name.trim() || signer.email).join(", "),
+						})}
+					</p>
+				)}
 			</div>
 		</div>
 	);

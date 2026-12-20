@@ -6,6 +6,7 @@ import { getEnv } from "@/lib/cloudflare";
 import { readJsonBody } from "@/lib/http/request";
 import {
 	getEnabledModulesMap,
+	isWorkspaceModuleUnavailable,
 	setWorkspaceModuleEnabled,
 	WORKSPACE_MODULES,
 	type WorkspaceModuleId,
@@ -54,6 +55,10 @@ export async function PUT(request: Request) {
 	}
 	const parsed = updateModuleSchema.safeParse(raw);
 	if (!parsed.success) return NextResponse.json({ error: "Invalid module toggle" }, { status: 400 });
+	if (parsed.data.enabled && isWorkspaceModuleUnavailable(parsed.data.moduleId as WorkspaceModuleId)) {
+		const def = WORKSPACE_MODULES.find((m) => m.id === parsed.data.moduleId);
+		return NextResponse.json({ error: def?.unavailableReason ?? "This module is unavailable" }, { status: 403 });
+	}
 
 	const enabledMap = await setWorkspaceModuleEnabled(env.DB, parsed.data.moduleId as WorkspaceModuleId, parsed.data.enabled);
 	return NextResponse.json({

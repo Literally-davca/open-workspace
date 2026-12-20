@@ -1,6 +1,7 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import toast from "react-hot-toast";
 import { useLanguage } from "@mailflare/plugin-sdk/host/components/language-provider";
 import { Button } from "@mailflare/plugin-sdk/host/components/ui/button";
 import {
@@ -58,6 +59,12 @@ function DeleteConfirm({
 	const { t } = useLanguage();
 	const [deleting, setDeleting] = useState(false);
 	const [error, setError] = useState<string | null>(null);
+	const errorRef = useRef<HTMLParagraphElement | null>(null);
+	useEffect(() => {
+		if (!error) return;
+		toast.error(error);
+		errorRef.current?.scrollIntoView({ block: "nearest", behavior: "smooth" });
+	}, [error]);
 
 	async function confirm() {
 		setDeleting(true);
@@ -75,7 +82,7 @@ function DeleteConfirm({
 
 	return (
 		<>
-			{error && <p role="alert" className="text-sm text-red-600">{error}</p>}
+			{error && <p ref={errorRef} role="alert" className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700">{error}</p>}
 			<div className="flex justify-end gap-2 border-t border-neutral-200 pt-4">
 				<Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
 					{t("common.cancel")}

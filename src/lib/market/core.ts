@@ -134,6 +134,57 @@ export function tokenNeedsStepUp(granted: readonly string[]): boolean {
 	return granted.some((scope) => !scope.startsWith("calendar:"));
 }
 
+export type MarketGrantBlocker = "no-scopes" | "write-approval" | "mailboxes";
+
+/**
+ * Why an install/token button is disabled, so the UI can say it next to the
+ * button instead of leaving a dead button. Issuing a token always needs at
+ * least one granted scope; installing without a token needs none, and then
+ * no mailbox selection is required either.
+ */
+export function marketGrantBlockers(input: {
+	granted: readonly string[];
+	approveWrite: boolean;
+	mailboxCount: number;
+	/** A token will actually be minted by this action. */
+	tokenWillBeIssued: boolean;
+	/** The action is meaningless without a grant (token issue/rotate). */
+	requireScopes: boolean;
+}): MarketGrantBlocker[] {
+	const blockers: MarketGrantBlocker[] = [];
+	if (input.requireScopes && input.granted.length === 0) blockers.push("no-scopes");
+	if (input.granted.some((scope) => isWriteScope(scope)) && !input.approveWrite) {
+		blockers.push("write-approval");
+	}
+	if (input.tokenWillBeIssued && grantedNeedsMailboxes(input.granted) && input.mailboxCount === 0) {
+		blockers.push("mailboxes");
+	}
+	return blockers;
+}
+
+/**
+ * Keeps list order stable across reloads: items already on screen keep
+ * their position, new items append in server order, removed items drop
+ * out. Without this every reload could reshuffle the catalog/installs
+ * (equal created_at rows have no inherent order) and the page flickered.
+ */
+export function mergeStableOrder<T extends { id: string }>(previous: readonly T[], next: readonly T[]): T[] {
+	if (!previous.length) return [...next];
+	const nextById = new Map(next.map((item) => [item.id, item]));
+	const merged: T[] = [];
+	for (const item of previous) {
+		const fresh = nextById.get(item.id);
+		if (fresh) {
+			merged.push(fresh);
+			nextById.delete(item.id);
+		}
+	}
+	for (const item of next) {
+		if (nextById.has(item.id)) merged.push(item);
+	}
+	return merged;
+}
+
 /* ------------------------------------------------------------------ manifest */
 
 export type MarketUiMode = "link" | "iframe";

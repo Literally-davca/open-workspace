@@ -5,6 +5,7 @@ import type { TranslationKey } from "@/lib/i18n/types";
 export const adminPageTitles: Record<string, TranslationKey> = {
 	"/admin": "admin.title",
 	"/mailboxes": "admin.nav.mailboxes",
+	"/groups": "mail.groups.title",
 	"/domains": "admin.nav.domains",
 	"/deliverability": "admin.nav.deliverability",
 	"/routing": "admin.nav.routing",
@@ -22,4 +23,6 @@ export const adminPageTitles: Record<string, TranslationKey> = {
 	"/branding": "admin.nav.branding",
 	"/licenses": "admin.nav.licenses",
 	"/ai-usage": "admin.page.aiUsage",
+	"/guard": "apps.guard",
+	"/vault": "apps.vault",
 };

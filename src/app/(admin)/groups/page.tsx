@@ -1,6 +1,8 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import toast from "react-hot-toast";
+import { Select } from "@/components/ui/select";
 import { useLanguage } from "@/components/language-provider";
 import { tx } from "@/components/mail-i18n-fallback";
 import { authFetch } from "@/lib/auth/client";
@@ -35,6 +37,14 @@ export default function GroupsPage() {
 	const [displayName, setDisplayName] = useState("");
 	const [memberDraft, setMemberDraft] = useState<Record<string, string>>({});
 	const [memberSendAs, setMemberSendAs] = useState<Record<string, boolean>>({});
+	const errorRef = useRef<HTMLParagraphElement | null>(null);
+	// Actions sit deep in the group list while the error banner is at the top,
+	// so a failure was easy to miss entirely: toast it and scroll to it too.
+	useEffect(() => {
+		if (!error) return;
+		toast.error(error);
+		errorRef.current?.scrollIntoView({ block: "nearest", behavior: "smooth" });
+	}, [error]);
 
 	const load = useCallback(async () => {
 		const response = await authFetch("/api/admin/groups");
@@ -55,37 +65,41 @@ export default function GroupsPage() {
 
 	const hostname = (group: Group) => domains.find((domain) => domain.id === group.domainId)?.hostname ?? "";
 
-	async function act(action: () => Promise<Response>) {
+	async function act(action: () => Promise<Response>): Promise<boolean> {
 		setError(null);
 		const response = await action();
 		if (!response.ok) {
 			const data = (await response.json().catch(() => ({}))) as { error?: string };
 			setError(data.error ?? tx(t, "mail.groups.actionFailed", "The change could not be saved."));
-			return;
+			return false;
 		}
 		await load();
+		return true;
 	}
 
 	async function createGroup(event: React.FormEvent) {
 		event.preventDefault();
-		await act(() =>
+		const created = await act(() =>
 			authFetch("/api/admin/groups", {
 				method: "POST",
 				headers: { "Content-Type": "application/json" },
 				body: JSON.stringify({ domainId, localPart, displayName: displayName || undefined }),
 			}),
 		);
-		setLocalPart("");
-		setDisplayName("");
+		// Keep the typed address on failure so it can be fixed, not retyped.
+		if (created) {
+			setLocalPart("");
+			setDisplayName("");
+		}
 	}
 
 	return (
-		<main className="mx-auto w-full max-w-4xl px-4 py-6">
-			<h1 className="text-xl font-semibold">{tx(t, "mail.groups.title", "Distribution groups")}</h1>
+		<div className="min-w-0">
+			<h1 className="text-2xl font-medium md:text-3xl">{tx(t, "mail.groups.title", "Distribution groups")}</h1>
 			<p className="mt-1 text-sm text-neutral-600">
 				{tx(t, "mail.groups.hint", "Mail to a group address is delivered to every member. Replies go back to the group unless you change Reply-To.")}
 			</p>
-			{error && <p role="alert" className="mt-4 rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700">{error}</p>}
+			{error && <p ref={errorRef} role="alert" className="mt-4 rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700">{error}</p>}
 
 			{isAdmin && (
 				<form onSubmit={createGroup} className="mt-6 flex flex-wrap items-end gap-2 rounded-2xl border border-neutral-200 bg-white p-4">
@@ -95,19 +109,22 @@ export default function GroupsPage() {
 					</label>
 					<label className="text-sm">
 						<span className="mb-1 block text-neutral-600">{tx(t, "mail.groups.domain", "Domain")}</span>
-						<select value={domainId} onChange={(e) => setDomainId(e.target.value)} className="h-10 rounded-lg border border-neutral-300 px-2">
+						<Select value={domainId} onChange={(e) => setDomainId(e.target.value)} aria-label={tx(t, "mail.groups.domain", "Domain")} containerClassName="flex w-full rounded-none border-0 p-0" className="h-10 rounded-md border border-neutral-200 bg-white px-3 text-sm shadow-sm shadow-neutral-200/50">
 							{domains.map((domain) => (
 								<option key={domain.id} value={domain.id}>@{domain.hostname}</option>
 							))}
-						</select>
+						</Select>
 					</label>
 					<label className="text-sm">
 						<span className="mb-1 block text-neutral-600">{tx(t, "mail.groups.displayName", "Display name")}</span>
 						<input value={displayName} onChange={(e) => setDisplayName(e.target.value)} className="h-10 rounded-lg border border-neutral-300 px-3" />
 					</label>
-					<button type="submit" className="h-10 rounded-full bg-blue-600 px-4 text-sm font-semibold text-white hover:bg-blue-700">
+					<button type="submit" disabled={!domainId} className="h-10 rounded-full bg-blue-600 px-4 text-sm font-semibold text-white hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-50">
 						{tx(t, "mail.groups.create", "Create group")}
 					</button>
+					{domains.length === 0 && (
+						<p className="w-full text-sm text-neutral-600">{tx(t, "mail.groups.noDomains", "Add a domain first — a group address needs one.")}</p>
+					)}
 				</form>
 			)}
 
@@ -123,7 +140,7 @@ export default function GroupsPage() {
 							<span className="ml-auto flex flex-wrap items-center gap-3 text-sm">
 								<label className="flex items-center gap-1.5">
 									{tx(t, "mail.groups.replyTo", "Reply-To")}
-									<select
+									<Select
 										value={group.replyToMode}
 										onChange={(e) => void act(() => authFetch(`/api/admin/groups/${group.id}`, {
 											method: "PATCH",
@@ -134,7 +151,7 @@ export default function GroupsPage() {
 									>
 										<option value="group">{tx(t, "mail.groups.replyToGroup", "Group")}</option>
 										<option value="sender">{tx(t, "mail.groups.replyToSender", "Sender")}</option>
-									</select>
+									</Select>
 								</label>
 								<label className="flex items-center gap-1.5">
 									<input
@@ -258,6 +275,6 @@ export default function GroupsPage() {
 					<p className="text-sm text-neutral-500">{tx(t, "mail.groups.empty", "No distribution groups yet.")}</p>
 				)}
 			</div>
-		</main>
+		</div>
 	);
 }

@@ -12,6 +12,7 @@ import type { DriveRole } from "@mailflare/plugin-sdk/host/lib/drive/types";
 import { containsLike } from "@mailflare/plugin-sdk/host/db/sql";
 import { appGate } from "@mailflare/plugin-sdk/host/lib/apps/gate";
 import { driveLabelsForItems } from "@mailflare/plugin-sdk/host/lib/drive/labels";
+import { searchDriveContent } from "@mailflare/plugin-sdk/host/lib/drive-search/service";
 
 /**
  * Listing pagination: `?limit=` (1–1000) and `?offset=` bound every view, so no listing can
@@ -226,12 +227,30 @@ async function getHandler(request: Request) {
 	const ownIds = new Set(visibleRows.map((row) => row.id));
 	const sharedRoles = new Map(sharedRows.map((row) => [row.item.id, row.role as DriveRole]));
 	const sharedVisible = (await withoutTrashedAncestors(db, sharedRows.map((row) => row.item))).filter((row) => !ownIds.has(row.id));
-	const merged = [...visibleRows, ...sharedVisible].sort((a, b) => b.updatedAt.getTime() - a.updatedAt.getTime());
+	// Full-text: files whose content matches join the name matches, with a
+	// snippet. searchDriveContent re-checks the Drive role and version of
+	// every hit, so shared files are covered without leaking unshared ones.
+	const contentHits = query.length >= 2 ? await searchDriveContent(env, user, query, 50).catch(() => []) : [];
+	const snippets = new Map(contentHits.map((hit) => [hit.itemId, hit.snippet]));
+	const knownIds = new Set([...visibleRows, ...sharedVisible].map((row) => row.id));
+	const extraIds = contentHits.map((hit) => hit.itemId).filter((id) => !knownIds.has(id));
+	let extraRows: typeof visibleRows = [];
+	if (extraIds.length) {
+		const fetched = await db.select(driveListColumns).from(driveItems)
+			.where(and(inArray(driveItems.id, extraIds.slice(0, 50)), isNull(driveItems.trashedAt), isNull(driveItems.uploadId), typeFilter));
+		extraRows = await withoutTrashedAncestors(db, fetched);
+		const extraRoles = await getDriveRoles(db, user.id, extraRows);
+		for (const [id, role] of extraRoles) if (!sharedRoles.has(id)) sharedRoles.set(id, role);
+		extraRows = extraRows.filter((row) => extraRoles.has(row.id));
+	}
+	const merged = [...visibleRows, ...sharedVisible, ...extraRows].sort((a, b) => b.updatedAt.getTime() - a.updatedAt.getTime());
 	const { rows: pageRows, hasMore } = pageSlice(merged, page);
-	return respond(
-		await toDriveItemDtos(db, pageRows, user.id, (row) => (row.ownerId === user.id ? "owner" : sharedRoles.get(row.id) ?? "view")),
-		{ role: "owner", ...page, hasMore: hasMore || rows.length >= fetchCap || sharedRows.length >= fetchCap },
-	);
+	const dtos = await toDriveItemDtos(db, pageRows, user.id, (row) => (row.ownerId === user.id ? "owner" : sharedRoles.get(row.id) ?? "view"));
+	for (const dto of dtos) {
+		const snippet = snippets.get(dto.id);
+		if (snippet) dto.contentSnippet = snippet;
+	}
+	return respond(dtos, { role: "owner", ...page, hasMore: hasMore || rows.length >= fetchCap || sharedRows.length >= fetchCap });
 }
 
 async function trimToSharedRoot(db: Parameters<typeof getDriveRole>[0], userId: string, chain: Awaited<ReturnType<typeof getDriveChain>>) {

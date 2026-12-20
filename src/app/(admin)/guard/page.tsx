@@ -1,13 +1,13 @@
 "use client";
 
 /*
- * OpenGuard overview: test scan (every signed-in user) plus rule management
- * and incidents (admin only — the API answers 403 otherwise and the page
- * says so instead of hiding the sections).
+ * OpenGuard in Admin settings (David, 2026-12-20): test scan, rule
+ * management and incidents. Admin-only page and API; the plugin toggle in
+ * Admin -> Plugins decides whether the module runs at all.
  */
 
-import { useCallback, useEffect, useState } from "react";
-import { AppHeader, HeaderPaletteSearch } from "@/components/app-header";
+import { useCallback, useEffect, useRef, useState } from "react";
+import toast from "react-hot-toast";
 import { useLanguage } from "@/components/language-provider";
 import { Checkbox } from "@/design-system";
 import { authFetch } from "@/lib/auth/client";
@@ -15,6 +15,7 @@ import {
 	GUARD_ACTIONS,
 	GUARD_DETECTOR_KINDS,
 	GUARD_SCOPES,
+	summarizeGuardScan,
 	type GuardAction,
 	type GuardDetector,
 	type GuardDetectorKind,
@@ -59,7 +60,9 @@ type Incident = {
 type ScanResult = {
 	decision: "allow" | "warn" | "block" | "quarantine";
 	extractionStatus: string;
+	truncated?: boolean;
 	matches: {
+		ruleId?: string;
 		ruleName: string;
 		action: string;
 		count: number;
@@ -68,7 +71,7 @@ type ScanResult = {
 };
 
 export default function GuardPage() {
-	const { t, locale } = useLanguage();
+	const { locale } = useLanguage();
 	const g = useCallback(
 		(key: GuardStringKey, vars?: Record<string, string | number>) => guardText(locale, key, vars),
 		[locale],
@@ -83,6 +86,17 @@ export default function GuardPage() {
 	const [scanning, setScanning] = useState(false);
 	const [scanResult, setScanResult] = useState<ScanResult | null>(null);
 	const [editing, setEditing] = useState<Rule | "new" | null>(null);
+	const scanResultRef = useRef<HTMLDivElement>(null);
+
+	// Errors also toast: the notice banner is at the top of a long page, so
+	// a failed delete/resolve far below it used to look like a dead button.
+	const showError = useCallback(
+		(message: string) => {
+			setNotice(message);
+			toast.error(message);
+		},
+		[],
+	);
 
 	const load = useCallback(async () => {
 		try {
@@ -128,8 +142,13 @@ export default function GuardPage() {
 			}
 			if (!response.ok) throw new Error(String(response.status));
 			setScanResult(((await response.json()) as { result: ScanResult }).result);
+			// The result renders under the form; bring it into view for file
+			// scans started from a long page.
+			requestAnimationFrame(() =>
+				scanResultRef.current?.scrollIntoView({ behavior: "smooth", block: "nearest" }),
+			);
 		} catch {
-			setNotice(g("guard.error"));
+			showError(g("guard.error"));
 		} finally {
 			setScanning(false);
 		}
@@ -141,26 +160,25 @@ export default function GuardPage() {
 			headers: { "Content-Type": "application/json" },
 			body: JSON.stringify({ status: incident.status === "resolved" ? "open" : "resolved" }),
 		});
-		if (response.ok) void load();
-		else setNotice(g("guard.error"));
+		if (response.ok) {
+			toast.success(g("guard.incidentUpdated"));
+			void load();
+		} else showError(g("guard.error"));
 	};
 
 	const deleteRule = async (rule: Rule) => {
 		const response = await authFetch(`/api/guard/rules/${rule.id}`, { method: "DELETE" });
-		if (response.ok) void load();
-		else setNotice(g("guard.error"));
+		if (response.ok) {
+			toast.success(g("guard.ruleDeleted"));
+			void load();
+		} else showError(g("guard.error"));
 	};
 
 	return (
-		<div className="min-h-dvh bg-canvas text-fg">
-			<AppHeader
-				sticky
-				className="lg:pr-[calc(var(--ep-right-rail-width)+0.5rem)] transition-[padding-right] duration-200 motion-reduce:transition-none"
-				title={g("guard.title")}
-				href="/launch"
-				search={<HeaderPaletteSearch placeholder={t("tasks.searchWorkspace")} />}
-			/>
-			<div className="mx-auto max-w-5xl space-y-6 px-4 py-6 sm:px-6">
+		<div className="space-y-6">
+			<div>
+				<h1 className="text-2xl font-medium text-fg md:text-3xl">{g("guard.title")}</h1>
+			</div>
 				<p className="text-sm text-fg-muted">{g("guard.subtitle")}</p>
 				{notice && <p className="rounded-xl bg-amber-100 px-4 py-3 text-sm text-amber-900">{notice}</p>}
 
@@ -172,7 +190,7 @@ export default function GuardPage() {
 						<select
 							className={inputClass}
 							value={scanScope}
-							onChange={(event) => setScanScope(event.target.value as GuardScanScope)}
+							onChange={(event) => { setScanScope(event.target.value as GuardScanScope); setScanResult(null); }}
 						>
 							{GUARD_SCOPES.filter((scope) => scope !== "all").map((scope) => (
 								<option key={scope} value={scope}>
@@ -185,7 +203,7 @@ export default function GuardPage() {
 						className={inputClass}
 						rows={5}
 						value={scanText}
-						onChange={(event) => setScanText(event.target.value)}
+						onChange={(event) => { setScanText(event.target.value); setScanResult(null); }}
 						placeholder={g("guard.scanTextPlaceholder")}
 					/>
 					<div className="mt-3 flex flex-wrap items-center gap-2">
@@ -205,27 +223,58 @@ export default function GuardPage() {
 							/>
 						</label>
 					</div>
-					{scanResult && (
-						<div className="mt-4 space-y-2 text-sm">
-							<p className="font-medium">{g(`guard.decision.${scanResult.decision}` as GuardStringKey)}</p>
-							<p className="text-xs text-fg-muted">{g("guard.extraction", { status: scanResult.extractionStatus })}</p>
-							{scanResult.matches.map((match) => (
-								<div key={match.ruleName} className="rounded-xl bg-surface-muted p-3">
-									<p className="font-medium">
-										{match.ruleName} · {g(`guard.action.${match.action}` as GuardStringKey)} ·{" "}
-										{g("guard.findings", { count: match.count })}
+					{scanResult &&
+						(() => {
+							const summary = summarizeGuardScan(scanResult);
+							const headlineKey =
+								summary.kind === "clean"
+									? "guard.decision.allow"
+									: summary.kind === "monitor"
+										? "guard.decision.monitor"
+										: summary.kind === "unscanned-allow"
+											? "guard.decision.unscannedAllow"
+											: summary.kind === "unscanned-warn"
+												? "guard.decision.unscannedWarn"
+												: summary.kind === "unscanned-block"
+													? "guard.decision.unscannedBlock"
+													: (`guard.decision.${summary.kind}` as GuardStringKey);
+							const extractionKey = `guard.extraction.${scanResult.extractionStatus}` as GuardStringKey;
+							const extractionLabel = ["scanned", "text-layer", "office", "skipped-no-ocr", "skipped-unsupported"].includes(
+								scanResult.extractionStatus,
+							)
+								? g(extractionKey)
+								: scanResult.extractionStatus;
+							return (
+								<div ref={scanResultRef} className="mt-4 scroll-mt-24 space-y-2 text-sm" aria-live="polite">
+									<p className="font-medium">{g(headlineKey as GuardStringKey, { rules: summary.matchedRules, count: summary.totalFindings })}</p>
+									<p className="text-xs text-fg-muted">
+										{g("guard.scanSummary", { rules: summary.matchedRules, count: summary.totalFindings })} ·{" "}
+										{g("guard.extraction", { status: extractionLabel })}
 									</p>
-									<ul className="mt-1 space-y-1 text-xs text-fg-muted">
-										{match.findings.map((finding, index) => (
-											<li key={index}>
-												{g(`guard.detector.${finding.detector}` as GuardStringKey)}: {finding.masked} — {finding.excerpt}
-											</li>
-										))}
-									</ul>
+									{scanResult.truncated && <p className="text-xs text-amber-700 dark:text-amber-300">{g("guard.truncated")}</p>}
+									{scanResult.matches.map((match, matchIndex) => (
+										<div key={match.ruleId ?? `${match.ruleName}-${matchIndex}`} className="rounded-xl bg-surface-muted p-3">
+											<p className="font-medium">
+												{match.ruleName} · {g(`guard.action.${match.action}` as GuardStringKey)} ·{" "}
+												{g("guard.findings", { count: match.count })}
+											</p>
+											{match.findings.length < match.count && (
+												<p className="mt-0.5 text-xs text-fg-muted">
+													{g("guard.findingsShown", { shown: match.findings.length, count: match.count })}
+												</p>
+											)}
+											<ul className="mt-1 space-y-1 text-xs text-fg-muted">
+												{match.findings.map((finding, index) => (
+													<li key={index}>
+														{g(`guard.detector.${finding.detector}` as GuardStringKey)}: {finding.masked} — {finding.excerpt}
+													</li>
+												))}
+											</ul>
+										</div>
+									))}
 								</div>
-							))}
-						</div>
-					)}
+							);
+						})()}
 				</section>
 
 				{loading ? (
@@ -319,7 +368,6 @@ export default function GuardPage() {
 						</section>
 					</>
 				)}
-			</div>
 		</div>
 	);
 }
@@ -368,9 +416,12 @@ function RuleForm({
 				const data = (await response.json().catch(() => null)) as { error?: string } | null;
 				throw new Error(data?.error ?? g("guard.error"));
 			}
+			toast.success(g("guard.ruleSaved"));
 			onSaved();
 		} catch (saveError) {
-			setError(saveError instanceof Error ? saveError.message : g("guard.error"));
+			const message = saveError instanceof Error ? saveError.message : g("guard.error");
+			setError(message);
+			toast.error(message);
 			setSaving(false);
 		}
 	};
@@ -441,7 +492,7 @@ function RuleForm({
 				<Checkbox checked={enabled} onChange={(event) => setEnabled(event.target.checked)} />
 				{g("guard.enabled")}
 			</label>
-			{error && <p className="text-sm text-red-600">{error}</p>}
+			{error && <p role="alert" className="rounded-xl bg-red-50 px-3 py-2 text-sm text-red-700 dark:bg-red-950 dark:text-red-200">{error}</p>}
 			<div className="flex gap-2">
 				<button type="button" className={primaryButton} disabled={saving || !name.trim() || !kinds.length} onClick={() => void save()}>
 					{g("guard.save")}

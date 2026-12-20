@@ -17,6 +17,7 @@ import { MailSearchProvider } from "@mailflare/plugin-sdk/host/components/mail-s
 import { MailboxProvider } from "@mailflare/plugin-sdk/host/components/mailbox-provider";
 import { MailboxSelector } from "@mailflare/plugin-sdk/host/components/mailbox-selector";
 import { AppHeader } from "@mailflare/plugin-sdk/host/components/app-header";
+import { AppToaster } from "@mailflare/plugin-sdk/host/components/app-toaster";
 import { SidebarAside, MobileMenuButton } from "@mailflare/plugin-sdk/host/components/sidebar-aside";
 import { SidebarProvider } from "@mailflare/plugin-sdk/host/components/sidebar-state";
 import { ShortcutsProvider } from "@mailflare/plugin-sdk/host/components/shortcuts";
@@ -84,6 +85,8 @@ export default function CalendarLayout({ children }: { children: React.ReactNode
                   </div>
                 </div>
                 <FloatingComposer />
+                {/* One outlet for the whole frame (Calendar + Booking). */}
+                <AppToaster />
               </div>
               </ShortcutsProvider>
             </MailSearchProvider>

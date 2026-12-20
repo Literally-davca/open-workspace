@@ -42,7 +42,7 @@ export async function POST(request: Request, { params }: Params) {
 	const { id } = await params;
 	await ensureFormsTables(env.DB);
 	const form = await env.DB
-		.prepare(`SELECT owner_id, fields_json FROM ep_forms WHERE id = ? LIMIT 1`)
+		.prepare(`SELECT owner_id, fields_json FROM ep_forms WHERE id = ? AND trashed_at IS NULL LIMIT 1`)
 		.bind(id)
 		.first<{ owner_id: string; fields_json: string }>();
 	if (!form) return NextResponse.json({ error: "Form not found" }, { status: 404 });

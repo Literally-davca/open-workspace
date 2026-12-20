@@ -5,50 +5,8 @@ import { getEnv } from "@/lib/cloudflare";
 import { readJsonBody } from "@/lib/http/request";
 import { newId } from "@/lib/ids";
 import { isWorkspaceModuleEnabled } from "@/lib/workspace/modules";
-import { ensureOnce } from "@/lib/ensure-once";
 import { GuardBlockedError, enforceGuardText } from "@/lib/guard/enforce";
-
-async function canAccessChatRoom(db: D1Database, roomId: string, userId: string): Promise<boolean> {
-	const room = await db
-		.prepare(`SELECT id, kind FROM ep_chat_rooms WHERE id = ? LIMIT 1`)
-		.bind(roomId)
-		.first<{ id: string; kind: string }>();
-	if (!room) return false;
-	if (room.kind === "space") return true;
-	const member = await db
-		.prepare(`SELECT user_id FROM ep_chat_members WHERE room_id = ? AND user_id = ? LIMIT 1`)
-		.bind(roomId, userId)
-		.first<{ user_id: string }>();
-	return Boolean(member);
-}
-
-async function ensureChatMessagesTable(db: D1Database) {
-	await ensureOnce(db, "ep_chat_messages_table", () => createChatMessagesTable(db));
-}
-
-async function createChatMessagesTable(db: D1Database) {
-	await db
-		.prepare(
-			`CREATE TABLE IF NOT EXISTS ep_chat_messages (
-				id TEXT PRIMARY KEY,
-				room_id TEXT NOT NULL,
-				thread_id TEXT,
-				user_id TEXT NOT NULL,
-				author_name TEXT NOT NULL,
-				body TEXT NOT NULL,
-				attachment_url TEXT,
-				created_at BIGINT NOT NULL
-			)`,
-		)
-		.run();
-	// The room poll filters by room and orders by time; without this index
-	// every poll scans and sorts the room's whole history. Already-exists
-	// errors (MySQL) are ignored.
-	await db
-		.prepare(`CREATE INDEX ep_chat_messages_room_created_idx ON ep_chat_messages (room_id, created_at)`)
-		.run()
-		.catch(() => undefined);
-}
+import { accessibleChatRoom, chatReactionsFor, chatThreadError, ensureChatTables } from "@/lib/workspace/chat";
 
 // Attachments are only ever the URLs our own upload endpoints mint.
 // Anything else (external URLs, other API paths, javascript:) would be
@@ -84,41 +42,51 @@ export async function GET(request: Request) {
 	} catch {
 		return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 	}
-	await ensureChatMessagesTable(env.DB);
+	await ensureChatTables(env.DB);
 
 	const url = new URL(request.url);
 	const roomId = url.searchParams.get("roomId")?.trim();
 	const threadId = url.searchParams.get("threadId")?.trim();
 	if (!roomId) return NextResponse.json({ error: "roomId is required" }, { status: 400 });
-	if (!(await canAccessChatRoom(env.DB, roomId, user.id))) {
+	const room = await accessibleChatRoom(env.DB, roomId, user.id);
+	if (!room) {
 		return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+	}
+	if (threadId) {
+		const threadError = await chatThreadError(env.DB, room, threadId);
+		if (threadError === "threads_not_allowed") {
+			return NextResponse.json({ error: "Threads are only available in spaces" }, { status: 400 });
+		}
+		if (threadError) return NextResponse.json({ error: "Thread not found" }, { status: 404 });
 	}
 
 	const { results } = threadId
 		? await env.DB
 				.prepare(
-					`SELECT id, room_id, thread_id, user_id, author_name, body, attachment_url, created_at
+					`SELECT id, room_id, thread_id, user_id, author_name, body, attachment_url, created_at, (SELECT COUNT(*) FROM ep_chat_messages r WHERE r.thread_id = ep_chat_messages.id) AS reply_count
 					 FROM ep_chat_messages
 					 WHERE room_id = ? AND thread_id = ?
 					 ORDER BY created_at DESC
 					 LIMIT 100`,
 				)
 				.bind(roomId, threadId)
-				.all<{ id: string; room_id: string; thread_id: string | null; user_id: string; author_name: string; body: string; attachment_url: string | null; created_at: number }>()
+				.all<{ id: string; room_id: string; thread_id: string | null; user_id: string; author_name: string; body: string; attachment_url: string | null; created_at: number; reply_count: number }>()
 		: await env.DB
 				.prepare(
-					`SELECT id, room_id, thread_id, user_id, author_name, body, attachment_url, created_at
+					`SELECT id, room_id, thread_id, user_id, author_name, body, attachment_url, created_at, (SELECT COUNT(*) FROM ep_chat_messages r WHERE r.thread_id = ep_chat_messages.id) AS reply_count
 					 FROM ep_chat_messages
 					 WHERE room_id = ? AND thread_id IS NULL
 					 ORDER BY created_at DESC
 					 LIMIT 100`,
 				)
 				.bind(roomId)
-				.all<{ id: string; room_id: string; thread_id: string | null; user_id: string; author_name: string; body: string; attachment_url: string | null; created_at: number }>();
+				.all<{ id: string; room_id: string; thread_id: string | null; user_id: string; author_name: string; body: string; attachment_url: string | null; created_at: number; reply_count: number }>();
 
+	const ordered = [...(results ?? [])].reverse();
+	const reactions = await chatReactionsFor(env.DB, ordered.map((m) => m.id), user.id);
 	return NextResponse.json(
 		{
-			messages: [...(results ?? [])].reverse().map((m) => ({
+			messages: ordered.map((m) => ({
 				id: m.id,
 				roomId: m.room_id,
 				threadId: m.thread_id,
@@ -128,6 +96,8 @@ export async function GET(request: Request) {
 				attachmentUrl: m.attachment_url,
 				canDelete: m.user_id === user.id,
 				createdAt: Number(m.created_at),
+				replyCount: Number(m.reply_count ?? 0),
+				reactions: reactions.get(m.id) ?? [],
 			})),
 		},
 		{ headers: { "Cache-Control": "no-store" } },
@@ -145,7 +115,7 @@ export async function POST(request: Request) {
 	} catch {
 		return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 	}
-	await ensureChatMessagesTable(env.DB);
+	await ensureChatTables(env.DB);
 
 	let raw: unknown;
 	try {
@@ -155,8 +125,16 @@ export async function POST(request: Request) {
 	}
 	const parsed = postMessageSchema.safeParse(raw);
 	if (!parsed.success) return NextResponse.json({ error: "Invalid message" }, { status: 400 });
-	if (!(await canAccessChatRoom(env.DB, parsed.data.roomId, user.id))) {
+	const room = await accessibleChatRoom(env.DB, parsed.data.roomId, user.id);
+	if (!room) {
 		return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+	}
+	if (parsed.data.threadId) {
+		const threadError = await chatThreadError(env.DB, room, parsed.data.threadId);
+		if (threadError === "threads_not_allowed") {
+			return NextResponse.json({ error: "Threads are only available in spaces" }, { status: 400 });
+		}
+		if (threadError) return NextResponse.json({ error: "Thread not found" }, { status: 404 });
 	}
 
 	// OpenGuard (DLP): no-op while the guard module is off; block/quarantine
@@ -210,6 +188,8 @@ export async function POST(request: Request) {
 				attachmentUrl: parsed.data.attachmentUrl ?? null,
 				canDelete: true,
 				createdAt: now,
+				replyCount: 0,
+				reactions: [],
 			},
 		},
 		{ status: 201 },
@@ -227,12 +207,17 @@ export async function DELETE(request: Request) {
 	} catch {
 		return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 	}
-	await ensureChatMessagesTable(env.DB);
+	await ensureChatTables(env.DB);
 	const id = new URL(request.url).searchParams.get("id")?.trim();
 	if (!id) return NextResponse.json({ error: "id is required" }, { status: 400 });
-	const result = await env.DB.prepare(`DELETE FROM ep_chat_messages WHERE id = ? AND user_id = ?`).bind(id, user.id).run();
-	if (!result.meta?.changes) {
+	const own = await env.DB.prepare(`SELECT id FROM ep_chat_messages WHERE id = ? AND user_id = ? LIMIT 1`).bind(id, user.id).first<{ id: string }>();
+	if (!own) {
 		return NextResponse.json({ error: "Message not found" }, { status: 404 });
 	}
+	// Deleting a thread parent takes its replies with it; reactions on any
+	// of them go too, so nothing is left pointing at a missing message.
+	await env.DB.prepare(`DELETE FROM ep_chat_reactions WHERE message_id = ? OR message_id IN (SELECT id FROM ep_chat_messages WHERE thread_id = ?)`).bind(id, id).run();
+	await env.DB.prepare(`DELETE FROM ep_chat_messages WHERE thread_id = ?`).bind(id).run();
+	await env.DB.prepare(`DELETE FROM ep_chat_messages WHERE id = ? AND user_id = ?`).bind(id, user.id).run();
 	return NextResponse.json({ ok: true });
 }

@@ -45,6 +45,7 @@ export type HelpCategoryId =
 	| "editors"
 	| "calendar-contacts"
 	| "chat-meet"
+	| "more-apps"
 	| "desktop"
 	| "admin"
 	| "troubleshooting";
@@ -102,6 +103,14 @@ export const HELP_CATEGORIES: HelpCategory[] = [
 		description: {
 			cs: "Zprávy, hovory a videokonference.",
 			en: "Messages, calls and video meetings.",
+		},
+	},
+	{
+		id: "more-apps",
+		label: { cs: "Další aplikace", en: "More apps" },
+		description: {
+			cs: "OpenSites, OpenMind, OpenMarket a OpenAutomate.",
+			en: "OpenSites, OpenMind, OpenMarket and OpenAutomate.",
 		},
 	},
 	{
@@ -1143,6 +1152,184 @@ export const HELP_ARTICLES: HelpArticle[] = [
 			],
 		},
 		related: ["antivirus-scanning-clamav", "drive-sharing-and-public-links"],
+	},
+	{
+		slug: "opensites-websites-and-custom-code",
+		category: "more-apps",
+		title: { cs: "OpenSites: weby a vlastní HTML/CSS", en: "OpenSites: websites and custom HTML/CSS" },
+		summary: {
+			cs: "Stránky z bloků, publikování, vlastní HTML blok, zdroj stránky a CSS pro web i stránku.",
+			en: "Block-built pages, publishing, the custom HTML block, page source and site/page CSS.",
+		},
+		keywords: {
+			cs: ["opensites", "web", "stránky", "html", "css", "publikovat", "doména"],
+			en: ["opensites", "website", "pages", "html", "css", "publish", "domain"],
+		},
+		body: {
+			cs: [
+				p("OpenSites skládá weby a intranetové stránky z bloků (nadpisy, text, obrázky a dokumenty z Drive, tlačítka, formuláře, kalendář). Koncept vidíte jen vy a spolupracovníci; návštěvníci vidí až publikovanou verzi. Interní web vyžaduje přihlášení, veřejný je dostupný komukoli s odkazem na /s/<slug>, případně na vlastní ověřené doméně."),
+				h("Vlastní HTML a CSS"),
+				list(
+					"HTML blok: vlastní HTML uvnitř stránky mezi ostatními bloky.",
+					"HTML zdroj stránky: když je vyplněný, nahradí na publikované stránce bloky (hlavička, navigace a patička webu zůstávají).",
+					"CSS stránky platí jen pro danou stránku, vlastní CSS v nastavení webu pro všechny stránky; CSS stránky má přednost.",
+				),
+				p("Veškerý vlastní kód se při uložení i při zobrazení čistí: žádné skripty, rámce, formuláře, obsluhy událostí (onclick apod.) ani adresy javascript:/data:. V CSS nefunguje @import ani url() na cizí web; @media a @keyframes jsou povolené. Publikovaná stránka běží bez JavaScriptu (CSP script-src 'none'), takže interaktivitu řešte odkazy a formulářovými bloky."),
+				note("Změny konceptu ani CSS se návštěvníkům neukážou, dokud web znovu nepublikujete. Starší publikovanou verzi lze kdykoli znovu nasadit nebo zkopírovat do konceptu."),
+				links(["/sites", "OpenSites"], ["/plugins", "Zapnout modul (administrátor)"]),
+			],
+			en: [
+				p("OpenSites builds websites and intranet pages from blocks (headings, text, Drive images and documents, buttons, forms, calendar). Only you and collaborators see the draft; visitors see the published version. An internal site requires sign-in, a public one is open to anyone with the /s/<slug> link or on your own verified domain."),
+				h("Custom HTML and CSS"),
+				list(
+					"HTML block: your own HTML inside a page, between the other blocks.",
+					"Page HTML source: when filled in it replaces the blocks on the published page (site header, navigation and footer stay).",
+					"Page CSS applies to that page only; the custom CSS in site settings applies to every page, and page CSS wins.",
+				),
+				p("All custom code is sanitized on save and again when served: no scripts, frames, forms, event handlers (onclick etc.) or javascript:/data: URLs. In CSS, @import and url() to other sites do not work; @media and @keyframes are allowed. Published pages run with no JavaScript at all (CSP script-src 'none'), so use links and form blocks for anything interactive."),
+				note("Draft and CSS changes stay invisible to visitors until you publish again. An older published version can be made live again or copied back to the draft at any time."),
+				links(["/sites", "OpenSites"], ["/plugins", "Enable the module (administrator)"]),
+			],
+		},
+		related: ["getting-started-first-steps"],
+	},
+	{
+		slug: "openmind-mind-maps",
+		category: "more-apps",
+		title: { cs: "OpenMind: myšlenkové mapy", en: "OpenMind: mind maps" },
+		summary: {
+			cs: "Mapy jako soubory .openmind v Drive, spolupráce v reálném čase a převod větví na úkoly či dokumenty.",
+			en: "Maps as .openmind files in Drive, realtime collaboration and turning branches into tasks or documents.",
+		},
+		keywords: {
+			cs: ["openmind", "myšlenková mapa", "openmind soubor", "brainstorming"],
+			en: ["openmind", "mind map", "brainstorming"],
+		},
+		body: {
+			cs: [
+				p("Myšlenková mapa je skutečný soubor .openmind ve vašem Drive, takže pro ni platí sdílení, koš, kvóty i historie verzí jako pro ostatní soubory. Kdo má soubor nasdílený, může mapu upravovat současně s vámi; změny se propisují v reálném čase."),
+				list(
+					"Novou mapu vytvoříte v OpenMind, případně ze šablony.",
+					"Větev lze převést na úkoly v OpenTasks nebo na dokument.",
+					"AI asistent mapu přečte jako osnovu a navrhne další větve; úpravy děláte vy v editoru.",
+				),
+				links(["/mind", "OpenMind"], ["/plugins", "Zapnout modul (administrátor)"]),
+			],
+			en: [
+				p("A mind map is a real .openmind file in your Drive, so sharing, trash, quotas and version history work exactly like other files. Anyone the file is shared with can edit the map with you at the same time; changes propagate in realtime."),
+				list(
+					"Create a map in OpenMind, optionally from a template.",
+					"A branch can be converted into OpenTasks tasks or a document.",
+					"The AI assistant can read a map as an outline and suggest branches; you make the edits in the editor.",
+				),
+				links(["/mind", "OpenMind"], ["/plugins", "Enable the module (administrator)"]),
+			],
+		},
+		related: ["getting-started-first-steps"],
+	},
+	{
+		slug: "openmarket-add-ons",
+		category: "more-apps",
+		title: { cs: "OpenMarket: add-ony a tokeny", en: "OpenMarket: add-ons and tokens" },
+		summary: {
+			cs: "Katalog add-onů, detail v dialogu, oprávnění a API tokeny, které uděluje administrátor.",
+			en: "The add-on catalog, the detail dialog, permissions and API tokens an admin grants.",
+		},
+		keywords: {
+			cs: ["openmarket", "add-on", "token", "oprávnění", "manifest", "whiteboard"],
+			en: ["openmarket", "add-on", "token", "permissions", "manifest", "whiteboard"],
+		},
+		body: {
+			cs: [
+				p("Add-on nikdy neběží jako kód na serveru: je to manifest, odkaz nebo izolovaný rám (bez přístupu k vaší session) a API token s omezenými oprávněními. Detail add-onu otevřete tlačítkem Detail — zobrazí se jako dialog s popisem, požadovanými oprávněními a akcemi."),
+				list(
+					"Instalovat, registrovat soukromé add-ony a spravovat tokeny může jen administrátor.",
+					"Oprávnění pro čtení jsou výchozí; zápis musí admin výslovně schválit a token s právem zápisu vyžaduje ověření (step-up).",
+					"Token se zobrazí jen jednou. Vypnutí add-onu token okamžitě zruší.",
+					"Whiteboard, CRM, účetnictví a dashboardy & reporty jsou zatím ve fázi přemýšlení: v Administrace → Pluginy jsou vedené jako nedostupné moduly a zapnout nejdou; v OpenMarketu zůstávají jen integrace a rozšíření cizích služeb.",
+				),
+				links(["/market", "OpenMarket"], ["/plugins", "Pluginy (administrátor)"]),
+			],
+			en: [
+				p("An add-on never runs as code on the server: it is a manifest, a link or a sandboxed frame (with no access to your session) plus a scoped API token. Open an add-on's Details to see a dialog with its description, the permissions it asks for and the actions."),
+				list(
+					"Only an administrator can install add-ons, register private ones and manage tokens.",
+					"Read permissions are the default; write access must be explicitly approved, and a token with write scopes requires step-up verification.",
+					"A token is shown only once. Disabling an add-on revokes its token immediately.",
+					"Whiteboard, CRM, accounting and dashboards & reports are still in the thinking phase: they are listed as unavailable modules in Admin -> Plugins and cannot be switched on; OpenMarket keeps integrations/extensions of external services only.",
+				),
+				links(["/market", "OpenMarket"], ["/plugins", "Plugins (administrator)"]),
+			],
+		},
+		related: ["getting-started-first-steps"],
+	},
+	{
+		slug: "openautomate-flows-and-app-script",
+		category: "more-apps",
+		title: { cs: "OpenAutomate: toky a App Script", en: "OpenAutomate: flows and App Script" },
+		summary: {
+			cs: "Automatizace napříč poštou, Drive, formuláři a dalšími; kódový krok App Script běží v sandboxu.",
+			en: "Automation across mail, Drive, forms and more; the App Script code step runs in a sandbox.",
+		},
+		keywords: {
+			cs: ["openautomate", "automatizace", "tok", "app script", "webhook", "schválení"],
+			en: ["openautomate", "automation", "flow", "app script", "webhook", "approval"],
+		},
+		body: {
+			cs: [
+				p("Tok má spouštěč (ruční, časový, webhook, událost v aplikacích) a kroky, které pracují s poštou, Drive, formuláři, kalendářem, úkoly a Chatem. Kroky vyžadující schválení tok pozastaví, dokud je člověk neschválí."),
+				list(
+					"App Script je kódový krok uvnitř toku: běží v sandboxu jako vlastník toku, s limity času a bez přístupu k serveru.",
+					"Tok lze popsat AI („Popiš tok AI“) — návrh se uloží až po vašem schválení.",
+					"AI asistent vaše toky vypíše a navrhne nové včetně kódu App Script; vytváření a zapínání toků zůstává na vás.",
+				),
+				links(["/automate", "OpenAutomate"], ["/plugins", "Zapnout modul (administrátor)"]),
+			],
+			en: [
+				p("A flow has a trigger (manual, schedule, webhook, app event) and steps that work with mail, Drive, forms, calendar, tasks and Chat. Steps that need approval pause the flow until a person approves them."),
+				list(
+					"App Script is a code step inside a flow: it runs in a sandbox as the flow owner, with time limits and no server access.",
+					"A flow can be described to the AI — the draft is only saved after you review and approve it.",
+					"The AI assistant can list your flows and draft new ones, including App Script code; creating and enabling flows stays with you.",
+				),
+				links(["/automate", "OpenAutomate"], ["/plugins", "Enable the module (administrator)"]),
+			],
+		},
+		related: ["getting-started-first-steps"],
+	},
+	{
+		slug: "openguard-and-openvault-admin",
+		category: "admin",
+		title: { cs: "OpenGuard a OpenVault (administrátor)", en: "OpenGuard and OpenVault (administrator)" },
+		summary: {
+			cs: "Ochrana proti úniku dat a retence s právními holdy — obojí jen v Administraci, ne jako aplikace.",
+			en: "Data-loss prevention and retention with legal holds — both in Admin only, never as apps.",
+		},
+		keywords: {
+			cs: ["openguard", "openvault", "dlp", "retence", "legal hold", "ediscovery", "incident"],
+			en: ["openguard", "openvault", "dlp", "retention", "legal hold", "ediscovery", "incident"],
+		},
+		body: {
+			cs: [
+				p("OpenGuard a OpenVault nejsou aplikace v nabídce; zapínají se jako pluginy a spravují se v Administraci. Uživatelé je nevidí."),
+				h("OpenGuard"),
+				p("Pravidla sledují poštu, Drive, Chat a formuláře (včetně OCR skenování) a podle akce jen zaznamenají incident, varují, nebo odeslání zablokují. Incidenty obsahují maskované nálezy, ne původní citlivé hodnoty."),
+				h("OpenVault"),
+				p("Retenční politiky určují, jak dlouho se obsah archivuje a kdy se maže. Právní hold (legal hold) mazání pro daný obsah zastaví. Archiv lze prohledávat a exportovat pro eDiscovery; exporty se zaznamenávají."),
+				note("AI asistent v Administraci umí shrnout pravidla, incidenty, politiky a holdy (jen metadata), ale nic z toho sám nemění."),
+				links(["/guard", "OpenGuard"], ["/vault", "OpenVault"], ["/plugins", "Pluginy"]),
+			],
+			en: [
+				p("OpenGuard and OpenVault are not apps in the launcher; they are enabled as plugins and managed in Admin. Users never see them."),
+				h("OpenGuard"),
+				p("Rules watch mail, Drive, Chat and forms (including OCR scanning) and, per action, only record an incident, warn, or block sending. Incidents carry masked findings, never the raw sensitive values."),
+				h("OpenVault"),
+				p("Retention policies decide how long content is archived and when it is deleted. A legal hold stops deletion for the held content. The archive can be searched and exported for eDiscovery; exports are recorded."),
+				note("The AI assistant in Admin can summarise rules, incidents, policies and holds (metadata only) but changes none of it itself."),
+				links(["/guard", "OpenGuard"], ["/vault", "OpenVault"], ["/plugins", "Plugins"]),
+			],
+		},
+		related: ["antivirus-scanning-clamav", "backups-and-restore"],
 	},
 ];
 

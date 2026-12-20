@@ -11,6 +11,8 @@ import { isWorkspaceModuleEnabled } from "@/lib/workspace/modules";
 type Params = { params: Promise<{ id: string }> };
 
 const updateFormSchema = z.object({
+	// Restore from trash; handled before the normal update below.
+	restore: z.boolean().optional(),
 	title: z.string().trim().min(1).max(200).optional(),
 	description: z.string().max(2000).optional(),
 	fields: formFieldsSchema.min(1).optional(),
@@ -30,7 +32,7 @@ export async function GET(request: Request, { params }: Params) {
 	const row = await env.DB
 		.prepare(
 			`SELECT id, owner_id, title, description, fields_json, accepting_responses, theme_color, settings_json, created_at, updated_at
-			 FROM ep_forms WHERE id = ?`,
+			 FROM ep_forms WHERE id = ? AND trashed_at IS NULL`,
 		)
 		.bind(id)
 		.first<{
@@ -152,7 +154,7 @@ export async function PUT(request: Request, { params }: Params) {
 	await ensureFormsTables(env.DB);
 
 	const existing = await env.DB
-		.prepare(`SELECT id, owner_id, title, description, fields_json, accepting_responses, theme_color, settings_json FROM ep_forms WHERE id = ?`)
+		.prepare(`SELECT id, owner_id, title, description, fields_json, accepting_responses, theme_color, settings_json, trashed_at FROM ep_forms WHERE id = ?`)
 		.bind(id)
 		.first<{
 			id: string;
@@ -163,6 +165,7 @@ export async function PUT(request: Request, { params }: Params) {
 			accepting_responses: number;
 			theme_color: string;
 			settings_json: string | null;
+			trashed_at: number | null;
 		}>();
 	if (!existing) return NextResponse.json({ error: "Form not found" }, { status: 404 });
 	if (existing.owner_id !== user.id) return NextResponse.json({ error: "Forbidden" }, { status: 403 });
@@ -177,6 +180,12 @@ export async function PUT(request: Request, { params }: Params) {
 	if (!parsed.success) return NextResponse.json({ error: "Invalid form update" }, { status: 400 });
 
 	const now = Date.now();
+	if (parsed.data.restore) {
+		await env.DB.prepare(`UPDATE ep_forms SET trashed_at = NULL, updated_at = ? WHERE id = ?`).bind(now, id).run();
+		return NextResponse.json({ ok: true, restored: true, updatedAt: now });
+	}
+	// A trashed form is not editable until restored.
+	if (existing.trashed_at) return NextResponse.json({ error: "Form not found" }, { status: 404 });
 	await env.DB
 		.prepare(
 			`UPDATE ep_forms
@@ -213,12 +222,24 @@ export async function DELETE(request: Request, { params }: Params) {
 	const { id } = await params;
 	await ensureFormsTables(env.DB);
 
-	const existing = await env.DB.prepare(`SELECT owner_id FROM ep_forms WHERE id = ?`).bind(id).first<{ owner_id: string }>();
+	const existing = await env.DB.prepare(`SELECT owner_id, trashed_at FROM ep_forms WHERE id = ?`).bind(id).first<{ owner_id: string; trashed_at: number | null }>();
 	if (!existing) return NextResponse.json({ error: "Form not found" }, { status: 404 });
 	if (existing.owner_id !== user.id) return NextResponse.json({ error: "Forbidden" }, { status: 403 });
 
+	// Default DELETE moves the form to the trash (responses/uploads kept,
+	// restorable, public link stops working). Permanent deletion is explicit
+	// (?permanent=1, from the trash view) so a repeated DELETE can never
+	// silently escalate into wiping the responses.
+	const permanent = new URL(request.url).searchParams.get("permanent") === "1";
+	if (!permanent) {
+		const trashedAt = existing.trashed_at ? Number(existing.trashed_at) : Date.now();
+		if (!existing.trashed_at) {
+			await env.DB.prepare(`UPDATE ep_forms SET trashed_at = ? WHERE id = ?`).bind(trashedAt, id).run();
+		}
+		return NextResponse.json({ ok: true, trashed: true, trashedAt });
+	}
 	await env.DB.prepare(`DELETE FROM ep_form_uploads WHERE form_id = ?`).bind(id).run().catch(() => undefined);
 	await env.DB.prepare(`DELETE FROM ep_form_responses WHERE form_id = ?`).bind(id).run();
 	await env.DB.prepare(`DELETE FROM ep_forms WHERE id = ?`).bind(id).run();
-	return NextResponse.json({ ok: true });
+	return NextResponse.json({ ok: true, deleted: true });
 }

@@ -261,7 +261,7 @@ export default function MeetLobbyPage() {
 				className="lg:pr-[calc(var(--ep-right-rail-width)+0.5rem)] transition-[padding-right] duration-200 motion-reduce:transition-none"
 				icon={WORKSPACE_APP_ICONS.meet}
 				title={t("apps.meet")}
-				href="/launch"
+				href="/meet"
 				search={<HeaderPaletteSearch />}
 			/>
 

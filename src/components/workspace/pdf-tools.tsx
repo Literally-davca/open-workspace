@@ -6,6 +6,11 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import {
 	Archive,
 	ArrowDown,
+	Database,
+	FileArchive,
+	FileVideo,
+	Image as ImageIcon,
+	Music,
 	ArrowLeft,
 	ArrowUp,
 	Columns2,
@@ -48,17 +53,49 @@ import {
 	type PdfInput,
 } from "@/lib/pdf-tools/pdf-tools";
 import { extractPdfText, ocrPdf, renderPdfPages } from "@/lib/pdf-tools/pdf-render";
+import {
+	convertDriveFile,
+	convertedName,
+	convertTargetsFor,
+	FFMPEG_MAX_INPUT_BYTES,
+	type ConvertTarget,
+} from "@/lib/convert/drive-convert";
 
 /**
- * iLovePDF-style tools, all client-side: files are read into memory and
- * processed with pdf-lib / pdf.js / tesseract.js on this device. The only
- * server round-trip is office-document conversion (existing Gotenberg route)
- * and the optional "Save to Drive" upload of a result.
+ * Drive Tools (formerly PDF tools), all client-side: pick the input type,
+ * then a tool for that type, then a file from this device or from Drive.
+ * Files are read into memory and processed with pdf-lib / pdf.js /
+ * tesseract.js / the convert engine on this device. The only server
+ * round-trips are office-document conversion (existing Gotenberg route),
+ * fetching a picked Drive file, and the optional "Save to Drive" upload.
  */
 
 type ToolId =
 	| "merge" | "split" | "compress" | "toPdf" | "fromPdf" | "rotate" | "watermark"
-	| "pageNumbers" | "protect" | "unlock" | "ocr" | "sign" | "edit";
+	| "pageNumbers" | "protect" | "unlock" | "ocr" | "sign" | "edit" | "convert";
+
+type InputType = "pdf" | "image" | "document" | "audio" | "video" | "archive" | "data";
+
+/** Step 1 of the wizard: the input type decides which tools step 2 offers. */
+const INPUT_TYPES: { id: InputType; icon: typeof Wrench; accept: string; tools: ToolId[] }[] = [
+	{ id: "pdf", icon: FileText, accept: "application/pdf,.pdf", tools: ["merge", "split", "compress", "fromPdf", "rotate", "watermark", "pageNumbers", "protect", "unlock", "ocr", "sign", "edit"] },
+	{ id: "image", icon: ImageIcon, accept: "image/*,.svg,.heic,.heif,.tif,.tiff,.bmp,.ico,.ppm,.pgm,.pbm,.pnm,.tga,.avif,.webp,.gif", tools: ["toPdf", "convert"] },
+	{ id: "document", icon: FileType, accept: ".txt,.md,.markdown,.html,.htm,.doc,.docx,.odt,.rtf,.tex,.org,.rst,.wiki,.ipynb,.epub,.fb2,.ppt,.pptx,.odp,.opendocs", tools: ["toPdf", "convert"] },
+	{ id: "audio", icon: Music, accept: "audio/*,.wav,.mp3,.ogg,.oga,.m4a,.aac,.flac,.opus,.wma,.aiff,.aif,.amr,.mka,.weba", tools: ["convert"] },
+	{ id: "video", icon: FileVideo, accept: "video/*,.mp4,.webm,.mov,.mkv,.avi,.m4v,.flv,.wmv,.mpg,.mpeg,.ts,.mts,.3gp,.ogv,.asf,.vob", tools: ["convert"] },
+	{ id: "archive", icon: FileArchive, accept: ".zip,.tar,.tar.gz,.tgz,.gz,.gzip", tools: ["convert"] },
+	{ id: "data", icon: Database, accept: ".csv,.tsv,.json,.yaml,.yml,.toml,.xml,.ini,.cfg,.conf,.xlsx,.ods,.xls,.opensheets", tools: ["convert"] },
+];
+
+const acceptMatches = (accept: string, name: string, contentType = "") => {
+	const lower = name.toLowerCase();
+	return accept.split(",").some((entry) => {
+		const rule = entry.trim().toLowerCase();
+		if (rule.endsWith("/*")) return contentType.toLowerCase().startsWith(rule.slice(0, -1));
+		if (rule.startsWith(".")) return lower.endsWith(rule);
+		return contentType.toLowerCase() === rule;
+	});
+};
 
 const TOOLS: { id: ToolId; icon: typeof Wrench; multiple: boolean; accept: string }[] = [
 	{ id: "merge", icon: Columns2, multiple: true, accept: "application/pdf,.pdf" },
@@ -74,6 +111,7 @@ const TOOLS: { id: ToolId; icon: typeof Wrench; multiple: boolean; accept: strin
 	{ id: "ocr", icon: FileType, multiple: false, accept: "application/pdf,.pdf" },
 	{ id: "sign", icon: PenLine, multiple: false, accept: "application/pdf,.pdf" },
 	{ id: "edit", icon: Wrench, multiple: false, accept: "application/pdf,.pdf" },
+	{ id: "convert", icon: FileType, multiple: false, accept: "" },
 ];
 
 type PickedFile = {
@@ -155,6 +193,8 @@ const labelClass = "mb-1 block text-xs font-medium text-fg-secondary";
 
 export function PdfTools() {
 	const { t } = useLanguage();
+	const [step, setStep] = useState<1 | 2 | 3>(1);
+	const [inputType, setInputType] = useState<InputType>("pdf");
 	const [tool, setTool] = useState<ToolId>("merge");
 	const [files, setFiles] = useState<PickedFile[]>([]);
 	const [results, setResults] = useState<ResultFile[]>([]);
@@ -199,10 +239,47 @@ export function PdfTools() {
 	const [editTextX, setEditTextX] = useState(54);
 	const [editTextY, setEditTextY] = useState(54);
 	const [meta, setMeta] = useState({ title: "", author: "", subject: "", keywords: "" });
+	// Convert tool options + Drive picker.
+	const [convertTargetExt, setConvertTargetExt] = useState("");
+	const [convertQuality, setConvertQuality] = useState(90);
+	const [convertMaxDimension, setConvertMaxDimension] = useState(0);
+	const [convertRotate, setConvertRotate] = useState(0);
+	const [convertGrayscale, setConvertGrayscale] = useState(false);
+	const [convertSampleRate, setConvertSampleRate] = useState(0);
+	const [convertMono, setConvertMono] = useState(false);
+	const [driveOpen, setDriveOpen] = useState(false);
+	const [driveQuery, setDriveQuery] = useState("");
+	const [driveItems, setDriveItems] = useState<{ id: string; name: string; size: number; contentType: string }[]>([]);
+	const [driveLoading, setDriveLoading] = useState(false);
+	const [driveError, setDriveError] = useState<string | null>(null);
+	const [drivePickedIds, setDrivePickedIds] = useState<string[]>([]);
 	const signCanvasRef = useRef<HTMLCanvasElement>(null);
 	const drawingRef = useRef(false);
 
 	const activeTool = TOOLS.find((entry) => entry.id === tool)!;
+	const activeInput = INPUT_TYPES.find((entry) => entry.id === inputType)!;
+	const convertTargets: ConvertTarget[] =
+		tool === "convert" && files[0] ? convertTargetsFor(files[0].file.name, files[0].file.type) : [];
+	const convertTarget = convertTargets.find((entry) => entry.ext === convertTargetExt) ?? convertTargets[0];
+
+	const chooseInputType = (next: InputType) => {
+		setInputType(next);
+		const tools = INPUT_TYPES.find((entry) => entry.id === next)!.tools;
+		if (!tools.includes(tool)) setTool(tools[0]!);
+		setFiles([]);
+		setResults([]);
+		setError(null);
+		setDrivePickedIds([]);
+		setStep(2);
+	};
+	const chooseTool = (next: ToolId) => {
+		setTool(next);
+		setFiles([]);
+		setResults([]);
+		setError(null);
+		setDrivePickedIds([]);
+		setStep(3);
+	};
 
 	const addFiles = useCallback(
 		async (picked: FileList | File[]) => {
@@ -266,6 +343,52 @@ export function PdfTools() {
 		const canvas = signCanvasRef.current;
 		if (!canvas) throw new Error(t("pdfTools.signDraw"));
 		return canvasPngBytes(canvas);
+	}
+
+	const loadDriveItems = useCallback(
+		async (query: string) => {
+			setDriveLoading(true);
+			setDriveError(null);
+			try {
+				const search = query.trim()
+					? new URLSearchParams({ view: "my", q: query.trim() })
+					: new URLSearchParams({ view: "recent" });
+				const res = await authFetch(`/api/drive/items?${search}`);
+				if (!res.ok) throw new Error(`HTTP ${res.status}`);
+				const data = (await res.json()) as {
+					items?: { id: string; name: string; kind?: string; size?: number; contentType?: string }[];
+				};
+				setDriveItems(
+					(data.items ?? [])
+						.filter((item) => item.kind !== "folder" && acceptMatches(activeInput.accept, item.name, item.contentType ?? ""))
+						.map((item) => ({ id: item.id, name: item.name, size: item.size ?? 0, contentType: item.contentType ?? "" })),
+				);
+			} catch {
+				setDriveError(t("pdfTools.driveFailed"));
+			} finally {
+				setDriveLoading(false);
+			}
+		},
+		[activeInput.accept, t],
+	);
+
+	useEffect(() => {
+		if (!driveOpen) return;
+		const timer = setTimeout(() => void loadDriveItems(driveQuery), driveQuery ? 300 : 0);
+		return () => clearTimeout(timer);
+	}, [driveOpen, driveQuery, loadDriveItems]);
+
+	async function pickFromDrive(item: { id: string; name: string; contentType: string }) {
+		try {
+			const res = await authFetch(`/api/drive/items/${encodeURIComponent(item.id)}/content?download=1`);
+			if (!res.ok) throw new Error(`HTTP ${res.status}`);
+			const blob = await res.blob();
+			await addFiles([new File([blob], item.name, { type: item.contentType || blob.type })]);
+			setDrivePickedIds((prev) => (activeTool.multiple ? [...prev, item.id] : [item.id]));
+			if (!activeTool.multiple) setDriveOpen(false);
+		} catch {
+			setDriveError(t("pdfTools.driveFailed"));
+		}
 	}
 
 	async function run() {
@@ -470,6 +593,23 @@ export function PdfTools() {
 					});
 					break;
 				}
+				case "convert": {
+					if (!convertTarget) throw new Error(t("pdfTools.noFiles"));
+					if (convertTarget.ffmpeg && first.file.size > FFMPEG_MAX_INPUT_BYTES) {
+						throw new Error(t("drive.convert.tooLarge", { max: FFMPEG_MAX_INPUT_BYTES / 1024 / 1024 }));
+					}
+					const converted = await convertDriveFile(first.file, first.file.name, convertTarget, {
+						quality: convertQuality / 100,
+						maxDimension: convertMaxDimension || undefined,
+						rotate: convertRotate || undefined,
+						grayscale: convertGrayscale,
+						sampleRate: convertSampleRate || undefined,
+						mono: convertMono,
+						onProgress: (ratio) => setProgress(t("drive.convert.progress", { value: Math.round(ratio * 100) })),
+					});
+					out.push({ name: convertedName(first.file.name, convertTarget.ext), blob: converted });
+					break;
+				}
 			}
 			setResults(out);
 		} catch (runError) {
@@ -523,30 +663,79 @@ export function PdfTools() {
 				<p className="mt-1 text-sm text-fg-muted">{t("pdfTools.subtitle")}</p>
 				<p className="mt-1 text-xs text-fg-muted">{t("pdfTools.localNote")}</p>
 
-				<div className="mt-6 grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4" role="tablist" aria-label={t("pdfTools.title")}>
-					{TOOLS.map(({ id, icon: Icon }) => (
-						<button
-							key={id}
-							type="button"
-							role="tab"
-							aria-selected={tool === id}
-							onClick={() => {
-								setTool(id);
-								setResults([]);
-								setError(null);
-							}}
-							className={`flex flex-col items-start gap-1 rounded-2xl border p-4 text-left transition-colors duration-150 ${
-								tool === id
-									? "border-blue-500 bg-blue-50 dark:border-blue-400 dark:bg-blue-950/40"
-									: "border-line bg-surface hover:bg-surface-subtle"
-							}`}
-						>
-							<Icon size={20} />
-							<span className="text-sm font-medium">{toolLabel(id)}</span>
-							<span className="text-xs text-fg-muted">{toolDesc(id)}</span>
-						</button>
+				<ol className="mt-6 flex flex-wrap gap-2" aria-label={t("pdfTools.title")}>
+					{([1, 2, 3] as const).map((entry) => (
+						<li key={entry}>
+							<button
+								type="button"
+								disabled={entry > step}
+								onClick={() => setStep(entry)}
+								aria-current={step === entry ? "step" : undefined}
+								className={`rounded-full border px-4 py-1.5 text-sm font-medium transition-colors duration-150 disabled:opacity-40 ${
+									step === entry ? "border-blue-500 bg-blue-50 text-blue-900 dark:border-blue-400 dark:bg-blue-950/40 dark:text-blue-100" : "border-line bg-surface hover:bg-surface-subtle"
+								}`}
+							>
+								{t(entry === 1 ? "pdfTools.step.input" : entry === 2 ? "pdfTools.step.tool" : "pdfTools.step.file")}
+							</button>
+						</li>
 					))}
-				</div>
+				</ol>
+
+				{step === 1 && (
+					<div className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">
+						{INPUT_TYPES.map(({ id, icon: Icon }) => (
+							<button
+								key={id}
+								type="button"
+								onClick={() => chooseInputType(id)}
+								className={`flex flex-col items-start gap-1 rounded-2xl border p-4 text-left transition-colors duration-150 ${
+									inputType === id
+										? "border-blue-500 bg-blue-50 dark:border-blue-400 dark:bg-blue-950/40"
+										: "border-line bg-surface hover:bg-surface-subtle"
+								}`}
+							>
+								<Icon size={20} />
+								<span className="text-sm font-medium">{t(`pdfTools.input.${id}` as TranslationKey)}</span>
+								<span className="text-xs text-fg-muted">{t(`pdfTools.input.${id}.desc` as TranslationKey)}</span>
+							</button>
+						))}
+					</div>
+				)}
+
+				{step === 2 && (
+					<>
+						<button type="button" onClick={() => setStep(1)} className="mt-4 inline-flex items-center gap-1.5 text-sm text-fg-secondary hover:text-fg">
+							<ArrowLeft size={15} /> {t("pdfTools.back")} · {t(`pdfTools.input.${inputType}` as TranslationKey)}
+						</button>
+						<div className="mt-3 grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">
+							{activeInput.tools.map((id) => {
+								const Icon = TOOLS.find((entry) => entry.id === id)!.icon;
+								return (
+									<button
+										key={id}
+										type="button"
+										onClick={() => chooseTool(id)}
+										className={`flex flex-col items-start gap-1 rounded-2xl border p-4 text-left transition-colors duration-150 ${
+											tool === id
+												? "border-blue-500 bg-blue-50 dark:border-blue-400 dark:bg-blue-950/40"
+												: "border-line bg-surface hover:bg-surface-subtle"
+										}`}
+									>
+										<Icon size={20} />
+										<span className="text-sm font-medium">{toolLabel(id)}</span>
+										<span className="text-xs text-fg-muted">{toolDesc(id)}</span>
+									</button>
+								);
+							})}
+						</div>
+					</>
+				)}
+
+				{step === 3 && (
+				<>
+				<button type="button" onClick={() => setStep(2)} className="mt-4 inline-flex items-center gap-1.5 text-sm text-fg-secondary hover:text-fg">
+					<ArrowLeft size={15} /> {t("pdfTools.back")} · {t(`pdfTools.input.${inputType}` as TranslationKey)} · {toolLabel(tool)}
+				</button>
 
 				<section className="mt-6 rounded-2xl border border-line bg-surface p-4 sm:p-6" aria-label={toolLabel(tool)}>
 					<div
@@ -565,22 +754,67 @@ export function PdfTools() {
 						}`}
 					>
 						<Upload size={22} />
-						<Button type="button" onClick={() => fileInputRef.current?.click()}>
-							{t("pdfTools.pickFiles")}
-						</Button>
+						<div className="flex flex-wrap justify-center gap-2">
+							<Button type="button" onClick={() => fileInputRef.current?.click()}>
+								{t("pdfTools.fromDevice")}
+							</Button>
+							<Button type="button" variant="outline" onClick={() => setDriveOpen((open) => !open)} aria-expanded={driveOpen}>
+								{t("pdfTools.fromDrive")}
+							</Button>
+						</div>
 						<span className="text-xs text-fg-muted">{t("pdfTools.dropHint")}</span>
 						<input
 							ref={fileInputRef}
 							type="file"
 							hidden
 							multiple={activeTool.multiple}
-							accept={activeTool.accept}
+							accept={activeInput.accept}
 							onChange={(event) => {
 								if (event.target.files) void addFiles(event.target.files);
 								event.target.value = "";
 							}}
 						/>
 					</div>
+
+					{driveOpen && (
+						<div className="mt-4 rounded-2xl border border-line p-4">
+							<div className="flex flex-wrap items-center gap-2">
+								<Input
+									value={driveQuery}
+									onChange={(event) => setDriveQuery(event.target.value)}
+									placeholder={t("pdfTools.driveSearch")}
+									aria-label={t("pdfTools.driveSearch")}
+									className="h-10 min-w-52 flex-1 text-sm"
+								/>
+								<Button type="button" variant="outline" onClick={() => setDriveOpen(false)}>
+									{t("pdfTools.driveDone")}
+								</Button>
+							</div>
+							<p className="mt-2 text-xs text-fg-muted">{driveQuery ? t("pdfTools.driveSearch") : t("pdfTools.driveRecent")}</p>
+							{driveLoading && <p className="mt-3 text-sm text-fg-muted">{t("pdfTools.driveLoading")}</p>}
+							{driveError && <p role="alert" className="mt-3 text-sm text-red-700 dark:text-red-300">{driveError}</p>}
+							{!driveLoading && !driveError && driveItems.length === 0 && (
+								<p className="mt-3 text-sm text-fg-muted">{t("pdfTools.driveEmpty")}</p>
+							)}
+							<ul className="mt-2 max-h-72 space-y-1 overflow-y-auto">
+								{driveItems.map((item) => (
+									<li key={item.id}>
+										<button
+											type="button"
+											onClick={() => void pickFromDrive(item)}
+											className={`flex w-full items-center gap-2 rounded-xl px-3 py-2 text-left text-sm transition-colors hover:bg-surface-muted ${
+												drivePickedIds.includes(item.id) ? "bg-blue-50 dark:bg-blue-950/40" : ""
+											}`}
+										>
+											<FileText size={15} />
+											<span className="min-w-0 flex-1 truncate" title={item.name}>{item.name}</span>
+											<span className="text-xs text-fg-muted">{formatSize(item.size)}</span>
+										</button>
+									</li>
+								))}
+							</ul>
+						</div>
+					)}
 
 					{files.length > 0 && (
 						<ul className="mt-4 space-y-2">
@@ -631,6 +865,88 @@ export function PdfTools() {
 					)}
 
 					<div className="mt-5 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+						{tool === "convert" && (
+							<>
+								<div>
+									<label className={labelClass}>{t("drive.convert.format")}</label>
+									<Select
+										value={convertTarget?.ext ?? ""}
+										onChange={(e) => setConvertTargetExt(e.target.value)}
+										className={inputClass}
+										disabled={convertTargets.length === 0}
+									>
+										{convertTargets.map((entry) => (
+											<option key={entry.ext} value={entry.ext}>
+												{entry.labelKey
+													? t(`drive.convert.${entry.labelKey}` as TranslationKey, { format: entry.ext.toUpperCase() })
+													: entry.ext.toUpperCase()}
+												{entry.server ? ` (${t("drive.convert.server")})` : ""}
+											</option>
+										))}
+									</Select>
+									<p className="mt-1 text-xs text-fg-muted">
+										{convertTarget?.server
+											? t("drive.convert.serverHint")
+											: convertTarget?.ffmpeg
+												? t("drive.convert.ffmpegHint")
+												: t("drive.convert.localHint")}
+									</p>
+								</div>
+								{inputType === "image" && (
+									<>
+										<div>
+											<label className={labelClass}>{t("drive.convert.quality", { value: convertQuality })}</label>
+											<Select value={String(convertQuality)} onChange={(e) => setConvertQuality(Number(e.target.value))} className={inputClass}>
+												<option value="60">60%</option>
+												<option value="75">75%</option>
+												<option value="90">90%</option>
+												<option value="100">100%</option>
+											</Select>
+										</div>
+										<div>
+											<label className={labelClass}>{t("drive.convert.maxSize")}</label>
+											<Select value={String(convertMaxDimension)} onChange={(e) => setConvertMaxDimension(Number(e.target.value))} className={inputClass}>
+												<option value="0">{t("drive.convert.originalSize")}</option>
+												<option value="512">512 px</option>
+												<option value="1024">1024 px</option>
+												<option value="2048">2048 px</option>
+											</Select>
+										</div>
+										<div>
+											<label className={labelClass}>{t("drive.convert.rotate")}</label>
+											<Select value={String(convertRotate)} onChange={(e) => setConvertRotate(Number(e.target.value))} className={inputClass}>
+												<option value="0">0°</option>
+												<option value="90">90°</option>
+												<option value="180">180°</option>
+												<option value="270">270°</option>
+											</Select>
+										</div>
+										<label className="flex items-center gap-2 pt-5 text-sm">
+											<Checkbox checked={convertGrayscale} onChange={(e) => setConvertGrayscale(e.target.checked)} />
+											{t("drive.convert.grayscale")}
+										</label>
+									</>
+								)}
+								{inputType === "audio" && (
+									<>
+										<div>
+											<label className={labelClass}>{t("drive.convert.sampleRate")}</label>
+											<Select value={String(convertSampleRate)} onChange={(e) => setConvertSampleRate(Number(e.target.value))} className={inputClass}>
+												<option value="0">{t("drive.convert.originalSize")}</option>
+												<option value="16000">16 kHz</option>
+												<option value="22050">22.05 kHz</option>
+												<option value="44100">44.1 kHz</option>
+												<option value="48000">48 kHz</option>
+											</Select>
+										</div>
+										<label className="flex items-center gap-2 pt-5 text-sm">
+											<Checkbox checked={convertMono} onChange={(e) => setConvertMono(e.target.checked)} />
+											{t("drive.convert.mono")}
+										</label>
+									</>
+								)}
+							</>
+						)}
 						{tool === "split" && (
 							<>
 								<div>
@@ -948,6 +1264,8 @@ export function PdfTools() {
 						</div>
 					)}
 				</section>
+				</>
+				)}
 			</main>
 		</div>
 	);

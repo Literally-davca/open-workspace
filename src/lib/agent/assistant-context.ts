@@ -20,6 +20,12 @@ export const ASSISTANT_APPS = [
 	"forms",
 	"contacts",
 	"automate",
+	"sites",
+	"mind",
+	"market",
+	"tables",
+	"guard",
+	"vault",
 	"workspace",
 ] as const;
 
@@ -108,6 +114,15 @@ export function assistantContextFromRoute(pathname: string, search = ""): Assist
 	if (head === "forms") return withItem("forms", decodeSegment(second));
 	if (head === "contacts") return { app: "contacts" };
 	if (head === "automate") return { app: "automate" };
+	if (head === "sites") return withItem("sites", decodeSegment(second));
+	if (head === "mind") return withItem("mind", decodeSegment(second));
+	if (head === "market") return { app: "market" };
+	// The public share link is not an assistant surface.
+	if (head === "tables") return second === "public" ? null : withItem("tables", decodeSegment(second));
+	// OpenGuard/OpenVault are Admin settings; their routes live under the
+	// admin shell but keep their own paths.
+	if (head === "guard") return { app: "guard" };
+	if (head === "vault") return { app: "vault" };
 	if (["login", "register", "setup", "welcome", "book", "d", "f", "c", "launch", "agent", "overview"].includes(head)) return null;
 	return { app: "workspace" };
 }
@@ -236,6 +251,54 @@ export function assistantQuickActions(context: AssistantContext): AssistantQuick
 			return [
 				action("automateDesign", "Help me design an automation flow: ask what should trigger it and what it should do, then outline the trigger and steps."),
 				action("automateIdeas", "Suggest automation flows that would save me time across mail, Drive, forms, calendar, tasks and Chat."),
+				action("automateFlows", "List my automation flows and tell me which are enabled and when they last ran."),
+				action("automateScript", "Help me write an App Script code step: ask what it should compute, then draft the code for me to paste in."),
+			];
+		case "sites":
+			return id
+				? [
+						action("sitesReview", `Review this website's pages and suggest clearer structure and wording. ${PROPOSE}`),
+						action("sitesDraft", `Draft the text for a new page of this website; ask me what it should cover. ${PROPOSE}`),
+						action("sitesCode", "Help me with custom HTML/CSS for this site: ask what it should look like, then give me sanitized HTML/CSS I can paste into an HTML block or the page source."),
+					]
+				: [
+						action("sitesList", "List my websites and which of them are published."),
+						action("sitesNew", `Help me plan a new website: ask what it is for, then outline its pages. ${PROPOSE}`),
+					];
+		case "mind":
+			return id
+				? [
+						action("mindSummarize", "Summarise this mind map and its main branches."),
+						action("mindExpand", `Suggest branches and ideas I could add to this mind map. ${PROPOSE}`),
+					]
+				: [
+						action("mindList", "List my mind maps."),
+						action("mindNew", "Help me start a new mind map: ask what it is about, then outline the central topic and first branches."),
+					];
+		case "market":
+			return [
+				action("marketCatalog", "What add-ons are in the OpenMarket catalog, and which are installed?"),
+				action("marketScopes", "Explain what permissions an add-on asks for and what granting them means; ask me which add-on."),
+			];
+		case "tables":
+			return id
+				? [
+						action("tablesQuery", "Summarise the records in this base: counts per table and anything that stands out."),
+						action("tablesAdd", `Help me add a record to this base: ask me which table and what values. ${PROPOSE}`),
+					]
+				: [
+						action("tablesList", "List my OpenTables bases and their tables."),
+						action("tablesNew", `Help me design a new relational table: ask what it should track, then propose its fields. ${PROPOSE}`),
+					];
+		case "guard":
+			return [
+				action("guardOverview", "Summarise the OpenGuard rules and any open incidents."),
+				action("guardExplain", "Explain what OpenGuard does and how its rules, actions and incidents work."),
+			];
+		case "vault":
+			return [
+				action("vaultOverview", "Summarise the OpenVault retention policies, active legal holds and archive counts."),
+				action("vaultExplain", "Explain what OpenVault does and how retention policies, legal holds and eDiscovery exports work."),
 			];
 		default:
 			return [
@@ -253,7 +316,13 @@ const APP_TOOL_HINT: Partial<Record<AssistantApp, string>> = {
 	slides: "Load the open presentation with read_drive_file and that file id before answering about its slides.",
 	calendar: "For the open event use get_event with that event id; for the day use day_brief or get_schedule.",
 	forms: "For the open form use get_form_responses or list_forms with that form id.",
-	automate: "You have no tool that lists, creates or edits automation flows, so never claim you did. Help design the trigger and steps in words, and point the user at the editor's own routes: New flow, Templates, or the 'Describe a flow to the AI' box with its Propose flow button, whose draft is only saved after the user reviews it and presses Save flow.",
+	automate: "List flows with list_automate_flows and read one with get_automate_flow (step types only; parameters and App Script source are never returned). You cannot create, edit, enable or run flows, so never claim you did. Help design the trigger and steps in words, draft App Script code for the user to paste into a code step, and point at the editor's own routes: New flow, Templates, or the 'Describe a flow to the AI' box with its Propose flow button, whose draft is only saved after the user reviews it and presses Save flow.",
+	sites: "List websites with list_sites and read the open one with get_site. You may create a draft site with create_site; publishing is publish_site, which in chat only proposes it for the user's approval. Custom HTML/CSS is sanitized (no scripts, frames, forms, event handlers, @import or foreign url()); when drafting code for the user, stay inside those rules and say where it goes: an HTML block, the page HTML source, page CSS, or site-wide CSS in site settings.",
+	mind: "List maps with list_mind_maps and read the open one with get_mind_map as an outline. You cannot edit a map, so suggest branches in words; converting a branch to tasks or a document is done in the map's own UI.",
+	market: "Use list_market_addons for the catalog and install state. You cannot install add-ons or issue/revoke tokens — that is admin work in the OpenMarket detail dialog, with step-up approval for write scopes — so explain permissions and point there. Never ask for or repeat a token.",
+	tables: "List bases, tables and fields with tables_list_bases; the open item id is a base id. Query records with tables_query_records (search or a saved view). You may create a table with tables_create_table and add records with tables_add_record when the user asks; sharing and the public link are owner work in the base UI, never do them yourself.",
+	guard: "Admin only: use guard_overview for rules and incident metadata (finding counts and types, never matched content). You cannot change rules or resolve incidents; point at Admin -> OpenGuard.",
+	vault: "Admin only: use vault_overview for retention policies, active holds and archive counts (metadata only, never archived content). You cannot change policies/holds or run exports; point at Admin -> OpenVault.",
 };
 
 /**

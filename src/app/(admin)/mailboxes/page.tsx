@@ -6,7 +6,8 @@ import { mobilePrimaryActionClass } from "@/components/page-header-utils";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import toast from "react-hot-toast";
 import { Plus } from "@/components/icons";
 import { useLanguage } from "@/components/language-provider";
 import { useSettingsModal } from "@/components/settings/settings-modal-context";
@@ -88,7 +89,9 @@ export default function MailboxesPage() {
 		queryKey: ["domains"],
 		queryFn: async () => {
 			const res = await authFetch("/api/domains");
-			return (await res.json()) as { domains: Domain[] };
+			const data = (await res.json().catch(() => ({}))) as { domains?: Domain[]; error?: string };
+			if (!res.ok) throw Object.assign(new Error(data.error ?? t("mailboxes.domainsLoadFailed")), { status: res.status });
+			return { domains: data.domains ?? [] };
 		},
 	});
 
@@ -96,9 +99,20 @@ export default function MailboxesPage() {
 		queryKey: ["mailboxes"],
 		queryFn: async () => {
 			const res = await authFetch("/api/mailboxes");
-			return (await res.json()) as MailboxesResponse;
+			const data = (await res.json().catch(() => ({}))) as Partial<MailboxesResponse> & { error?: string };
+			if (!res.ok) throw Object.assign(new Error(data.error ?? t("mailboxes.loadFailed")), { status: res.status });
+			return { mailboxes: data.mailboxes ?? [], canCreateShared: Boolean(data.canCreateShared) };
 		},
 	});
+
+	// /api/mailboxes belongs to OpenMail: with the module off it answers 404,
+	// which is a disabled-module state to explain, not an empty list.
+	const mailDisabled = mailboxes.isError && (mailboxes.error as { status?: number })?.status === 404;
+	const loadError = mailboxes.isError && !mailDisabled ? (mailboxes.error as Error).message : null;
+	useEffect(() => {
+		if (loadError) toast.error(loadError);
+	}, [loadError]);
+	const createErrorRef = useRef<HTMLParagraphElement | null>(null);
 
 	// The domain list puts the primary domain first, so it is the preselected one.
 	const selectedDomainId = domainId || (domains.data?.domains?.[0]?.id ?? "");
@@ -123,6 +137,10 @@ export default function MailboxesPage() {
 			setDomainId("");
 			setOwnerUserId("");
 			return json.id;
+		},
+		onError: (error) => {
+			toast.error(error instanceof Error ? error.message : t("mailboxes.failed"));
+			requestAnimationFrame(() => createErrorRef.current?.scrollIntoView({ block: "nearest", behavior: "smooth" }));
 		},
 		onSuccess: (mailboxId) => {
 			clearMailboxesCache();
@@ -152,7 +170,7 @@ export default function MailboxesPage() {
 				<h1 className={settingsModal ? "mr-auto text-xl font-semibold text-fg" : "mr-auto text-2xl md:text-3xl font-medium"}>{t("mailboxes.title")}</h1>
 				<Dialog open={createOpen} onOpenChange={setCreateOpen}>
 					<DialogTrigger asChild>
-						<Button className={mobilePrimaryActionClass}>
+						<Button className={mobilePrimaryActionClass} disabled={mailDisabled} title={mailDisabled ? t("mailboxes.mailDisabled") : undefined}>
 							<Plus className="h-4 w-4" />
 							{t("mailboxes.new")}
 						</Button>
@@ -226,7 +244,7 @@ export default function MailboxesPage() {
 									<span className="flex items-center text-sm text-neutral-500">@</span>
 									<Select
 										aria-label={t("accounts.domain")}
-										containerClassName="max-w-[55%] rounded-none border-0 p-0"
+										containerClassName="min-w-0 max-w-[55%] flex-1 basis-44 shrink-0 rounded-none border-0 p-0"
 						className="h-full rounded-none border-0 bg-transparent px-3 text-sm text-neutral-700 shadow-none"
 										value={selectedDomainId}
 										onChange={(event) => setDomainId(event.target.value)}
@@ -240,8 +258,14 @@ export default function MailboxesPage() {
 									</Select>
 								</div>
 							</div>
+							{!domains.isLoading && (domains.data?.domains ?? []).length === 0 && (
+								<p role="alert" className="rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-800">
+									{domains.isError ? t("mailboxes.domainsLoadFailed") : t("mailboxes.noDomains")}{" "}
+									<Link href="/domains" className="font-medium underline">{t("admin.nav.domains")}</Link>
+								</p>
+							)}
 							{create.isError && (
-								<p role="alert" className="text-sm text-red-600">{(create.error as Error).message}</p>
+								<p ref={createErrorRef} role="alert" className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700">{(create.error as Error).message}</p>
 							)}
 							<Button
 								onClick={() => create.mutate()}
@@ -262,11 +286,24 @@ export default function MailboxesPage() {
 				{mailboxes.isLoading && (
 					<SectionRowSkeleton />
 				)}
-				{!mailboxes.isLoading && (mailboxes.data?.mailboxes ?? []).length === 0 && (
+				{mailDisabled && (
+					<div role="alert" className={cn("space-y-2 text-sm text-neutral-600", !settingsModal && "rounded-2xl bg-white px-5 py-4")}>
+						<p>{t("mailboxes.mailDisabled")}</p>
+						{!settingsModal && <Link href="/plugins" className="font-medium text-blue-700 underline">{t("admin.nav.plugins")}</Link>}
+					</div>
+				)}
+				{loadError && (
+					<div role="alert" className={cn("flex flex-wrap items-center gap-3 text-sm text-red-700", !settingsModal && "rounded-2xl bg-red-50 px-5 py-4")}>
+						<p>{loadError}</p>
+						<Button type="button" variant="outline" size="sm" onClick={() => void mailboxes.refetch()}>{t("common.retry")}</Button>
+					</div>
+				)}
+				{!mailboxes.isLoading && !mailboxes.isError && (mailboxes.data?.mailboxes ?? []).length === 0 && (
 					<p className={cn("text-sm text-neutral-500", !settingsModal && "rounded-2xl bg-white px-5 py-4")}>
 						{t("mailboxes.none")}
 					</p>
 				)}
+				{(mailboxes.data?.mailboxes ?? []).length > 0 && (
 				<List className={cn(settingsModal && "gap-0 divide-y divide-line-subtle [&>*]:rounded-none! [&>*]:px-0")}>
 					<div className={`${COLUMNS} bg-white px-5 py-3 text-xs font-medium uppercase text-neutral-500`}>
 						<span className="w-10" />
@@ -325,6 +362,7 @@ export default function MailboxesPage() {
 						);
 					})}
 				</List>
+				)}
 			</section>
 			<ConfidentialSentList />
 		</div>

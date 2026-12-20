@@ -28,7 +28,7 @@ async function postHandler(
 
 	const db = getDb(env);
 	const [message] = await db
-		.select({ id: messages.id, mailboxId: messages.mailboxId, status: messages.status })
+		.select({ id: messages.id, mailboxId: messages.mailboxId, status: messages.status, threadId: messages.threadId })
 		.from(messages)
 		.where(and(eq(messages.id, messageId), eq(messages.direction, "inbound")))
 		.limit(1);
@@ -39,10 +39,15 @@ async function postHandler(
 	const access = await getMailboxAccessLevel(db, user, message.mailboxId);
 	if (!access?.canManage) return NextResponse.json({ error: "Message not found" }, { status: 404 });
 
+	// Snooze the whole conversation: every received message of the thread
+	// leaves the inbox together and returns together (unread, so it is
+	// noticed when it comes back).
 	await db
 		.update(messages)
-		.set({ snoozedUntil })
-		.where(eq(messages.id, message.id));
+		.set({ snoozedUntil, read: false })
+		.where(message.threadId
+			? and(eq(messages.mailboxId, message.mailboxId), eq(messages.threadId, message.threadId), eq(messages.direction, "inbound"), eq(messages.status, "received"))
+			: eq(messages.id, message.id));
 
 	return NextResponse.json({ ok: true });
 }
@@ -58,7 +63,7 @@ async function deleteHandler(
 
 	const db = getDb(env);
 	const [message] = await db
-		.select({ id: messages.id, mailboxId: messages.mailboxId })
+		.select({ id: messages.id, mailboxId: messages.mailboxId, threadId: messages.threadId })
 		.from(messages)
 		.where(and(eq(messages.id, messageId), eq(messages.direction, "inbound")))
 		.limit(1);
@@ -67,7 +72,9 @@ async function deleteHandler(
 	const access = await getMailboxAccessLevel(db, user, message.mailboxId);
 	if (!access?.canManage) return NextResponse.json({ error: "Message not found" }, { status: 404 });
 
-	await db.update(messages).set({ snoozedUntil: null }).where(eq(messages.id, message.id));
+	await db.update(messages).set({ snoozedUntil: null }).where(message.threadId
+		? and(eq(messages.mailboxId, message.mailboxId), eq(messages.threadId, message.threadId), eq(messages.direction, "inbound"))
+		: eq(messages.id, message.id));
 	return NextResponse.json({ ok: true });
 }
 

@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { BadgeDollarSign, Bot, Globe2, KeyRound, Mail, Palette, Users } from "@/components/icons";
+import { Archive, BadgeDollarSign, Bot, Globe2, KeyRound, Mail, Palette, ShieldCheck, Users } from "@/components/icons";
 import { useLanguage } from "@/components/language-provider";
 import type { TranslationKey } from "@/lib/i18n/types";
 import { AdminUpdateCard } from "@/components/admin-update-card";
@@ -31,6 +31,12 @@ const sections: AdminSection[] = [
 		icon: Mail,
 	},
 	{
+		href: "/groups",
+		titleKey: "mail.groups.title",
+		descriptionKey: "admin.section.groups",
+		icon: Users,
+	},
+	{
 		href: "/domains",
 		titleKey: "admin.nav.domains",
 		descriptionKey: "admin.section.domains",
@@ -56,6 +62,18 @@ const sections: AdminSection[] = [
 		titleKey: "admin.nav.accounts",
 		descriptionKey: "admin.section.accounts",
 		icon: Users,
+	},
+	{
+		href: "/guard",
+		titleKey: "apps.guard",
+		descriptionKey: "admin.section.guard",
+		icon: ShieldCheck,
+	},
+	{
+		href: "/vault",
+		titleKey: "apps.vault",
+		descriptionKey: "admin.section.vault",
+		icon: Archive,
 	},
 	{
 		href: "/api-keys",

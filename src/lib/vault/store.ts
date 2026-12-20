@@ -285,6 +285,14 @@ export async function countVaultItems(db: Db): Promise<{ source: string; state: 
 	return (results ?? []).map((row) => ({ ...row, count: Number(row.count) }));
 }
 
+/** Newest snapshot time in the index (epoch ms), null when never indexed. */
+export async function lastVaultSnapshotAt(db: Db): Promise<number | null> {
+	const row = await db
+		.prepare("SELECT MAX(snapshot_at) AS last_at FROM ep_vault_items")
+		.first<{ last_at: number | null }>();
+	return row?.last_at === null || row?.last_at === undefined ? null : Number(row.last_at);
+}
+
 export async function markVaultItemPurged(db: Db, id: string): Promise<void> {
 	// Tombstone: keep metadata + hash for the audit trail, drop the content.
 	await db

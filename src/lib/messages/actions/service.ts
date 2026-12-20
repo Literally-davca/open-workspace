@@ -48,7 +48,7 @@ export class MessageActionError extends Error {
 	}
 }
 
-type LoadedTarget = MessageActionTarget & { mailboxId: string | null; userId: string | null; privateDraft: boolean };
+type LoadedTarget = MessageActionTarget & { mailboxId: string | null; userId: string | null; privateDraft: boolean; threadId: string | null };
 
 type PlannedUpdate = {
 	id: string;
@@ -58,7 +58,9 @@ type PlannedUpdate = {
 	values: Partial<MessageStateSnapshot>;
 };
 
-function selectTargetChunk(db: AppDatabase, chunk: string[]) {
+function selectTargetChunk(db: AppDatabase, chunk: string[], withThread: boolean) {
+	// threadId is only read to expand a snooze to its conversation; other
+	// actions keep their narrower select.
 	return db.select({
 		id: messages.id,
 		userId: messages.userId,
@@ -70,15 +72,16 @@ function selectTargetChunk(db: AppDatabase, chunk: string[]) {
 		starred: messages.starred,
 		folderId: messages.folderId,
 		snoozedUntil: messages.snoozedUntil,
+		threadId: withThread ? messages.threadId : sql<string | null>`null`,
 	}).from(messages).where(inArray(messages.id, chunk));
 }
 
-async function loadTargets(db: AppDatabase, ids: string[]): Promise<LoadedTarget[]> {
+async function loadTargets(db: AppDatabase, ids: string[], withThread = false): Promise<LoadedTarget[]> {
 	const chunks: string[][] = [];
 	for (let index = 0; index < ids.length; index += MESSAGE_ID_CHUNK) chunks.push(ids.slice(index, index + MESSAGE_ID_CHUNK));
 	const rows: LoadedTarget[] = [];
 	for (let index = 0; index < chunks.length; index += MESSAGE_QUERY_CONCURRENCY) {
-		const batch = await Promise.all(chunks.slice(index, index + MESSAGE_QUERY_CONCURRENCY).map((chunk) => selectTargetChunk(db, chunk)));
+		const batch = await Promise.all(chunks.slice(index, index + MESSAGE_QUERY_CONCURRENCY).map((chunk) => selectTargetChunk(db, chunk, withThread)));
 		rows.push(...batch.flat());
 	}
 	return rows;
@@ -266,6 +269,57 @@ async function loadActionFolder(
 	return folder;
 }
 
+
+/**
+ * Snooze works on the whole conversation, not the one message that was
+ * clicked: every received inbound message of the same thread in the same
+ * mailbox joins the action (and its undo record), so the thread leaves the
+ * inbox together and returns together. Only threads the caller may manage
+ * expand; a forbidden or outbound target expands nothing.
+ */
+async function expandSnoozeToThreads(
+	db: AppDatabase,
+	rows: LoadedTarget[],
+	accessByMailbox: Map<string, MailboxAccessLevel | null>,
+): Promise<LoadedTarget[]> {
+	const threads = new Map<string, { mailboxId: string; threadId: string }>();
+	for (const row of rows) {
+		if (!row.mailboxId || !row.threadId || row.direction !== "inbound") continue;
+		if (!accessByMailbox.get(row.mailboxId)?.canManage) continue;
+		threads.set(`${row.mailboxId}|${row.threadId}`, { mailboxId: row.mailboxId, threadId: row.threadId });
+	}
+	if (threads.size === 0) return rows;
+	const known = new Set(rows.map((row) => row.id));
+	const expanded = [...rows];
+	for (const { mailboxId, threadId } of threads.values()) {
+		if (expanded.length >= MAX_ACTION_MESSAGES) break;
+		const siblings = await db.select({
+			id: messages.id,
+			userId: messages.userId,
+			mailboxId: messages.mailboxId,
+			direction: messages.direction,
+			privateDraft: messages.privateDraft,
+			status: messages.status,
+			read: messages.read,
+			starred: messages.starred,
+			folderId: messages.folderId,
+			snoozedUntil: messages.snoozedUntil,
+			threadId: messages.threadId,
+		}).from(messages).where(and(
+			eq(messages.mailboxId, mailboxId),
+			eq(messages.threadId, threadId),
+			eq(messages.direction, "inbound"),
+			eq(messages.status, "received"),
+		)).limit(MAX_ACTION_MESSAGES);
+		for (const sibling of siblings) {
+			if (known.has(sibling.id) || expanded.length >= MAX_ACTION_MESSAGES) continue;
+			known.add(sibling.id);
+			expanded.push(sibling);
+		}
+	}
+	return expanded;
+}
+
 /** Applies one explicit action and returns the exact before/after state of every message it changed. */
 export async function applyMessageActionForUser(
 	env: CloudflareEnv,
@@ -278,16 +332,19 @@ export async function applyMessageActionForUser(
 	const snoozedUntil = action === "snooze" ? validateSnoozeTime(input.snoozedUntil) : undefined;
 	const db = getDb(env);
 	const folder = action === "folder" ? await loadActionFolder(db, user, input.folderId) : null;
-	const rows = await loadTargets(db, ids);
+	const rows = await loadTargets(db, ids, action === "snooze" || action === "unsnooze");
 	if (rows.length === 0) throw new MessageActionError("No accessible messages", 404);
 
 	const accessByMailbox = await loadAccessMap(db, user, rows);
+	const targets = action === "snooze" || action === "unsnooze"
+		? await expandSnoozeToThreads(db, rows, accessByMailbox)
+		: rows;
 	const applied: MessageActionRecord[] = [];
 	const skipped: MessageActionSkipped[] = [];
 	const plans: Array<{ plan: PlannedUpdate; record: MessageActionRecord }> = [];
 	const seen = new Set<string>();
 
-	for (const row of rows) {
+	for (const row of targets) {
 		seen.add(row.id);
 		// Another user's draft is invisible to this user: report it exactly like a missing message.
 		if (!row.mailboxId || isOthersDraft(row, user.id)) {

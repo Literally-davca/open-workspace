@@ -137,3 +137,23 @@ export const etagMatches = (header: string, etag: string) => header.split(",").s
 /** Resources a collection lists at most (more is a 507), and how many rows one listing statement reads. */
 export const MAX_LISTED = 20_000;
 export const LIST_PAGE = 1000;
+
+/** Dead properties of one collection, as stored in `dead_props`: `"<ns> <name>" -> text` (see proppatch.ts). */
+export type DeadProps = Record<string, string>;
+
+export function parseDeadProps(raw: string | null | undefined): DeadProps {
+	try {
+		const parsed = JSON.parse(raw ?? "{}") as unknown;
+		if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return {};
+		return Object.fromEntries(Object.entries(parsed).filter(([key, value]) => key.includes(" ") && typeof value === "string"));
+	} catch {
+		return {};
+	}
+}
+
+/** A dead property as PROPFIND serves it, in its own namespace. */
+export const deadPropXml = (key: string, value: string) => {
+	const split = key.lastIndexOf(" ");
+	const name = key.slice(split + 1);
+	return value ? `<${name} xmlns="${escapeXml(key.slice(0, split))}">${escapeXml(value)}</${name}>` : `<${name} xmlns="${escapeXml(key.slice(0, split))}"/>`;
+};

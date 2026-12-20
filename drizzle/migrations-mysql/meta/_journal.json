@@ -449,6 +449,34 @@
       "when": 1796004418183,
       "tag": "0063_ep_guard_vault_market",
       "breakpoints": true
+    },
+    {
+      "idx": 64,
+      "version": "6",
+      "when": 1796905513349,
+      "tag": "0064_ep_chat_reactions",
+      "breakpoints": true
+    },
+    {
+      "idx": 65,
+      "version": "6",
+      "when": 1797806608516,
+      "tag": "0065_ep_sites_custom_code",
+      "breakpoints": true
+    },
+    {
+      "idx": 66,
+      "version": "6",
+      "when": 1797806609516,
+      "tag": "0066_ep_drive_text_external_storage",
+      "breakpoints": true
+    },
+    {
+      "idx": 67,
+      "version": "6",
+      "when": 1797806610516,
+      "tag": "0067_ep_tables",
+      "breakpoints": true
     }
   ]
 }

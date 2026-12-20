@@ -31,9 +31,7 @@ const FIRST_APPS: MenuApp[] = [
 	{ id: "app-tasks", href: "/tasks", labelKey: "apps.tasks", icon: WORKSPACE_APP_ICONS.tasks, menu: true, order: 62 },
 	{ id: "app-mind", href: "/mind", labelKey: "apps.mind", icon: WORKSPACE_APP_ICONS.mind, menu: true, order: 63 },
 	{ id: "app-automate", href: "/automate", labelKey: "apps.automate", icon: WORKSPACE_APP_ICONS.automate, menu: true, order: 64 },
-	{ id: "app-sign", href: "/sign", labelKey: "apps.sign", icon: WORKSPACE_APP_ICONS.sign, menu: true, order: 66 },
-	{ id: "app-guard", href: "/guard", labelKey: "apps.guard", icon: WORKSPACE_APP_ICONS.guard, menu: true, order: 67 },
-	{ id: "app-vault", href: "/vault", labelKey: "apps.vault", icon: WORKSPACE_APP_ICONS.vault, menu: true, order: 68 },
+	{ id: "app-tables", href: "/tables", labelKey: "apps.tables", icon: WORKSPACE_APP_ICONS.tables, menu: true, order: 65 },
 	{ id: "app-market", href: "/market", labelKey: "apps.market", icon: WORKSPACE_APP_ICONS.market, menu: true, order: 69 },
 ];
 

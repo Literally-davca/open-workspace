@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import test, { after } from "node:test";
@@ -34,6 +34,7 @@ const {
 	computeItemHash,
 	expiryCutoff,
 	holdMatches,
+	isEmptyVaultSearch,
 	isExpired,
 	mergePolicies,
 	normalizeSearchCriteria,
@@ -241,4 +242,26 @@ test("i18n catalogs have identical EN/CS keys", () => {
 	assert.equal(i18n.vaultText("cs", "vault.title"), "OpenVault");
 	assert.match(i18n.vaultText("cs-CZ", "vault.exportItems", { count: 3 }), /3/);
 	assert.match(i18n.vaultText("de", "vault.exportItems", { count: 3 }), /3 items/);
+});
+
+test("empty search is recognised so it cannot list the whole index", () => {
+	assert.equal(isEmptyVaultSearch(normalizeSearchCriteria({})), true);
+	assert.equal(isEmptyVaultSearch(normalizeSearchCriteria({ query: "   " })), true);
+	assert.equal(isEmptyVaultSearch(normalizeSearchCriteria({ query: "invoice" })), false);
+	assert.equal(isEmptyVaultSearch(normalizeSearchCriteria({ source: "mail" })), false);
+	assert.equal(isEmptyVaultSearch(normalizeSearchCriteria({ ownerId: "u1" })), false);
+	assert.equal(isEmptyVaultSearch(normalizeSearchCriteria({ from: "2026-01-01" })), false);
+	const read = (path) => readFileSync(join(root, path), "utf8");
+	assert.ok(read("src/app/api/vault/search/route.ts").includes("isEmptyVaultSearch"));
+	assert.ok(read("src/app/api/vault/search/route.ts").includes("empty_search"));
+	// Indexing reports per-source errors instead of failing the whole run,
+	// and the page shows the state (incl. skipped/disabled sources).
+	assert.ok(read("src/lib/vault/service.ts").includes("errors.push"));
+	assert.ok(read("src/app/(admin)/vault/page.tsx").includes("indexResult.errors"));
+	assert.ok(read("src/app/(admin)/vault/page.tsx").includes("vault.indexNever"));
+	assert.ok(read("src/app/(admin)/layout.tsx").includes("AppToaster"));
+	// Tabs are unique by id and the title is not duplicated under the header.
+	const page = read("src/app/(admin)/vault/page.tsx");
+	assert.ok(page.includes("new Map(tabs.map"));
+	assert.ok(!page.includes('<h1 className="text-xl font-semibold">{v("vault.title")}</h1>'));
 });

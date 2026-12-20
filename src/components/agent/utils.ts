@@ -205,7 +205,7 @@ export function isAgentChangeAction(action: string): action is typeof AGENT_CHAN
 }
 
 /** Registry tools that only propose a destructive/sending action in chat (confirmInChat); the server re-checks the flag. */
-export const AGENT_CONFIRM_TOOL_NAMES = ["trash_drive_item", "delete_note", "delete_task", "delete_form", "send_chat_message", "delete_contact", "draft_reply_with_tone", "proofread_text", "improve_text", "translate_text", "extract_event_from_email", "set_recipient_writing_rule"] as const;
+export const AGENT_CONFIRM_TOOL_NAMES = ["trash_drive_item", "delete_note", "delete_task", "delete_form", "send_chat_message", "react_to_chat_message", "cancel_scheduled_send", "reschedule_scheduled_send", "delete_contact", "draft_reply_with_tone", "proofread_text", "improve_text", "translate_text", "extract_event_from_email", "set_recipient_writing_rule"] as const;
 
 /** Writing proposals get a readable card (proposed text and changes) instead of the raw JSON of other proposals. */
 export const AGENT_WRITING_TOOL_NAMES = ["draft_reply_with_tone", "proofread_text", "improve_text", "translate_text"] as const;

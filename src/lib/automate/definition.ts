@@ -413,6 +413,25 @@ export function hostAllowedByDomains(hostname: string, domains: string[]): boole
 	return domains.some((domain) => domain.startsWith("*.") ? host.endsWith(domain.slice(1)) && host !== domain.slice(2) : host === domain);
 }
 
+/**
+ * Syntax-checks App Script code exactly as the sandbox wraps it
+ * (`(async () => { … })()`, so top-level `return`/`await` are legal) and
+ * returns the parser's message, or null when the code parses. This is
+ * parse-only: constructing a function never runs its body, so checking
+ * untrusted editor/AI code here cannot execute it. A non-SyntaxError (a
+ * browser CSP refusing code generation) is not proof the code is wrong, so
+ * it does not block the save — the server re-checks without that limit.
+ */
+export function validateCodeSyntax(code: string): string | null {
+	try {
+		// eslint-disable-next-line no-new-func -- parse-only, never invoked (see above)
+		new Function(`return (async () => {\n${code}\n})();`);
+		return null;
+	} catch (error) {
+		return error instanceof SyntaxError ? error.message.slice(0, 300) : null;
+	}
+}
+
 /* --------------------------------------------------------------- validation */
 
 const ID_PATTERN = /^[A-Za-z0-9_-]{1,64}$/;
@@ -470,9 +489,15 @@ export type DefinitionValidation = { ok: true; definition: AutomateDefinition } 
  * Validates and normalises an untrusted definition (editor save, template,
  * AI proposal). Unknown trigger/step types and unknown parameters are
  * rejected or dropped here, so nothing downstream ever executes a shape the
- * catalog does not describe.
+ * catalog does not describe. `checkCodeSyntax: false` is only for reading
+ * back a definition stored before syntax checking existed (parseDefinition):
+ * such a flow must stay openable so its owner can fix the code, instead of
+ * the whole definition vanishing from the editor.
  */
-export function validateDefinition(input: unknown): DefinitionValidation {
+export function validateDefinition(
+	input: unknown,
+	options: { checkCodeSyntax?: boolean } = {},
+): DefinitionValidation {
 	const errors: string[] = [];
 	const root = asRecord(input);
 	if (!root) return { ok: false, errors: ["definition must be an object"] };
@@ -539,6 +564,10 @@ export function validateDefinition(input: unknown): DefinitionValidation {
 		}
 		if (type === "code") {
 			if (params.code && params.code.length > AUTOMATE_CODE_MAX_CHARS) errors.push(`${where} (code): code is longer than ${AUTOMATE_CODE_MAX_CHARS} characters`);
+			if (params.code && options.checkCodeSyntax !== false) {
+				const syntaxError = validateCodeSyntax(params.code);
+				if (syntaxError) errors.push(`${where} (code): syntax error: ${syntaxError}`);
+			}
 			for (const error of parseAllowedDomains(params.allowedDomains).errors) errors.push(`${where} (code): ${error}`);
 			if (params.timeoutSeconds) {
 				const timeout = Number(params.timeoutSeconds);
@@ -576,7 +605,10 @@ export function validateDefinition(input: unknown): DefinitionValidation {
 export function parseDefinition(json: string | null | undefined): AutomateDefinition | null {
 	if (!json) return null;
 	try {
-		const result = validateDefinition(JSON.parse(json));
+		// Stored definitions skip the syntax check (see validateDefinition):
+		// a flow saved with broken code before that check existed must still
+		// load so it can be fixed; running it records the syntax error.
+		const result = validateDefinition(JSON.parse(json), { checkCodeSyntax: false });
 		return result.ok ? result.definition : null;
 	} catch {
 		return null;

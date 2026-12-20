@@ -3,6 +3,7 @@
 import Link from "next/link";
 import type { ReactNode } from "react";
 import { AppHeader, HeaderPaletteSearch } from "@/components/app-header";
+import { AppToaster } from "@/components/app-toaster";
 import { ComposeProvider } from "@/components/compose/compose-context";
 import { useLanguage } from "@/components/language-provider";
 import { MailboxProvider } from "@/components/mailbox-provider";
@@ -32,10 +33,11 @@ export default function ContactsLayout({ children }: { children: ReactNode }) {
 							</Link>
 						) : undefined}
 					/>
-					<main className="mx-auto w-full max-w-6xl flex-1 px-4 py-6 sm:px-6">
+					<main className="mx-auto w-full min-w-0 max-w-5xl flex-1 px-4 py-6 max-md:pb-24 sm:px-6">
 						{children}
 					</main>
 				</div>
+				<AppToaster />
 			</ComposeProvider>
 		</MailboxProvider>
 	);

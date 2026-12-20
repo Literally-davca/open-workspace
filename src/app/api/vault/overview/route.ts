@@ -1,17 +1,18 @@
 import { NextResponse } from "next/server";
 import { NO_STORE, requireVaultAdmin } from "@/lib/vault/http";
 import { vaultOverview } from "@/lib/vault/service";
-import { listExports, listHolds } from "@/lib/vault/store";
+import { lastVaultSnapshotAt, listExports, listHolds } from "@/lib/vault/store";
 
 /** Admin overview: policies, index counts, holds, exports, user list. */
 export async function GET(request: Request) {
 	const auth = await requireVaultAdmin(request);
 	if (auth.error) return auth.error;
 	const db = auth.env.DB;
-	const [overview, holds, exportsList, users] = await Promise.all([
+	const [overview, holds, exportsList, lastIndexedAt, users] = await Promise.all([
 		vaultOverview(db),
 		listHolds(db),
 		listExports(db),
+		lastVaultSnapshotAt(db),
 		db
 			.prepare("SELECT id, email, name FROM users ORDER BY email ASC LIMIT 500")
 			.all<{ id: string; email: string; name: string }>()
@@ -22,6 +23,7 @@ export async function GET(request: Request) {
 		{
 			policies: overview.policies,
 			counts: overview.counts,
+			lastIndexedAt,
 			holds: holds.map((hold) => ({
 				id: hold.id,
 				userId: hold.user_id,

@@ -64,7 +64,7 @@ Add a CalDAV and a CardDAV account with the server address, your email and the a
 
 ## What syncs
 
-- **One calendar** named "Mailflare" on the device (renamable there) and **one address book**. Events appear in the Mailflare calendar, reminders, booking availability and the assistant tools.
+- **One calendar** named "Mailflare" on the device and **one address book**. Renaming either, or changing the calendar colour, description or order in the app (PROPPATCH), is stored and served back to every device; other properties an app stores on the collection are kept as-is. Events appear in the Mailflare calendar, reminders, booking availability and the assistant tools.
 - **Repeats:** every repeat rule a phone creates shows correctly in Mailflare and on every device. A rule Mailflare's editor cannot express (every 2 weeks, 2nd Tuesday, yearly) shows as "Custom repeat (set in another app)": title, time, place and guests stay editable, the rule is kept. Changing one occurrence on a phone shows that occurrence moved in Mailflare.
 - **Invitations** still waiting for an answer, and declined or cancelled events, are not on the device calendar.
 - **Contacts** added on the phone with an email address appear on the Contacts page and in composer suggestions; contacts you add in Mailflare appear on the phone. Contacts collected automatically from mail are not pushed to phones.
@@ -86,7 +86,7 @@ The event or contact is stored exactly as the app sent it, and the app always ge
 | Categories, links, attachments, video-call details, formatted descriptions, guest roles |
 | Contact phone numbers, postal addresses, organisation, notes, birthdays, photos and groups (Mailflare shows name and email only; contacts without an email never appear) |
 
-Tasks and journals (VTODO, VJOURNAL, Apple Reminders) are not supported and are refused. Editing an event in Mailflare rewrites the properties Mailflare understands (title, time, place, repeat); everything else is kept.
+Free-busy lookup works: a CalDAV `free-busy-query` on the calendar returns busy periods only (no titles or places), at most a year at a time. Tasks and journals (VTODO, VJOURNAL, Apple Reminders) are not supported and are refused. Editing an event in Mailflare rewrites the properties Mailflare understands (title, time, place, repeat); everything else is kept.
 
 Limits: 5000 contacts and 20 MB of contacts per user, 50 MB of calendar data, 1 MB per event or card. A write past a limit is refused (507).
 

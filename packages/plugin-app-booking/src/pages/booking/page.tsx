@@ -8,7 +8,6 @@ import { headerButtonClass, mobilePrimaryActionClass } from "@mailflare/plugin-s
 import clsx from "clsx";
 import { CalendarDays, Check, Clock3, Copy, ExternalLink, Link2, MapPin, MoreHorizontal, Pencil, Plus, Trash2 } from "@mailflare/plugin-sdk/host/components/icons";
 import toast from "react-hot-toast";
-import { AppToaster } from "@mailflare/plugin-sdk/host/components/app-toaster";
 import { useLanguage } from "@mailflare/plugin-sdk/host/components/language-provider";
 import { Button } from "@mailflare/plugin-sdk/host/design-system";
 import { RouteLoadingBarPortal } from "@mailflare/plugin-sdk/host/components/route-loading-bar-portal";
@@ -123,7 +122,6 @@ export default function BookingsPage() {
 	}
 
 	return <div className={clsx("flex h-full min-h-0 flex-col bg-[#f6f8fc] pl-3 max-md:pl-0 transition-[gap] duration-200 ease-in-out motion-reduce:transition-none lg:flex-row", minimal ? "gap-0" : "gap-3")}>
-		<AppToaster />
 		{loading && <RouteLoadingBarPortal />}
 		{headerTarget && createPortal(
 			<div className="flex min-w-0 flex-1 items-center justify-between gap-3">

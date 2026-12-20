@@ -1,5 +1,6 @@
 import { and } from "drizzle-orm";
 import { validTimeZone } from "../system/lib/calendar/feed";
+import { expandEvent } from "@mailflare/plugin-sdk/host/lib/calendar/rrule";
 import { calendarCollectionId, etagSeqs } from "@mailflare/plugin-sdk/host/lib/dav/changes";
 import { collectionPath, etagOf, memberResponse, type DavContext, type Member } from "@mailflare/plugin-sdk/host/lib/dav/collections";
 import { el, NS, streamMultistatus } from "@mailflare/plugin-sdk/host/lib/dav/common";
@@ -150,7 +151,7 @@ const adapter: DavAreaAdapter = {
 	area: "calendars",
 	suffix: ".ics",
 	contentType: "text/calendar; charset=utf-8",
-	supportedReports: [`<C:calendar-multiget/>`, `<C:calendar-query/>`, `<D:sync-collection/>`],
+	supportedReports: [`<C:calendar-multiget/>`, `<C:calendar-query/>`, `<C:free-busy-query/>`, `<D:sync-collection/>`],
 	reportNs: NS.caldav,
 	reportNames: ["calendar-multiget", "calendar-query"],
 	dataElement: "calendar-data",
@@ -194,6 +195,51 @@ const adapter: DavAreaAdapter = {
 	query: calendarQuery,
 	liveNames: liveCalendarNames,
 	hiddenNames: hiddenCalendarNames,
+	async freeBusy(ctx, start, end) {
+		// Busy periods only: no titles or places leave the calendar. Candidates are
+		// capped like calendar-query; a series whose expansion ran out of budget
+		// counts as busy for the whole range rather than free.
+		const busy: Array<[number, number]> = [];
+		let scanned = 0;
+		for (let after: string | undefined; ; ) {
+			const page = await listCalendar(ctx.env, ctx.userId, MAX_QUERY_CANDIDATES, overlapsRange(start, end), after);
+			const cut = page.length > MAX_QUERY_CANDIDATES;
+			const rows = (cut ? page.slice(0, MAX_QUERY_CANDIDATES) : page).filter((resource) => !endedBefore(resource, start));
+			await withOverrides(ctx.env, ctx.userId, rows);
+			for (const resource of rows) {
+				const duration = resource.master.endsAt.getTime() - resource.master.startsAt.getTime();
+				const { starts, exhausted } = expandEvent(resource.master, new Date(start.getTime() - duration), end, 2000);
+				if (exhausted) busy.push([start.getTime(), end.getTime()]);
+				for (const at of starts) if (at.getTime() + duration > start.getTime()) busy.push([at.getTime(), at.getTime() + duration]);
+				for (const row of resource.overrides) if (row.endsAt > start && row.startsAt < end) busy.push([row.startsAt.getTime(), row.endsAt.getTime()]);
+			}
+			scanned += rows.length;
+			if (!cut) break;
+			after = page[MAX_QUERY_CANDIDATES - 1].id;
+			// Past the scan cap the honest answer is "busy", not a partial list
+			// a client would read as free time.
+			if (scanned >= MAX_QUERY_CANDIDATES * 5 || busy.length > 20_000) {
+				busy.push([start.getTime(), end.getTime()]);
+				break;
+			}
+		}
+		const merged: Array<[number, number]> = [];
+		for (const [from, to] of busy.map(([a, b]) => [Math.max(a, start.getTime()), Math.min(b, end.getTime())] as [number, number]).filter(([a, b]) => b > a).sort((x, y) => x[0] - y[0])) {
+			const last = merged.at(-1);
+			if (last && from <= last[1]) last[1] = Math.max(last[1], to);
+			else merged.push([from, to]);
+		}
+		const stamp = (ms: number) => new Date(ms).toISOString().replace(/[-:]/g, "").replace(/\.\d{3}/, "");
+		const lines = [
+			"BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//Open Workspace//CalDAV//EN", "BEGIN:VFREEBUSY",
+			`UID:freebusy-${ctx.userId}@open-workspace`, `DTSTAMP:${stamp(Date.now())}`,
+			`DTSTART:${stamp(start.getTime())}`, `DTEND:${stamp(end.getTime())}`,
+			`ORGANIZER:mailto:${ctx.email}`,
+			...merged.map(([from, to]) => `FREEBUSY;FBTYPE=BUSY:${stamp(from)}/${stamp(to)}`),
+			"END:VFREEBUSY", "END:VCALENDAR", "",
+		];
+		return lines.join("\r\n");
+	},
 	put: (ctx, name, request, own) => putCalendarResource(ctx, name, request, own.addresses),
 	remove: deleteCalendarResource,
 };

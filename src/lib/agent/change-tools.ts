@@ -20,7 +20,7 @@ export const CHANGE_TOOL_NAMES = Object.keys(changeToolSchemas) as AgentChangeTo
 
 const descriptions: Record<AgentChangeToolName, string> = {
 	star_emails: "Star or unstar up to 20 emails.",
-	snooze_emails: "Snooze up to 20 received inbox emails until a time, or end their snooze.",
+	snooze_emails: "Snooze up to 20 received inbox emails until a time, or end their snooze. Snoozing hides the whole conversation thread until then; it returns to the inbox unread.",
 	move_to_folder: "Move up to 20 received emails into a custom folder.",
 	set_follow_up: "Set or remove a reminder on a sent email that fires if nobody replies.",
 	create_inbox_rule: "Create a rule that files future mail of this mailbox into a folder, spam or trash. It cannot forward or reject.",

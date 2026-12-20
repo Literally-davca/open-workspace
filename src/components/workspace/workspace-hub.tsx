@@ -84,6 +84,7 @@ const CONFIG: Record<
 	WorkspaceFileKind,
 	{
 		title: string;
+		home: string;
 		icon: string;
 		formatIcon: string;
 		blankLabelKey: "workspace.hub.blankDoc" | "workspace.hub.blankSheet" | "workspace.hub.blankSlide";
@@ -95,6 +96,7 @@ const CONFIG: Record<
 > = {
 	doc: {
 		title: "OpenDocs",
+		home: "/docs",
 		icon: WORKSPACE_APP_ICONS.docs,
 		formatIcon: WORKSPACE_KIND_FORMAT_ICON.doc,
 		blankLabelKey: "workspace.hub.blankDoc",
@@ -105,6 +107,7 @@ const CONFIG: Record<
 	},
 	sheet: {
 		title: "OpenSheets",
+		home: "/sheets",
 		icon: WORKSPACE_APP_ICONS.sheets,
 		formatIcon: WORKSPACE_KIND_FORMAT_ICON.sheet,
 		blankLabelKey: "workspace.hub.blankSheet",
@@ -115,6 +118,7 @@ const CONFIG: Record<
 	},
 	slide: {
 		title: "OpenSlides",
+		home: "/slides",
 		icon: WORKSPACE_APP_ICONS.slides,
 		formatIcon: WORKSPACE_KIND_FORMAT_ICON.slide,
 		blankLabelKey: "workspace.hub.blankSlide",
@@ -311,10 +315,9 @@ export function WorkspaceHub({ kind }: { kind: WorkspaceFileKind }) {
 		<div className="min-h-dvh bg-canvas text-fg transition-[padding-right] duration-200 motion-reduce:transition-none lg:pr-(--ep-right-rail-width)">
 			<AppHeader
 				sticky
-				className="lg:pr-2"
 				icon={cfg.icon}
 				title={cfg.title}
-				href="/launch"
+				href={cfg.home}
 				search={<HeaderPaletteSearch />}
 				actions={(
 					<Link
@@ -481,7 +484,7 @@ export function WorkspaceHub({ kind }: { kind: WorkspaceFileKind }) {
 				</div>
 			</section>
 
-			<main className="mx-auto max-w-5xl px-4 py-8 sm:px-6">
+			<main className="mx-auto max-w-5xl px-4 py-8 max-md:pb-24 sm:px-6">
 				<h2 className="mb-4 text-sm font-semibold text-neutral-700">{t(cfg.recentHeadingKey)}</h2>
 				{loading ? (
 					<p className="text-sm text-neutral-500">{t("workspace.hub.loadingRecent")}</p>

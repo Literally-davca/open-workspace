@@ -5,36 +5,7 @@ import { getEnv } from "@/lib/cloudflare";
 import { readJsonBody } from "@/lib/http/request";
 import { newId } from "@/lib/ids";
 import { isWorkspaceModuleEnabled } from "@/lib/workspace/modules";
-import { ensureOnce } from "@/lib/ensure-once";
-
-async function ensureChatTables(db: D1Database) {
-	await ensureOnce(db, "ep_chat_tables", () => createChatTables(db));
-}
-
-async function createChatTables(db: D1Database) {
-	await db
-		.prepare(
-			`CREATE TABLE IF NOT EXISTS ep_chat_rooms (
-				id TEXT PRIMARY KEY,
-				kind TEXT NOT NULL DEFAULT 'space',
-				name TEXT NOT NULL,
-				description TEXT NOT NULL DEFAULT '',
-				created_by TEXT NOT NULL,
-				created_at BIGINT NOT NULL
-			)`,
-		)
-		.run();
-	await db
-		.prepare(
-			`CREATE TABLE IF NOT EXISTS ep_chat_members (
-				room_id TEXT NOT NULL,
-				user_id TEXT NOT NULL,
-				joined_at BIGINT NOT NULL,
-				PRIMARY KEY (room_id, user_id)
-			)`,
-		)
-		.run();
-}
+import { ensureChatTables } from "@/lib/workspace/chat";
 
 const createRoomSchema = z.object({
 	kind: z.enum(["space", "dm"]).default("space"),

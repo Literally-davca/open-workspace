@@ -363,3 +363,18 @@ export function normalizeSearchCriteria(raw: {
 		limit: Number.isFinite(limitRaw) && limitRaw > 0 ? Math.min(Math.floor(limitRaw), VAULT_EXPORT_MAX_ITEMS) : 100,
 	};
 }
+
+/**
+ * True when a search carries no criterion at all. An empty search must not
+ * silently list the newest indexed items as if they were results (and then
+ * offer to export them) — the UI asks for a criterion and the API refuses.
+ */
+export function isEmptyVaultSearch(criteria: VaultSearchCriteria): boolean {
+	return (
+		!criteria.query &&
+		criteria.source === null &&
+		criteria.ownerId === null &&
+		criteria.from === null &&
+		criteria.to === null
+	);
+}

@@ -30,6 +30,7 @@ await build({
 	packages: "external",
 	alias: {
 		"next/headers": "next/headers.js",
+		"next/server": "next/server.js",
 		"cloudflare:workers": "./server/runtime/cloudflare-workers.ts",
 	},
 	logLevel: "silent",
@@ -179,9 +180,18 @@ test("extract proposes in chat, creates only on approval, never over MCP; brief 
 	const mcp = { ...chat, origin: "mcp" };
 
 	const tools = await productivityTools(env);
-	assert.deepEqual(tools.map((tool) => tool.name), ["extract_event_from_email", "day_brief", "triage_inbox"]);
+	assert.deepEqual(tools.map((tool) => tool.name), ["extract_event_from_email", "day_brief", "triage_inbox", "get_dav_sync_status"]);
 	assert.equal(tools[0].confirmInChat, true);
 	for (const tool of tools) assert.equal(tool.mcp?.scope, "mcp:read");
+
+	// DAV status: switches off by default and no DAV app password, so both blockers are named; no secret leaks.
+	const dav = await runProductivityTool(chat, "get_dav_sync_status", {});
+	assert.equal(dav.caldav.adminSwitch, false);
+	assert.equal(dav.caldav.path, "/dav/calendars/user-1/default/");
+	assert.equal(dav.carddav.discoveryPath, "/.well-known/carddav");
+	assert.deepEqual(dav.appPasswords, []);
+	assert.equal(dav.blockers.length, 2);
+	assert.match(dav.settingsUrl, /highlight=dav-sync/);
 
 	// Day brief for 2026-12-17: important unread mail, the seeded event, due + overdue tasks.
 	const brief = await runProductivityTool(chat, "day_brief", { date: "2026-12-17" });

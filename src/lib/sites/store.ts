@@ -4,6 +4,8 @@ import { newId } from "@/lib/ids";
 import {
 	normalizeBlocks,
 	parseSiteSnapshot,
+	sanitizeSiteCss,
+	sanitizeSiteHtml,
 	SITE_DEFAULT_THEME,
 	type SiteBlock,
 	type SiteCalendarEvent,
@@ -30,6 +32,8 @@ export type SiteRow = {
 	description: string;
 	visibility: SiteVisibility;
 	themeColor: string;
+	/** Sanitized site-wide custom CSS. */
+	customCss: string;
 	publishedVersionId: string | null;
 	createdAt: number;
 	updatedAt: number;
@@ -41,6 +45,10 @@ export type SitePageRow = {
 	path: string;
 	title: string;
 	blocks: SiteBlock[];
+	/** Sanitized custom HTML source; non-empty replaces the blocks. */
+	html: string;
+	/** Sanitized per-page custom CSS. */
+	css: string;
 	sortOrder: number;
 	createdAt: number;
 	updatedAt: number;
@@ -67,11 +75,11 @@ export type SiteVersionRow = {
 };
 
 const SITE_COLUMNS =
-	"id, owner_id, slug, title, description, visibility, theme_color, published_version_id, created_at, updated_at";
+	"id, owner_id, slug, title, description, visibility, theme_color, custom_css, published_version_id, created_at, updated_at";
 
 type RawSite = {
 	id: string; owner_id: string; slug: string; title: string; description: string;
-	visibility: string; theme_color: string; published_version_id: string | null;
+	visibility: string; theme_color: string; custom_css: string | null; published_version_id: string | null;
 	created_at: number; updated_at: number;
 };
 
@@ -84,6 +92,7 @@ function toSite(row: RawSite): SiteRow {
 		description: row.description ?? "",
 		visibility: row.visibility === "public" ? "public" : "internal",
 		themeColor: row.theme_color || SITE_DEFAULT_THEME,
+		customCss: sanitizeSiteCss(row.custom_css ?? ""),
 		publishedVersionId: row.published_version_id ?? null,
 		createdAt: Number(row.created_at),
 		updatedAt: Number(row.updated_at),
@@ -93,6 +102,9 @@ function toSite(row: RawSite): SiteRow {
 export async function ensureSitesTables(db: Db): Promise<void> {
 	await ensureOnce(db, "ep_sites_tables", async () => {
 		const json = schemaDialect() === "mysql" ? "LONGTEXT" : "TEXT";
+		// MySQL forbids DEFAULT on TEXT/LONGTEXT, so there the custom-code
+		// columns are nullable and reads coalesce NULL to "".
+		const textDefault = schemaDialect() === "mysql" ? "" : " NOT NULL DEFAULT ''";
 		await db.prepare(
 			`CREATE TABLE IF NOT EXISTS ep_sites (
 				id VARCHAR(191) PRIMARY KEY,
@@ -102,6 +114,7 @@ export async function ensureSitesTables(db: Db): Promise<void> {
 				description TEXT NOT NULL DEFAULT '',
 				visibility VARCHAR(191) NOT NULL DEFAULT 'internal',
 				theme_color VARCHAR(191) NOT NULL DEFAULT '${SITE_DEFAULT_THEME}',
+				custom_css ${json}${textDefault},
 				published_version_id VARCHAR(191),
 				created_at BIGINT NOT NULL,
 				updated_at BIGINT NOT NULL
@@ -114,6 +127,8 @@ export async function ensureSitesTables(db: Db): Promise<void> {
 				path VARCHAR(191) NOT NULL DEFAULT '',
 				title TEXT NOT NULL DEFAULT '',
 				blocks_json ${json} NOT NULL,
+				custom_html ${json}${textDefault},
+				custom_css ${json}${textDefault}, 
 				sort_order INTEGER NOT NULL DEFAULT 0,
 				created_at BIGINT NOT NULL,
 				updated_at BIGINT NOT NULL,
@@ -153,6 +168,17 @@ export async function ensureSitesTables(db: Db): Promise<void> {
 				updated_at BIGINT NOT NULL
 			)`,
 		).run();
+		// Custom HTML/CSS columns on tables created before they existed
+		// (migration 0141/0065 adds them too; whichever runs first wins,
+		// the loser is swallowed). TEXT on SQLite/Postgres, LONGTEXT on
+		// MySQL via ${json}.
+		for (const ddl of [
+			`ALTER TABLE ep_sites ADD COLUMN custom_css ${json}${textDefault}`,
+			`ALTER TABLE ep_sites_pages ADD COLUMN custom_html ${json}${textDefault}`,
+			`ALTER TABLE ep_sites_pages ADD COLUMN custom_css ${json}${textDefault}`,
+		]) {
+			await db.prepare(ddl).run().catch(() => undefined);
+		}
 		for (const ddl of [
 			`CREATE INDEX ep_sites_owner_idx ON ep_sites (owner_id, updated_at)`,
 			`CREATE INDEX ep_sites_pages_site_idx ON ep_sites_pages (site_id, sort_order)`,
@@ -234,10 +260,11 @@ export async function createSite(db: Db, input: { ownerId: string; slug: string;
 export async function listSitePages(db: Db, siteId: string): Promise<SitePageRow[]> {
 	await ensureSitesTables(db);
 	const { results } = await db.prepare(
-		`SELECT id, site_id, path, title, blocks_json, sort_order, created_at, updated_at
+		`SELECT id, site_id, path, title, blocks_json, custom_html, custom_css, sort_order, created_at, updated_at
 		 FROM ep_sites_pages WHERE site_id = ? ORDER BY sort_order ASC, created_at ASC LIMIT 100`,
 	).bind(siteId).all<{
 		id: string; site_id: string; path: string; title: string; blocks_json: string;
+		custom_html: string | null; custom_css: string | null;
 		sort_order: number; created_at: number; updated_at: number;
 	}>();
 	return (results ?? []).map((row) => ({
@@ -246,6 +273,8 @@ export async function listSitePages(db: Db, siteId: string): Promise<SitePageRow
 		path: row.path,
 		title: row.title,
 		blocks: normalizeBlocks(safeJson(row.blocks_json)),
+		html: sanitizeSiteHtml(row.custom_html ?? ""),
+		css: sanitizeSiteCss(row.custom_css ?? ""),
 		sortOrder: Number(row.sort_order),
 		createdAt: Number(row.created_at),
 		updatedAt: Number(row.updated_at),
@@ -382,10 +411,13 @@ export async function buildSiteSnapshot(db: Db, site: SiteRow, now = Date.now())
 		description: site.description,
 		themeColor: site.themeColor,
 		visibility: site.visibility,
+		customCss: sanitizeSiteCss(site.customCss),
 		publishedAt: now,
 		pages: pages.map((page) => ({
 			path: page.path,
 			title: page.title,
+			html: sanitizeSiteHtml(page.html),
+			css: sanitizeSiteCss(page.css),
 			blocks: page.blocks.flatMap((block): SiteBlock[] => {
 				if (block.type === "image" || block.type === "document") {
 					const owned = ownedDrive.get(block.driveItemId);

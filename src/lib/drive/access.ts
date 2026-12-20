@@ -5,6 +5,7 @@ import { DRIVE_MAX_DEPTH, driveObjectKey } from "./utils";
 import type { DriveItemDto, DriveListRow, DriveRole, DriveRow } from "./types";
 import { deleteUnreferencedObjects } from "@/lib/drive/shared-objects";
 import { purgeRagItems } from "@/lib/rag/store";
+import { purgeDriveTextItems } from "@/lib/drive-search/store";
 import { VaultHoldError, heldItemIds } from "@/lib/vault/holds";
 
 type Db = ReturnType<typeof getDb>;
@@ -273,6 +274,8 @@ export async function deleteDriveItems(env: CloudflareEnv, roots: DriveRow[]): P
 	await deleteUnreferencedObjects(env, db, keys, { driveItemIds: ids });
 	// Indexed document chunks (RAG) die with the file, for every user who opted it in.
 	await purgeRagItems(env.DB, ids);
+	// Full-text content index rows die with the file too.
+	await purgeDriveTextItems(env.DB, ids);
 	// Version history, stars and labels die with the item too; version blobs are
 	// content-addressed, so only blobs no surviving version references are deleted.
 	try {

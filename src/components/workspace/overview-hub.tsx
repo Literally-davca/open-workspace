@@ -587,10 +587,9 @@ export function OverviewHub() {
 		<div className="min-h-dvh bg-canvas text-fg transition-[padding-right] duration-200 motion-reduce:transition-none lg:pr-(--ep-right-rail-width)">
 			<AppHeader
 				sticky
-				className="lg:pr-2"
 				icon={WORKSPACE_APP_ICONS.overview}
 				title={t("overview.title")}
-				href="/launch"
+				href="/overview"
 				search={<HeaderPaletteSearch placeholder={t("overview.searchPlaceholder")} />}
 				actions={<>
 					{newMenuItems.length > 0 && (
@@ -732,7 +731,7 @@ export function OverviewHub() {
 				</section>
 			)}
 
-			<main className="mx-auto max-w-6xl px-4 py-8 sm:px-6">
+			<main className="mx-auto max-w-6xl px-4 py-8 max-md:pb-24 sm:px-6">
 				<section aria-label={t("overview.recent")}>
 					<div
 						className="mb-4 flex flex-wrap items-center justify-between gap-3"

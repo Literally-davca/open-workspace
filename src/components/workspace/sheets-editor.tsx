@@ -535,7 +535,10 @@ export function SheetsEditor({ fileId }: { fileId: string }) {
 	// scroll/zoom. Re-applied on an interval because Univer mounts/remounts
 	// asynchronously and the active sheet can change under us; a signature
 	// per peer avoids re-attaching (and flickering) when nothing changed.
-	const remoteSheetCursors = collectRemoteCursors(presence.peers, presence.cursors, presence.selfId, "sheet");
+	const remoteSheetCursors = useMemo(
+		() => collectRemoteCursors(presence.peers, presence.cursors, presence.selfId, "sheet"),
+		[presence.peers, presence.cursors, presence.selfId],
+	);
 	const remoteSheetCursorsRef = useRef<RemotePeerCursor[]>([]);
 	remoteSheetCursorsRef.current = remoteSheetCursors;
 	const remoteSheetMarksRef = useRef(new Map<string, { sig: string; dispose: () => void }>());
@@ -644,6 +647,8 @@ export function SheetsEditor({ fileId }: { fileId: string }) {
 			}
 		};
 		apply();
+		// No peers: nothing to re-apply, so no interval waking the grid.
+		if (remoteSheetCursors.length === 0) return;
 		const timer = setInterval(apply, 1_500);
 		return () => clearInterval(timer);
 	}, [remoteSheetCursors, reloadNonce]);
@@ -719,8 +724,12 @@ export function SheetsEditor({ fileId }: { fileId: string }) {
 	const tRef = useRef(t);
 	tRef.current = t;
 
+	const lastSnapshotCheckRef = useRef(0);
+	const editHintRef = useRef(false);
 	const checkForSnapshotChanges = useCallback(
 		(publish = false) => {
+			lastSnapshotCheckRef.current = Date.now();
+			editHintRef.current = false;
 			// Viewers never edit: only an explicit publish (opening the
 			// charts panel) is worth serializing the workbook for.
 			if (!apiRef.current || (!canWriteRef.current && !publish)) return;
@@ -747,13 +756,20 @@ export function SheetsEditor({ fileId }: { fileId: string }) {
 	);
 
 	// Safety net: Univer command events can miss some mutations, so also
-	// diff the snapshot periodically while the editor is open.
+	// diff the snapshot periodically while the editor is open — but only
+	// when an edit hint arrived since the last check, or once a minute as
+	// the true fallback. Serializing the whole workbook every 10 s
+	// regardless stalled scrolling on large sheets; running it in idle
+	// time keeps even the fallback check out of the scroll path.
 	useEffect(() => {
-		// A hidden tab cannot be edited; serializing the whole workbook
-		// every 10 s there is pure battery/CPU. The command-event check
-		// covers real changes while visible.
 		const timer = setInterval(() => {
-			if (document.visibilityState === "visible") checkForSnapshotChanges();
+			if (document.visibilityState !== "visible") return;
+			if (!editHintRef.current && Date.now() - lastSnapshotCheckRef.current < 60_000) return;
+			if (typeof requestIdleCallback === "function") {
+				requestIdleCallback(() => checkForSnapshotChanges(), { timeout: 2_000 });
+			} else {
+				checkForSnapshotChanges();
+			}
 		}, 10_000);
 		return () => clearInterval(timer);
 	}, [checkForSnapshotChanges]);
@@ -858,11 +874,15 @@ export function SheetsEditor({ fileId }: { fileId: string }) {
 		const containerEl = containerRef.current;
 
 		const scheduleCheck = () => {
+			editHintRef.current = true;
 			if (checkTimerRef.current) clearTimeout(checkTimerRef.current);
 			checkTimerRef.current = setTimeout(() => {
 				checkTimerRef.current = null;
 				checkForSnapshotChanges();
 			}, 350);
+		};
+		const scheduleCheckAfterEdit = () => {
+			if (editHintRef.current) scheduleCheck();
 		};
 
 		async function mount() {
@@ -1262,8 +1282,12 @@ export function SheetsEditor({ fileId }: { fileId: string }) {
 		};
 		containerEl?.addEventListener("keydown", onNavigationKey, true);
 		containerEl?.addEventListener("input", scheduleCheck, true);
-		containerEl?.addEventListener("keyup", scheduleCheck, true);
-		containerEl?.addEventListener("pointerup", scheduleCheck, true);
+		// keyup/pointerup alone are navigation, selection and scrollbar
+		// gestures: scheduling a whole-workbook serialize for them made
+		// arrow-key movement and cell clicks jank 350 ms later. They only
+		// count as the commit gesture after actual typing (edit hint set).
+		containerEl?.addEventListener("keyup", scheduleCheckAfterEdit, true);
+		containerEl?.addEventListener("pointerup", scheduleCheckAfterEdit, true);
 
 		void mount();
 		return () => {
@@ -1271,8 +1295,8 @@ export function SheetsEditor({ fileId }: { fileId: string }) {
 			themeObserver?.disconnect();
 			containerEl?.removeEventListener("keydown", onNavigationKey, true);
 			containerEl?.removeEventListener("input", scheduleCheck, true);
-			containerEl?.removeEventListener("keyup", scheduleCheck, true);
-			containerEl?.removeEventListener("pointerup", scheduleCheck, true);
+			containerEl?.removeEventListener("keyup", scheduleCheckAfterEdit, true);
+			containerEl?.removeEventListener("pointerup", scheduleCheckAfterEdit, true);
 			if (checkTimerRef.current) clearTimeout(checkTimerRef.current);
 			flushUnsavedOnExit();
 			try {
@@ -1639,14 +1663,41 @@ export function SheetsEditor({ fileId }: { fileId: string }) {
 	}, [applyConnected, applySlicerVisibility, fileId, materializeConnected, meta?.canWrite, refreshImports, reloadNonce]);
 
 	// Publish live Sheets selection (highlighted cells) & charts to the AI assistant bridge
+	const publishedSelectionRef = useRef("");
 	useEffect(() => {
 		const publish = () => {
 			try {
-				const sheet = apiRef.current?.getActiveWorkbook()?.getActiveSheet() as { getSheetName?: () => string; getActiveRange?: () => { getValues?: () => unknown } | null } | null | undefined;
+				const sheet = apiRef.current?.getActiveWorkbook()?.getActiveSheet() as {
+					getSheetName?: () => string;
+					getActiveRange?: () => { getValues?: () => unknown } | null;
+					getRange?: (row: number, col: number, numRows: number, numCols: number) => { getValues?: () => unknown };
+				} | null | undefined;
 				const sel = activeSelection();
-				const range = sheet?.getActiveRange?.();
-				const rawValues = typeof range?.getValues === "function" ? (range.getValues() as (string | number | boolean | null)[][]) : [];
+				// Read at most the 30x12 window the bridge keeps. Calling
+				// getValues() on the whole selection first materialised a
+				// full column/sheet (Ctrl+A) before slicing — a freeze on
+				// every publish tick.
+				const parsed = parseA1Range(sel.rangeText);
+				const boundedRange = parsed && sheet?.getRange
+					? sheet.getRange(
+							parsed.startRow,
+							parsed.startCol,
+							Math.min(parsed.endRow - parsed.startRow + 1, 30),
+							Math.min(parsed.endCol - parsed.startCol + 1, 12),
+						)
+					: sheet?.getActiveRange?.();
+				const rawValues = typeof boundedRange?.getValues === "function" ? (boundedRange.getValues() as (string | number | boolean | null)[][]) : [];
 				const trimmedValues = rawValues.slice(0, 30).map((row) => (Array.isArray(row) ? row.slice(0, 12) : []));
+				// registerActiveEditor notifies every subscriber (assistant
+				// panel re-render) even for an identical snapshot; the 1.5 s
+				// interval below therefore re-rendered the panel forever.
+				// Publish only when something the bridge carries changed.
+				const signature = JSON.stringify([
+					fileId, title, sel.sheetId, sel.rangeText, trimmedValues,
+					chartsRef.current.map((c) => [c.id, c.title, c.range.startRow, c.range.endRow]), Boolean(meta?.canWrite),
+				]);
+				if (signature === publishedSelectionRef.current) return;
+				publishedSelectionRef.current = signature;
 				registerActiveEditor(
 					{
 						kind: "sheet",
@@ -1712,14 +1763,26 @@ export function SheetsEditor({ fileId }: { fileId: string }) {
 			}
 		};
 		publish();
-		const timer = setInterval(publish, 1500);
+		const timer = setInterval(() => {
+			if (document.visibilityState === "visible") publish();
+		}, 1500);
 		// Selection commands republish immediately (rAF: after Univer applied
-		// the move), so the assistant chip never lags a cell behind.
-		const onSelection = () => requestAnimationFrame(publish);
+		// the move), so the assistant chip never lags a cell behind. Coalesce
+		// bursts (drag-select fires per cell) into one publish per frame.
+		let selectionFrame = 0;
+		const onSelection = () => {
+			if (selectionFrame) return;
+			selectionFrame = requestAnimationFrame(() => {
+				selectionFrame = 0;
+				publish();
+			});
+		};
 		window.addEventListener("ep:sheets-selection", onSelection);
 		return () => {
 			clearInterval(timer);
+			if (selectionFrame) cancelAnimationFrame(selectionFrame);
 			window.removeEventListener("ep:sheets-selection", onSelection);
+			publishedSelectionRef.current = "";
 			unregisterActiveEditor(fileId);
 		};
 	}, [activeSelection, applyCharts, applySheetImages, fileId, handlePickedSheetImage, meta?.canWrite, title]);

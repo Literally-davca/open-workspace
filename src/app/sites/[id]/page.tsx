@@ -2,14 +2,16 @@
 
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import toast from "react-hot-toast";
 import { AppHeader, HeaderPaletteSearch } from "@/components/app-header";
+import { TOAST_UNDO_DURATION_MS } from "@/components/app-toaster";
 import { Check, Copy, ExternalLink, Eye, Plus, Trash2 } from "@/components/icons";
 import { useLanguage } from "@/components/language-provider";
 import { Select, confirmDestructive } from "@/design-system";
 import { WORKSPACE_APP_ICONS } from "@/lib/apps/workspace-icons";
 import { authFetch } from "@/lib/auth/client";
-import type { SiteBlock } from "@/lib/sites/blocks";
+import { isValidSiteSlug, type SiteBlock } from "@/lib/sites/blocks";
 import { siteText, type SiteStringKey } from "@/lib/sites/i18n";
 import type { SiteRole } from "@/lib/sites/permissions";
 import type { SiteMemberRow, SitePageRow, SiteRow, SiteVersionRow } from "@/lib/sites/store";
@@ -37,9 +39,9 @@ const inputClass =
 	"w-full rounded-xl border border-line bg-surface px-3 py-2 text-sm text-fg outline-none focus:border-blue-500";
 const labelClass = "block text-xs font-medium text-fg-muted";
 const primaryButton =
-	"inline-flex items-center gap-2 rounded-full bg-blue-600 px-4 py-2 text-sm font-semibold text-white hover:bg-blue-700 disabled:opacity-60";
+	"inline-flex shrink-0 items-center gap-2 whitespace-nowrap rounded-full bg-blue-600 px-4 py-2 text-sm font-semibold text-white hover:bg-blue-700 disabled:opacity-60";
 const ghostButton =
-	"inline-flex items-center gap-2 rounded-full border border-line bg-surface px-4 py-2 text-sm font-medium text-fg-body hover:bg-surface-muted disabled:opacity-60";
+	"inline-flex shrink-0 items-center gap-2 whitespace-nowrap rounded-full border border-line bg-surface px-4 py-2 text-sm font-medium text-fg-body hover:bg-surface-muted disabled:opacity-60";
 
 export default function SiteEditorPage() {
 	const params = useParams<{ id: string }>();
@@ -56,6 +58,8 @@ export default function SiteEditorPage() {
 	const [draftBlocks, setDraftBlocks] = useState<SiteBlock[]>([]);
 	const [draftTitle, setDraftTitle] = useState("");
 	const [draftPath, setDraftPath] = useState("");
+	const [draftHtml, setDraftHtml] = useState("");
+	const [draftCss, setDraftCss] = useState("");
 	const [error, setError] = useState<string | null>(null);
 	const [notice, setNotice] = useState<string | null>(null);
 	const [busy, setBusy] = useState(false);
@@ -67,6 +71,11 @@ export default function SiteEditorPage() {
 	const [memberRole, setMemberRole] = useState<"editor" | "viewer">("editor");
 	const [newDomain, setNewDomain] = useState("");
 	const [copied, setCopied] = useState<string | null>(null);
+	const [settingsError, setSettingsError] = useState<{ title?: string; slug?: string }>({});
+	const [pageTitleError, setPageTitleError] = useState<string | null>(null);
+	const settingsTitleRef = useRef<HTMLInputElement>(null);
+	const slugRef = useRef<HTMLInputElement>(null);
+	const pageTitleRef = useRef<HTMLInputElement>(null);
 
 	const load = useCallback(async () => {
 		try {
@@ -102,6 +111,8 @@ export default function SiteEditorPage() {
 			setDraftBlocks(activePage.blocks);
 			setDraftTitle(activePage.title);
 			setDraftPath(activePage.path);
+			setDraftHtml(activePage.html ?? "");
+			setDraftCss(activePage.css ?? "");
 		}
 		// Only re-seed the draft when switching pages, not on every reload.
 		// eslint-disable-next-line react-hooks/exhaustive-deps
@@ -118,12 +129,17 @@ export default function SiteEditorPage() {
 			});
 			const data = (await res.json().catch(() => ({}))) as Record<string, unknown>;
 			if (!res.ok) {
-				setError(typeof data.error === "string" ? data.error : t("sites.errorSave"));
+				const message = typeof data.error === "string" ? data.error : t("sites.errorSave");
+				setError(message);
+				// The inline banner sits at the top of a long page; a slug error
+				// from the settings form at the bottom was off-screen.
+				toast.error(message);
 				return null;
 			}
 			return data;
 		} catch {
 			setError(t("sites.errorSave"));
+			toast.error(t("sites.errorSave"));
 			return null;
 		} finally {
 			setBusy(false);
@@ -132,7 +148,7 @@ export default function SiteEditorPage() {
 
 	if (!detail) {
 		return (
-			<div className="min-h-dvh bg-canvas text-fg">
+			<div className="min-h-dvh bg-canvas text-fg lg:pr-(--ep-right-rail-width) transition-[padding-right] duration-200 motion-reduce:transition-none">
 				<AppHeader sticky icon={WORKSPACE_APP_ICONS.sites} title={t("sites.title")} href="/sites" search={<HeaderPaletteSearch />} />
 				<main className="mx-auto max-w-5xl px-4 py-8">
 					{error ? <p className="text-sm text-red-600">{error}</p> : <p className="text-sm text-fg-muted">{t("sites.loading")}</p>}
@@ -147,9 +163,16 @@ export default function SiteEditorPage() {
 
 	async function savePage() {
 		if (!activePage) return;
+		if (!draftTitle.trim()) {
+			setPageTitleError(t("sites.pageTitleRequired"));
+			pageTitleRef.current?.focus();
+			pageTitleRef.current?.scrollIntoView({ block: "center", behavior: "smooth" });
+			return;
+		}
+		setPageTitleError(null);
 		const data = await call(`/api/sites/${site.id}/pages/${activePage.id}`, {
 			method: "PUT",
-			body: JSON.stringify({ title: draftTitle, path: draftPath, blocks: draftBlocks }),
+			body: JSON.stringify({ title: draftTitle, path: draftPath, blocks: draftBlocks, html: draftHtml, css: draftCss }),
 		});
 		if (data) {
 			setNotice(t("sites.saved"));
@@ -174,20 +197,64 @@ export default function SiteEditorPage() {
 
 	async function deletePage() {
 		if (!activePage || !(await confirmDestructive(t("sites.deletePageConfirm")))) return;
+		// Snapshot for Undo: pages have no trash, but a page is fully
+		// described by title/path/blocks, so it can be recreated as-is.
+		const snapshot = { title: activePage.title, path: activePage.path, blocks: activePage.blocks, html: activePage.html, css: activePage.css };
 		const data = await call(`/api/sites/${site.id}/pages/${activePage.id}`, { method: "DELETE" });
 		if (data) {
 			setActivePageId(null);
 			await load();
+			toast(
+				(toastState) => (
+					<span className="flex items-center gap-3">
+						{t("sites.pageDeleted")}
+						<button
+							type="button"
+							className="font-semibold text-blue-600 hover:underline dark:text-blue-400"
+							onClick={async () => {
+								toast.dismiss(toastState.id);
+								const restored = await call(`/api/sites/${site.id}/pages`, {
+									method: "POST",
+									body: JSON.stringify(snapshot),
+								});
+								if (restored) {
+									await load();
+									const page = restored.page as SitePageRow | undefined;
+									if (page) setActivePageId(page.id);
+								}
+							}}
+						>
+							{t("sites.undo")}
+						</button>
+					</span>
+				),
+				{ duration: TOAST_UNDO_DURATION_MS },
+			);
 		}
 	}
 
 	async function saveSettings(form: FormData) {
+		// Validate here so the error lands next to the field (and focus moves
+		// to it) instead of as a generic banner at the top of the page.
+		const title = String(form.get("title") ?? "").trim();
+		const slug = String(form.get("slug") ?? "").trim().toLowerCase();
+		const errors: { title?: string; slug?: string } = {};
+		if (!title) errors.title = t("sites.titleRequired");
+		if (isOwner && !isValidSiteSlug(slug)) errors.slug = t("sites.slugInvalid");
+		setSettingsError(errors);
+		if (errors.title || errors.slug) {
+			const field = errors.title ? settingsTitleRef.current : slugRef.current;
+			field?.focus();
+			field?.scrollIntoView({ block: "center", behavior: "smooth" });
+			return;
+		}
 		const data = await call(`/api/sites/${site.id}`, {
 			method: "PATCH",
 			body: JSON.stringify({
 				title: String(form.get("title") ?? ""),
 				description: String(form.get("description") ?? ""),
 				themeColor: String(form.get("themeColor") ?? ""),
+				customCss: String(form.get("customCss") ?? ""),
 				...(isOwner
 					? { slug: String(form.get("slug") ?? ""), visibility: String(form.get("visibility") ?? "internal") }
 					: {}),
@@ -334,6 +401,9 @@ export default function SiteEditorPage() {
 								<button type="button" className={ghostButton} disabled={busy || !newPageTitle.trim() || !newPagePath.trim()} onClick={() => void addPage()}>
 									<Plus size={15} /> {t("sites.addPage")}
 								</button>
+								{(!newPageTitle.trim() || !newPagePath.trim()) && (
+									<p className="text-xs text-fg-muted">{t("sites.addPageHint")}</p>
+								)}
 							</div>
 						)}
 					</aside>
@@ -344,7 +414,18 @@ export default function SiteEditorPage() {
 								<div className="grid gap-3 sm:grid-cols-2">
 									<label className={labelClass}>
 										{t("sites.pageTitle")}
-										<input value={draftTitle} disabled={readOnly} onChange={(e) => setDraftTitle(e.target.value)} className={`${inputClass} mt-1`} />
+										<input
+											ref={pageTitleRef}
+											value={draftTitle}
+											disabled={readOnly}
+											aria-invalid={pageTitleError ? true : undefined}
+											onChange={(e) => {
+												setDraftTitle(e.target.value);
+												if (e.target.value.trim()) setPageTitleError(null);
+											}}
+											className={`${inputClass} mt-1 ${pageTitleError ? "border-red-500" : ""}`}
+										/>
+										{pageTitleError && <span role="alert" className="mt-1 block font-normal text-red-600 dark:text-red-400">{pageTitleError}</span>}
 									</label>
 									<label className={labelClass}>
 										{t("sites.pagePath")}
@@ -353,6 +434,34 @@ export default function SiteEditorPage() {
 								</div>
 								<div className="mt-5">
 									<BlockEditor blocks={draftBlocks} pickers={pickers} locale={locale} readOnly={readOnly} onChange={setDraftBlocks} />
+								</div>
+								<div className="mt-5 space-y-4">
+									<label className={labelClass}>
+										{t("sites.pageHtml")}
+										<textarea
+											value={draftHtml}
+											disabled={readOnly}
+											rows={8}
+											spellCheck={false}
+											onChange={(e) => setDraftHtml(e.target.value)}
+											placeholder={t("sites.block.htmlPlaceholder")}
+											className={`${inputClass} mt-1 font-mono text-xs`}
+										/>
+										<span className="mt-1 block font-normal">{t("sites.pageHtmlHint")}</span>
+									</label>
+									<label className={labelClass}>
+										{t("sites.pageCss")}
+										<textarea
+											value={draftCss}
+											disabled={readOnly}
+											rows={6}
+											spellCheck={false}
+											onChange={(e) => setDraftCss(e.target.value)}
+											placeholder=".hero { padding: 2rem; }"
+											className={`${inputClass} mt-1 font-mono text-xs`}
+										/>
+										<span className="mt-1 block font-normal">{t("sites.pageCssHint")}</span>
+									</label>
 								</div>
 								{!readOnly && (
 									<div className="mt-5 flex flex-wrap gap-2">
@@ -383,7 +492,16 @@ export default function SiteEditorPage() {
 						>
 							<label className={labelClass}>
 								{t("sites.siteTitle")}
-								<input name="title" defaultValue={site.title} disabled={readOnly} className={`${inputClass} mt-1`} />
+								<input
+									ref={settingsTitleRef}
+									name="title"
+									defaultValue={site.title}
+									disabled={readOnly}
+									aria-invalid={settingsError.title ? true : undefined}
+									onChange={() => setSettingsError((current) => ({ ...current, title: undefined }))}
+									className={`${inputClass} mt-1 ${settingsError.title ? "border-red-500" : ""}`}
+								/>
+								{settingsError.title && <span role="alert" className="mt-1 block font-normal text-red-600 dark:text-red-400">{settingsError.title}</span>}
 							</label>
 							<label className={labelClass}>
 								{t("sites.description")}
@@ -393,12 +511,36 @@ export default function SiteEditorPage() {
 								{t("sites.themeColor")}
 								<input name="themeColor" type="color" defaultValue={site.themeColor} disabled={readOnly} className="mt-1 h-10 w-20 rounded-xl border border-line bg-surface px-1" />
 							</label>
+							<label className={labelClass}>
+								{t("sites.customCss")}
+								<textarea
+									name="customCss"
+									defaultValue={site.customCss ?? ""}
+									disabled={readOnly}
+									rows={8}
+									spellCheck={false}
+									placeholder="body { background: #fff; }"
+									className={`${inputClass} mt-1 font-mono text-xs`}
+								/>
+								<span className="mt-1 block font-normal">{t("sites.customCssHint")}</span>
+							</label>
 							{isOwner && (
 								<>
 									<label className={labelClass}>
 										{t("sites.slug")}
-										<input name="slug" defaultValue={site.slug} className={`${inputClass} mt-1`} />
-										<span className="mt-1 block font-normal">{t("sites.slugHint")}</span>
+										<input
+											ref={slugRef}
+											name="slug"
+											defaultValue={site.slug}
+											aria-invalid={settingsError.slug ? true : undefined}
+											onChange={() => setSettingsError((current) => ({ ...current, slug: undefined }))}
+											className={`${inputClass} mt-1 ${settingsError.slug ? "border-red-500" : ""}`}
+										/>
+										{settingsError.slug ? (
+											<span role="alert" className="mt-1 block font-normal text-red-600 dark:text-red-400">{settingsError.slug}</span>
+										) : (
+											<span className="mt-1 block font-normal">{t("sites.slugHint")}</span>
+										)}
 									</label>
 									<label className={labelClass}>
 										{t("sites.visibility")}
@@ -516,6 +658,7 @@ export default function SiteEditorPage() {
 												className="ml-auto text-xs font-medium text-red-600 hover:underline"
 												disabled={busy}
 												onClick={async () => {
+													if (!(await confirmDestructive(t("sites.domainRemoveConfirm")))) return;
 													const data = await call(`/api/sites/${site.id}/domains/${domain.id}`, { method: "DELETE" });
 													if (data) await load();
 												}}

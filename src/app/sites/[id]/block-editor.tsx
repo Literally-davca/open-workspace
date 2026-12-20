@@ -32,14 +32,17 @@ function newBlock(type: SiteBlock["type"]): SiteBlock {
 			return { id, type, driveItemId: "", title: "" };
 		case "calendar":
 			return { id, type, title: "" };
+		case "html":
+			return { id, type, html: "" };
 		case "divider":
 			return { id, type };
 	}
 }
 
 /**
- * The block editor: typed blocks only, mirroring the server model in
- * lib/sites/blocks. There is deliberately no raw-HTML block.
+ * The block editor: typed blocks mirroring the server model in
+ * lib/sites/blocks, including the custom-HTML block (sanitized server-side
+ * on save and again at render; no scripts ever reach a published page).
  */
 export function BlockEditor({
 	blocks,
@@ -205,6 +208,20 @@ export function BlockEditor({
 								className={inputClass}
 							/>
 							<p className="text-xs text-fg-muted">{t("sites.block.calendarHint")}</p>
+						</div>
+					)}
+					{block.type === "html" && (
+						<div className="space-y-2">
+							<textarea
+								value={block.html}
+								disabled={readOnly}
+								rows={8}
+								spellCheck={false}
+								onChange={(e) => update(index, { ...block, html: e.target.value })}
+								placeholder={t("sites.block.htmlPlaceholder")}
+								className={`${inputClass} font-mono text-xs`}
+							/>
+							<p className="text-xs text-fg-muted">{t("sites.block.htmlHint")}</p>
 						</div>
 					)}
 					{block.type === "divider" && <hr className="border-line" />}

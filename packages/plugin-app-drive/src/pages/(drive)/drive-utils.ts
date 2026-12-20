@@ -148,9 +148,15 @@ export function driveNativeKind(item: Pick<DriveItemDto, "kind" | "name" | "cont
 	return nativeWorkspaceKind(item.name, item.contentType);
 }
 
-/** Name shown in listings: native `.open*` (and legacy) extensions are hidden (the stored name keeps them). */
+/**
+ * Name shown in listings: native `.open*` (and legacy) extensions are hidden
+ * (the stored name keeps them). `workspaceDisplayName` self-gates on the
+ * file-backed formats; gating here on `driveNativeKind` (doc/sheet/slide
+ * only) left `.openmind` visible in listings.
+ */
 export function driveDisplayName(item: Pick<DriveItemDto, "kind" | "name" | "contentType" | "source">): string {
-	return driveNativeKind(item) ? workspaceDisplayName(item.name, item.contentType) : item.name;
+	if (item.kind !== "file" || item.source) return item.name;
+	return workspaceDisplayName(item.name, item.contentType);
 }
 
 /**

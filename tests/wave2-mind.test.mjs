@@ -17,7 +17,7 @@ await build({
 			export * from "./src/lib/mind/model.ts";
 			export * from "./src/lib/mind/i18n.ts";
 			export { WORKSPACE_MODULES, defaultEnabledModulesMap } from "./src/lib/workspace/modules.ts";
-			export { OPEN_FORMATS, openFormatFor, stripWorkspaceExtension } from "./src/lib/workspace/files.ts";
+			export { OPEN_FORMATS, openFormatFor, stripWorkspaceExtension, workspaceDisplayName } from "./src/lib/workspace/files.ts";
 		`,
 		resolveDir: root,
 		sourcefile: "wave2-mind-test-entry.ts",
@@ -329,4 +329,14 @@ test("API routes are module-gated and permission-checked (source audit)", () => 
 	assert.match(ops, /state\.canWrite/);
 	assert.match(server, /isWorkspaceModuleEnabled\(env\.DB, "tasks"\)/);
 	assert.match(server, /isWorkspaceModuleEnabled\(env\.DB, "docs"\)/);
+});
+
+test("display name hides .openmind like the other native extensions", () => {
+	assert.equal(lib.workspaceDisplayName("Plan.openmind", lib.OPEN_FORMATS.mind.mime), "Plan");
+	assert.equal(lib.workspaceDisplayName("Plan.openmind", "application/octet-stream"), "Plan");
+	assert.equal(lib.workspaceDisplayName("Doc.opendocs", "application/octet-stream"), "Doc");
+	// Foreign and non-file-backed extensions stay visible.
+	assert.equal(lib.workspaceDisplayName("notes.pdf", "application/pdf"), "notes.pdf");
+	assert.equal(lib.workspaceDisplayName("form.openforms", "application/octet-stream"), "form.openforms");
+	assert.equal(lib.workspaceDisplayName(".openmind", "application/octet-stream"), ".openmind");
 });

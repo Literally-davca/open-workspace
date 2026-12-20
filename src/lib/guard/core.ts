@@ -493,6 +493,61 @@ export function evaluateGuard(text: string, rules: GuardRule[], scope: GuardScan
 	return { decision, matches, truncated: text.length > GUARD_MAX_SCAN_CHARS, scannedChars: scanned.length };
 }
 
+export type GuardScanSummaryKind =
+	| "clean"
+	| "monitor"
+	| "warn"
+	| "block"
+	| "quarantine"
+	| "unscanned-allow"
+	| "unscanned-warn"
+	| "unscanned-block";
+
+export type GuardScanSummary = {
+	kind: GuardScanSummaryKind;
+	/** Rules that matched (0 for a clean or unscanned result). */
+	matchedRules: number;
+	/** Sum of match.count — the real finding total. */
+	totalFindings: number;
+	/** Findings actually present in the payload (capped per rule). */
+	shownFindings: number;
+	/** True when extraction was skipped, so "no findings" means "not checked". */
+	unscanned: boolean;
+};
+
+/**
+ * One consistent headline for a scan result. The raw decision alone is
+ * misleading in the UI: a monitor rule leaves decision="allow" while still
+ * matching (so "allowed — no rule fired" contradicted the findings listed
+ * under it), and an unscannable file can be allowed/blocked with zero
+ * findings because nothing was checked at all. The summary kind keeps the
+ * headline, the rule count and the finding count telling the same story.
+ */
+export function summarizeGuardScan(result: {
+	decision: GuardDecision;
+	matches: readonly { count: number; findings: readonly unknown[] }[];
+	extractionStatus?: string;
+}): GuardScanSummary {
+	const matchedRules = result.matches.length;
+	const totalFindings = result.matches.reduce((sum, match) => sum + Math.max(0, match.count), 0);
+	const shownFindings = result.matches.reduce((sum, match) => sum + match.findings.length, 0);
+	const unscanned = (result.extractionStatus ?? "").startsWith("skipped-");
+	let kind: GuardScanSummaryKind;
+	if (unscanned && matchedRules === 0) {
+		kind =
+			result.decision === "block" || result.decision === "quarantine"
+				? "unscanned-block"
+				: result.decision === "warn"
+					? "unscanned-warn"
+					: "unscanned-allow";
+	} else if (result.decision === "allow") {
+		kind = matchedRules > 0 ? "monitor" : "clean";
+	} else {
+		kind = result.decision;
+	}
+	return { kind, matchedRules, totalFindings, shownFindings, unscanned };
+}
+
 /**
  * What to do when content could not be scanned at all (e.g. an image with no
  * OCR profile): fail closed only where an admin explicitly chose block or

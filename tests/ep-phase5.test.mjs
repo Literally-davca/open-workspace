@@ -225,7 +225,7 @@ test("P1 regressions: valid PPTX zip generator, Czech catalog flattening, PDF JS
 	const chatRoomsSrc = fs.readFileSync(path.join(process.cwd(), "src/app/api/workspace/chat/rooms/route.ts"), "utf8");
 	const chatMsgsSrc = fs.readFileSync(path.join(process.cwd(), "src/app/api/workspace/chat/messages/route.ts"), "utf8");
 	assert.ok(chatRoomsSrc.includes("recipientUserId"));
-	assert.ok(chatMsgsSrc.includes("canAccessChatRoom"));
+	assert.ok(chatMsgsSrc.includes("accessibleChatRoom"));
 
 	// F-11: Forms renders native in-app form builder (no Form Forge redirect or external dependency)
 	const formsSrc = fs.readFileSync(path.join(process.cwd(), "src/app/forms/page.tsx"), "utf8");

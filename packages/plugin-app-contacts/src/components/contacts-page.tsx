@@ -89,13 +89,13 @@ export function ContactsPage() {
 		// AppHeader (icon + title) and a padded <main>, so repeating either
 		// here duplicated the title and pushed content off the header's edge.
 		<div>
-		<div className="w-full max-w-3xl space-y-6">
+		<div className="w-full min-w-0 space-y-6">
 			<div className="flex flex-wrap items-center justify-end gap-3">
 				<h1 className="sr-only">{t("contacts.title")}</h1>
-				<div className="flex items-center gap-2">
+				<div className="flex flex-wrap items-center justify-end gap-2">
 					<Button type="button" variant="outline" size="sm" onClick={exportCsv}>
 						<Download className="h-4 w-4" />
-						Export CSV
+						{t("contacts.exportCsv")}
 					</Button>
 					<Button type="button" className={mobilePrimaryActionClass} onClick={openCreate} disabled={!mailboxId} title={!mailboxId ? t("contacts.addNeedsMailbox") : undefined} aria-describedby={!mailboxId ? "contacts-add-hint" : undefined}>
 						<Plus className="h-4 w-4" />
@@ -112,14 +112,14 @@ export function ContactsPage() {
 					onClick={() => setTab("contacts")}
 					className={`whitespace-nowrap rounded-full px-3.5 py-1.5 text-xs font-semibold transition-colors ${tab === "contacts" ? "bg-blue-600 text-white" : "bg-white text-neutral-600 hover:bg-neutral-100"}`}
 				>
-					My Contacts
+					{t("contacts.myContacts")}
 				</button>
 				<button
 					type="button"
 					onClick={() => setTab("directory")}
 					className={`whitespace-nowrap rounded-full px-3.5 py-1.5 text-xs font-semibold transition-colors ${tab === "directory" ? "bg-blue-600 text-white" : "bg-white text-neutral-600 hover:bg-neutral-100"}`}
 				>
-					Org Directory
+					{t("contacts.orgDirectory")}
 				</button>
 			</div>
 
@@ -140,13 +140,13 @@ export function ContactsPage() {
 					{directory.isLoading && <SectionRowSkeleton />}
 					{directory.isError && (
 						<p role="alert" className="rounded-2xl bg-white px-5 py-4 text-sm text-red-600">
-							Failed to load organization directory.
+							{t("contacts.directoryLoadFailed")}
 						</p>
 					)}
 					{!directory.isLoading && !directory.isError && (directory.data ?? []).length === 0 && (
 						<div className="flex flex-col items-center gap-2 rounded-2xl bg-white px-5 py-12 text-center">
 							<UsersRound className="h-8 w-8 text-neutral-300" />
-							<p className="text-sm font-medium text-neutral-700">No directory entries found.</p>
+							<p className="text-sm font-medium text-neutral-700">{t("contacts.directoryEmpty")}</p>
 						</div>
 					)}
 					{(directory.data ?? []).length > 0 && (
@@ -177,7 +177,7 @@ export function ContactsPage() {
 									</div>
 									<div className="flex shrink-0 items-center gap-2">
 										{entry.label && (
-											<span className="rounded-full bg-neutral-100 px-2.5 py-0.5 text-[11px] font-medium text-neutral-600">
+											<span className="max-w-32 truncate rounded-full bg-neutral-100 px-2.5 py-0.5 text-[11px] font-medium text-neutral-600 max-sm:hidden">
 												{entry.label}
 											</span>
 										)}
@@ -187,7 +187,7 @@ export function ContactsPage() {
 											size="sm"
 											onClick={() => openComposer({ to: [formatEmailAddress(entry.email, entry.name)] })}
 										>
-											Email
+											{t("contacts.emailAction")}
 										</Button>
 									</div>
 								</div>
@@ -214,7 +214,7 @@ export function ContactsPage() {
 				)}
 				{items.length > 0 && (
 					<List>
-						<div className={`${CONTACT_COLUMNS} bg-white px-5 py-3 text-xs font-medium uppercase text-neutral-500`}>
+						<div className={`${CONTACT_COLUMNS} bg-white px-4 py-3 sm:px-5 text-xs font-medium uppercase text-neutral-500`}>
 							<span className="w-10" />
 							<span>{t("common.name")}</span>
 							<span className="hidden md:block">{t("contact.lastSeen")}</span>

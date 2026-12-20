@@ -122,10 +122,31 @@ async function syncCollection(area: Area, ctx: DavContext, root: DavElement, wan
 	return streamMultistatus(inChunks(responses, 90, (chunk) => chunk), { href: path, trailer, syncToken: formatSyncToken(ctx.origin, cid, epoch, result.seq) });
 }
 
+const UTC_VALUE = /^(\d{4})(\d{2})(\d{2})T(\d{2})(\d{2})(\d{2})Z$/;
+function utcInstant(value: string | undefined): Date | null {
+	const match = value?.match(UTC_VALUE);
+	if (!match) return null;
+	const at = new Date(Date.UTC(+match[1], +match[2] - 1, +match[3], +match[4], +match[5], +match[6]));
+	return Number.isNaN(at.getTime()) || at.toISOString().replace(/[-:]/g, "").replace(/\.\d{3}/, "") !== value ? null : at;
+}
+
+/** CalDAV free-busy-query (RFC 4791 section 7.10): one VFREEBUSY object, not a multistatus. At most a year. */
+async function freeBusyQuery(area: Area, ctx: DavContext, root: DavElement): Promise<Response> {
+	const adapter = davArea(area);
+	if (!adapter.freeBusy) return precondition(403, "supported-report");
+	const range = children(root, NS.caldav, "time-range")[0];
+	const start = utcInstant(range?.attrs.start);
+	const end = utcInstant(range?.attrs.end);
+	if (!start || !end || end <= start || end.getTime() - start.getTime() > 366 * 86_400_000) return text(400, "A free-busy-query needs a UTC time-range of at most a year");
+	const body = await adapter.freeBusy(ctx, start, end);
+	return new Response(body, { status: 200, headers: { "Cache-Control": "no-store", "Content-Type": "text/calendar; charset=utf-8" } });
+}
+
 /** REPORT on a calendar or address book collection. The body has been size-checked and parsed already. */
 export async function handleReport(area: Area, ctx: DavContext, root: DavElement): Promise<Response> {
 	const adapter = davArea(area);
 	const wanted = wantedProps(root);
+	if (root.ns === NS.caldav && root.name === "free-busy-query") return freeBusyQuery(area, ctx, root);
 	const inArea = root.ns === adapter.reportNs && adapter.reportNames.includes(root.name);
 	const sync = root.ns === NS.dav && root.name === "sync-collection";
 	if (!inArea && !sync) return precondition(403, "supported-report");

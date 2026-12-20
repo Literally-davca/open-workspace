@@ -24,7 +24,7 @@ export async function isAppAvailable(env: CloudflareEnv, appId: string): Promise
 }
 
 /** The apps one account can open, from the account's own switches, plugin states, and admin module toggles (default: Drive only). */
-export async function getVisibleApps(env: CloudflareEnv, user: { calendarEnabled?: boolean | null; driveEnabled?: boolean | null }): Promise<MenuApp[]> {
+export async function getVisibleApps(env: CloudflareEnv, user: { calendarEnabled?: boolean | null; driveEnabled?: boolean | null; role?: string | null }): Promise<MenuApp[]> {
 	const [states, enabledModules] = await Promise.all([
 		getPluginStates(env),
 		getEnabledModulesMap(env.DB),

@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { readFormDataBody } from "@/lib/http/request";
 import type { GuardScanScope } from "@/lib/guard/core";
-import { NO_STORE, checkMutationOrigin, requireGuardUser } from "@/lib/guard/http";
+import { NO_STORE, checkMutationOrigin, requireGuardAdmin } from "@/lib/guard/http";
 import { GUARD_MAX_FILE_BYTES } from "@/lib/guard/ocr";
 import { scanGuardFile } from "@/lib/guard/service";
 
@@ -15,7 +15,7 @@ const SCOPES = new Set(["mail", "drive", "chat", "forms"]);
  * Records no incident.
  */
 export async function POST(request: Request) {
-	const auth = await requireGuardUser(request);
+	const auth = await requireGuardAdmin(request);
 	if (auth.error) return auth.error;
 	const originError = checkMutationOrigin(request);
 	if (originError) return originError;

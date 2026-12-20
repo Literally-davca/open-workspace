@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
+import toast from "react-hot-toast";
 import { ArrowDown, ArrowUp, Check, Copy, Download, Image as ImageIcon, Plus, Trash2 } from "@/components/icons";
 import { openContextMenu } from "@/components/context-menu";
 import { WorkspaceImagePicker } from "@/components/workspace/workspace-image-picker";
@@ -44,6 +45,10 @@ export default function FormBuilderPage() {
 	const [copied, setCopied] = useState(false);
 	const [error, setError] = useState<string | null>(null);
 	const [imagePickerFieldIdx, setImagePickerFieldIdx] = useState<number | null>(null);
+	const showError = useCallback((message: string | null) => {
+		setError(message);
+		if (message) toast.error(message, { id: "form-editor-error" });
+	}, []);
 
 	const load = useCallback(async () => {
 		setLoading(true);
@@ -69,11 +74,11 @@ export default function FormBuilderPage() {
 			setForm(loadedForm);
 			setResponses(allResponses);
 		} catch (err) {
-			setError(err instanceof Error ? err.message : t("forms.errorLoadForm"));
+			showError(err instanceof Error ? err.message : t("forms.errorLoadForm"));
 		} finally {
 			setLoading(false);
 		}
-	}, [formId, t]);
+	}, [formId, showError, t]);
 
 	useEffect(() => {
 		if (formId) void load();
@@ -105,7 +110,7 @@ export default function FormBuilderPage() {
 			setSavedNotice(t("common.saved"));
 			setTimeout(() => setSavedNotice(null), 1800);
 		} catch (err) {
-			setError(err instanceof Error ? err.message : t("forms.saveFailed"));
+			showError(err instanceof Error ? err.message : t("forms.saveFailed"));
 		} finally {
 			setSaving(false);
 		}
@@ -186,7 +191,7 @@ export default function FormBuilderPage() {
 
 	return (
 		<div className="min-h-dvh bg-canvas text-fg lg:pr-(--ep-right-rail-width) transition-[padding-right] duration-200 motion-reduce:transition-none">
-			<header className="sticky top-0 z-20 border-b border-line bg-surface px-4 py-2 shadow-[0_1px_6px_rgba(60,64,67,0.08)] sm:px-6">
+			<header className="sticky top-0 z-30 border-b border-line bg-surface px-4 py-2 shadow-[0_1px_6px_rgba(60,64,67,0.08)] sm:px-6">
 				<div className="flex flex-wrap items-center justify-between gap-3">
 					<div className="flex min-w-0 items-center gap-2.5">
 						<Link href="/forms" title={t("forms.backToForms")}>
@@ -322,7 +327,7 @@ export default function FormBuilderPage() {
 							</div>
 						</div>
 
-						<FormsAiPanel formId={formId} locale={locale} onAppendFields={(fields) => setForm((prev) => (prev ? { ...prev, fields: [...prev.fields, ...fields] } : prev))} onError={setError} />
+						<FormsAiPanel formId={formId} locale={locale} onAppendFields={(fields) => setForm((prev) => (prev ? { ...prev, fields: [...prev.fields, ...fields] } : prev))} onError={showError} />
 
 						{/* Questions */}
 						{form.fields.map((field, idx) => (
@@ -518,7 +523,7 @@ export default function FormBuilderPage() {
 							</div>
 						</div>
 
-						<ResponsesWave1Panel form={form} responses={responses} locale={locale} onReload={() => void load()} onError={setError} />
+						<ResponsesWave1Panel form={form} responses={responses} locale={locale} onReload={() => void load()} onError={showError} />
 
 						{responses.length > 0 && (
 							<div className="flex items-center gap-1 self-start rounded-full border border-line bg-surface p-1" role="group" aria-label={t("forms.analytics.title")}>

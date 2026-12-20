@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { anyHoldMatches, normalizeSearchCriteria, type VaultSource } from "@/lib/vault/core";
+import { anyHoldMatches, isEmptyVaultSearch, normalizeSearchCriteria, type VaultSource } from "@/lib/vault/core";
 import { activeHoldsOrEmpty } from "@/lib/vault/holds";
 import { NO_STORE, requireVaultAdmin } from "@/lib/vault/http";
 import { searchVaultItems, serializeVaultItem } from "@/lib/vault/service";
@@ -17,6 +17,14 @@ export async function GET(request: Request) {
 		to: params.get("to"),
 		limit: params.get("limit"),
 	});
+	if (isEmptyVaultSearch(criteria)) {
+		// An empty search used to return the newest 100 indexed items as if
+		// they matched, ready to export. Require at least one criterion.
+		return NextResponse.json(
+			{ error: "Enter a search query or choose a source/owner first.", code: "empty_search" },
+			{ status: 400, ...NO_STORE },
+		);
+	}
 	const [rows, holds] = await Promise.all([
 		searchVaultItems(auth.env.DB, criteria),
 		activeHoldsOrEmpty(auth.env.DB),

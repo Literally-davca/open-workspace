@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { readJsonBody } from "@/lib/http/request";
 import { newId } from "@/lib/ids";
-import { normalizeBlocks, normalizePagePath, SITE_MAX_PAGES } from "@/lib/sites/blocks";
+import { normalizeBlocks, normalizePagePath, sanitizeSiteCss, sanitizeSiteHtml, SITE_MAX_CSS_CHARS, SITE_MAX_HTML_CHARS, SITE_MAX_PAGES } from "@/lib/sites/blocks";
 import { isErrorResponse, requireSiteRole, requireSitesUser } from "@/lib/sites/server";
 import { ensureSitesTables, listSitePages, validateBlockReferences } from "@/lib/sites/store";
 
@@ -12,6 +12,8 @@ const createPageSchema = z.object({
 	title: z.string().trim().min(1).max(200),
 	path: z.string().max(191),
 	blocks: z.array(z.unknown()).max(500).optional(),
+	html: z.string().max(SITE_MAX_HTML_CHARS).optional(),
+	css: z.string().max(SITE_MAX_CSS_CHARS).optional(),
 });
 
 export async function POST(request: Request, { params }: Params) {
@@ -42,6 +44,8 @@ export async function POST(request: Request, { params }: Params) {
 		return NextResponse.json({ error: "A page with this path already exists" }, { status: 409 });
 	}
 	const blocks = normalizeBlocks(parsed.data.blocks ?? []);
+	const html = sanitizeSiteHtml(parsed.data.html ?? "");
+	const css = sanitizeSiteCss(parsed.data.css ?? "");
 	const referenceError = await validateBlockReferences(ctx.env.DB, site.ownerId, blocks);
 	if (referenceError) return NextResponse.json({ error: referenceError }, { status: 400 });
 
@@ -51,15 +55,15 @@ export async function POST(request: Request, { params }: Params) {
 	const sortOrder = pages.reduce((max, page) => Math.max(max, page.sortOrder), -1) + 1;
 	try {
 		await ctx.env.DB.prepare(
-			`INSERT INTO ep_sites_pages (id, site_id, path, title, blocks_json, sort_order, created_at, updated_at)
-			 VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-		).bind(pageId, site.id, path, parsed.data.title, JSON.stringify(blocks), sortOrder, now, now).run();
+			`INSERT INTO ep_sites_pages (id, site_id, path, title, blocks_json, custom_html, custom_css, sort_order, created_at, updated_at)
+			 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		).bind(pageId, site.id, path, parsed.data.title, JSON.stringify(blocks), html, css, sortOrder, now, now).run();
 	} catch {
 		return NextResponse.json({ error: "A page with this path already exists" }, { status: 409 });
 	}
 	await ctx.env.DB.prepare(`UPDATE ep_sites SET updated_at = ? WHERE id = ?`).bind(now, site.id).run();
 	return NextResponse.json(
-		{ page: { id: pageId, siteId: site.id, path, title: parsed.data.title, blocks, sortOrder, createdAt: now, updatedAt: now } },
+		{ page: { id: pageId, siteId: site.id, path, title: parsed.data.title, blocks, html, css, sortOrder, createdAt: now, updatedAt: now } },
 		{ status: 201 },
 	);
 }

@@ -15,6 +15,9 @@ type ModuleItem = {
 	description: string;
 	defaultEnabled: boolean;
 	enabled: boolean;
+	adminOnly?: boolean;
+	unavailable?: boolean;
+	unavailableReason?: string;
 };
 
 type EncMode = "off" | "all" | "selected";
@@ -184,12 +187,14 @@ export default function PluginsPage() {
 										<div className="flex items-center gap-2">
 											<p className="font-medium text-fg">{mod.name}</p>
 											{mod.defaultEnabled && <Badge>Default</Badge>}
+											{mod.adminOnly && <Badge>Admin</Badge>}
+											{mod.unavailable && <Badge>{t("plugins.unavailable")}</Badge>}
 										</div>
-										<p className="text-sm text-fg-muted">{mod.description}</p>
+										<p className="text-sm text-fg-muted">{mod.description}{mod.unavailable && mod.unavailableReason ? ` ${mod.unavailableReason}` : ""}</p>
 									</div>
 									<Switch
 										checked={mod.enabled}
-										disabled={savingId === mod.id}
+										disabled={savingId === mod.id || mod.unavailable}
 										onCheckedChange={(enabled) => void toggleModule(mod.id, enabled)}
 										aria-label={`Toggle ${mod.name}`}
 									/>

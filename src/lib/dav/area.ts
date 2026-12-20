@@ -12,7 +12,7 @@ import { isAppAvailable } from "@/lib/apps/availability";
  * switched off answers 404, as if it did not exist.
  */
 
-export type DavCollectionRow = { displayName: string | null; description: string | null; color: string | null; sortOrder: number | null } | undefined;
+export type DavCollectionRow = { displayName: string | null; description: string | null; color: string | null; sortOrder: number | null; deadProps?: string | null } | undefined;
 
 export type DavAreaAdapter = {
 	area: Area;
@@ -47,6 +47,8 @@ export type DavAreaAdapter = {
 	hiddenNames(env: CloudflareEnv, userId: string, keys: string[]): Promise<Map<string, string>>;
 	put(ctx: DavContext, name: string, request: Request, own: { addresses: () => Promise<string[]> }): Promise<Response>;
 	remove(ctx: DavContext, name: string, request: Request): Promise<Response>;
+	/** CalDAV free-busy-query: a VFREEBUSY iCalendar object for [start, end), when the area has one. */
+	freeBusy?(ctx: DavContext, start: Date, end: Date): Promise<string>;
 	/** Before a read of the collection (the address book seeds itself from existing contacts). */
 	beforeRead?(env: CloudflareEnv, userId: string): Promise<void>;
 };

@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { readJsonBody } from "@/lib/http/request";
-import { normalizeBlocks, normalizePagePath } from "@/lib/sites/blocks";
+import { normalizeBlocks, normalizePagePath, sanitizeSiteCss, sanitizeSiteHtml, SITE_MAX_CSS_CHARS, SITE_MAX_HTML_CHARS } from "@/lib/sites/blocks";
 import { isErrorResponse, requireSiteRole, requireSitesUser } from "@/lib/sites/server";
 import { ensureSitesTables, listSitePages, validateBlockReferences } from "@/lib/sites/store";
 
@@ -12,6 +12,8 @@ const updatePageSchema = z.object({
 	path: z.string().max(191).optional(),
 	blocks: z.array(z.unknown()).max(500).optional(),
 	sortOrder: z.number().int().min(0).max(1000).optional(),
+	html: z.string().max(SITE_MAX_HTML_CHARS).optional(),
+	css: z.string().max(SITE_MAX_CSS_CHARS).optional(),
 });
 
 export async function PUT(request: Request, { params }: Params) {
@@ -49,6 +51,8 @@ export async function PUT(request: Request, { params }: Params) {
 		path = normalized;
 	}
 	const blocks = parsed.data.blocks !== undefined ? normalizeBlocks(parsed.data.blocks) : page.blocks;
+	const html = parsed.data.html !== undefined ? sanitizeSiteHtml(parsed.data.html) : page.html;
+	const css = parsed.data.css !== undefined ? sanitizeSiteCss(parsed.data.css) : page.css;
 	if (parsed.data.blocks !== undefined) {
 		const referenceError = await validateBlockReferences(ctx.env.DB, site.ownerId, blocks);
 		if (referenceError) return NextResponse.json({ error: referenceError }, { status: 400 });
@@ -57,12 +61,14 @@ export async function PUT(request: Request, { params }: Params) {
 	await ensureSitesTables(ctx.env.DB);
 	try {
 		await ctx.env.DB.prepare(
-			`UPDATE ep_sites_pages SET title = ?, path = ?, blocks_json = ?, sort_order = ?, updated_at = ?
+			`UPDATE ep_sites_pages SET title = ?, path = ?, blocks_json = ?, custom_html = ?, custom_css = ?, sort_order = ?, updated_at = ?
 			 WHERE id = ? AND site_id = ?`,
 		).bind(
 			parsed.data.title ?? page.title,
 			path,
 			JSON.stringify(blocks),
+			html,
+			css,
 			parsed.data.sortOrder ?? page.sortOrder,
 			now,
 			page.id,
@@ -78,6 +84,8 @@ export async function PUT(request: Request, { params }: Params) {
 			title: parsed.data.title ?? page.title,
 			path,
 			blocks,
+			html,
+			css,
 			sortOrder: parsed.data.sortOrder ?? page.sortOrder,
 			updatedAt: now,
 		},

@@ -33,6 +33,7 @@ const {
 	luhnValid,
 	maskValue,
 	sha256Hex,
+	summarizeGuardScan,
 	validateCustomRegex,
 	validateGuardRuleInput,
 } = core;
@@ -187,7 +188,7 @@ test("i18n has EN and CS for every key", () => {
 
 test("gating and hook wiring (string checks)", () => {
 	const read = (path) => readFileSync(join(root, path), "utf8");
-	assert.ok(read("src/app/guard/layout.tsx").includes('moduleId="guard"'));
+	assert.ok(read("src/app/(admin)/guard/layout.tsx").includes('moduleId="guard"'));
 	assert.ok(read("src/lib/guard/http.ts").includes('isWorkspaceModuleEnabled(env.DB, "guard")'));
 	assert.ok(read("src/lib/guard/http.ts").includes("isAdmin"), "rules/incidents are admin-only");
 	assert.ok(read("src/lib/guard/enforce.ts").includes('isWorkspaceModuleEnabled(env.DB, "guard")'));
@@ -203,4 +204,50 @@ test("gating and hook wiring (string checks)", () => {
 	assert.ok(store.includes("CREATE TABLE IF NOT EXISTS ep_guard_rules"));
 	assert.ok(store.includes("CREATE TABLE IF NOT EXISTS ep_guard_incidents"));
 	assert.ok(store.includes("BIGINT"));
+});
+
+test("scan summary headline agrees with matches and findings", () => {
+	// Monitor: decision stays allow but a rule matched — the headline must
+	// not claim "no rule fired" above a findings list.
+	const monitor = evaluateGuard("4242 4242 4242 4242", [rule({ action: "monitor" })], "mail");
+	assert.deepEqual(summarizeGuardScan({ ...monitor, extractionStatus: "scanned" }), {
+		kind: "monitor",
+		matchedRules: 1,
+		totalFindings: 1,
+		shownFindings: 1,
+		unscanned: false,
+	});
+	const clean = evaluateGuard("hello", [rule()], "mail");
+	assert.equal(summarizeGuardScan({ ...clean, extractionStatus: "scanned" }).kind, "clean");
+	const blocked = evaluateGuard("4242 4242 4242 4242", [rule({ action: "block" })], "mail");
+	assert.equal(summarizeGuardScan({ ...blocked, extractionStatus: "scanned" }).kind, "block");
+	// Unscannable content: zero findings means "not checked", per decision.
+	assert.equal(
+		summarizeGuardScan({ decision: "allow", matches: [], extractionStatus: "skipped-no-ocr" }).kind,
+		"unscanned-allow",
+	);
+	assert.equal(
+		summarizeGuardScan({ decision: "warn", matches: [], extractionStatus: "skipped-unsupported" }).kind,
+		"unscanned-warn",
+	);
+	const unscannedBlock = summarizeGuardScan({
+		decision: "block",
+		matches: [],
+		extractionStatus: "skipped-no-ocr",
+	});
+	assert.equal(unscannedBlock.kind, "unscanned-block");
+	assert.equal(unscannedBlock.totalFindings, 0);
+	assert.equal(unscannedBlock.unscanned, true);
+	// Count vs shown: findings are capped per rule, totals are not.
+	const capped = summarizeGuardScan({
+		decision: "warn",
+		matches: [{ count: 80, findings: Array.from({ length: 50 }) }],
+		extractionStatus: "scanned",
+	});
+	assert.equal(capped.totalFindings, 80);
+	assert.equal(capped.shownFindings, 50);
+	const read = (path) => readFileSync(join(root, path), "utf8");
+	assert.ok(read("src/app/(admin)/guard/page.tsx").includes("summarizeGuardScan"));
+	assert.ok(read("src/app/(admin)/guard/page.tsx").includes("toast.error"), "errors toast, not only a top banner");
+	assert.ok(read("src/app/(admin)/layout.tsx").includes("AppToaster"), "toast outlet mounted by admin layout");
 });

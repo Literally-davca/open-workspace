@@ -17,7 +17,7 @@ export function isAppOn(catalog: Catalog, built: ReadonlySet<string>, states: Re
 export type MenuApp = { id: string; href: string; labelKey: string; icon: string; menu: boolean; order: number };
 
 /** The apps this account sees: available ones its account switches allow, in menu order. */
-export function visibleApps(catalog: Catalog, built: ReadonlySet<string>, states: ReadonlyMap<string, Pick<PluginState, "enabled">>, account: Partial<Record<"calendarEnabled" | "driveEnabled", boolean | null | undefined>>): MenuApp[] {
+export function visibleApps(catalog: Catalog, built: ReadonlySet<string>, states: ReadonlyMap<string, Pick<PluginState, "enabled">>, account: Partial<Record<"calendarEnabled" | "driveEnabled", boolean | null | undefined>> & { role?: string | null }): MenuApp[] {
 	const apps: MenuApp[] = catalog
 		.flatMap((entry) => (entry.app && isAppOn(catalog, built, states, entry.id) && (!entry.app.account || account[entry.app.account] !== false) ? [{ id: entry.id, href: entry.app.href, labelKey: entry.app.labelKey, icon: resolveWorkspaceAppIcon(entry.app.icon ?? entry.id), menu: !!entry.app.menu, order: entry.app.order }] : []));
 	if (isAppOn(catalog, built, states, "app-drive") && account.driveEnabled !== false) {
@@ -38,15 +38,19 @@ export function visibleApps(catalog: Catalog, built: ReadonlySet<string>, states
 		{ id: "app-tasks", href: "/tasks", labelKey: "apps.tasks", icon: WORKSPACE_APP_ICONS.tasks, menu: true, order: 62 },
 		{ id: "app-mind", href: "/mind", labelKey: "apps.mind", icon: WORKSPACE_APP_ICONS.mind, menu: true, order: 63 },
 		{ id: "app-automate", href: "/automate", labelKey: "apps.automate", icon: WORKSPACE_APP_ICONS.automate, menu: true, order: 64 },
-		{ id: "app-sign", href: "/sign", labelKey: "apps.sign", icon: WORKSPACE_APP_ICONS.sign, menu: true, order: 66 },
-	{ id: "app-guard", href: "/guard", labelKey: "apps.guard", icon: WORKSPACE_APP_ICONS.guard, menu: true, order: 67 },
-	{ id: "app-vault", href: "/vault", labelKey: "apps.vault", icon: WORKSPACE_APP_ICONS.vault, menu: true, order: 68 },
-	{ id: "app-market", href: "/market", labelKey: "apps.market", icon: WORKSPACE_APP_ICONS.market, menu: true, order: 69 },
+	{ id: "app-tables", href: "/tables", labelKey: "apps.tables", icon: WORKSPACE_APP_ICONS.tables, menu: true, order: 65 },
+		{ id: "app-market", href: "/market", labelKey: "apps.market", icon: WORKSPACE_APP_ICONS.market, menu: true, order: 69 },
 		{ id: "app-pdfcraft", href: "/craft/pdfcraft", labelKey: "apps.pdfcraft", icon: WORKSPACE_APP_ICONS.pdfcraft, menu: true, order: 70 },
 		{ id: "app-figcraft", href: "/craft/figcraft", labelKey: "apps.figcraft", icon: WORKSPACE_APP_ICONS.figcraft, menu: true, order: 72 },
 		{ id: "app-photocraft", href: "/craft/photocraft", labelKey: "apps.photocraft", icon: WORKSPACE_APP_ICONS.photocraft, menu: true, order: 74 },
 		{ id: "app-vectorcraft", href: "/craft/vectorcraft", icon: WORKSPACE_APP_ICONS.vectorcraft, labelKey: "apps.vectorcraft", menu: true, order: 76 },
 		{ id: "app-designcraft", href: "/craft/designcraft", labelKey: "apps.designcraft", icon: WORKSPACE_APP_ICONS.designcraft, menu: true, order: 78 },
 	);
+	// Admin is not a module either, but only an admin account may open it, so it
+	// rides on the account role: the launcher, apps menu and Ctrl+K all read
+	// this list, and none of them may offer /admin to a plain user.
+	if (account.role === "admin") {
+		apps.push({ id: "app-admin", href: "/admin", labelKey: "apps.admin", icon: WORKSPACE_APP_ICONS.admin, menu: true, order: 90 });
+	}
 	return apps.sort((a, b) => a.order - b.order);
 }

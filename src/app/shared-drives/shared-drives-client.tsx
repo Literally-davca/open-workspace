@@ -181,7 +181,7 @@ export function SharedDrivesClient() {
 					</>
 				)}
 			/>
-			<div className="mx-auto max-w-5xl space-y-6 px-4 py-6 sm:px-6">
+			<div className="mx-auto max-w-5xl space-y-6 px-4 py-6 max-md:pb-24 sm:px-6">
 				<div>
 					<h1 className="sr-only">{t("drive.sharedDrives")}</h1>
 					<p className="text-sm text-fg-muted">{t("sharedDrives.subtitle")}</p>

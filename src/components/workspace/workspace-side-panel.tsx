@@ -4,13 +4,13 @@ import { Checkbox, DateField } from "@/design-system";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { ArrowDown, ArrowUp, ChevronLeft, ChevronRight, ExternalLink, Link2, Plus, Search, Settings2, Trash2, X } from "@/components/icons";
+import { ArrowDown, ArrowUp, ChevronDown, ChevronLeft, ChevronRight, ExternalLink, Link2, Plus, Search, Settings2, Trash2, X } from "@/components/icons";
 import { openContextMenu } from "@/components/context-menu";
 import { useLanguage } from "@/components/language-provider";
 import { WORKSPACE_APP_ICONS } from "@/lib/apps/workspace-icons";
 import { authFetch } from "@/lib/auth/client";
 import { formatUserDate } from "@/lib/time/utils";
-import { useVisibleApps } from "@/plugins/use-visible-apps";
+import { useVisibleAppsState } from "@/plugins/use-visible-apps";
 import type { SidePanelConfig, SidePanelItem } from "@/app/api/profile/side-panel/route";
 import {
 	AddCustomLinkForm,
@@ -50,7 +50,19 @@ type WorkspaceTask = { id: string; title: string; dueDate: string | null; comple
 type MiniEvent = { id: string; title: string; location: string; startsAt: string; endsAt: string };
 type DirectoryEntry = { id: string; kind: string; name: string; email: string; label?: string };
 
-const HIDDEN_PREFIXES = ["/login", "/register", "/setup", "/welcome", "/forgot-password", "/reset-password", "/backup-recovery", "/onboarding", "/auth/", "/book", "/c/", "/d/", "/f/"];
+// Routes that belong to a rail app, for the current-module marker (the open
+// drawer tab keeps its stronger ring; being in the module is a quiet fill).
+const RAIL_CURRENT_PREFIXES: Record<RailAppId, string[]> = {
+	calendar: ["/calendar", "/booking"],
+	keep: ["/keep"],
+	tasks: ["/tasks"],
+	contacts: ["/contacts"],
+	drive: ["/drive", "/shared-drives"],
+	chat: ["/chat"],
+	mail: ["/inbox", "/compose", "/sent", "/drafts", "/starred", "/snoozed", "/spam", "/trash", "/archived", "/labels/", "/folders/"],
+};
+
+const HIDDEN_PREFIXES = ["/login", "/register", "/setup", "/welcome", "/forgot-password", "/reset-password", "/backup-recovery", "/onboarding", "/auth/", "/book/", "/c/", "/d/", "/f/", "/sign-doc/", "/mail/confidential/", "/help"];
 
 function loadRailPrefs(): RailPrefs {
 	if (typeof window === "undefined") return { order: DEFAULT_ORDER, hiddenApps: [] };
@@ -78,7 +90,7 @@ function loadRailPrefs(): RailPrefs {
 export function WorkspaceSidePanel() {
 	const { t, locale } = useLanguage();
 	const pathname = usePathname() ?? "/";
-	const visibleApps = useVisibleApps();
+	const { apps: visibleApps, failed: appsFailed } = useVisibleAppsState();
 	const enabledIds = useMemo(() => (visibleApps ? new Set(visibleApps.map((a) => a.id)) : null), [visibleApps]);
 
 	const [railHidden, setRailHidden] = useState(false);
@@ -198,7 +210,7 @@ export function WorkspaceSidePanel() {
 		[adminEnabledRailApps, prefs.hiddenApps],
 	);
 
-	const hidden = pathname === "/" || HIDDEN_PREFIXES.some((p) => pathname.startsWith(p));
+	const hidden = pathname === "/" || appsFailed || HIDDEN_PREFIXES.some((p) => pathname.startsWith(p));
 
 	// /launch docks the assistant message box along the bottom edge with its
 	// Send button at the right end, the same shape as the chat/meet/compose
@@ -379,6 +391,12 @@ export function WorkspaceSidePanel() {
 	}
 
 	const inDocsEditor = /^\/docs\/.+/.test(pathname);
+	// Open editors stack title/menus + ribbon above the canvas; like the AI
+	// drawer, the companion drawer starts below that stack on desktop instead
+	// of covering the ribbon's right end.
+	const inEditor = /^\/(docs|sheets|slides)\/.+/.test(pathname);
+	const isCurrentRailApp = (id: RailAppId) =>
+		RAIL_CURRENT_PREFIXES[id].some((p) => pathname === p || pathname.startsWith(p.endsWith("/") ? p : `${p}/`));
 
 	function insertNoteIntoDoc(note: KeepNote) {
 		// Keep module gate: this panel only lists Keep when the module is on.
@@ -488,8 +506,9 @@ export function WorkspaceSidePanel() {
 									aria-label={railAriaLabel(id)}
 									onContextMenu={railAppContextMenu(id)}
 									aria-pressed={tab === id}
+									aria-current={isCurrentRailApp(id) ? "page" : undefined}
 									className={`relative flex h-9 w-9 items-center justify-center rounded-full transition-[transform,background-color,box-shadow] duration-150 ease-[var(--ep-ease-out)] active:scale-[0.95] ${
-										tab === id ? meta.activeRing : "hover:bg-surface-muted"
+										tab === id ? meta.activeRing : isCurrentRailApp(id) ? "bg-surface-muted hover:bg-surface-strong" : "hover:bg-surface-muted"
 									}`}
 								>
 									<img src={meta.icon} alt={meta.label} className="h-5 w-5" />
@@ -588,8 +607,9 @@ export function WorkspaceSidePanel() {
 								aria-label={railAriaLabel(id)}
 								onContextMenu={railAppContextMenu(id)}
 								aria-pressed={tab === id}
+								aria-current={isCurrentRailApp(id) ? "page" : undefined}
 								className={`relative flex h-9 w-9 shrink-0 items-center justify-center rounded-full transition-colors ${
-									tab === id ? meta.activeRing : "hover:bg-surface-muted"
+									tab === id ? meta.activeRing : isCurrentRailApp(id) ? "bg-surface-muted" : "hover:bg-surface-muted"
 								}`}
 							>
 								<img src={meta.icon} alt={meta.label} className="h-5 w-5" />
@@ -597,13 +617,50 @@ export function WorkspaceSidePanel() {
 							</button>
 						);
 					})}
+					{(prefs.customLinks ?? [])
+						.filter((l) => !l.hidden)
+						.map((link) => {
+							const tabKey = `clink:${link.id}` as const;
+							if (link.openMode === "new-tab") {
+								return (
+									<a
+										key={link.id}
+										href={link.url}
+										target="_blank"
+										rel="noreferrer"
+										title={link.label}
+										aria-label={link.label}
+										onContextMenu={customLinkContextMenu(link)}
+										className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-sm transition hover:bg-surface-muted"
+									>
+										{link.iconValue || "🔗"}
+									</a>
+								);
+							}
+							return (
+								<button
+									key={link.id}
+									type="button"
+									onClick={() => setTab((cur) => (cur === tabKey ? null : tabKey))}
+									title={link.label}
+									aria-label={link.label}
+									aria-pressed={tab === tabKey}
+									onContextMenu={customLinkContextMenu(link)}
+									className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-sm transition ${
+										tab === tabKey ? "bg-accent/15 ring-2 ring-accent/40" : "hover:bg-surface-muted"
+									}`}
+								>
+									{link.iconValue || "🔗"}
+								</button>
+							);
+						})}
 					<button
 						type="button"
 						onClick={() => toggleRailHidden(true)}
 						aria-label={t("workspace.panel.hide")}
 						className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-fg-muted hover:bg-surface-muted"
 					>
-						<ChevronRight size={15} />
+						<ChevronDown size={15} />
 					</button>
 				</div>
 			)}
@@ -711,7 +768,7 @@ export function WorkspaceSidePanel() {
 			{tab && !railHidden && (
 			<section
 				style={{ width: typeof window !== "undefined" && window.innerWidth >= 1024 ? `${prefs.drawerWidthPx ?? 320}px` : undefined }}
-				className="ep-drawer-in fixed inset-x-3 top-16 bottom-18 z-30 flex flex-col rounded-2xl border border-[var(--ep-border-subtle)] bg-surface shadow-xl lg:inset-x-auto lg:right-12 lg:top-16 lg:bottom-0 lg:rounded-none lg:border-b-0 lg:border-r-0"
+				className={`ep-drawer-in fixed inset-x-3 top-16 bottom-18 z-30 flex flex-col rounded-2xl border border-[var(--ep-border-subtle)] bg-surface shadow-xl lg:inset-x-auto lg:right-12 lg:bottom-0 lg:rounded-none lg:border-b-0 lg:border-r-0 ${inEditor ? "lg:top-[12.5rem]" : "lg:top-16"}`}
 			>
 					{/* Resizable left edge handle on desktop */}
 					<div

@@ -408,3 +408,26 @@ test("finalize stamps fields, appends the certificate and locks the PDF", async 
 	const certDoc = await PDFDocument.load(certificatePdf, { password: "" });
 	assert.ok(certDoc.getPageCount() >= 1);
 });
+
+test("wizard guidance strings exist in EN and CS", () => {
+	for (const key of ["sign.cancel", "sign.needDocument", "sign.needSigners", "sign.expiresRange", "sign.reminderRange", "sign.needSignatureFields"]) {
+		assert.ok(i18n.signText("en", key), key);
+		assert.notEqual(i18n.signText("cs", key), i18n.signText("en", key), `${key} translated`);
+	}
+	assert.match(i18n.signText("en", "sign.needSignatureFields", { names: "Alice" }), /Alice/);
+});
+
+test("negative / fractional day counts are rejected by the server too", () => {
+	for (const patch of [
+		{ expiresInDays: -5 },
+		{ expiresInDays: 0 },
+		{ expiresInDays: 1.5 },
+		{ expiresInDays: 91 },
+		{ reminderDays: -1 },
+		{ reminderDays: 31 },
+	]) {
+		const result = core.validateCreateSignRequest({ ...validCreate, ...patch }, 2);
+		assert.equal(result.ok, false, JSON.stringify(patch));
+	}
+	assert.equal(core.validateCreateSignRequest({ ...validCreate, expiresInDays: 1, reminderDays: 0 }, 2).ok, true);
+});

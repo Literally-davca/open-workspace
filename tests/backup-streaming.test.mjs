@@ -203,6 +203,6 @@ test("every table with text columns is byte-paged and none is read whole", async
 test("a whole backup of a mostly empty database costs about one query per table", async () => {
 	const log = [];
 	await writeDatabaseBackup(d1(database(10), log), bucket(), "k", []);
-	// ~170 since the wave 2 (sites/mind/sign) and wave 3 (guard/vault/market) tables joined the backup list; still one query per table, not per row.
-	assert.ok(log.length < 180, `queries: ${log.length}`);
+	// 181 measured after wave 2/3 plus tables, drive-search, external-storage and chat-reaction tables joined the backup list; still one query per table, not per row.
+	assert.ok(log.length < 190, `queries: ${log.length}`);
 });

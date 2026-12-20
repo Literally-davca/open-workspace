@@ -1,4 +1,4 @@
-/* Shared guards for the OpenGuard API routes (module on + signed in / admin). */
+/* Shared guards for the OpenGuard API routes (module on + admin only: Guard lives in Admin settings, not among the apps). */
 
 import { NextResponse } from "next/server";
 import { isAdmin } from "@/lib/auth/admin";
@@ -23,7 +23,7 @@ export async function requireGuardModule() {
 	return { env, error: null };
 }
 
-/** Any signed-in user (test scan). */
+/** Signed-in user; callers add the admin check below. */
 export async function requireGuardUser(request: Request) {
 	const gate = await requireGuardModule();
 	if (gate.error) return { env: gate.env, user: null, error: gate.error };

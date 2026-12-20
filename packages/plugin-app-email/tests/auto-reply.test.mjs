@@ -63,6 +63,7 @@ await build({
 			b.onResolve({ filter: /^@\/lib\/email\/send$/ }, () => ({ path: "@/lib/email/send", namespace: "auto-reply-send-stub" }));
 			b.onLoad({ filter: /.*/, namespace: "auto-reply-send-stub" }, () => ({
 				contents: `
+					export async function enqueueOutboundJob() {}
 					export async function sendEmail(env, input) {
 						globalThis.__autoReplySent.push(input);
 						if (globalThis.__autoReplySendError) throw globalThis.__autoReplySendError;

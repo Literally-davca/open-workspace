@@ -1777,12 +1777,12 @@ export default function TasksPage() {
 				className="lg:pr-[calc(var(--ep-right-rail-width)+0.5rem)] transition-[padding-right] duration-200 motion-reduce:transition-none"
 				icon={WORKSPACE_APP_ICONS.tasks}
 				title={t("apps.tasks")}
-				href="/launch"
+				href="/tasks"
 				search={<HeaderPaletteSearch placeholder={t("tasks.searchWorkspace")} />}
 			/>
 
 			<div
-				className={`mx-auto flex flex-col gap-4 px-4 py-4 sm:px-6 lg:flex-row lg:gap-6 lg:py-6 lg:pr-[calc(var(--ep-right-rail-width)+1.5rem)] lg:transition-[padding-right] lg:duration-200 lg:motion-reduce:transition-none ${
+				className={`mx-auto flex flex-col gap-4 px-4 py-4 max-md:pb-24 sm:px-6 lg:flex-row lg:gap-6 lg:py-6 lg:pr-[calc(var(--ep-right-rail-width)+1.5rem)] lg:transition-[padding-right] lg:duration-200 lg:motion-reduce:transition-none ${
 					activePlan ? "max-w-none" : "max-w-6xl"
 				}`}
 			>

@@ -3,14 +3,19 @@ import { asc, eq } from "drizzle-orm";
 import { z } from "zod";
 import { getDb } from "@mailflare/plugin-sdk/host/db";
 import { folders, messages } from "@mailflare/plugin-sdk/host/db/schema";
-import { cancelScheduledSend, getScheduledTime } from "@mailflare/plugin-sdk/host/lib/email/scheduled";
+import { cancelScheduledSend, getScheduledTime, rescheduleScheduledSend } from "@mailflare/plugin-sdk/host/lib/email/scheduled";
+import { enqueueOutboundJob } from "@mailflare/plugin-sdk/host/lib/email/send";
 import { listConversationLabels, setConversationLabel } from "@mailflare/plugin-sdk/host/lib/labels/service";
 import { getMailboxAccessLevel } from "@mailflare/plugin-sdk/host/lib/mailboxes/access";
 import { addConversationNote, conversationForUser, CONVERSATION_NOTE_MAX_LENGTH, deleteConversationNote, listConversationNotes, updateConversationNote } from "@mailflare/plugin-sdk/host/lib/notes/service";
 import { ToolFailure } from "@mailflare/plugin-sdk/host/lib/tools/errors";
 import type { ToolRunContext } from "@mailflare/plugin-sdk/host/lib/tools/types";
 
-/** MCP-only tools on a conversation: scheduled sends, notes and labels. */
+/**
+ * Tools on a conversation: scheduled sends, notes and labels. The scheduled
+ * send tools also serve the Assistant (cancelling or moving a send only
+ * proposes in chat, confirmInChat); notes and labels stay MCP-only.
+ */
 
 const message = z.object({ messageId: z.string() });
 const noteHtml = z.string().trim().min(1).max(CONVERSATION_NOTE_MAX_LENGTH);
@@ -30,7 +35,7 @@ export const conversationTools: ToolEntry[] = [
 		name: "get_scheduled_send",
 		description: "Get when a scheduled email (from the scheduled folder) will be sent.",
 		inputSchema: message,
-		assistant: false,
+		assistant: true,
 		mcp: { scope: "mcp:read", mailbox: true, quiet: true },
 		run: async (context: ToolRunContext, { messageId }: { messageId: string }) => {
 			const db = getDb(context.env);
@@ -42,9 +47,10 @@ export const conversationTools: ToolEntry[] = [
 	},
 	{
 		name: "cancel_scheduled_send",
-		description: "Cancel a scheduled email before it is sent. It returns to Drafts and is not sent.",
+		description: "Cancel a scheduled email before it is sent. It returns to Drafts and is not sent. In chat this only proposes the cancellation; the user must approve it.",
 		inputSchema: message,
-		assistant: false,
+		assistant: true,
+		confirmInChat: true,
 		mcp: { scope: "mcp:draft", mailbox: true, quiet: true },
 		run: async (context: ToolRunContext, { messageId }: { messageId: string }) => {
 			const db = getDb(context.env);
@@ -53,9 +59,37 @@ export const conversationTools: ToolEntry[] = [
 			// Cancelling a send needs a sending right on the mailbox, as in the web route; read access is not enough.
 			const access = await getMailboxAccessLevel(db, context.user, context.mailboxId);
 			if (!access?.canSendAs && !access?.canSendOnBehalf) throw new ToolFailure("Permission denied");
+			if (context.origin === "chat") {
+				return { action: "cancel_scheduled_send", status: "pending_approval", input: { messageId }, changes: { messageId } };
+			}
 			if (!(await cancelScheduledSend(db, messageId))) throw new ToolFailure("This email is already being sent");
 			// The draft goes back to its author alone; a colleague who cancelled it gets no id they cannot open.
 			return { messageId, status: "cancelled", ...(row.userId === context.user.id ? { draftId: messageId } : {}) };
+		},
+	},
+	{
+		name: "reschedule_scheduled_send",
+		description: "Move a scheduled email to a new send time (ISO 8601 with a timezone offset, in the future). The email stays queued and is sent at the new time. In chat this only proposes the change; the user must approve it.",
+		inputSchema: message.extend({ scheduledAt: z.string().max(40) }),
+		assistant: true,
+		confirmInChat: true,
+		mcp: { scope: "mcp:draft", mailbox: true, quiet: true },
+		run: async (context: ToolRunContext, { messageId, scheduledAt }: { messageId: string; scheduledAt: string }) => {
+			const when = new Date(scheduledAt);
+			if (Number.isNaN(when.getTime()) || when.getTime() <= Date.now()) throw new ToolFailure("Choose a future send time");
+			const db = getDb(context.env);
+			const [row] = await db.select({ mailboxId: messages.mailboxId, status: messages.status }).from(messages).where(eq(messages.id, messageId)).limit(1);
+			if (row?.mailboxId !== context.mailboxId || row.status !== "queued") throw new ToolFailure("Scheduled email not found");
+			// Moving a send needs a sending right on the mailbox, as in the web route.
+			const access = await getMailboxAccessLevel(db, context.user, context.mailboxId);
+			if (!access?.canSendAs && !access?.canSendOnBehalf) throw new ToolFailure("Permission denied");
+			if (context.origin === "chat") {
+				return { action: "reschedule_scheduled_send", status: "pending_approval", input: { messageId, scheduledAt: when.toISOString() }, changes: { messageId, scheduledAt: when.toISOString() } };
+			}
+			const jobId = await rescheduleScheduledSend(db, messageId, when);
+			if (!jobId) throw new ToolFailure("This email is already being sent");
+			await enqueueOutboundJob(context.env, jobId, messageId, when);
+			return { messageId, status: "rescheduled", scheduledAt: when.toISOString() };
 		},
 	},
 	{

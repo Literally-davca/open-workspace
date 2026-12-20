@@ -150,3 +150,17 @@ uninstalling it first.
   third-party hosted UI behind them yet.
 - The token reaches the MCP tool surface, not every REST route; scopes map
   to MCP scopes as shown above.
+
+## Detail dialog and Whiteboard
+
+An add-on's **Details** open as a modal dialog over the catalog (about,
+permissions, install/token sections, actions pinned in the dialog footer),
+not as a section below the catalog. Issuing a token closes the dialog so
+the one-time token banner is visible.
+
+The catalog holds integrations/extensions of external services only.
+First-party product areas still in the thinking phase — **OpenWhiteboard**,
+**OpenCRM**, **OpenAccounting** and **OpenDashboards** (dashboards &
+reports) — are listed in Admin → Plugins as unavailable modules (the
+OpenSign pattern): no app tile, cannot be switched on until they exist.
+CRM/accounting/dashboards were removed from this catalog on 2026-12-20.

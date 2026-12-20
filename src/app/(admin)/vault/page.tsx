@@ -7,8 +7,8 @@
  * here just renders the admin-only note.
  */
 
-import { useCallback, useEffect, useState } from "react";
-import { AppHeader, HeaderPaletteSearch } from "@/components/app-header";
+import { useCallback, useEffect, useRef, useState } from "react";
+import toast from "react-hot-toast";
 import { useLanguage } from "@/components/language-provider";
 import { Checkbox } from "@/design-system";
 import { authFetch } from "@/lib/auth/client";
@@ -41,6 +41,7 @@ type ItemRow = {
 type Overview = {
 	policies: Policy[];
 	counts: { source: string; state: string; count: number }[];
+	lastIndexedAt: number | null;
 	holds: Hold[];
 	exports: ExportRow[];
 	users: UserRow[];
@@ -50,7 +51,7 @@ type Tab = "overview" | "policies" | "holds" | "search" | "exports" | "retention
 const SOURCES = ["mail", "drive", "chat", "ai"] as const;
 
 export default function VaultPage() {
-	const { t, locale } = useLanguage();
+	const { locale } = useLanguage();
 	const v = useCallback(
 		(key: VaultStringKey, vars?: Record<string, string | number>) => vaultText(locale, key, vars),
 		[locale],
@@ -65,14 +66,36 @@ export default function VaultPage() {
 	const [searchForm, setSearchForm] = useState({ q: "", source: "", ownerId: "" });
 	const [results, setResults] = useState<ItemRow[] | null>(null);
 	const [candidates, setCandidates] = useState<ItemRow[] | null>(null);
+	const [loadError, setLoadError] = useState(false);
+	const [indexBusy, setIndexBusy] = useState(false);
+	const [indexResult, setIndexResult] = useState<{
+		captured: Record<string, number>;
+		skipped: string[];
+		errors: { source: string; error: string }[];
+		ranAt: number;
+	} | null>(null);
+	const [searchMessage, setSearchMessage] = useState("");
+	const [searchedForm, setSearchedForm] = useState<{ q: string; source: string; ownerId: string } | null>(null);
+	const noticeRef = useRef<HTMLDivElement>(null);
 
 	const load = useCallback(async () => {
-		const response = await authFetch("/api/vault/overview");
+		let response: Response;
+		try {
+			response = await authFetch("/api/vault/overview");
+		} catch {
+			// A failed load used to leave the page on "Loading…" forever.
+			setLoadError(true);
+			return;
+		}
 		if (response.status === 403) {
 			setForbidden(true);
 			return;
 		}
-		if (!response.ok) return;
+		if (!response.ok) {
+			setLoadError(true);
+			return;
+		}
+		setLoadError(false);
 		const overview = (await response.json()) as Overview;
 		setData(overview);
 		setPolicyDrafts(
@@ -89,6 +112,13 @@ export default function VaultPage() {
 		void load();
 	}, [load]);
 
+	const showNotice = useCallback((message: string, ok: boolean) => {
+		setNotice(message);
+		if (ok) toast.success(message);
+		else toast.error(message);
+		requestAnimationFrame(() => noticeRef.current?.scrollIntoView({ behavior: "smooth", block: "nearest" }));
+	}, []);
+
 	const act = async (run: () => Promise<Response>, done?: (response: Response) => Promise<string>) => {
 		setBusy(true);
 		setNotice("");
@@ -96,33 +126,55 @@ export default function VaultPage() {
 			const response = await run();
 			if (!response.ok) {
 				const body = (await response.json().catch(() => ({}))) as { error?: string };
-				setNotice(body.error ?? v("vault.error"));
+				showNotice(body.error ?? v("vault.error"), false);
 				return;
 			}
-			setNotice(done ? await done(response) : v("vault.saved"));
+			showNotice(done ? await done(response) : v("vault.saved"), true);
 			await load();
 		} catch {
-			setNotice(v("vault.error"));
+			showNotice(v("vault.error"), false);
 		} finally {
 			setBusy(false);
 		}
 	};
 
-	const runIndex = () =>
-		act(
-			() => authFetch("/api/vault/index", { method: "POST" }),
-			async (response) => {
-				const result = (await response.json()) as { captured: Record<string, number> };
-				const summary = Object.entries(result.captured)
-					.map(([source, count]) => `${source}: ${count}`)
-					.join(", ");
-				return v("vault.indexDone", { summary });
-			},
-		);
+	const runIndex = async () => {
+		if (indexBusy) return;
+		setIndexBusy(true);
+		setIndexResult(null);
+		setNotice("");
+		try {
+			const response = await authFetch("/api/vault/index", { method: "POST" });
+			if (!response.ok) {
+				const body = (await response.json().catch(() => ({}))) as { error?: string };
+				showNotice(body.error ?? v("vault.error"), false);
+				return;
+			}
+			const result = (await response.json()) as NonNullable<typeof indexResult>;
+			setIndexResult(result);
+			const summary = Object.entries(result.captured)
+				.map(([source, count]) => `${source}: ${count}`)
+				.join(", ");
+			// Skipped (disabled) and failed sources are part of the result
+			// panel below; the toast says whether it was a clean run.
+			if (result.errors.length) showNotice(v("vault.indexPartial"), false);
+			else showNotice(v("vault.indexDone", { summary: summary || "0" }), true);
+			await load();
+		} catch {
+			showNotice(v("vault.error"), false);
+		} finally {
+			setIndexBusy(false);
+		}
+	};
 
 	const savePolicy = (source: string) => {
 		const draft = policyDrafts[source];
 		if (!draft) return;
+		const days = draft.retentionDays.trim();
+		if (days !== "" && (!/^\d+$/.test(days) || Number(days) < 1 || Number(days) > 36500)) {
+			showNotice(v("vault.policyRetentionInvalid"), false);
+			return;
+		}
 		void act(() =>
 			authFetch("/api/vault/policies", {
 				method: "PUT",
@@ -156,7 +208,16 @@ export default function VaultPage() {
 	};
 
 	const runSearch = async () => {
+		if (!searchForm.q.trim() && !searchForm.source && !searchForm.ownerId.trim()) {
+			// Empty search used to return the newest 100 items as "results".
+			setResults(null);
+			setSearchedForm(null);
+			setSearchMessage(v("vault.searchEmptyQuery"));
+			toast.error(v("vault.searchEmptyQuery"));
+			return;
+		}
 		setBusy(true);
+		setSearchMessage("");
 		try {
 			const params = new URLSearchParams();
 			if (searchForm.q.trim()) params.set("q", searchForm.q.trim());
@@ -166,16 +227,26 @@ export default function VaultPage() {
 			if (response.ok) {
 				const body = (await response.json()) as { items: ItemRow[] };
 				setResults(body.items);
+				setSearchedForm({ ...searchForm });
 			} else {
-				setNotice(v("vault.error"));
+				const body = (await response.json().catch(() => ({}))) as { error?: string };
+				setSearchMessage(body.error ?? v("vault.error"));
+				toast.error(body.error ?? v("vault.error"));
 			}
+		} catch {
+			setSearchMessage(v("vault.error"));
+			toast.error(v("vault.error"));
 		} finally {
 			setBusy(false);
 		}
 	};
+	const resultsStale =
+		results !== null &&
+		searchedForm !== null &&
+		(searchedForm.q !== searchForm.q || searchedForm.source !== searchForm.source || searchedForm.ownerId !== searchForm.ownerId);
 
 	const exportResults = () => {
-		if (!results?.length) return;
+		if (!results?.length || resultsStale) return;
 		void act(
 			() =>
 				authFetch("/api/vault/exports", {
@@ -193,7 +264,7 @@ export default function VaultPage() {
 	const downloadExport = async (id: string) => {
 		const response = await authFetch(`/api/vault/exports/${id}/download`);
 		if (!response.ok) {
-			setNotice(v("vault.error"));
+			showNotice(v("vault.error"), false);
 			return;
 		}
 		const blob = await response.blob();
@@ -251,35 +322,47 @@ export default function VaultPage() {
 	];
 
 	return (
-		<div className="min-h-dvh bg-canvas text-fg">
-			<AppHeader
-				sticky
-				className="lg:pr-[calc(var(--ep-right-rail-width)+0.5rem)] transition-[padding-right] duration-200 motion-reduce:transition-none"
-				title={v("vault.title")}
-				href="/launch"
-				search={<HeaderPaletteSearch placeholder={t("tasks.searchWorkspace")} />}
-			/>
-			<div className="mx-auto max-w-5xl space-y-6 px-4 py-6 sm:px-6">
+		<div className="space-y-6">
+			<div>
+				<h1 className="text-2xl font-medium text-fg md:text-3xl">{v("vault.title")}</h1>
+			</div>
 				<div>
-					<h1 className="text-xl font-semibold">{v("vault.title")}</h1>
-					<p className="mt-1 text-sm text-fg-muted">{v("vault.subtitle")}</p>
+					<p className="text-sm text-fg-muted">{v("vault.subtitle")}</p>
 					<p className="mt-1 text-xs text-fg-muted">{v("vault.notBackup")}</p>
 				</div>
 
 				{forbidden ? (
 					<div className={cardClass}>{v("vault.forbidden")}</div>
+				) : loadError && !data ? (
+					<div className={cardClass} role="alert">
+						<p>{v("vault.loadFailed")}</p>
+						<button type="button" className={`${primaryButton} mt-3`} onClick={() => void load()}>
+							{v("vault.retry")}
+						</button>
+					</div>
 				) : !data ? (
 					<div className={cardClass}>{v("vault.loading")}</div>
 				) : (
 					<>
-						<div className="flex flex-wrap gap-2">
-							{tabs.map((entry) => (
-								<button key={entry.id} type="button" className={tabClass(tab === entry.id)} onClick={() => setTab(entry.id)}>
+						<div className="flex flex-wrap gap-2" role="tablist" aria-label={v("vault.title")}>
+							{[...new Map(tabs.map((entry) => [entry.id, entry])).values()].map((entry) => (
+								<button
+									key={entry.id}
+									type="button"
+									role="tab"
+									aria-selected={tab === entry.id}
+									className={tabClass(tab === entry.id)}
+									onClick={() => setTab(entry.id)}
+								>
 									{v(entry.label)}
 								</button>
 							))}
 						</div>
-						{notice && <div className={cardClass}>{notice}</div>}
+						{notice && (
+							<div ref={noticeRef} className={`${cardClass} scroll-mt-24`} role="status">
+								{notice}
+							</div>
+						)}
 
 						{tab === "overview" && (
 							<div className="space-y-4">
@@ -288,21 +371,60 @@ export default function VaultPage() {
 										<div className="text-xs text-fg-muted">{v("vault.indexedItems")}</div>
 										<div className="mt-1 text-2xl font-semibold">{indexedTotal}</div>
 										<div className="mt-2 space-y-1 text-xs text-fg-muted">
-											{data.counts.map((row) => (
-												<div key={`${row.source}-${row.state}`}>
-													{v(`vault.source.${row.source}` as VaultStringKey)} · {row.state}: {row.count}
-												</div>
-											))}
+											{data.policies.map((policy) => {
+												const indexed = data.counts.find((row) => row.source === policy.source && row.state === "indexed")?.count ?? 0;
+												const purged = data.counts.find((row) => row.source === policy.source && row.state === "purged")?.count ?? 0;
+												return (
+													<div key={policy.source}>
+														{v(`vault.source.${policy.source}` as VaultStringKey)}: {indexed}
+														{purged > 0 ? ` · purged: ${purged}` : ""}
+														{!policy.enabled ? ` · ${v("vault.sourceDisabled")}` : ""}
+													</div>
+												);
+											})}
 										</div>
+										<p className="mt-2 text-xs text-fg-muted">
+											{data.lastIndexedAt
+												? v("vault.indexLast", { date: fmtDate(data.lastIndexedAt) })
+												: v("vault.indexNever")}
+										</p>
 									</div>
 									<div className={cardClass}>
 										<div className="text-xs text-fg-muted">{v("vault.activeHolds")}</div>
 										<div className="mt-1 text-2xl font-semibold">{activeHolds}</div>
 									</div>
 								</div>
-								<button type="button" className={primaryButton} disabled={busy} onClick={() => void runIndex()}>
-									{busy ? v("vault.indexing") : v("vault.runIndex")}
-								</button>
+								<div className={cardClass} aria-live="polite">
+									<button type="button" className={primaryButton} disabled={indexBusy} onClick={() => void runIndex()}>
+										{indexBusy ? v("vault.indexing") : v("vault.runIndex")}
+									</button>
+									{indexBusy && <p className="mt-2 text-sm text-fg-muted">{v("vault.indexRunning")}</p>}
+									{indexResult && !indexBusy && (
+										<ul className="mt-3 space-y-1 text-sm">
+											{Object.entries(indexResult.captured).map(([source, count]) => (
+												<li key={source}>
+													{v("vault.indexSourceDone", {
+														source: v(`vault.source.${source}` as VaultStringKey),
+														count,
+													})}
+												</li>
+											))}
+											{indexResult.skipped.map((source) => (
+												<li key={source} className="text-fg-muted">
+													{v("vault.indexSkipped", { source: v(`vault.source.${source}` as VaultStringKey) })}
+												</li>
+											))}
+											{indexResult.errors.map((entry) => (
+												<li key={entry.source} className="text-red-700 dark:text-red-300">
+													{v("vault.indexSourceError", {
+														source: v(`vault.source.${entry.source}` as VaultStringKey),
+														error: entry.error,
+													})}
+												</li>
+											))}
+										</ul>
+									)}
+								</div>
 							</div>
 						)}
 
@@ -405,9 +527,17 @@ export default function VaultPage() {
 											/>
 										</div>
 									</div>
-									<button type="button" className={`${primaryButton} mt-4`} disabled={busy} onClick={createHold}>
+									<button
+										type="button"
+										className={`${primaryButton} mt-4`}
+										disabled={busy || holdForm.reason.trim().length < 3}
+										onClick={createHold}
+									>
 										{v("vault.holdCreate")}
 									</button>
+									{holdForm.reason.trim().length < 3 && (
+										<p className="mt-2 text-xs text-fg-muted">{v("vault.holdReasonHint")}</p>
+									)}
 								</div>
 								{data.holds.length === 0 && <div className={cardClass}>{v("vault.holdEmpty")}</div>}
 								{data.holds.map((hold) => (
@@ -481,17 +611,29 @@ export default function VaultPage() {
 											</select>
 										</div>
 									</div>
+									<p className="mt-3 text-xs text-fg-muted">{v("vault.searchHint")}</p>
+									{searchMessage && (
+										<p role="alert" className="mt-2 rounded-xl bg-amber-100 px-3 py-2 text-sm text-amber-900">
+											{searchMessage}
+										</p>
+									)}
 									<div className="mt-4 flex gap-2">
 										<button type="button" className={primaryButton} disabled={busy} onClick={() => void runSearch()}>
 											{v("vault.searchButton")}
 										</button>
 										{results && results.length > 0 && (
-											<button type="button" className={ghostButton} disabled={busy} onClick={exportResults}>
+											<button type="button" className={ghostButton} disabled={busy || resultsStale} onClick={exportResults}>
 												{v("vault.exportSelection")}
 											</button>
 										)}
 									</div>
 								</div>
+								{results !== null && (
+									<p className="text-sm text-fg-muted" aria-live="polite">
+										{v("vault.searchResults", { count: results.length })}
+										{resultsStale ? ` · ${v("vault.searchStale")}` : ""}
+									</p>
+								)}
 								{results !== null && results.length === 0 && <div className={cardClass}>{v("vault.searchEmpty")}</div>}
 								{(results ?? []).map((item) => (
 									<div key={item.id} className={cardClass}>
@@ -564,7 +706,6 @@ export default function VaultPage() {
 						)}
 					</>
 				)}
-			</div>
 		</div>
 	);
 }

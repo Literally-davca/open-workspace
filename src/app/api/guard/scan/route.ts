@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { readJsonBody } from "@/lib/http/request";
 import { GUARD_MAX_SCAN_CHARS, type GuardScanScope } from "@/lib/guard/core";
-import { NO_STORE, checkMutationOrigin, requireGuardUser } from "@/lib/guard/http";
+import { NO_STORE, checkMutationOrigin, requireGuardAdmin } from "@/lib/guard/http";
 import { scanGuardText } from "@/lib/guard/service";
 
 const SCOPES = new Set(["mail", "drive", "chat", "forms"]);
@@ -11,7 +11,7 @@ const SCOPES = new Set(["mail", "drive", "chat", "forms"]);
  * masked findings. Records no incident — enforcement paths do that.
  */
 export async function POST(request: Request) {
-	const auth = await requireGuardUser(request);
+	const auth = await requireGuardAdmin(request);
 	if (auth.error) return auth.error;
 	const originError = checkMutationOrigin(request);
 	if (originError) return originError;

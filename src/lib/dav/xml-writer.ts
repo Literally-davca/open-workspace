@@ -9,7 +9,7 @@ export function escapeXml(value: string): string {
 		.replace(/'/g, "&apos;");
 }
 
-const STATUS_TEXT: Record<number, string> = { 200: "OK", 403: "Forbidden", 404: "Not Found", 507: "Insufficient Storage" };
+const STATUS_TEXT: Record<number, string> = { 200: "OK", 403: "Forbidden", 404: "Not Found", 409: "Conflict", 424: "Failed Dependency", 507: "Insufficient Storage" };
 
 export type DavPropstat = { status: number; /** Already-serialised property elements. Callers escape what they put inside. */ props: string[] };
 /** Either properties grouped by status, or one status for the whole resource (404 for a gone one, 507 for a truncated answer) with an optional serialised `error`. */

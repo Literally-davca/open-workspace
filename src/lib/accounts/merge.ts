@@ -304,6 +304,24 @@ async function mergeWorkspace(ctx: MergeContext): Promise<void> {
 	});
 	await reassignMembership(ctx, "chatMembers", "ep_chat_members", "room_id");
 	await reassign(ctx, "chatMessages", "ep_chat_messages", "user_id");
+	await category(ctx, "chatReactions", async () => {
+		// The primary key is (message, user, emoji), so a reaction both
+		// accounts made cannot move: move row by row and drop the clashes.
+		const { results } = await ctx.env.DB
+			.prepare("SELECT message_id, emoji FROM ep_chat_reactions WHERE user_id = ?")
+			.bind(ctx.sourceId)
+			.all<{ message_id: string; emoji: string }>();
+		let moved = 0;
+		for (const row of results ?? []) {
+			try {
+				moved += await run(ctx.env, "UPDATE ep_chat_reactions SET user_id = ? WHERE user_id = ? AND message_id = ? AND emoji = ?", [ctx.targetId, ctx.sourceId, row.message_id, row.emoji]);
+			} catch {
+				await run(ctx.env, "DELETE FROM ep_chat_reactions WHERE user_id = ? AND message_id = ? AND emoji = ?", [ctx.sourceId, row.message_id, row.emoji]);
+				ctx.report.skipped.chatReactions = (ctx.report.skipped.chatReactions ?? 0) + 1;
+			}
+		}
+		ctx.report.moved.chatReactions = moved;
+	});
 	await reassignSettings(ctx, "mailPreferences", "ep_mail_preferences");
 	await reassignSettings(ctx, "composePreferences", "user_compose_preferences");
 	await reassignSettings(ctx, "themePreferences", "ep_user_theme_preferences");
@@ -369,6 +387,7 @@ const EP_USER_ROWS: [table: string, column: string][] = [
 	["ep_automate_runs", "owner_id"],
 	["ep_chat_members", "user_id"],
 	["ep_chat_messages", "user_id"],
+	["ep_chat_reactions", "user_id"],
 	["ep_drive_stars", "user_id"],
 	["ep_drive_labels", "owner_id"],
 	["ep_drive_share_links", "owner_id"],

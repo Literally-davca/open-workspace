@@ -3,7 +3,7 @@ import { getDb } from "@/db";
 import { davCollections } from "@/db/schema";
 import { davArea } from "./area";
 import { ensureSyncState, etagFromSeq, formatSyncToken, currentSeq, addressBookCollectionId, calendarCollectionId } from "./changes";
-import { collection, el, href, MAX_LISTED, NS, precondition, selectProps, streamMultistatus, XML_HEADERS, type ListedRow, type Property } from "./common";
+import { collection, deadPropXml, el, href, MAX_LISTED, NS, parseDeadProps, precondition, selectProps, streamMultistatus, XML_HEADERS, type ListedRow, type Property } from "./common";
 import type { DavElement } from "./xml";
 import { escapeXml, multistatus, type DavResponse } from "./xml-writer";
 
@@ -14,8 +14,7 @@ export const collectionPath = (area: Area, userId: string) => `/dav/${area}/${us
 export const collectionIdFor = (area: Area, userId: string) => (area === "calendars" ? calendarCollectionId(userId) : addressBookCollectionId(userId));
 
 const RESOURCE_LIMIT = 1_048_576;
-// PROPPATCH is not served, so write-properties is not claimed.
-const PRIVILEGES = ["read", "write", "write-content", "bind", "unbind", "read-current-user-privilege-set"];
+const PRIVILEGES = ["read", "write", "write-content", "write-properties", "bind", "unbind", "read-current-user-privilege-set"];
 
 /** A resource as the report and PROPFIND code sees it: what the live properties need, with the body produced on demand. */
 export type Member = { name: string; etag: string; lastModified: Date; contentType: string; /** Known without the body (a stored card), so the length is cheap. */ size?: number; body?: () => string };
@@ -57,7 +56,7 @@ export const memberResponse = (area: Area, ctx: DavContext, member: Member, want
 const privilegeSet = () => el(NS.dav, "current-user-privilege-set", PRIVILEGES.map((name) => `<D:privilege><D:${name}/></D:privilege>`).join(""));
 
 /** Live properties of the calendar or address book collection. The expensive ones (stored settings, sync position) are read once and only when asked for. */
-export function collectionProperties(area: Area, ctx: DavContext): Property[] {
+export async function collectionProperties(area: Area, ctx: DavContext): Promise<Property[]> {
 	const cid = collectionIdFor(area, ctx.userId);
 	const settings = once(async () => (await getDb(ctx.env).select().from(davCollections).where(eq(davCollections.id, cid)).limit(1))[0]);
 	const token = once(async () => {
@@ -78,6 +77,11 @@ export function collectionProperties(area: Area, ctx: DavContext): Property[] {
 		{ ns: NS.cs, name: "getctag", value: async () => el(NS.cs, "getctag", escapeXml(await token())) },
 	];
 	props.push(...davArea(area).collectionProperties(ctx, settings));
+	// Dead properties a client stored with PROPPATCH, served back as they were set.
+	for (const [key, value] of Object.entries(parseDeadProps((await settings())?.deadProps))) {
+		const split = key.lastIndexOf(" ");
+		props.push({ ns: key.slice(0, split), name: key.slice(split + 1), value: () => deadPropXml(key, value) });
+	}
 	return props;
 }
 
@@ -99,7 +103,7 @@ export async function listMembers(area: Area, ctx: DavContext): Promise<AsyncGen
 /** PROPFIND on the collection itself and, at depth 1, on every member, streamed. */
 export async function propfindCollection(area: Area, ctx: DavContext, wanted: DavElement | undefined, depth: "0" | "1"): Promise<Response> {
 	const path = collectionPath(area, ctx.userId);
-	const self = await selectProps(wanted, { href: path, props: collectionProperties(area, ctx) });
+	const self = await selectProps(wanted, { href: path, props: await collectionProperties(area, ctx) });
 	if (depth === "0") return new Response(multistatus([self]), { status: 207, headers: XML_HEADERS });
 	const members = await listMembers(area, ctx);
 	if (members === "truncated") return precondition(507, "number-of-matches-within-limits");

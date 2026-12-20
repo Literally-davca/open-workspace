@@ -4,8 +4,10 @@ OpenVault is the admin-only preservation module: retention policies, legal
 holds, search and export across mail, Drive and chat — plus AI
 conversations when an admin explicitly enables them. It is off by default
 like the other wave-2/3 modules; an admin enables it in Admin → Modules,
-and only admins can open `/vault` or call `/api/vault/*` (the data spans
-every user, so there is no per-user view).
+and only admins can open it in Admin → OpenVault (`/vault`) or call
+`/api/vault/*` (the data spans every user, so there is no per-user view).
+It is an admin setting, not an app, so it never appears in the
+launcher/apps menu.
 
 **OpenVault is not a backup.** It keeps snapshots for search and export.
 Drive file bytes are not copied, content snapshots are capped, and a

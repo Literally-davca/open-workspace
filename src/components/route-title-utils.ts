@@ -39,6 +39,7 @@ const staticRouteTitles: Array<[string, TranslationKey]> = [
 	["/guard", "apps.guard"],
 	["/vault", "apps.vault"],
 	["/market", "apps.market"],
+	["/tables", "apps.tables"],
 	["/overview", "overview.title"],
 	["/editor", "apps.editor"],
 	["/craft/pdfcraft", "apps.pdfcraft"],

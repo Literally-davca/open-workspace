@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { AtSign, Copy, ExternalLink, Link2, Plus, Reply, Trash2 } from "@/components/icons";
+import { AtSign, Copy, ExternalLink, Link2, Plus, Reply, Trash2, X } from "@/components/icons";
 import { openContextMenu } from "@/components/context-menu";
 import { ChatMentionInput, ChatRichMessageText } from "@/components/workspace/chat-mention-input";
 import { WorkspaceImagePicker, imageFileFromClipboard, uploadImageFileToWorkspaceMedia } from "@/components/workspace/workspace-image-picker";
@@ -14,7 +14,11 @@ import { authFetch } from "@/lib/auth/client";
 
 type ChatRoom = { id: string; kind: "space" | "dm"; name: string; description: string };
 type ChatUser = { id: string; name: string; email: string };
-type ChatMsg = { id: string; roomId: string; authorName: string; body: string; attachmentUrl: string | null; canDelete: boolean; createdAt: number };
+type ChatReaction = { emoji: string; count: number; userIds: string[]; userNames: string[]; mine: boolean };
+type ChatMsg = { id: string; roomId: string; threadId?: string | null; authorName: string; body: string; attachmentUrl: string | null; canDelete: boolean; createdAt: number; replyCount?: number; reactions?: ChatReaction[] };
+
+// Mirrors CHAT_REACTION_EMOJIS in src/lib/workspace/chat.ts (server-only module).
+const REACTION_EMOJIS = ["👍", "❤️", "😂", "🎉", "👀", "🙏", "🔥", "✅"];
 
 export default function WorkspaceChatPage() {
 	const { t } = useLanguage();
@@ -57,6 +61,11 @@ export default function WorkspaceChatPage() {
 	const [recipientUserId, setRecipientUserId] = useState("");
 	const [roomError, setRoomError] = useState<string | null>(null);
 	const [showNewRoom, setShowNewRoom] = useState(false);
+	// Thread panel (spaces only): the parent message plus its replies.
+	const [threadParent, setThreadParent] = useState<ChatMsg | null>(null);
+	const [threadMessages, setThreadMessages] = useState<ChatMsg[]>([]);
+	const [threadDraft, setThreadDraft] = useState("");
+	const [reactionPickerFor, setReactionPickerFor] = useState<string | null>(null);
 	const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
 	const loadRooms = useCallback(async () => {
@@ -90,16 +99,73 @@ export default function WorkspaceChatPage() {
 		};
 	}, [loadRooms]);
 
+	const loadThread = useCallback(async (roomId: string, parentId: string) => {
+		const res = await authFetch(`/api/workspace/chat/messages?roomId=${encodeURIComponent(roomId)}&threadId=${encodeURIComponent(parentId)}`, { redirectOnUnauthorized: false });
+		if (res.ok) {
+			const data = (await res.json()) as { messages?: ChatMsg[] };
+			setThreadMessages(data.messages ?? []);
+		}
+	}, []);
+
 	useEffect(() => {
 		if (!activeRoom) return;
 		void loadMessages(activeRoom.id);
 		const timer = setInterval(() => {
 			if (document.visibilityState === "visible") {
 				void loadMessages(activeRoom.id);
+				if (threadParent && threadParent.roomId === activeRoom.id) void loadThread(activeRoom.id, threadParent.id);
 			}
 		}, 4000);
 		return () => clearInterval(timer);
-	}, [activeRoom, loadMessages]);
+	}, [activeRoom, loadMessages, loadThread, threadParent]);
+
+	// Switching rooms closes the thread panel: its parent lives in the old room.
+	useEffect(() => {
+		setThreadParent((cur) => (cur && activeRoom && cur.roomId !== activeRoom.id ? null : cur));
+		setReactionPickerFor(null);
+	}, [activeRoom]);
+
+	function openThread(message: ChatMsg) {
+		if (!activeRoom || activeRoom.kind !== "space") return;
+		setThreadParent(message);
+		setThreadMessages([]);
+		setThreadDraft("");
+		void loadThread(activeRoom.id, message.id);
+	}
+
+	async function sendThreadReply(e: React.FormEvent) {
+		e.preventDefault();
+		if (!activeRoom || !threadParent || !threadDraft.trim()) return;
+		const roomId = activeRoom.id;
+		const parentId = threadParent.id;
+		const body = threadDraft.trim();
+		setThreadDraft("");
+		const res = await authFetch("/api/workspace/chat/messages", {
+			method: "POST",
+			headers: { "Content-Type": "application/json" },
+			body: JSON.stringify({ roomId, threadId: parentId, body }),
+		}).catch(() => null);
+		if (res?.ok) {
+			await Promise.all([loadThread(roomId, parentId), loadMessages(roomId)]);
+		} else {
+			setThreadDraft(body);
+		}
+	}
+
+	async function toggleReaction(messageId: string, emoji: string) {
+		setReactionPickerFor(null);
+		const res = await authFetch("/api/workspace/chat/reactions", {
+			method: "POST",
+			headers: { "Content-Type": "application/json" },
+			body: JSON.stringify({ messageId, emoji }),
+		}).catch(() => null);
+		if (!res?.ok) return;
+		const data = (await res.json()) as { reactions?: ChatReaction[] };
+		const apply = (list: ChatMsg[]) => list.map((m) => (m.id === messageId ? { ...m, reactions: data.reactions ?? [] } : m));
+		setMessages(apply);
+		setThreadMessages(apply);
+		setThreadParent((cur) => (cur && cur.id === messageId ? { ...cur, reactions: data.reactions ?? [] } : cur));
+	}
 
 	async function sendMessage(e: React.FormEvent) {
 		e.preventDefault();
@@ -112,7 +178,7 @@ export default function WorkspaceChatPage() {
 		const optimisticId = `optimistic-${Date.now()}`;
 		setMessages((prev) => [...prev, {
 			id: optimisticId, roomId, authorName: t("common.you"), body,
-			attachmentUrl, canDelete: false, createdAt: Date.now(),
+			attachmentUrl, canDelete: false, createdAt: Date.now(), replyCount: 0, reactions: [],
 		}]);
 		setDraft("");
 		setPendingAttachmentUrl(null);
@@ -165,8 +231,49 @@ export default function WorkspaceChatPage() {
 	async function deleteMsg(id: string) {
 		if (!activeRoom) return;
 		await authFetch(`/api/workspace/chat/messages?id=${encodeURIComponent(id)}`, { method: "DELETE" });
+		if (threadParent?.id === id) setThreadParent(null);
 		await loadMessages(activeRoom.id);
+		if (threadParent && threadParent.id !== id) await loadThread(activeRoom.id, threadParent.id);
 	}
+
+	// Reaction chips + picker, shared by the room list and the thread panel.
+	// Works in spaces and DMs alike; the title names who reacted.
+	const reactionRow = (m: ChatMsg) => (
+		<div className="relative mt-1 flex flex-wrap items-center gap-1">
+			{(m.reactions ?? []).map((reaction) => (
+				<button
+					key={reaction.emoji}
+					type="button"
+					title={reaction.userNames.join(", ")}
+					aria-pressed={reaction.mine}
+					aria-label={`${reaction.emoji} ${reaction.count}: ${reaction.userNames.join(", ")}`}
+					onClick={() => void toggleReaction(m.id, reaction.emoji)}
+					className={`rounded-full border px-1.5 py-0.5 text-xs leading-none transition-colors ${reaction.mine ? "border-emerald-500 bg-emerald-50" : "border-neutral-200 bg-white hover:bg-neutral-50"}`}
+				>
+					{reaction.emoji} {reaction.count}
+				</button>
+			))}
+			<button
+				type="button"
+				title={t("chat.reaction.add")}
+				aria-label={t("chat.reaction.add")}
+				aria-expanded={reactionPickerFor === m.id}
+				onClick={() => setReactionPickerFor((cur) => (cur === m.id ? null : m.id))}
+				className="rounded-full border border-transparent px-1.5 py-0.5 text-xs leading-none text-neutral-400 opacity-0 transition-opacity hover:border-neutral-200 hover:bg-white focus-visible:opacity-100 group-hover:opacity-100 group-focus-within:opacity-100 [@media(hover:none)]:opacity-100"
+			>
+				🙂+
+			</button>
+			{reactionPickerFor === m.id && (
+				<div className="absolute bottom-full left-0 z-20 mb-1 flex gap-0.5 rounded-full border border-neutral-200 bg-white p-1 shadow-lg" role="menu" aria-label={t("chat.reaction.add")}>
+					{REACTION_EMOJIS.map((emoji) => (
+						<button key={emoji} type="button" role="menuitem" aria-label={emoji} onClick={() => void toggleReaction(m.id, emoji)} className="rounded-full px-1.5 py-1 text-base leading-none hover:bg-neutral-100">
+							{emoji}
+						</button>
+					))}
+				</div>
+			)}
+		</div>
+	);
 
 
 	const roomContextMenu = (r: ChatRoom) => (event: React.MouseEvent) => {
@@ -205,7 +312,7 @@ export default function WorkspaceChatPage() {
 				)}
 				icon={WORKSPACE_APP_ICONS.chat}
 				title={t("apps.chat")}
-				href="/launch"
+				href="/chat"
 				search={<HeaderPaletteSearch />}
 			/>
 
@@ -350,9 +457,11 @@ export default function WorkspaceChatPage() {
 											y: event.clientY,
 											label: m.authorName,
 											items: [
-												// No reply/react/edit/pin backend: reply quotes into the
-												// draft and mention inserts the real @[user:…] token.
-												{ label: t("contextMenu.reply"), icon: <Reply size={15} />, onSelect: () => setDraft((cur) => `${m.body.split("\n").map((line) => `> ${line}`).join("\n")}\n${cur}`) },
+												// Spaces reply in a thread; DMs have no threads, so
+												// reply there quotes into the draft instead.
+												activeRoom?.kind === "space"
+													? { label: t("chat.thread.reply"), icon: <Reply size={15} />, onSelect: () => openThread(m) }
+													: { label: t("contextMenu.reply"), icon: <Reply size={15} />, onSelect: () => setDraft((cur) => `${m.body.split("\n").map((line) => `> ${line}`).join("\n")}\n${cur}`) },
 												...(users.find((u) => u.name === m.authorName)
 													? [{ label: t("contextMenu.mentionAuthor"), icon: <AtSign size={15} />, onSelect: () => { const author = users.find((u) => u.name === m.authorName)!; setDraft((cur) => `@[user:${author.id}|${author.name}] ${cur}`); } }]
 													: []),
@@ -405,6 +514,21 @@ export default function WorkspaceChatPage() {
 													<Download size={13} className="shrink-0 text-neutral-500" />
 												</a>
 											)
+										)}
+										{reactionRow(m)}
+										{activeRoom?.kind === "space" && (
+											<button
+												type="button"
+												onClick={() => openThread(m)}
+												className={`mt-1 inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-medium transition-opacity ${(m.replyCount ?? 0) > 0 ? "text-emerald-700 hover:bg-emerald-50" : "text-neutral-400 opacity-0 hover:bg-neutral-100 focus-visible:opacity-100 group-hover:opacity-100 group-focus-within:opacity-100 [@media(hover:none)]:opacity-100"}`}
+											>
+												<Reply size={12} />
+												{(m.replyCount ?? 0) > 0
+													? m.replyCount === 1
+														? t("chat.thread.repliesOne")
+														: t("chat.thread.replies", { count: m.replyCount ?? 0 })
+													: t("chat.thread.reply")}
+											</button>
 										)}
 									</div>
 									{m.canDelete && (
@@ -519,6 +643,66 @@ export default function WorkspaceChatPage() {
 						onPick={(img) => setPendingAttachmentUrl(img.url)}
 					/>
 				</main>
+				{threadParent && activeRoom?.kind === "space" && (
+					<aside className="absolute inset-0 z-30 flex flex-col bg-white sm:static sm:w-80 sm:shrink-0 sm:border-l sm:border-neutral-200" aria-label={t("chat.thread.title")}>
+						<div className="flex h-12 shrink-0 items-center justify-between border-b border-neutral-200 px-4">
+							<h2 className="text-sm font-semibold text-neutral-900">{t("chat.thread.title")}</h2>
+							<button type="button" onClick={() => setThreadParent(null)} title={t("chat.thread.close")} aria-label={t("chat.thread.close")} className="rounded-full p-1 text-neutral-500 hover:bg-neutral-100">
+								<X size={16} />
+							</button>
+						</div>
+						<div className="min-h-0 flex-1 space-y-3 overflow-y-auto px-4 py-3">
+							<div className="group rounded-xl bg-neutral-50 px-3 py-2">
+								<div className="flex items-baseline gap-2">
+									<span className="text-xs font-semibold text-neutral-900">{threadParent.authorName}</span>
+									<span className="text-[10px] text-neutral-400">{new Date(threadParent.createdAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}</span>
+								</div>
+								<p className="mt-0.5 whitespace-pre-wrap text-sm text-neutral-800"><ChatRichMessageText text={threadParent.body} /></p>
+								{reactionRow(threadParent)}
+							</div>
+							{threadMessages.length === 0 ? (
+								<p className="py-6 text-center text-sm text-neutral-400">{t("chat.thread.empty")}</p>
+							) : (
+								threadMessages.map((m) => (
+									<div key={m.id} className="group flex items-start justify-between gap-3 rounded-xl px-3 py-2 hover:bg-neutral-50">
+										<div className="min-w-0">
+											<div className="flex items-baseline gap-2">
+												<span className="text-xs font-semibold text-neutral-900">{m.authorName}</span>
+												<span className="text-[10px] text-neutral-400">{new Date(m.createdAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}</span>
+											</div>
+											<p className="mt-0.5 whitespace-pre-wrap text-sm text-neutral-800"><ChatRichMessageText text={m.body} /></p>
+											{m.attachmentUrl && (
+												<a href={m.attachmentUrl} target="_blank" rel="noreferrer" className="mt-1 inline-flex items-center gap-1 text-xs font-medium text-blue-600 hover:underline">
+													<File size={13} /> {t("contextMenu.openAttachment")}
+												</a>
+											)}
+											{reactionRow(m)}
+										</div>
+										{m.canDelete && (
+											<button type="button" onClick={() => void deleteMsg(m.id)} title={t("chat.deleteMessage")} aria-label={t("chat.deleteMessage")} className="rounded p-0.5 text-neutral-400 opacity-0 transition-opacity hover:text-red-600 focus-visible:opacity-100 group-hover:opacity-100 group-focus-within:opacity-100 [@media(hover:none)]:opacity-100">
+												<Trash2 size={14} />
+											</button>
+										)}
+									</div>
+								))
+							)}
+						</div>
+						<form onSubmit={(e) => void sendThreadReply(e)} className="flex shrink-0 items-start gap-2 border-t border-neutral-200 p-3">
+							<ChatMentionInput
+								value={threadDraft}
+								onChange={setThreadDraft}
+								users={users}
+								allowBroadcast
+								allowDriveFiles
+								placeholder={t("chat.thread.placeholder")}
+								className="w-full rounded-full border border-neutral-300 px-4 py-2 text-sm outline-none focus:border-emerald-600"
+							/>
+							<button type="submit" disabled={!threadDraft.trim()} className="shrink-0 rounded-full bg-emerald-600 px-4 py-2 text-xs font-semibold text-white hover:bg-emerald-700 disabled:opacity-40">
+								{t("chat.thread.send")}
+							</button>
+						</form>
+					</aside>
+				)}
 			</div>
 		</div>
 	);

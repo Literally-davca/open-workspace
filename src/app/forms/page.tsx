@@ -3,7 +3,8 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
-import { Check, Copy, ExternalLink, Link2, Pencil, Trash2 } from "@/components/icons";
+import toast from "react-hot-toast";
+import { Check, Copy, ExternalLink, Link2, Pencil, RotateCcw, Trash2 } from "@/components/icons";
 import { openContextMenu } from "@/components/context-menu";
 import { useLanguage } from "@/components/language-provider";
 import { AppHeader, HeaderPaletteSearch } from "@/components/app-header";
@@ -32,12 +33,13 @@ export default function FormsHubPage() {
 	const [creating, setCreating] = useState<string | null>(null);
 	const [copiedId, setCopiedId] = useState<string | null>(null);
 	const [error, setError] = useState<string | null>(null);
+	const [view, setView] = useState<"forms" | "trash">("forms");
 
 	const load = useCallback(async () => {
 		setLoading(true);
 		setError(null);
 		try {
-			const res = await authFetch("/api/workspace/forms");
+			const res = await authFetch(view === "trash" ? "/api/workspace/forms?trashed=1" : "/api/workspace/forms");
 			if (!res.ok) throw new Error(`HTTP ${res.status}`);
 			const data = (await res.json()) as { forms?: WorkspaceForm[] };
 			setForms(data.forms ?? []);
@@ -46,7 +48,7 @@ export default function FormsHubPage() {
 		} finally {
 			setLoading(false);
 		}
-	}, [t]);
+	}, [t, view]);
 
 	useEffect(() => {
 		void load();
@@ -64,6 +66,7 @@ export default function FormsHubPage() {
 			const data = (await res.json()) as { form?: WorkspaceForm; error?: string };
 			if (!res.ok || !data.form) {
 				setError(data.error || t("forms.errorCreate"));
+				toast.error(data.error || t("forms.errorCreate"), { id: "form-create-error" });
 				return;
 			}
 			// Keep the creating state until the editor replaces this page;
@@ -72,21 +75,75 @@ export default function FormsHubPage() {
 			return;
 		} catch {
 			setError(t("forms.errorCreate"));
+			toast.error(t("forms.errorCreate"), { id: "form-create-error" });
 		}
 		setCreating(null);
 	}
 
+	async function restoreForm(id: string) {
+		setError(null);
+		try {
+			const res = await authFetch(`/api/workspace/forms/${encodeURIComponent(id)}`, {
+				method: "PUT",
+				headers: { "Content-Type": "application/json" },
+				body: JSON.stringify({ restore: true }),
+			});
+			if (!res.ok) throw new Error(`HTTP ${res.status}`);
+			setForms((prev) => prev.filter((f) => f.id !== id));
+			toast.success(t("forms.restored"), { id: `form-restored-${id}` });
+		} catch {
+			setError(t("forms.errorRestore"));
+			toast.error(t("forms.errorRestore"), { id: `form-restore-error-${id}` });
+		}
+	}
+
 	async function deleteForm(id: string, title: string) {
 		// In-app confirm: a native window.confirm can be suppressed by the
-		// browser, which made Delete silently do nothing.
-		if (!(await confirmDestructive(t("forms.deleteConfirm", { title })))) return;
+		// browser, which made Delete silently do nothing. Deleting only moves
+		// the form to the trash now (responses kept); permanent deletion lives
+		// in the trash view.
+		if (!(await confirmDestructive(t("forms.trashConfirm", { title })))) return;
 		setError(null);
 		try {
 			const res = await authFetch(`/api/workspace/forms/${encodeURIComponent(id)}`, { method: "DELETE" });
 			if (!res.ok) throw new Error(`HTTP ${res.status}`);
 			setForms((prev) => prev.filter((f) => f.id !== id));
+			toast(
+				(toastState) => (
+					<span className="flex items-center gap-3">
+						<span>{t("forms.trashed", { title })}</span>
+						<button
+							type="button"
+							className="font-semibold text-accent-strong hover:underline"
+							onClick={() => {
+								toast.dismiss(toastState.id);
+								void restoreForm(id).then(() => {
+									if (view === "forms") void load();
+								});
+							}}
+						>
+							{t("undo.button")}
+						</button>
+					</span>
+				),
+				{ id: `form-trashed-${id}`, duration: 6000 },
+			);
 		} catch {
 			setError(t("forms.errorDelete"));
+			toast.error(t("forms.errorDelete"), { id: `form-delete-error-${id}` });
+		}
+	}
+
+	async function deleteFormForever(id: string, title: string) {
+		if (!(await confirmDestructive(t("forms.deleteForeverConfirm", { title })))) return;
+		setError(null);
+		try {
+			const res = await authFetch(`/api/workspace/forms/${encodeURIComponent(id)}?permanent=1`, { method: "DELETE" });
+			if (!res.ok) throw new Error(`HTTP ${res.status}`);
+			setForms((prev) => prev.filter((f) => f.id !== id));
+		} catch {
+			setError(t("forms.errorDelete"));
+			toast.error(t("forms.errorDelete"), { id: `form-delete-error-${id}` });
 		}
 	}
 
@@ -135,8 +192,33 @@ export default function FormsHubPage() {
 			</section>
 
 			{/* Recent forms */}
-			<main className="mx-auto max-w-5xl px-4 py-8 sm:px-6">
-				<h2 className="mb-4 text-sm font-medium text-fg-muted">{t("forms.yourForms")}</h2>
+			<main className="mx-auto max-w-5xl px-4 py-8 max-md:pb-24 sm:px-6">
+				<div className="mb-4 flex items-center gap-2">
+					<h2 className="text-sm font-medium text-fg-muted">
+						{view === "trash" ? t("forms.trash") : t("forms.yourForms")}
+					</h2>
+					<span className="ml-auto flex gap-1" role="tablist" aria-label={t("forms.yourForms")}>
+						<button
+							type="button"
+							role="tab"
+							aria-selected={view === "forms"}
+							onClick={() => setView("forms")}
+							className={`rounded-full px-3 py-1 text-xs font-medium ${view === "forms" ? "bg-accent-tint text-accent-strong" : "text-fg-muted hover:bg-surface-muted"}`}
+						>
+							{t("forms.yourForms")}
+						</button>
+						<button
+							type="button"
+							role="tab"
+							aria-selected={view === "trash"}
+							onClick={() => setView("trash")}
+							className={`inline-flex items-center gap-1 rounded-full px-3 py-1 text-xs font-medium ${view === "trash" ? "bg-accent-tint text-accent-strong" : "text-fg-muted hover:bg-surface-muted"}`}
+						>
+							<Trash2 size={12} /> {t("forms.trash")}
+						</button>
+					</span>
+				</div>
+				{view === "trash" && <p className="mb-4 text-xs text-fg-muted">{t("forms.trashHint")}</p>}
 				{error && (
 					<div role="alert" className="mb-4 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700 dark:border-red-900/50 dark:bg-red-950/30 dark:text-red-300">
 						{error}
@@ -146,8 +228,8 @@ export default function FormsHubPage() {
 					<p className="text-sm text-fg-muted">{t("forms.loadingForms")}</p>
 				) : forms.length === 0 ? (
 					<div className="rounded-2xl border border-dashed border-line bg-surface p-10 text-center">
-						<p className="text-sm font-medium text-fg">{t("forms.emptyTitle")}</p>
-						<p className="mt-1 text-xs text-fg-muted">{t("forms.emptyHint")}</p>
+						<p className="text-sm font-medium text-fg">{view === "trash" ? t("forms.trashEmptyTitle") : t("forms.emptyTitle")}</p>
+						<p className="mt-1 text-xs text-fg-muted">{view === "trash" ? t("forms.trashHint") : t("forms.emptyHint")}</p>
 					</div>
 				) : (
 					<div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
@@ -162,7 +244,11 @@ export default function FormsHubPage() {
 										x: event.clientX,
 										y: event.clientY,
 										label: form.title,
-										items: [
+										items: view === "trash" ? [
+											{ label: t("common.restore"), icon: <RotateCcw size={15} />, onSelect: () => void restoreForm(form.id) },
+											{ separator: true },
+											{ label: t("forms.deleteForever"), icon: <Trash2 size={15} />, danger: true, onSelect: () => void deleteFormForever(form.id, form.title) },
+										] : [
 											{ label: t("common.edit"), icon: <Pencil size={15} />, onSelect: () => router.push(`/forms/${form.id}`) },
 											{ label: t("contextMenu.openInNewTab"), icon: <ExternalLink size={15} />, onSelect: () => window.open(`/forms/${form.id}`, "_blank", "noopener") },
 											{ label: t("drive.preview"), icon: <ExternalLink size={15} />, onSelect: () => window.open(`/f/${form.id}`, "_blank", "noopener") },
@@ -177,10 +263,17 @@ export default function FormsHubPage() {
 							>
 								<div className="h-2 w-full" style={{ backgroundColor: form.themeColor || "#7c3aed" }} />
 								<div className="flex-1 p-4">
-									<Link href={`/forms/${form.id}`} className="block">
-										<h3 className="truncate text-sm font-semibold text-fg hover:text-violet-600">{form.title}</h3>
-										{form.description && <p className="mt-1 line-clamp-2 text-xs text-fg-muted">{form.description}</p>}
-									</Link>
+									{view === "trash" ? (
+										<div className="block">
+											<h3 className="truncate text-sm font-semibold text-fg">{form.title}</h3>
+											{form.description && <p className="mt-1 line-clamp-2 text-xs text-fg-muted">{form.description}</p>}
+										</div>
+									) : (
+										<Link href={`/forms/${form.id}`} className="block">
+											<h3 className="truncate text-sm font-semibold text-fg hover:text-violet-600">{form.title}</h3>
+											{form.description && <p className="mt-1 line-clamp-2 text-xs text-fg-muted">{form.description}</p>}
+										</Link>
+									)}
 									<div className="mt-3 flex items-center gap-2 text-[11px] text-fg-muted">
 										<span>{t("forms.questionsCount", { count: form.fieldCount ?? form.fields.length })}</span>
 										<span>·</span>
@@ -192,6 +285,25 @@ export default function FormsHubPage() {
 									</div>
 								</div>
 								<div className="flex items-center justify-between border-t border-line bg-surface-subtle px-3 py-2">
+									{view === "trash" ? (
+										<>
+											<button
+												type="button"
+												onClick={() => void restoreForm(form.id)}
+												className="inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-xs font-medium text-fg hover:bg-surface-muted"
+											>
+												<RotateCcw size={12} /> {t("common.restore")}
+											</button>
+											<button
+												type="button"
+												onClick={() => void deleteFormForever(form.id, form.title)}
+												className="inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-xs font-medium text-fg-muted hover:bg-red-500/10 hover:text-red-600"
+											>
+												<Trash2 size={12} /> {t("forms.deleteForever")}
+											</button>
+										</>
+									) : (
+									<>
 									<div className="flex items-center gap-1">
 										<Link
 											href={`/forms/${form.id}`}
@@ -216,6 +328,8 @@ export default function FormsHubPage() {
 									>
 										<Trash2 size={14} />
 									</button>
+									</>
+									)}
 								</div>
 							</div>
 						))}
