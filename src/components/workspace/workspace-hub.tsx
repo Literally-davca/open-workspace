@@ -204,7 +204,7 @@ export function WorkspaceHub({ kind }: { kind: WorkspaceFileKind }) {
 		const next = consumeEditorFlash();
 		if (!next) return;
 		setFlash(next);
-		const timer = setTimeout(() => setFlash(null), 8000);
+		const timer = setTimeout(() => setFlash(null), 6000); // Undo toast: same 6s as AppToaster/overview
 		return () => clearTimeout(timer);
 	}, []);
 
@@ -513,9 +513,9 @@ export function WorkspaceHub({ kind }: { kind: WorkspaceFileKind }) {
 			{flash && (
 				<div
 					role="status"
-					className="fixed bottom-6 left-1/2 z-50 flex max-w-[calc(100vw-2rem)] -translate-x-1/2 items-center gap-4 whitespace-nowrap rounded-full bg-neutral-900 px-4 py-2.5 text-sm text-white shadow-xl dark:bg-neutral-100 dark:text-neutral-900"
+					className="fixed inset-x-4 top-[max(1rem,env(safe-area-inset-top,0px))] z-50 mx-auto flex max-w-[min(24rem,calc(100vw-2rem))] items-center gap-4 rounded-xl bg-neutral-900 px-4 py-3 text-sm font-medium text-white shadow-lg dark:bg-neutral-100 dark:text-neutral-900 md:inset-x-auto md:left-6 md:top-auto md:bottom-[max(1.5rem,env(safe-area-inset-bottom,0px))] md:mx-0"
 				>
-					<span className="min-w-0 truncate">{flash.text}</span>
+					<span className="min-w-0 break-words">{flash.text}</span>
 					<button
 						type="button"
 						onClick={() => {

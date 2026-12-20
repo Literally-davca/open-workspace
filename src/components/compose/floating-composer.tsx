@@ -81,9 +81,11 @@ function ComposeNoticeToast({ notice }: { notice: ComposeNotice }) {
 			role={notice.tone === "error" ? "alert" : "status"}
 			aria-atomic="false"
 			className={cn(
-				"fixed z-[60] flex max-w-[calc(100vw-3rem)] items-center gap-4 rounded-lg px-4 py-3 text-sm font-medium text-white shadow-lg",
-				"inset-x-6 top-[max(0.75rem,env(safe-area-inset-top,0px))] max-md:z-[500] md:top-auto md:bottom-6 md:[inset-inline-end:auto] md:[inset-inline-start:1.5rem]",
-				notice.tone === "error" ? "bg-red-600" : notice.tone === "loading" ? "bg-neutral-900/95 dark:bg-neutral-200/95" : "bg-green-600",
+				// Same geometry as AppToaster/overview notice: 1rem margins and
+				// safe-area on phones (top-center), bottom-left on desktop.
+				"fixed z-[60] mx-auto flex max-w-[min(24rem,calc(100vw-2rem))] items-center gap-4 rounded-xl px-4 py-3 text-sm font-medium text-white shadow-lg",
+				"inset-x-4 top-[max(1rem,env(safe-area-inset-top,0px))] max-md:z-[500] md:top-auto md:bottom-6 md:[inset-inline-end:auto] md:mx-0 md:[inset-inline-start:1.5rem]",
+				notice.tone === "error" ? "bg-red-600" : notice.tone === "loading" ? "bg-neutral-900/95 dark:bg-neutral-200/95 dark:text-neutral-900" : "bg-green-600",
 			)}
 		>
 			{notice.tone === "loading" && <Loader2 className="h-4 w-4 shrink-0 animate-spin" aria-hidden="true" />}

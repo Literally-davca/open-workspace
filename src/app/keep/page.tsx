@@ -288,6 +288,12 @@ export default function KeepPage() {
 	const [savingEdit, setSavingEdit] = useState(false);
 	const editTextareaRef = useRef<HTMLTextAreaElement | null>(null);
 
+	// The sidebar starts open on desktop; on mobile it is a drawer, so start
+	// closed and let the hamburger open it over the notes.
+	useEffect(() => {
+		if (window.matchMedia("(max-width: 767px)").matches) setSidebarOpen(false);
+	}, []);
+
 	useEffect(() => {
 		try {
 			const raw = localStorage.getItem(CUSTOM_LABELS_KEY);
@@ -689,6 +695,12 @@ export default function KeepPage() {
 		</article>
 	);
 
+	// On mobile the sidebar is an overlay drawer; picking a section closes it
+	// so the notes get the full width back. On desktop it stays put.
+	const closeSidebarOnMobile = () => {
+		if (window.matchMedia("(max-width: 767px)").matches) setSidebarOpen(false);
+	};
+
 	const navItemClass = (active: boolean) =>
 		`flex w-full items-center gap-4 rounded-r-full py-2.5 pl-6 pr-4 text-sm font-medium transition-colors ${
 			active ? "bg-amber-100 text-amber-950 dark:bg-amber-500/20 dark:text-amber-200" : "text-fg-body hover:bg-surface-muted"
@@ -740,13 +752,22 @@ export default function KeepPage() {
 
 			<div className="flex min-h-0 flex-1 lg:pr-(--ep-right-rail-width) transition-[padding-right] duration-200 motion-reduce:transition-none">
 				{sidebarOpen && (
-					<aside className="w-60 shrink-0 py-3 pr-3">
+					<>
+					{/* Mobile: dimmed backdrop behind the drawer; desktop keeps the
+					    sidebar in flow, so no backdrop there. */}
+					<button
+						type="button"
+						aria-label={t("navigation.close")}
+						onClick={() => setSidebarOpen(false)}
+						className="fixed inset-0 z-40 bg-black/40 md:hidden"
+					/>
+					<aside className="w-60 shrink-0 py-3 pr-3 max-md:fixed max-md:inset-y-0 max-md:left-0 max-md:z-50 max-md:overflow-y-auto max-md:bg-canvas max-md:shadow-xl">
 						<nav aria-label={t("keep.sections")} className="space-y-0.5">
-							<button type="button" onClick={() => { setView("notes"); setActiveLabel(null); }} className={navItemClass(view === "notes" && !activeLabel)}>
+							<button type="button" onClick={() => { setView("notes"); setActiveLabel(null); closeSidebarOnMobile(); }} className={navItemClass(view === "notes" && !activeLabel)}>
 								<img src={WORKSPACE_APP_ICONS.keep} alt="" className="h-4 w-4" />
 								{t("keep.notes")}
 							</button>
-							<button type="button" onClick={() => { setView("reminders"); setActiveLabel(null); }} className={navItemClass(view === "reminders")}>
+							<button type="button" onClick={() => { setView("reminders"); setActiveLabel(null); closeSidebarOnMobile(); }} className={navItemClass(view === "reminders")}>
 								<Bell size={16} />
 								{t("keep.reminders")}
 							</button>
@@ -754,7 +775,7 @@ export default function KeepPage() {
 								<button
 									key={lbl}
 									type="button"
-									onClick={() => { setView("notes"); setActiveLabel(lbl); }}
+									onClick={() => { setView("notes"); setActiveLabel(lbl); closeSidebarOnMobile(); }}
 								onContextMenu={(event) => {
 									event.preventDefault();
 									openContextMenu({
@@ -777,16 +798,17 @@ export default function KeepPage() {
 								<Pencil size={16} />
 								{t("keep.editLabels")}
 							</button>
-							<button type="button" onClick={() => { setView("archive"); setActiveLabel(null); }} className={navItemClass(view === "archive")}>
+							<button type="button" onClick={() => { setView("archive"); setActiveLabel(null); closeSidebarOnMobile(); }} className={navItemClass(view === "archive")}>
 								<Archive size={16} />
 								{t("keep.archive")}
 							</button>
-							<button type="button" onClick={() => { setView("trash"); setActiveLabel(null); }} className={navItemClass(view === "trash")}>
+							<button type="button" onClick={() => { setView("trash"); setActiveLabel(null); closeSidebarOnMobile(); }} className={navItemClass(view === "trash")}>
 								<Trash2 size={16} />
 								{t("common.trash")}
 							</button>
 						</nav>
 					</aside>
+					</>
 				)}
 
 				<main

@@ -200,7 +200,12 @@ export function WorkspaceSidePanel() {
 
 	const hidden = pathname === "/" || HIDDEN_PREFIXES.some((p) => pathname.startsWith(p));
 
-	const hasBottomActionBar = pathname.startsWith("/chat") || pathname.startsWith("/meet") || pathname.startsWith("/compose");
+	// /launch docks the assistant message box along the bottom edge with its
+	// Send button at the right end, the same shape as the chat/meet/compose
+	// bars: at bottom-4 the show-panel tab sat on Send and the mobile
+	// companion pill covered the input itself.
+	const isLauncher = pathname === "/launch";
+	const hasBottomActionBar = isLauncher || pathname.startsWith("/chat") || pathname.startsWith("/meet") || pathname.startsWith("/compose");
 	const shownRailCount = shownRailApps.length;
 
 	// Layouts reserve right padding via --ep-right-rail-width; when the rail is
@@ -446,7 +451,10 @@ export function WorkspaceSidePanel() {
 					aria-label={t("workspace.panel.show")}
 					// Above bottom input bars at every width: at lg:bottom-4 this
 					// tab sat on top of the chat Send button when the rail was hidden.
-					className={`fixed right-[calc(env(safe-area-inset-right)+0.75rem)] z-30 flex h-11 w-9 items-center justify-center rounded-full border border-[var(--ep-border-subtle)] bg-surface text-fg-muted shadow-md transition-[bottom,color,transform] duration-200 ease-[var(--ep-ease-out)] motion-reduce:transition-none hover:text-fg active:scale-[0.95] ${hasBottomActionBar ? "bottom-20" : "bottom-4"}`}
+					// On /launch only the phone layout needs the lift (the box spans
+					// the width there); on desktop it is a centred column the corner
+					// tab never reaches, so the tab keeps its usual spot.
+					className={`fixed right-[calc(env(safe-area-inset-right)+0.75rem)] z-30 flex h-11 w-9 items-center justify-center rounded-full border border-[var(--ep-border-subtle)] bg-surface text-fg-muted shadow-md transition-[bottom,color,transform] duration-200 ease-[var(--ep-ease-out)] motion-reduce:transition-none hover:text-fg active:scale-[0.95] ${isLauncher ? "bottom-20 lg:bottom-4" : hasBottomActionBar ? "bottom-20" : "bottom-4"}`}
 				>
 					<ChevronLeft size={15} />
 				</button>
@@ -564,7 +572,7 @@ export function WorkspaceSidePanel() {
 				</aside>
 			)}
 
-			{/* Mobile / tablet floating companion pill (z-20, under all popups; lifts above bottom input bars on /chat, /meet, /compose) */}
+			{/* Mobile / tablet floating companion pill (z-20, under all popups; lifts above bottom input bars on /chat, /meet, /compose and the /launch assistant box) */}
 			{!railHidden && shownRailApps.length > 0 && (
 				<div
 					aria-label={t("workspace.panel.companionMobile")}

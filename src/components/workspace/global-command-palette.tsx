@@ -46,6 +46,12 @@ export function GlobalCommandPalette() {
 	const router = useRouter();
 	const visibleApps = useVisibleApps();
 	const enabledAppIds = useMemo(() => (visibleApps ? new Set(visibleApps.map((a) => a.id)) : null), [visibleApps]);
+	// Module filters follow the same rule as the scope chips below: only a
+	// module known to be on gets its filters, so scope=all never offers
+	// Unread/From (or a file type / date range) for a disabled module.
+	const mailEnabled = enabledAppIds?.has("app-email") === true;
+	const driveEnabled = enabledAppIds?.has("app-drive") === true;
+	const calendarEnabled = enabledAppIds?.has("app-calendar") === true;
 	const [open, setOpen] = useState(false);
 	const [query, setQuery] = useState("");
 	const [scope, setScope] = useState<SearchScope>("all");
@@ -102,6 +108,14 @@ export function GlobalCommandPalette() {
 		}
 	}, [open]);
 
+	// A scope whose module was turned off (its chip is already gone) must not
+	// keep filtering the search behind the scenes.
+	useEffect(() => {
+		if (!enabledAppIds || scope === "all") return;
+		const appId = SCOPES.find((s) => s.id === scope)?.appId;
+		if (appId && !enabledAppIds.has(appId)) setScope("all");
+	}, [enabledAppIds, scope]);
+
 	const createAndOpen = useCallback(
 		async (kind: "doc" | "sheet" | "slide") => {
 			setOpen(false);
@@ -148,7 +162,15 @@ export function GlobalCommandPalette() {
 
 	useEffect(() => {
 		if (!open) return;
-		const hasFilter = Boolean(query.trim() || fromFilter.trim() || afterDate || beforeDate || unreadOnly || driveType);
+		// Values left over from a module that is off now neither trigger a
+		// search nor ride along with one.
+		const dateFilterOn = mailEnabled || driveEnabled || calendarEnabled;
+		const hasFilter = Boolean(
+			query.trim() ||
+			(mailEnabled && (fromFilter.trim() || unreadOnly)) ||
+			(dateFilterOn && (afterDate || beforeDate)) ||
+			(driveEnabled && driveType),
+		);
 		if (!hasFilter) {
 			setResults([]);
 			setLoading(false);
@@ -161,11 +183,11 @@ export function GlobalCommandPalette() {
 				const params = new URLSearchParams();
 				if (query.trim()) params.set("q", query.trim());
 				params.set("scope", scope);
-				if (fromFilter.trim()) params.set("from", fromFilter.trim());
-				if (afterDate) params.set("after", afterDate);
-				if (beforeDate) params.set("before", beforeDate);
-				if (unreadOnly) params.set("unread", "1");
-				if (driveType) params.set("type", driveType);
+				if (mailEnabled && fromFilter.trim()) params.set("from", fromFilter.trim());
+				if (dateFilterOn && afterDate) params.set("after", afterDate);
+				if (dateFilterOn && beforeDate) params.set("before", beforeDate);
+				if (mailEnabled && unreadOnly) params.set("unread", "1");
+				if (driveEnabled && driveType) params.set("type", driveType);
 				const res = await authFetch(`/api/workspace/search?${params.toString()}`, { redirectOnUnauthorized: false });
 				if (!cancelled && res.ok) {
 					const data = (await res.json()) as { results?: SearchResultItem[] };
@@ -180,7 +202,7 @@ export function GlobalCommandPalette() {
 			cancelled = true;
 			clearTimeout(timer);
 		};
-	}, [open, query, scope, fromFilter, afterDate, beforeDate, unreadOnly, driveType]);
+	}, [open, query, scope, fromFilter, afterDate, beforeDate, unreadOnly, driveType, mailEnabled, driveEnabled, calendarEnabled]);
 
 	const totalItems = results.length + filteredActions.length;
 
@@ -207,6 +229,19 @@ export function GlobalCommandPalette() {
 	}
 
 	if (!open) return null;
+
+	const showMailFilters = mailEnabled && (scope === "all" || scope === "mail");
+	const showDriveTypeFilter = driveEnabled && (scope === "all" || scope === "drive");
+	// Dates narrow mail, drive and calendar results; with none of those on
+	// (or a scope they do not apply to) the fields would filter nothing.
+	const showDateFilters =
+		scope === "all"
+			? mailEnabled || driveEnabled || calendarEnabled
+			: scope === "mail"
+				? mailEnabled
+				: scope === "drive"
+					? driveEnabled
+					: scope === "calendar" && calendarEnabled;
 
 	return (
 		<div
@@ -259,8 +294,9 @@ export function GlobalCommandPalette() {
 					))}
 				</div>
 
+				{(showMailFilters || showDriveTypeFilter || showDateFilters) && (
 				<div className="flex flex-wrap items-center gap-2 border-b border-neutral-100 px-4 py-2 text-xs text-neutral-600">
-					{(scope === "all" || scope === "mail") && (
+					{showMailFilters && (
 						<>
 							<button
 								type="button"
@@ -277,7 +313,7 @@ export function GlobalCommandPalette() {
 							/>
 						</>
 					)}
-					{(scope === "all" || scope === "drive") && (
+					{showDriveTypeFilter && (
 						<Select
 							value={driveType}
 							onChange={(e) => setDriveType(e.target.value as DriveTypeFilter | "")}
@@ -292,7 +328,7 @@ export function GlobalCommandPalette() {
 							<option value="image">{t("workspace.palette.images")}</option>
 						</Select>
 					)}
-					{(scope === "all" || scope === "mail" || scope === "drive" || scope === "calendar") && (
+					{showDateFilters && (
 						<>
 							<span className="inline-flex items-center gap-1">
 								<span className="text-neutral-400">{t("workspace.palette.fromDate")}</span>
@@ -315,6 +351,7 @@ export function GlobalCommandPalette() {
 						</>
 					)}
 				</div>
+				)}
 
 				<div className="max-h-[55dvh] overflow-y-auto p-2">
 					{loading && <p className="px-3 py-4 text-xs text-neutral-500">{t("workspace.palette.searching")}</p>}

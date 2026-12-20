@@ -183,7 +183,7 @@ export function EditorToolbarModeToggle({
 					ref={menuRef}
 					role="menu"
 					style={{ right: pos.right, top: pos.top }}
-					className="ep-popover-in ep-menu-stagger origin-top-right fixed z-[350] w-64 overflow-hidden rounded-2xl border border-line bg-surface p-1.5 shadow-2xl"
+					className="ep-popover-in ep-menu-stagger origin-top-right fixed z-[350] w-64 max-w-[calc(100vw-1rem)] overflow-hidden rounded-2xl border border-line bg-surface p-1.5 shadow-2xl"
 				>
 					<p className="px-2.5 py-1.5 text-[10px] font-semibold uppercase tracking-wide text-fg-muted">
 						{cs ? "Zobrazení pásu karet" : "Ribbon display"}
@@ -253,7 +253,7 @@ export function RibbonButton({
 			title={title ?? label}
 			className={
 				large
-					? `group flex min-w-12 shrink-0 flex-col items-center justify-center gap-1 rounded-xl px-2 py-1.5 text-[11px] font-medium leading-tight transition-[background-color,color,box-shadow,scale] duration-150 ease-[var(--ep-ease-out)] active:scale-[0.97] motion-reduce:transition-none disabled:opacity-40 ${
+					? `group flex min-w-11 shrink-0 flex-col items-center justify-center gap-0.5 rounded-xl px-1.5 py-1 text-[10px] font-medium leading-tight sm:min-w-12 sm:gap-1 sm:px-2 sm:py-1.5 sm:text-[11px] transition-[background-color,color,box-shadow,scale] duration-150 ease-[var(--ep-ease-out)] active:scale-[0.97] motion-reduce:transition-none disabled:opacity-40 ${
 							active
 								? `${ACCENT_ACTIVE[accent]} shadow-2xs`
 								: "text-fg-body hover:bg-surface hover:text-fg hover:shadow-2xs"
@@ -268,7 +268,7 @@ export function RibbonButton({
 					{glyph}
 				</span>
 			)}
-			<span className={large ? "max-w-16 text-center" : undefined}>{label}</span>
+			<span className={large ? "block max-w-14 truncate text-center sm:max-w-16 sm:whitespace-normal" : undefined}>{label}</span>
 		</button>
 	);
 }
@@ -421,7 +421,7 @@ export function EditorRibbon({
 								aria-selected={isSelected}
 								data-selected={isSelected || undefined}
 								onClick={() => selectTab(tab.id, idx)}
-								className={`ep-ribbon-tab relative shrink-0 whitespace-nowrap rounded-t-lg px-3 py-1.5 text-[13px] transition-[background-color,color,scale] duration-150 ease-[var(--ep-ease-out)] active:scale-[0.97] motion-reduce:transition-none ${
+								className={`ep-ribbon-tab relative shrink-0 whitespace-nowrap rounded-t-lg px-2.5 py-1 text-xs sm:px-3 sm:py-1.5 sm:text-[13px] transition-[background-color,color,scale] duration-150 ease-[var(--ep-ease-out)] active:scale-[0.97] motion-reduce:transition-none ${
 									isSelected
 										? `bg-surface-subtle/70 font-semibold ${ACCENT_TAB[accent]}`
 										: "text-fg-body hover:bg-surface-muted/70 hover:text-fg"
@@ -446,23 +446,23 @@ export function EditorRibbon({
 						ref={panelRef}
 						role="tabpanel"
 						aria-label={activeTab.label}
-						className={`ep-ribbon-scroll overflow-x-auto rounded-b-2xl bg-surface-subtle/60 ${
+						className={`ep-ribbon-scroll overflow-x-auto rounded-b-2xl bg-surface-subtle/60 max-sm:snap-x max-sm:snap-proximity ${
 							slideDir === "left" ? "ep-ribbon-slide-left" : slideDir === "right" ? "ep-ribbon-slide-right" : ""
 						}`}
 					>
-						<div className="ep-ribbon-groups flex min-h-[92px] w-max min-w-full items-stretch py-1">
+						<div className="ep-ribbon-groups flex min-h-[64px] w-max min-w-full items-stretch py-0.5 sm:min-h-[92px] sm:py-1">
 							{activeTab.groups.map((group) => (
 								<div
 									key={group.id}
 									role="group"
 									aria-label={group.label}
 									data-ow-highlight={`editor-ribbon-${group.id}`}
-									className="flex shrink-0 flex-col border-r border-line/70 px-1.5 last:border-r-0"
+									className="flex shrink-0 snap-start flex-col border-r border-line/70 px-1 last:border-r-0 sm:px-1.5"
 								>
 									<div className="flex flex-1 flex-wrap content-center items-center gap-x-0.5 gap-y-1 px-0.5 py-1">
 										{group.content}
 									</div>
-									<p className="pb-0.5 text-center text-[10px] font-medium tracking-wide text-fg-muted">
+									<p className="hidden pb-0.5 text-center text-[10px] font-medium tracking-wide text-fg-muted sm:block">
 										{group.label}
 									</p>
 								</div>
@@ -480,7 +480,7 @@ export function EditorRibbon({
 								onClick={() => scrollPanel(-1)}
 								aria-label={cs ? "Posunout pás nástrojů doleva" : "Scroll ribbon left"}
 								title={cs ? "Další nástroje vlevo" : "More tools to the left"}
-								className="absolute left-1 top-1/2 z-10 flex h-7 w-7 -translate-y-1/2 items-center justify-center rounded-full border border-line bg-surface text-fg-muted shadow-md transition-all duration-150 ease-[var(--ep-ease-out)] hover:scale-105 hover:text-fg active:scale-[0.97] motion-reduce:transition-none motion-reduce:hover:scale-100"
+								className="absolute left-1 top-1/2 z-10 flex h-6 w-6 sm:h-7 sm:w-7 -translate-y-1/2 items-center justify-center rounded-full border border-line bg-surface text-fg-muted shadow-md transition-all duration-150 ease-[var(--ep-ease-out)] hover:scale-105 hover:text-fg active:scale-[0.97] motion-reduce:transition-none motion-reduce:hover:scale-100"
 							>
 								<ChevronLeft size={14} />
 							</button>
@@ -494,7 +494,7 @@ export function EditorRibbon({
 								onClick={() => scrollPanel(1)}
 								aria-label={cs ? "Posunout pás nástrojů doprava" : "Scroll ribbon right"}
 								title={cs ? "Další nástroje vpravo" : "More tools to the right"}
-								className="absolute right-1 top-1/2 z-10 flex h-7 w-7 -translate-y-1/2 items-center justify-center rounded-full border border-line bg-surface text-fg-muted shadow-md transition-all duration-150 ease-[var(--ep-ease-out)] hover:scale-105 hover:text-fg active:scale-[0.97] motion-reduce:transition-none motion-reduce:hover:scale-100"
+								className="absolute right-1 top-1/2 z-10 flex h-6 w-6 sm:h-7 sm:w-7 -translate-y-1/2 items-center justify-center rounded-full border border-line bg-surface text-fg-muted shadow-md transition-all duration-150 ease-[var(--ep-ease-out)] hover:scale-105 hover:text-fg active:scale-[0.97] motion-reduce:transition-none motion-reduce:hover:scale-100"
 							>
 								<ChevronRight size={14} />
 							</button>

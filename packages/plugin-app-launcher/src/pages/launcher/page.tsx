@@ -100,8 +100,10 @@ export default function LauncherPage() {
 						))}
 					</ul>
 				</div>
-				{/* Room for the assistant box docked at the bottom, so the last app row scrolls clear of it. */}
-				{assistant && !assistantHidden && <div aria-hidden="true" className="h-36" />}
+				{/* Room for the assistant box docked at the bottom, so the last app row scrolls clear of it.
+				    On phones the stack above the box is taller (side-panel tab/pill lifted over the
+				    box, this page's close button above those), so reserve more there. */}
+				{assistant && !assistantHidden && <div aria-hidden="true" className="h-44 lg:h-36" />}
 			</div>
 			{assistant && !assistantHidden && (
 				// Always the whole screen; the panel docks its message box at the bottom, below the grid.
@@ -141,7 +143,13 @@ export default function LauncherPage() {
 				}}
 					aria-label={assistantHidden ? t("agent.assistant.open") : t("agent.assistant.close")}
 					title={assistantHidden ? t("agent.assistant.open") : t("agent.assistant.close")}
-					className={`absolute z-40 flex h-8 w-8 items-center justify-center rounded-full border border-[var(--ep-border-subtle)] bg-surface/95 text-fg-muted shadow-sm backdrop-blur-xs transition-colors hover:bg-surface-muted hover:text-fg focus-visible:outline-2 focus-visible:outline-focus ${assistantHidden ? "bottom-5 right-5" : "bottom-28 right-4"}`}
+					// Corner stack on phones, bottom up: assistant box, the side
+				// panel's lifted tab/pill (bottom-20), then this button — at
+				// bottom-28 it sat on that tab/pill and on the box once the
+				// input grew past one line. Hidden, the sparkle button stays
+				// below the lifted tab/pill instead. Desktop keeps its spots,
+				// except the sparkle button clears the show-panel tab there.
+					className={`absolute z-40 flex h-8 w-8 items-center justify-center rounded-full border border-[var(--ep-border-subtle)] bg-surface/95 text-fg-muted shadow-sm backdrop-blur-xs transition-colors hover:bg-surface-muted hover:text-fg focus-visible:outline-2 focus-visible:outline-focus ${assistantHidden ? "bottom-5 right-5 lg:bottom-20" : "bottom-36 right-4 lg:bottom-28"}`}
 				>
 					{assistantHidden ? <Sparkles size={16} aria-hidden="true" /> : <X size={16} aria-hidden="true" />}
 				</button>

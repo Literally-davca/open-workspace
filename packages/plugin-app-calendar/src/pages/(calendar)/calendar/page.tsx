@@ -161,6 +161,10 @@ export default function CalendarPage() {
   // Mail invitations need the Email app; workspace members are invited in-app either way,
   // so the participants field is always offered and only the external-mail hint depends on this.
   const canInvite = visibleApps === null || visibleApps.some((app) => app.id === "app-email");
+  // Stricter than canInvite: a link into Mail is only offered once Mail is
+  // known to be on, so it never points at a disabled module (not even while
+  // the app list is still loading).
+  const mailOn = visibleApps?.some((app) => app.id === "app-email") ?? false;
   const [members, setMembers] = useState<CalendarMember[]>([]);
   useEffect(() => {
     let active = true;
@@ -548,7 +552,7 @@ export default function CalendarPage() {
         { label: t("invite.maybe"), onSelect: () => void respondToInvite(event, "tentative") },
         { label: t("invite.decline"), icon: <X size={16} />, onSelect: () => void respondToInvite(event, "declined") },
       );
-      if (event.inviteMessageId && !event.inviteMessageId.startsWith("internal:")) {
+      if (mailOn && event.inviteMessageId && !event.inviteMessageId.startsWith("internal:")) {
         items.push({ label: t("invite.openMessage"), onSelect: () => router.push(`/inbox/${event.inviteMessageId}`) });
       }
     } else {

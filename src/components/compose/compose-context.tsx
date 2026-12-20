@@ -153,7 +153,9 @@ export function ComposeProvider({ children }: { children: ReactNode }) {
 						parts: options?.parts,
 						actions: options?.actions ?? [],
 						tone: options?.tone ?? "success",
-						durationMs: options?.durationMs ?? (options?.tone === "loading" ? 120_000 : 3200),
+						// Same timing as AppToaster: 3.2s success, 6s error. Notices with
+						// actions (Undo) pass their own longer durationMs.
+						durationMs: options?.durationMs ?? (options?.tone === "loading" ? 120_000 : options?.tone === "error" ? 6000 : 3200),
 						countdown: options?.countdown,
 						onCountdownEnd: options?.onCountdownEnd,
 						poll: options?.poll,

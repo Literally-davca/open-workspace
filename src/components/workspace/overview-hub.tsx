@@ -4,7 +4,7 @@ import Link from "next/link";
 import { confirmDestructive } from "@/design-system";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { ArrowRight, Copy, Download, ExternalLink, Link2, List, MoreVertical, Pencil, Plus, Share2, Star, Trash2, X } from "@/components/icons";
+import { ArrowRight, Copy, Download, ExternalLink, Link2, List, More01, MoreVertical, Pencil, Plus, RefreshCw, Share2, Star, Trash2, X } from "@/components/icons";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
@@ -177,6 +177,11 @@ export function OverviewHub() {
 	const [renaming, setRenaming] = useState<{ item: RecentItem; value: string; busy: boolean } | null>(null);
 	const [sharing, setSharing] = useState<RecentItem | null>(null);
 	const [notice, setNotice] = useState<{ text: string; undo?: () => void } | null>(null);
+	useEffect(() => {
+		if (!notice) return;
+		const timer = window.setTimeout(() => setNotice(null), notice.undo ? 6000 : 3200);
+		return () => window.clearTimeout(timer);
+	}, [notice]);
 
 	const enabledIds = useMemo(
 		() => (visibleApps ? new Set(visibleApps.map((app) => app.id)) : null),
@@ -374,20 +379,30 @@ export function OverviewHub() {
 		event.preventDefault();
 		event.stopPropagation();
 		// The shared app context menu (keyboard navigation, focus return,
-		// viewport clamping) instead of a one-off popover.
+		// viewport clamping) instead of a one-off popover. A ⋮ click anchors
+		// under the button (its right edge, so the menu flips leftwards onto
+		// the card) and a 0,0 long-press anchors to the card — never the
+		// page header corner.
+		const rect = event.currentTarget.getBoundingClientRect();
+		const anchor =
+			event.type === "click"
+				? { x: rect.right, y: rect.bottom + 4 }
+				: event.clientX === 0 && event.clientY === 0
+					? { x: rect.left, y: rect.bottom }
+					: { x: event.clientX, y: event.clientY };
 		openContextMenu({
-			x: event.clientX,
-			y: event.clientY,
+			x: anchor.x,
+			y: anchor.y,
 			label: item.title,
 			items: [
-				{ icon: <ExternalLink size={16} />, label: t("drive.open"), onSelect: () => router.push(item.url) },
+				{ icon: <ExternalLink size={15} />, label: t("drive.open"), onSelect: () => router.push(item.url) },
 				{
-					icon: <ExternalLink size={16} />,
+					icon: <ExternalLink size={15} />,
 					label: t("contextMenu.openInNewTab"),
 					onSelect: () => window.open(new URL(item.url, window.location.origin).href, "_blank", "noopener"),
 				},
 				{
-					icon: <Link2 size={16} />,
+					icon: <Link2 size={15} />,
 					label: t("drive.copyLink"),
 					onSelect: () =>
 						void navigator.clipboard
@@ -396,23 +411,23 @@ export function OverviewHub() {
 							.catch(() => setActionError(t("drive.actionFailed"))),
 				},
 				...(item.starred !== null
-					? [{ icon: <Star size={16} />, label: item.starred ? t("workspace.editor.unstar") : t("workspace.editor.star"), onSelect: () => void toggleStar(item) }]
+					? [{ icon: <Star size={15} />, label: item.starred ? t("workspace.editor.unstar") : t("workspace.editor.star"), onSelect: () => void toggleStar(item) }]
 					: []),
-				{ icon: <Pencil size={16} />, label: t("drive.rename"), onSelect: () => setRenaming({ item, value: item.title, busy: false }) },
-				{ icon: <Share2 size={16} />, label: t("drive.share"), onSelect: () => shareCard(item) },
+				{ icon: <Pencil size={15} />, label: t("drive.rename"), onSelect: () => setRenaming({ item, value: item.title, busy: false }) },
+				{ icon: <Share2 size={15} />, label: t("drive.share"), onSelect: () => shareCard(item) },
 				// Drive-backed kinds only: forms have no download/copy endpoint.
 				...(item.kind !== "form"
 					? [
 							{
-								icon: <Download size={16} />,
+								icon: <Download size={15} />,
 								label: t("drive.download"),
 								onSelect: () => window.open(`/api/drive/items/${encodeURIComponent(item.id)}/content?download=1`, "_blank", "noopener"),
 							},
-							{ icon: <Copy size={16} />, label: t("drive.makeCopy"), onSelect: () => void copyCard(item) },
+							{ icon: <Copy size={15} />, label: t("drive.makeCopy"), onSelect: () => void copyCard(item) },
 						]
 					: []),
 				{
-					icon: <Copy size={16} />,
+					icon: <Copy size={15} />,
 					label: t("contextMenu.copyName"),
 					onSelect: () =>
 						void navigator.clipboard
@@ -422,7 +437,7 @@ export function OverviewHub() {
 				},
 				{ separator: true },
 				{
-					icon: <Trash2 size={16} />,
+					icon: <Trash2 size={15} />,
 					label: item.kind === "form" ? t("drive.deleteForever") : t("drive.moveToTrash"),
 					danger: true,
 					onSelect: () => void trashCard(item),
@@ -510,7 +525,27 @@ export function OverviewHub() {
 			if (!res.ok) throw new Error(`HTTP ${res.status}`);
 			setItems((prev) => prev.map((entry) => (entry.id === item.id && entry.kind === item.kind ? { ...entry, title: value } : entry)));
 			setRenaming(null);
-			setNotice({ text: t("overview.renamed") });
+			setNotice({
+				text: t("overview.renamed"),
+				undo: () => {
+					const restore =
+						item.kind === "form"
+							? authFetch(`/api/workspace/forms/${encodeURIComponent(item.id)}`, {
+									method: "PUT",
+									headers: { "Content-Type": "application/json" },
+									body: JSON.stringify({ title: item.title }),
+								})
+							: authFetch(`/api/drive/items/${encodeURIComponent(item.id)}`, {
+									method: "PATCH",
+									headers: { "Content-Type": "application/json" },
+									body: JSON.stringify({ name: `${item.title}${FILE_EXT[item.kind]}` }),
+								});
+					void restore.then((restoreRes) => {
+						if (restoreRes.ok) setItems((prev) => prev.map((entry) => (entry.id === item.id && entry.kind === item.kind ? { ...entry, title: item.title } : entry)));
+						else setActionError(t("drive.actionFailed"));
+					});
+				},
+			});
 		} catch {
 			setRenaming((current) => (current ? { ...current, busy: false } : current));
 			setActionError(t("drive.actionFailed"));
@@ -625,16 +660,16 @@ export function OverviewHub() {
 			)}
 
 			{notice && (
-				<div role="status" className="mx-auto mt-4 flex max-w-6xl items-center justify-between gap-4 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-800 dark:border-emerald-900/60 dark:bg-emerald-950/40 dark:text-emerald-200 sm:mx-6 lg:mx-auto">
-					<span className="min-w-0 truncate" title={notice.text}>{notice.text}</span>
+				<div role="status" className="fixed inset-x-4 top-[max(1rem,env(safe-area-inset-top,0px))] z-[500] mx-auto flex max-w-[min(24rem,calc(100vw-2rem))] items-center justify-between gap-4 rounded-xl bg-green-600 px-4 py-3 text-sm font-medium text-white shadow-lg md:inset-x-auto md:left-6 md:top-auto md:bottom-6 md:mx-0">
+					<span className="min-w-0 break-words" title={notice.text}>{notice.text}</span>
 					<span className="flex shrink-0 items-center gap-3">
 						{notice.undo && (
-							<button type="button" onClick={() => { notice.undo?.(); setNotice(null); }} className="font-medium underline transition-transform duration-150 active:scale-[0.97] motion-reduce:transition-none">
+							<button type="button" onClick={() => { notice.undo?.(); setNotice(null); }} className="shrink-0 rounded-md bg-white/20 px-2.5 py-1 font-semibold transition-transform duration-150 hover:bg-white/30 active:scale-[0.97] motion-reduce:transition-none">
 								{t("drive.undo")}
 							</button>
 						)}
-						<button type="button" onClick={() => setNotice(null)} className="font-medium underline transition-transform duration-150 active:scale-[0.97] motion-reduce:transition-none">
-							{t("overview.dismiss")}
+						<button type="button" aria-label={t("overview.dismiss")} onClick={() => setNotice(null)} className="shrink-0 rounded-md p-1 transition-transform duration-150 hover:bg-white/20 active:scale-[0.97] motion-reduce:transition-none">
+							<X size={15} />
 						</button>
 					</span>
 				</div>
@@ -643,7 +678,24 @@ export function OverviewHub() {
 			{templates.length > 0 && (
 				<section aria-label={t("overview.startNew")} className="border-b border-line bg-surface-subtle py-8">
 					<div className="mx-auto max-w-6xl px-4 sm:px-6">
-						<div className="mb-5 flex flex-wrap items-end justify-between gap-2">
+						<div
+							className="mb-5 flex flex-wrap items-end justify-between gap-2"
+							onContextMenu={(event) => {
+								if (newMenuItems.length === 0) return;
+								event.preventDefault();
+								openContextMenu({
+									x: event.clientX,
+									y: event.clientY,
+									label: t("overview.startNew"),
+									items: newMenuItems.map((item) => ({
+										icon: <img src={item.icon} alt="" className="h-[15px] w-[15px]" />,
+										label: t(item.labelKey),
+										disabled: creating !== null,
+										onSelect: item.run,
+									})),
+								});
+							}}
+						>
 							<h1 className="text-2xl font-medium tracking-tight sm:text-3xl">{t("overview.startNew")}</h1>
 							<span className="text-xs text-fg-muted">{t("overview.autosaveHint")}</span>
 						</div>
@@ -682,7 +734,25 @@ export function OverviewHub() {
 
 			<main className="mx-auto max-w-6xl px-4 py-8 sm:px-6">
 				<section aria-label={t("overview.recent")}>
-					<div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+					<div
+						className="mb-4 flex flex-wrap items-center justify-between gap-3"
+						onContextMenu={(event) => {
+							// Only the header itself; filter pills/buttons keep theirs.
+							if ((event.target as Element).closest("button")) return;
+							event.preventDefault();
+							openContextMenu({
+								x: event.clientX,
+								y: event.clientY,
+								label: t("overview.recent"),
+								items: [
+									{ icon: <More01 size={15} />, label: t("overview.viewGrid"), disabled: viewMode === "grid", onSelect: () => setViewMode("grid") },
+									{ icon: <List size={15} />, label: t("overview.viewList"), disabled: viewMode === "list", onSelect: () => setViewMode("list") },
+									{ separator: true },
+									{ icon: <RefreshCw size={15} />, label: t("contextMenu.reload"), onSelect: () => void reload() },
+								],
+							});
+						}}
+					>
 						<h2 className="text-xl font-medium tracking-tight">{t("overview.recent")}</h2>
 						<div className="flex flex-wrap items-center gap-2">
 							<div className="flex flex-wrap gap-1.5" role="group" aria-label={t("overview.recent")}>

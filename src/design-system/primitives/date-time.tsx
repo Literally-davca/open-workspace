@@ -1,6 +1,7 @@
 "use client";
 
 import * as React from "react";
+import { createPortal } from "react-dom";
 import { Calendar04, ChevronLeft, ChevronRight, Clock } from "@/components/icons";
 import { useLanguage } from "@/components/language-provider";
 import { uiLocale } from "@/lib/i18n/regional-locale";
@@ -44,23 +45,90 @@ function emit(onChange: ((event: DateFieldChangeEvent) => void) | undefined, nam
 	onChange?.({ target: { value, name }, currentTarget: { value, name } });
 }
 
-function useOutsideClose(open: boolean, close: () => void) {
+function useOutsideClose(open: boolean, close: () => void, popoverRef?: React.RefObject<HTMLElement | null>) {
 	const ref = React.useRef<HTMLSpanElement>(null);
 	React.useEffect(() => {
 		if (!open) return;
 		const onPointerDown = (event: PointerEvent) => {
-			if (ref.current && !ref.current.contains(event.target as Node)) close();
+			const target = event.target as Node;
+			// The popover lives in a portal, so it is not inside the root span.
+			if (ref.current && !ref.current.contains(target) && !popoverRef?.current?.contains(target)) close();
 		};
 		document.addEventListener("pointerdown", onPointerDown);
 		return () => document.removeEventListener("pointerdown", onPointerDown);
-	}, [open, close]);
+	}, [open, close, popoverRef]);
 	return ref;
 }
 
 const fieldClassName =
 	"flex h-10 w-full min-w-0 items-center justify-between gap-2 rounded-md border border-line bg-surface px-3 text-left text-sm text-fg shadow-sm shadow-neutral-200/50 outline-none focus-visible:border-blue-600 disabled:cursor-not-allowed disabled:opacity-50";
+// Fixed + portalled to <body>: an absolutely positioned popover inside a
+// scrollable dialog (overflow-y-auto implies overflow-x:auto) is clipped by
+// the dialog's edges on narrow viewports instead of overlaying them.
 const popoverClassName =
-	"ep-popover-in origin-top-left absolute left-0 top-full z-[300] mt-1 rounded-2xl border border-line bg-surface p-3 text-fg shadow-xl";
+	"ep-popover-in fixed z-[300] max-h-[calc(100dvh-1rem)] overflow-y-auto rounded-2xl border border-line bg-surface p-3 text-fg shadow-xl";
+
+/**
+ * Viewport-clamped position for a portalled popover anchored to the field:
+ * aligned to the field's start (or end) edge, shifted back inside the
+ * viewport when it would overflow, and flipped above the field when there is
+ * not enough room below. Hidden until measured, like the tooltip.
+ */
+function useAnchoredPopover(
+	open: boolean,
+	anchorRef: React.RefObject<HTMLElement | null>,
+	popoverRef: React.RefObject<HTMLElement | null>,
+	align: "start" | "end" = "start",
+	matchAnchorWidth = false,
+): React.CSSProperties {
+	const [style, setStyle] = React.useState<React.CSSProperties>({ left: 0, top: 0, visibility: "hidden" });
+
+	React.useLayoutEffect(() => {
+		if (!open) {
+			setStyle({ left: 0, top: 0, visibility: "hidden" });
+			return;
+		}
+		function updatePosition() {
+			const anchor = anchorRef.current;
+			const popover = popoverRef.current;
+			if (!anchor || !popover) return;
+			const rect = anchor.getBoundingClientRect();
+			const width = matchAnchorWidth ? Math.max(rect.width, 128) : popover.offsetWidth;
+			const height = popover.offsetHeight;
+			const margin = 8;
+			const gap = 4;
+			const preferredLeft = align === "end" ? rect.right - width : rect.left;
+			const left = Math.min(Math.max(preferredLeft, margin), Math.max(margin, window.innerWidth - width - margin));
+			const belowTop = rect.bottom + gap;
+			const aboveTop = rect.top - height - gap;
+			const flipped = belowTop + height > window.innerHeight - margin && aboveTop >= margin;
+			const top = flipped
+				? aboveTop
+				: Math.min(belowTop, Math.max(margin, window.innerHeight - height - margin));
+			setStyle({
+				left,
+				top,
+				visibility: "visible",
+				transformOrigin: `${flipped ? "bottom" : "top"} ${align === "end" ? "right" : "left"}`,
+				...(matchAnchorWidth ? { width } : null),
+			});
+		}
+		updatePosition();
+		// Scrolling the popover's own list must not re-anchor it.
+		const onScroll = (event: Event) => {
+			if (event.target instanceof Node && popoverRef.current?.contains(event.target)) return;
+			updatePosition();
+		};
+		window.addEventListener("resize", updatePosition);
+		window.addEventListener("scroll", onScroll, true);
+		return () => {
+			window.removeEventListener("resize", updatePosition);
+			window.removeEventListener("scroll", onScroll, true);
+		};
+	}, [open, anchorRef, popoverRef, align, matchAnchorWidth]);
+
+	return style;
+}
 
 function HiddenFormInput({ name, required, value }: { name?: string; required?: boolean; value: string }) {
 	if (!name && !required) return null;
@@ -118,8 +186,10 @@ export function DateField({
 	const [focusedKey, setFocusedKey] = React.useState<string | null>(null);
 	const triggerRef = React.useRef<HTMLButtonElement>(null);
 	const gridRef = React.useRef<HTMLDivElement>(null);
+	const popoverRef = React.useRef<HTMLDivElement>(null);
 	const close = React.useCallback(() => setOpen(false), []);
-	const rootRef = useOutsideClose(open, close);
+	const rootRef = useOutsideClose(open, close, popoverRef);
+	const popoverStyle = useAnchoredPopover(open, rootRef, popoverRef, popoverAlign);
 
 	const todayKey = toKey(new Date());
 	const inRange = (key: string) => (!min || key >= min) && (!max || key <= max);
@@ -220,8 +290,9 @@ export function DateField({
 				<Calendar04 aria-hidden="true" size={16} className="shrink-0 text-fg-muted" />
 			</button>
 			<HiddenFormInput name={name} required={required} value={current} />
-			{open && (
-				<div role="dialog" aria-label={ariaLabel ?? monthLabel} className={cn(popoverClassName, "w-[17rem] max-w-[calc(100vw-2rem)]", popoverAlign === "end" && "left-auto right-0")}>
+			{open &&
+				createPortal(
+				<div ref={popoverRef} role="dialog" aria-label={ariaLabel ?? monthLabel} style={popoverStyle} className={cn(popoverClassName, "w-[17rem] max-w-[calc(100vw-1rem)]")}>
 					<div className="mb-2 flex items-center justify-between">
 						<span className="px-1 text-sm font-medium capitalize">{monthLabel}</span>
 						<span className="flex">
@@ -304,7 +375,8 @@ export function DateField({
 							{t("calendar.today")}
 						</button>
 					</div>
-				</div>
+				</div>,
+				document.body,
 			)}
 		</span>
 	);
@@ -347,7 +419,8 @@ export function TimeField({
 	const listId = React.useId();
 	const listRef = React.useRef<HTMLDivElement>(null);
 	const close = React.useCallback(() => setOpen(false), []);
-	const rootRef = useOutsideClose(open, close);
+	const rootRef = useOutsideClose(open, close, listRef);
+	const popoverStyle = useAnchoredPopover(open && !disabled, rootRef, listRef, "start", true);
 
 	const options = React.useMemo(() => {
 		const step = Math.max(1, stepMinutes);
@@ -445,13 +518,15 @@ export function TimeField({
 				</button>
 			</span>
 			<HiddenFormInput name={name} required={required} value={current} />
-			{open && !disabled && (
+			{open && !disabled &&
+				createPortal(
 				<div
 					ref={listRef}
 					id={listId}
 					role="listbox"
 					aria-label={ariaLabel}
-					className={cn(popoverClassName, "max-h-56 w-full min-w-32 overflow-y-auto p-1")}
+					style={popoverStyle}
+					className={cn(popoverClassName, "max-h-56 min-w-32 max-w-[calc(100vw-1rem)] p-1")}
 				>
 					{!required && (
 						<div
@@ -489,7 +564,8 @@ export function TimeField({
 							</div>
 						);
 					})}
-				</div>
+				</div>,
+				document.body,
 			)}
 		</span>
 	);

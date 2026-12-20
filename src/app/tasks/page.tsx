@@ -637,9 +637,14 @@ export default function TasksPage() {
 	const visibleTasks = useMemo(() => {
 		return tasks.filter((task) => {
 			if (!matchesQuery(task)) return false;
-			if (view === "myday") return meId ? myDaySection(task, meId, today) !== null : false;
+			// The assignment filter narrows every view, My Day and plans
+			// included; only "all" is a no-op there, because in a plan it must
+			// keep other members' cards (the classic views below additionally
+			// hide foreign tasks under "all", staying personal).
+			const assignmentNarrows = assignment !== "all" && meId !== "" && !taskMatchesAssignmentFilter(task, meId, assignment);
+			if (view === "myday") return meId ? myDaySection(task, meId, today) !== null && !assignmentNarrows : false;
 			const onlyPlan = viewPlanId(view);
-			if (onlyPlan !== null) return task.planId === onlyPlan;
+			if (onlyPlan !== null) return task.planId === onlyPlan && !assignmentNarrows;
 			// Classic list views stay personal; plan cards live on their board (and in My Day).
 			if (task.planId) return false;
 			if (meId && !taskMatchesAssignmentFilter(task, meId, assignment)) return false;
@@ -655,6 +660,14 @@ export default function TasksPage() {
 	const openCount = (predicate: (task: WorkspaceTask) => boolean) =>
 		tasks.filter((task) => !task.completed && predicate(task)).length;
 	const myDayCount = meId ? openCount((task) => myDaySection(task, meId, today) !== null) : 0;
+	const assignmentCount = (filter: TaskAssignmentFilter) =>
+		openCount((task) => {
+			if (meId && filter !== "all" && !taskMatchesAssignmentFilter(task, meId, filter)) return false;
+			if (view === "myday") return meId ? myDaySection(task, meId, today) !== null : false;
+			const onlyPlan = viewPlanId(view);
+			if (onlyPlan !== null) return task.planId === onlyPlan;
+			return !task.planId && (!meId || taskMatchesAssignmentFilter(task, meId, filter));
+		});
 
 	const viewTitle =
 		view === "all"
@@ -1366,6 +1379,11 @@ export default function TasksPage() {
 		return (
 			<div>
 				<p className="mb-3 text-xs text-fg-muted">{t("tasks.moveCardHint")}</p>
+				{planTasks.length === 0 && (query.trim() || assignment !== "all") && (
+					<p className="mb-3 text-center text-sm text-fg-muted">
+						{query.trim() ? t("tasks.emptySearch", { query: query.trim() }) : t("tasks.emptyFilter")}
+					</p>
+				)}
 				<div className="flex items-start gap-3 overflow-x-auto pb-20 pr-1">
 					{plan.buckets.map((bucket) => {
 						const cards = bucketCards(planTasks, bucket.id);
@@ -1718,7 +1736,15 @@ export default function TasksPage() {
 			items: activeTasks.filter((task) => meId && myDaySection(task, meId, today) === section.key),
 		}));
 		if (grouped.every((section) => section.items.length === 0)) {
-			return <p className="py-8 text-center text-sm text-fg-muted">{t("tasks.myDayEmpty")}</p>;
+			return (
+				<p className="py-8 text-center text-sm text-fg-muted">
+					{query.trim()
+						? t("tasks.emptySearch", { query: query.trim() })
+						: assignment !== "all"
+							? t("tasks.emptyFilter")
+							: t("tasks.myDayEmpty")}
+				</p>
+			);
 		}
 		return (
 			<div>
@@ -1763,7 +1789,7 @@ export default function TasksPage() {
 				    ("Created by me" / "Assigned to me" + counts) was wider than the
 				    sidebar and its right end was clipped by the main card. */}
 				<aside aria-label={t("tasks.myLists")} className="min-w-0 lg:w-72 lg:shrink-0">
-					<nav className="-mx-4 flex min-w-0 max-w-full gap-1 overflow-x-auto px-4 pb-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden sm:-mx-6 sm:px-6 lg:mx-0 lg:flex-col lg:overflow-visible lg:px-0 lg:pr-4">
+					<nav className="flex min-w-0 max-w-full flex-wrap gap-1 pb-1 lg:flex-col lg:flex-nowrap lg:pr-4">
 						<button type="button" onClick={() => setView("myday")} className={navItem(view === "myday")}>
 							<Calendar04 size={17} className="shrink-0" />
 							<span className="whitespace-nowrap">{t("tasks.myDay")}</span>
@@ -1783,24 +1809,22 @@ export default function TasksPage() {
 						{/* Assignment is a filter on top of the view above, not another
 						    view: a segmented control, so only one nav item is ever
 						    highlighted as the current view. */}
-						{/* min-w-0 + wrap on lg: the three labels must never push past the
-						    sidebar's right edge; if a locale's labels are longer they
-						    wrap to a second row instead of being clipped. On small
-						    screens the control keeps its natural width and scrolls
-						    with the nav strip. */}
-						<div className="flex shrink-0 items-center gap-1 self-center rounded-full border border-line bg-surface p-1 shadow-2xs lg:mx-3 lg:mt-1 lg:grid lg:min-w-0 lg:max-w-full lg:shrink lg:grid-cols-1 lg:self-stretch lg:rounded-2xl" role="group" aria-label={t("tasks.assignee")}>
+						{/* Full-width row of its own below lg (the nav wraps), so the
+						    three chips are never cut off in a horizontal strip; on lg
+						    min-w-0 + wrap keeps long locale labels inside the sidebar. */}
+						<div className="flex basis-full items-center gap-1 rounded-full border border-line bg-surface p-1 shadow-2xs lg:mx-3 lg:mt-1 lg:grid lg:min-w-0 lg:max-w-full lg:basis-auto lg:grid-cols-1 lg:self-stretch lg:rounded-2xl" role="group" aria-label={t("tasks.assignee")}>
 							{(["all", "mine", "assigned"] as const).map((filter) => (
 								<button
 									key={filter}
 									type="button"
 									onClick={() => setAssignment(filter)}
 									aria-pressed={assignment === filter}
-									className={`flex flex-1 items-center gap-1 whitespace-nowrap rounded-full px-2 py-1 text-[11px] leading-4 transition-[background-color,color,transform] duration-150 ease-[var(--ep-ease-out)] motion-reduce:transition-none active:scale-[0.97] lg:min-w-0 lg:justify-between lg:whitespace-normal lg:text-left ${
+									className={`flex min-w-0 flex-1 items-center justify-center gap-1 rounded-full px-2 py-1 text-center text-[11px] leading-4 transition-[background-color,color,transform] duration-150 ease-[var(--ep-ease-out)] motion-reduce:transition-none active:scale-[0.97] lg:justify-between lg:text-left ${
 										assignment === filter ? "bg-accent-tint font-semibold text-accent-strong ring-1 ring-inset ring-accent/40" : "text-fg-muted hover:bg-surface-muted hover:text-fg"
 									}`}
 								>
 									<span className="min-w-0">{filter === "all" ? t("tasks.filterAll") : filter === "mine" ? t("tasks.filterMine") : t("tasks.filterAssigned")}</span>
-									<span className="ml-1 shrink-0 rounded-full bg-surface-muted px-1 text-[10px] tabular-nums text-fg-muted">{openCount((task) => !task.planId && (!meId || taskMatchesAssignmentFilter(task, meId, filter)))}</span>
+									<span className="ml-1 shrink-0 rounded-full bg-surface-muted px-1 text-[10px] tabular-nums text-fg-muted">{assignmentCount(filter)}</span>
 								</button>
 							))}
 						</div>
@@ -2175,10 +2199,10 @@ export default function TasksPage() {
 								<p className="py-8 text-center text-sm text-fg-muted">
 									{query.trim()
 										? t("tasks.emptySearch", { query: query.trim() })
-										: view === "starred"
-											? t("tasks.emptyStarred")
-											: assignment !== "all"
-												? t("tasks.emptyFilter")
+										: assignment !== "all"
+											? t("tasks.emptyFilter")
+											: view === "starred"
+												? t("tasks.emptyStarred")
 												: completedTasks.length === 0
 													? t("tasks.emptyList")
 													: t("tasks.empty")}

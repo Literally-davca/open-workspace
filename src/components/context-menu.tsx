@@ -222,9 +222,12 @@ export function ContextMenuHost() {
 				return;
 			}
 			event.preventDefault();
+			// Long-press/keyboard context menus can report 0,0; anchor those
+			// to the target element instead of the top-left page corner.
+			const rect = event.clientX === 0 && event.clientY === 0 ? target.getBoundingClientRect() : null;
 			open({
-				x: event.clientX,
-				y: event.clientY,
+				x: rect ? rect.left : event.clientX,
+				y: rect ? rect.bottom : event.clientY,
 				items: genericItems(target),
 				returnFocusTo: document.activeElement instanceof HTMLElement ? document.activeElement : null,
 			});
@@ -280,7 +283,9 @@ export function ContextMenuHost() {
 	// Clamp inside the viewport once the real size is known, then focus.
 	useLayoutEffect(() => {
 		if (!menu || !menuRef.current) return;
-		const rect = menuRef.current.getBoundingClientRect();
+		// offset* is the untransformed size; getBoundingClientRect() would
+		// measure the popover-in scale animation and under-clamp long menus.
+		const rect = { width: menuRef.current.offsetWidth, height: menuRef.current.offsetHeight };
 		const clamped = clampMenuPosition(menu.x, menu.y, rect, {
 			width: window.innerWidth,
 			height: window.innerHeight,
@@ -296,6 +301,7 @@ export function ContextMenuHost() {
 
 	if (!menu) return null;
 
+	const hasIcons = menu.items.some((item) => !isSeparator(item) && item.icon);
 	const disabled = menu.items.map((item) => isSeparator(item) || Boolean(item.disabled));
 	const labels = menu.items.map((item) => (isSeparator(item) ? "" : item.label));
 
@@ -357,11 +363,15 @@ export function ContextMenuHost() {
 							close();
 							item.onSelect();
 						}}
-						className={`flex w-full items-center gap-3 rounded-xl px-3 py-2 text-left text-sm outline-none transition-[background-color,transform] duration-150 active:scale-[0.97] motion-reduce:transition-none disabled:opacity-40 ${
+						className={`flex min-h-9 w-full items-center gap-3 rounded-xl px-3 py-2 text-left text-sm max-md:min-h-11 outline-none transition-[background-color,transform] duration-150 active:scale-[0.97] motion-reduce:transition-none disabled:opacity-40 ${
 							item.danger ? "text-red-600 dark:text-red-400" : "text-fg"
 						} ${index === active && !item.disabled ? "bg-surface-muted" : ""}`}
 					>
-						{item.icon && <span className="shrink-0 text-fg-muted">{item.icon}</span>}
+						{hasIcons && (
+							<span aria-hidden="true" className="flex w-[15px] shrink-0 items-center justify-center text-fg-muted">
+								{item.icon}
+							</span>
+						)}
 						<span className="min-w-0 flex-1 truncate">{item.label}</span>
 						{item.shortcut && <span className="shrink-0 text-[11px] text-fg-muted">{item.shortcut}</span>}
 					</button>

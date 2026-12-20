@@ -6,6 +6,7 @@ import { useLanguage } from "@mailflare/plugin-sdk/host/components/language-prov
 import { Button } from "@mailflare/plugin-sdk/host/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@mailflare/plugin-sdk/host/components/ui/dialog";
 import { authFetch } from "@mailflare/plugin-sdk/host/lib/auth/client";
+import { useVisibleApps } from "@mailflare/plugin-sdk/host/plugins/use-visible-apps";
 import { formatEventRange } from "./utils";
 import type { CalendarEvent } from "./types";
 
@@ -14,6 +15,11 @@ type Answer = "accepted" | "tentative" | "declined";
 export function InviteResponseDialog({ event, onClose, onAnswered }: { event: CalendarEvent | null; onClose: () => void; onAnswered: () => void }) {
 	const { t } = useLanguage();
 	const [pending, setPending] = useState<Answer | null>(null);
+	// The message link is only offered once Mail is known to be on: with the
+	// Email app off (or not known yet) /inbox would be a dead link, and the
+	// invitation is answered right here instead.
+	const visibleApps = useVisibleApps();
+	const mailOn = visibleApps?.some((app) => app.id === "app-email") ?? false;
 
 	// A workspace invitation (`internal:<organizerEventId>`) is answered in the
 	// calendar itself; a mailed one through its message.
@@ -57,7 +63,7 @@ export function InviteResponseDialog({ event, onClose, onAnswered }: { event: Ca
 							<Button disabled={pending !== null} onClick={() => void respond("accepted")}>{t("invite.accept")}</Button>
 							<Button disabled={pending !== null} onClick={() => void respond("tentative")} variant="outline">{t("invite.maybe")}</Button>
 							<Button disabled={pending !== null} onClick={() => void respond("declined")} variant="outline">{t("invite.decline")}</Button>
-							{!internal && <a href={`/inbox/${event.inviteMessageId}`} className="text-sm font-medium text-blue-700 hover:underline">{t("invite.openMessage")}</a>}
+							{!internal && mailOn && <a href={`/inbox/${event.inviteMessageId}`} className="text-sm font-medium text-blue-700 hover:underline">{t("invite.openMessage")}</a>}
 						</div>
 					</>
 				)}

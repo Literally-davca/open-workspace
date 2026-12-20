@@ -15,6 +15,7 @@ import {
 	Menu,
 	MessageCircle,
 	Star,
+	Trash2,
 	UploadCloud,
 	X,
 } from "@/components/icons";
@@ -1461,7 +1462,7 @@ export function WorkspaceEditorHeader({
 																			]
 																		: []),
 																	...(root.canDelete
-																		? [{ separator: true } as const, { label: t("workspace.editor.deleteComment"), danger: true, onSelect: () => void deleteComment(root.id) }]
+																		? [{ separator: true } as const, { label: t("workspace.editor.deleteComment"), icon: <Trash2 size={15} />, danger: true, onSelect: () => void deleteComment(root.id) }]
 																		: []),
 																],
 															});

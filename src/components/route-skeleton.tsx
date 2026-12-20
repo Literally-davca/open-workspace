@@ -83,6 +83,50 @@ function GenericSkeleton() {
 	);
 }
 
+/**
+ * Docs editor (/docs/<id>): title header, ribbon tabs + panel, then the
+ * centred 816px paper — the same boxes DocsEditor renders, so the document
+ * does not jump in over a home-page-shaped placeholder.
+ */
+function DocsEditorSkeleton() {
+	return (
+		<div className="safe-area flex h-dvh flex-col bg-canvas">
+			<div className="shrink-0 border-b border-line bg-surface px-3 pb-2 pt-2 sm:px-4">
+				<div className="flex items-center gap-2">
+					<Skeleton className="h-9 w-9 shrink-0 rounded-lg" />
+					<Skeleton className="h-5 w-32 sm:w-60" />
+					<div className="flex-1" />
+					<Skeleton className="hidden h-8 w-24 rounded-full sm:block" />
+					<Skeleton className="h-8 w-20 shrink-0 rounded-full" />
+					<Skeleton className="h-9 w-9 shrink-0 rounded-full" />
+				</div>
+				<div className="mt-2 rounded-2xl border border-line bg-surface">
+					<div className="flex items-center gap-2 border-b border-line px-2.5 pt-1">
+						{Array.from({ length: 5 }, (_, tab) => (
+							<Skeleton key={tab} className="h-6 w-14 rounded-t-lg" />
+						))}
+					</div>
+					<div className="flex min-h-[64px] items-center gap-3 overflow-hidden px-3 py-1 sm:min-h-[92px]">
+						{Array.from({ length: 8 }, (_, group) => (
+							<Skeleton key={group} className="h-11 w-11 shrink-0 rounded-xl sm:h-14 sm:w-12" />
+						))}
+					</div>
+				</div>
+			</div>
+			<div className="min-h-0 flex-1 overflow-hidden px-2 py-4 sm:px-4 sm:py-6">
+				<div className="mx-auto min-h-[70dvh] w-full max-w-[816px] rounded-sm border border-line bg-surface px-5 py-8 shadow-sm sm:min-h-[1056px] sm:px-14 sm:py-12">
+					<Skeleton className="mb-6 h-7 w-2/3" />
+					<div className="space-y-3">
+						{Array.from({ length: 9 }, (_, line) => (
+							<Skeleton key={line} className={`h-4 ${line % 4 === 3 ? "w-3/5" : "w-full"}`} />
+						))}
+					</div>
+				</div>
+			</div>
+		</div>
+	);
+}
+
 const MAIL_PREFIXES = ["/inbox", "/promotions", "/sent", "/drafts", "/starred", "/snoozed", "/scheduled", "/archived", "/spam", "/trash", "/folders", "/labels", "/contacts"];
 
 /** Placeholder shown while auth resolves, shaped like the page being opened so the layout does not jump. */
@@ -91,6 +135,7 @@ export function RouteSkeleton() {
 	// The launcher shows nothing until it is ready.
 	if (pathname === "/launch") return null;
 	if (pathname === "/calendar" || pathname.startsWith("/calendar/")) return <CalendarSkeleton />;
+	if (/^\/docs\/[^/]+/.test(pathname)) return <DocsEditorSkeleton />;
 	if (MAIL_PREFIXES.some((prefix) => pathname === prefix || pathname.startsWith(`${prefix}/`))) return <MailSkeleton />;
 	return <GenericSkeleton />;
 }

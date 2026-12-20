@@ -1521,7 +1521,7 @@ export function DocsEditor({ fileId }: { fileId: string }) {
 							<RibbonButton large label={t("docs.heading1")} glyph="H1" active={editor.isActive("heading", { level: 1 })} onClick={() => editor.chain().focus().toggleHeading({ level: 1 }).run()} />
 							<RibbonButton large label={t("docs.heading2")} glyph="H2" active={editor.isActive("heading", { level: 2 })} onClick={() => editor.chain().focus().toggleHeading({ level: 2 }).run()} />
 							<RibbonButton large label={t("docs.heading3")} glyph="H3" active={editor.isActive("heading", { level: 3 })} onClick={() => editor.chain().focus().toggleHeading({ level: 3 }).run()} />
-							<RibbonButton large label="Styly…" glyph="Aa" onClick={() => setHeadingsModalOpen(true)} />
+							<RibbonButton large label={`${t("workspace.ribbon.group.styles")}…`} glyph="Aa" onClick={() => setHeadingsModalOpen(true)} />
 						</>
 					),
 				},
@@ -1696,7 +1696,7 @@ export function DocsEditor({ fileId }: { fileId: string }) {
 							<RibbonButton large label={t("docs.heading1")} glyph="H1" active={editor.isActive("heading", { level: 1 })} onClick={() => editor.chain().focus().toggleHeading({ level: 1 }).run()} />
 							<RibbonButton large label={t("docs.heading2")} glyph="H2" active={editor.isActive("heading", { level: 2 })} onClick={() => editor.chain().focus().toggleHeading({ level: 2 }).run()} />
 							<RibbonButton large label={t("docs.heading3")} glyph="H3" active={editor.isActive("heading", { level: 3 })} onClick={() => editor.chain().focus().toggleHeading({ level: 3 }).run()} />
-							<RibbonButton large label="Styly…" glyph="Aa" onClick={() => setHeadingsModalOpen(true)} />
+							<RibbonButton large label={`${t("workspace.ribbon.group.styles")}…`} glyph="Aa" onClick={() => setHeadingsModalOpen(true)} />
 						</>
 					),
 				},
