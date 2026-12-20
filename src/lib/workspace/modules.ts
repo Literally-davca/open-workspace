@@ -13,10 +13,13 @@ export type WorkspaceModuleId =
 	| "meet"
 	| "chat"
 	| "forms"
+	| "sites"
 	| "keep"
 	| "tasks"
 	| "booking"
 	| "automate"
+	| "mind"
+	| "sign"
 	| "pdfcraft"
 	| "figcraft"
 	| "photocraft"
@@ -44,10 +47,13 @@ export const WORKSPACE_MODULES: WorkspaceModuleDef[] = [
 	{ id: "meet", name: "OpenMeet", description: "Lightweight WebRTC video meetings via LiveKit", defaultEnabled: false, appId: "app-meet" },
 	{ id: "chat", name: "OpenChat", description: "Native Spaces/channels and Direct Messages", defaultEnabled: false, appId: "app-chat" },
 	{ id: "forms", name: "OpenForms", description: "Native form builder, public responder links & CSV response export", defaultEnabled: false, appId: "app-forms" },
+	{ id: "sites", name: "OpenSites", description: "Block-built websites & intranet pages, internal or public, with custom domains", defaultEnabled: false, appId: "app-sites" },
 	{ id: "keep", name: "OpenKeep", description: "Quick notes, checklists, labels, reminders & right companion panel", defaultEnabled: false, appId: "app-keep" },
 	{ id: "tasks", name: "OpenTasks", description: "Task lists, due dates, email linking & right companion panel", defaultEnabled: false, appId: "app-tasks" },
 	{ id: "booking", name: "OpenBooking", description: "Public appointment scheduling pages", defaultEnabled: false, appId: "app-booking" },
 	{ id: "automate", name: "OpenAutomate", description: "Automation flows across mail, Drive, forms, calendar, tasks and Chat, with approvals and AI steps", defaultEnabled: false, appId: "app-automate" },
+	{ id: "mind", name: "OpenMind", description: "Realtime mind maps stored as .openmind files in Drive, with templates and branch conversion to tasks/documents", defaultEnabled: false, appId: "app-mind" },
+	{ id: "sign", name: "OpenSign", description: "Simple electronic signatures on PDF documents, with external signers, reminders and an audit certificate", defaultEnabled: false, appId: "app-sign" },
 	{ id: "figcraft", name: "FigCraft (Design & Whiteboard WASM)", description: "Collaborative interface design & prototyping in WebAssembly", defaultEnabled: false, appId: "app-figcraft" },
 	{ id: "photocraft", name: "PhotoCraft (Photo Editor WASM)", description: "Non-destructive raster photo editor in WebAssembly", defaultEnabled: false, appId: "app-photocraft" },
 	{ id: "vectorcraft", name: "VectorCraft (Vector Studio WASM)", description: "Precision SVG & vector illustration studio in WebAssembly", defaultEnabled: false, appId: "app-vectorcraft" },
@@ -72,6 +78,7 @@ export const WORKSPACE_KIND_MODULE: Record<string, WorkspaceModuleId> = {
 	task: "tasks",
 	keep: "keep",
 	chat: "chat",
+	mind: "mind",
 };
 
 /** Modules whose screens embed the shared workspace media picker. */
@@ -83,6 +90,7 @@ export const WORKSPACE_MEDIA_MODULES: WorkspaceModuleId[] = [
 	"tasks",
 	"chat",
 	"forms",
+	"sites",
 	"meet",
 ];
 

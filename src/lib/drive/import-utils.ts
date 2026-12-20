@@ -117,6 +117,7 @@ const TYPES: Record<string, string> = {
 	openslides: "application/vnd.open-workspace.slides+zip", openforms: "application/vnd.open-workspace.forms+json",
 	openkeep: "application/vnd.open-workspace.keep+json", opentasks: "application/vnd.open-workspace.tasks+json",
 	openchat: "application/vnd.open-workspace.chat+json", openautomate: "application/vnd.open-workspace.automate+json",
+	openmind: "application/vnd.open-workspace.mind+json",
 	epdoc: "application/vnd.ep-workspace.doc+html", epsheet: "application/vnd.ep-workspace.sheet+json",
 };
 const OPAQUE = "application/octet-stream";

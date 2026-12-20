@@ -28,7 +28,7 @@ function fakeDb(rows) {
 test("workspace kinds map to their owning module", () => {
 	assert.deepEqual(
 		{ ...WORKSPACE_KIND_MODULE },
-		{ doc: "docs", sheet: "sheets", slide: "slides", form: "forms", task: "tasks", keep: "keep", chat: "chat" },
+		{ doc: "docs", sheet: "sheets", slide: "slides", form: "forms", task: "tasks", keep: "keep", chat: "chat", mind: "mind" },
 	);
 	assert.ok(WORKSPACE_MEDIA_MODULES.includes("meet"), "Meet chat images use the media pipeline");
 });

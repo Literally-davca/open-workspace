@@ -46,7 +46,7 @@ export type WorkspaceFileKind = "doc" | "sheet" | "slide";
  * are Univer workbook JSON and slides are a PPTX zip (with the slide JSON
  * embedded), so migration is a rename + retype, never a conversion.
  */
-export type OpenFormatKind = "docs" | "sheets" | "slides" | "forms" | "keep" | "tasks" | "chat" | "automate";
+export type OpenFormatKind = "docs" | "sheets" | "slides" | "forms" | "keep" | "tasks" | "chat" | "automate" | "mind";
 
 export type OpenFormat = {
 	kind: OpenFormatKind;
@@ -68,6 +68,7 @@ export const OPEN_FORMATS: Record<OpenFormatKind, OpenFormat> = {
 	keep: { kind: "keep", extension: ".openkeep", mime: "application/vnd.open-workspace.keep+json", icon: "/icons/formats/openkeep.svg", fileBacked: false, legacyExtensions: [], legacyMimes: [] },
 	tasks: { kind: "tasks", extension: ".opentasks", mime: "application/vnd.open-workspace.tasks+json", icon: "/icons/formats/opentasks.svg", fileBacked: false, legacyExtensions: [], legacyMimes: [] },
 	chat: { kind: "chat", extension: ".openchat", mime: "application/vnd.open-workspace.chat+json", icon: "/icons/formats/openchat.svg", fileBacked: false, legacyExtensions: [], legacyMimes: [] },
+	mind: { kind: "mind", extension: ".openmind", mime: "application/vnd.open-workspace.mind+json", icon: "/icons/formats/openmind.svg", fileBacked: true, legacyExtensions: [], legacyMimes: [] },
 	automate: { kind: "automate", extension: ".openautomate", mime: "application/vnd.open-workspace.automate+json", icon: "/icons/formats/openautomate.svg", fileBacked: false, legacyExtensions: [], legacyMimes: [] },
 };
 
@@ -107,7 +108,7 @@ export function openFormatFor(name: string, contentType: string): OpenFormat | n
 	return null;
 }
 
-const STRIPPABLE_EXTENSION = /\.(opendocs|opensheets|openslides|openforms|openkeep|opentasks|openchat|openautomate|epdoc|epsheet|epslides)$/i;
+const STRIPPABLE_EXTENSION = /\.(opendocs|opensheets|openslides|openforms|openkeep|opentasks|openchat|openautomate|openmind|epdoc|epsheet|epslides)$/i;
 
 /** File name without its native (new or legacy) extension; foreign extensions stay. */
 export function stripWorkspaceExtension(name: string): string {

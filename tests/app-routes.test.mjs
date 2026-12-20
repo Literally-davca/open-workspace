@@ -53,7 +53,7 @@ async function fixture(t, states = []) {
 }
 
 // Plugin apps plus the workspace module apps, in menu order, with every module enabled by the fixture.
-const ALL_APPS = ["app-overview", "app-email", "app-calendar", "app-booking", "app-drive", "app-docs", "app-sheets", "app-slides", "app-contacts", "app-meet", "app-chat", "app-forms", "app-keep", "app-tasks", "app-pdfcraft", "app-figcraft", "app-photocraft", "app-vectorcraft", "app-designcraft", "app-launcher"];
+const ALL_APPS = ["app-overview", "app-email", "app-calendar", "app-booking", "app-drive", "app-docs", "app-sheets", "app-slides", "app-contacts", "app-meet", "app-chat", "app-forms", "app-keep", "app-tasks", "app-sign", "app-pdfcraft", "app-figcraft", "app-photocraft", "app-vectorcraft", "app-designcraft", "app-launcher"];
 
 test("on a fresh installation every existing app answers as it did", async (t) => {
 	const { get } = await fixture(t);

@@ -98,7 +98,7 @@ const EDITOR_APP_ID: Record<WorkspaceFileKind, string> = {
 	slide: "app-slides",
 };
 
-export type DriveEditorTarget = { kind: WorkspaceFileKind; appId: string; url: string };
+export type DriveEditorTarget = { kind: WorkspaceFileKind | "mind"; appId: string; url: string };
 
 /**
  * Where a Drive file opens in a Workspace editor, or null when it should stay a preview:
@@ -108,6 +108,11 @@ export type DriveEditorTarget = { kind: WorkspaceFileKind; appId: string; url: s
  */
 export function driveEditorTarget(item: Pick<DriveItemDto, "id" | "kind" | "name" | "contentType" | "trashedAt" | "source">): DriveEditorTarget | null {
 	if (item.kind !== "file" || item.trashedAt || item.source) return null;
+	// OpenMind maps are Drive files too, but not a WorkspaceFileKind (the
+	// files API only serves doc/sheet/slide); route them to their own editor.
+	if (openFormatFor(item.name, item.contentType)?.kind === "mind") {
+		return { kind: "mind", appId: "app-mind", url: `/mind/${item.id}` };
+	}
 	const kind = classifyDriveFile(item.name, item.contentType);
 	if (!kind) return null;
 	return { kind, appId: EDITOR_APP_ID[kind], url: workspaceFileUrl(kind, item.id) };

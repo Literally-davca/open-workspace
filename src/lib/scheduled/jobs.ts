@@ -18,6 +18,7 @@ import { runAutomateSweep } from "@/lib/automate/service";
 import { purgeAuditLogs } from "@/lib/audit/audit-log";
 import { pruneShareLinkAttempts } from "@/lib/drive/share-links";
 import { runMemoryExtractionSweep } from "@/lib/agent/memory/producers";
+import { runSignSweep } from "@/lib/sign/reminders";
 
 /*
  * The recurring jobs of every runtime: the Worker cron triggers (worker.ts), the self-hosted scheduler
@@ -45,6 +46,8 @@ export function frequentJobs(env: CloudflareEnv, now: Date): ScheduledJob[] {
 		{ name: "OpenAutomate sweep", run: () => runAutomateSweep(env, now) },
 		// AI memory producers: opt-in mail/document extraction in small batches (consent + policy gated).
 		{ name: "AI memory extraction", run: () => runMemoryExtractionSweep(env), everyFiveMinutes: true },
+		// OpenSign: expire overdue requests, automatic reminders, finalize retries (module-gated inside).
+		{ name: "OpenSign sweep", run: () => runSignSweep(env, now), everyFiveMinutes: true },
 	];
 }
 

@@ -169,3 +169,27 @@ export function getSecurityHeaders(uploadSources: string[] = []) {
 		},
 	];
 }
+
+/** Where published OpenSites live on the app host; the route handler sets its own CSP (lib/sites/public.ts). */
+export const SITES_PUBLIC_PREFIX = "/s";
+
+/** Public OpenForms responder pages; OpenSites embeds them in an iframe. */
+export const PUBLIC_FORM_PREFIX = "/f";
+
+/**
+ * Headers for a public form page. `frameAncestors` lists the verified
+ * OpenSites custom domains allowed to embed the form (the proxy resolves
+ * them per request); with none, framing stays same-origin only. X-Frame-Options
+ * cannot express an allowlist, so it is dropped when domains are allowed and
+ * CSP frame-ancestors is the control.
+ */
+export function getPublicFormHeaders(frameAncestors: string[] = []) {
+	const ancestors = ["'self'", ...frameAncestors.map((domain) => `https://${domain}`)].join(" ");
+	return getSecurityHeaders()
+		.filter((header) => frameAncestors.length === 0 || header.key !== "X-Frame-Options")
+		.map((header) =>
+			header.key === "Content-Security-Policy"
+				? { ...header, value: policy([]).replace("frame-ancestors 'self'", `frame-ancestors ${ancestors}`) }
+				: header,
+		);
+}

@@ -60,6 +60,7 @@ test("the .open* family covers every mini-service with extension, MIME and icon"
 		tasks: [".opentasks", "application/vnd.open-workspace.tasks+json", false],
 		chat: [".openchat", "application/vnd.open-workspace.chat+json", false],
 		automate: [".openautomate", "application/vnd.open-workspace.automate+json", false],
+		mind: [".openmind", "application/vnd.open-workspace.mind+json", true],
 	};
 	assert.deepEqual(Object.keys(OPEN_FORMATS).sort(), Object.keys(expected).sort());
 	for (const [kind, [extension, mime, fileBacked]] of Object.entries(expected)) {

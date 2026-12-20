@@ -1,6 +1,6 @@
 import type { NextConfig } from "next";
 
-import { CONVERT_ASSET_PREFIX, CRAFT_BUNDLE_PREFIX, DRIVE_PATH, getCraftBundleHeaders, getDriveConvertHeaders, getGuestCallHeaders, getPdfToolsHeaders, getSecurityHeaders, GUEST_CALL_PREFIX, PDF_TOOLS_ASSET_PREFIX, PDF_TOOLS_PATH } from "./src/lib/security/headers";
+import { CONVERT_ASSET_PREFIX, CRAFT_BUNDLE_PREFIX, DRIVE_PATH, getCraftBundleHeaders, getDriveConvertHeaders, getGuestCallHeaders, getPdfToolsHeaders, getPublicFormHeaders, getSecurityHeaders, GUEST_CALL_PREFIX, PDF_TOOLS_ASSET_PREFIX, PDF_TOOLS_PATH, PUBLIC_FORM_PREFIX, SITES_PUBLIC_PREFIX } from "./src/lib/security/headers";
 
 // This file ships in the Docker image next to headers.ts only, so it must not import anything else.
 
@@ -54,11 +54,15 @@ const nextConfig: NextConfig = {
 	async headers() {
 		return [
 			{
-				// Every path but the guest pages of calls (/calls/<id>) and the Craft WASM bundles.
-				source: `/:path((?!${GUEST_CALL_PREFIX.slice(1)}/|${CRAFT_BUNDLE_PREFIX.slice(1)}/).*)`,
+				// Every path but the guest pages of calls (/calls/<id>), the Craft WASM bundles,
+				// published OpenSites (/s/…, own CSP from the route handler) and public forms
+				// (/f/…, frame-ancestors set by the proxy for verified site domains).
+				source: `/:path((?!${GUEST_CALL_PREFIX.slice(1)}/|${CRAFT_BUNDLE_PREFIX.slice(1)}/|${SITES_PUBLIC_PREFIX.slice(1)}/|${PUBLIC_FORM_PREFIX.slice(1)}/).*)`,
 				headers: getSecurityHeaders(isVercel ? uploadSources() : []),
 			},
 			{ source: `${GUEST_CALL_PREFIX}/:id`, headers: getGuestCallHeaders() },
+			// Fallback when the proxy does not run; it overrides frame-ancestors per request.
+			{ source: `${PUBLIC_FORM_PREFIX}/:path*`, headers: getPublicFormHeaders() },
 			// Craft editors compile WebAssembly; they need 'wasm-unsafe-eval' (see headers.ts).
 			{ source: `${CRAFT_BUNDLE_PREFIX}/:path*`, headers: getCraftBundleHeaders() },
 			// PDF tools OCR compiles WebAssembly locally; scoped relaxation (see headers.ts).

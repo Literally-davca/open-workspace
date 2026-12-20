@@ -14,6 +14,7 @@ import { handleCraftBundleRequest, isCraftBundlePath } from "./runtime/craft-bun
 import { handleDavRequest, isDavPath } from "@/lib/dav/handler";
 import { handleDriveWebDavRequest, isDriveWebDavPath } from "@/lib/drive/webdav";
 import { guardMtaStsHost, hostnameOf, isMtaStsHost } from "@/lib/deliverability/mta-sts";
+import { isForeignHost } from "@/lib/sites/domains";
 import { applyPendingMigrations } from "@/lib/migrations/service";
 import { processPluginJob } from "@/lib/plugins/host";
 import { applyPluginMigrations } from "@/lib/plugins/migrations";
@@ -109,6 +110,14 @@ async function main() {
 		delete request.headers["x-mailflare-client-ip"];
 		if (clientIp) request.headers["x-mailflare-client-ip"] = clientIp;
 		const parsedUrl = parse(request.url ?? "/", true);
+		// A foreign host (a verified OpenSites domain, or any host that is not
+		// the app's when APP_URL is set) only ever reaches Next, where the
+		// proxy rewrites it to the published site or 404s — never DAV, the
+		// service proxy, or Craft bundles.
+		if (isForeignHost(hostnameOf(request.headers.host ?? ""), env.APP_URL)) {
+			void handle(request, response, parsedUrl);
+			return;
+		}
 		const proxyTarget = resolveServiceProxyTarget(parsedUrl.pathname ?? "", parsedUrl.search ?? "");
 		if (proxyTarget) {
 			proxyHttpRequest(request, response, proxyTarget);
@@ -125,7 +134,7 @@ async function main() {
 	const wss = new WebSocketServer({ noServer: true });
 	const collabHub = new CollabHub();
 	server.on("upgrade", (request, socket, head) => {
-		if (isMtaStsHost(hostnameOf(request.headers.host ?? ""))) {
+		if (isMtaStsHost(hostnameOf(request.headers.host ?? "")) || isForeignHost(hostnameOf(request.headers.host ?? ""), env.APP_URL)) {
 			socket.destroy();
 			return;
 		}
