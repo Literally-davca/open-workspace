@@ -57,15 +57,28 @@ test("an app is available when built, on, and everything it requires is availabl
 test("an account sees the apps that are on and that its own switches allow, in menu order", () => {
 	const ids = (account, states = new Map()) => visibleApps(catalog, built, states, account).map((app) => app.id);
 	// The workspace module apps are always listed here; getVisibleApps filters them by module.
-	const workspace = ["app-meet", "app-chat", "app-forms", "app-sites", "app-keep", "app-tasks", "app-mind", "app-automate", "app-tables", "app-market", "app-pdfcraft", "app-figcraft", "app-photocraft", "app-vectorcraft", "app-designcraft"];
+	const workspace = ["app-meet", "app-chat", "app-forms", "app-sites", "app-keep", "app-tasks", "app-mind", "app-automate", "app-tables", "app-dashboards", "app-warehouse", "app-market", "app-pdfcraft", "app-figcraft", "app-photocraft", "app-vectorcraft", "app-designcraft"];
 	assert.deepEqual(ids({}), ["app-overview", "app-email", "app-calendar", "app-booking", ...workspace]);
 	assert.deepEqual(ids({ calendarEnabled: false }), ["app-overview", "app-email", ...workspace]);
 	assert.deepEqual(ids({ calendarEnabled: true, driveEnabled: false }), ["app-overview", "app-email", "app-calendar", "app-booking", ...workspace]);
 	assert.deepEqual(ids({}, new Map([["app-calendar", { enabled: false }]])), ["app-overview", "app-email", ...workspace]);
 	// Admin rides on the account role: launcher/apps menu/Ctrl+K offer it to
-	// admins only, never to a plain user.
-	assert.deepEqual(ids({ role: "admin" }), ["app-overview", "app-email", "app-calendar", "app-booking", ...workspace, "app-admin"]);
+	// admins only, never to a plain user. OpenCRM is the same shape: an
+	// administrators-only module whose tile rides on the role (the module
+	// toggle itself is applied by getVisibleApps).
+	const workspaceAdmin = [...workspace.slice(0, workspace.indexOf("app-warehouse")), "app-crm", "app-accounting", ...workspace.slice(workspace.indexOf("app-warehouse"))];
+	assert.deepEqual(ids({ role: "admin" }), ["app-overview", "app-email", "app-calendar", "app-booking", ...workspaceAdmin, "app-admin"]);
 	assert.equal(ids({ role: "user" }).includes("app-admin"), false);
+	assert.equal(ids({ role: "user" }).includes("app-crm"), false);
+	assert.equal(ids({}).includes("app-crm"), false);
+	const crm = visibleApps(catalog, built, new Map(), { role: "admin" }).find((app) => app.id === "app-crm");
+	assert.deepEqual({ href: crm.href, menu: crm.menu, labelKey: crm.labelKey }, { href: "/crm", menu: true, labelKey: "apps.crm" });
+	// admins only, never to a plain user. OpenAccounting rides the same way
+	// (admins + admin-selected users), in menu order after OpenTables.
+	const workspaceWithAccounting = [...workspace.slice(0, workspace.indexOf("app-warehouse")), "app-accounting", ...workspace.slice(workspace.indexOf("app-warehouse"))];
+	assert.deepEqual(ids({ role: "admin" }), ["app-overview", "app-email", "app-calendar", "app-booking", ...workspaceAdmin, "app-admin"]);
+	assert.equal(ids({ role: "user" }).includes("app-accounting"), false);
+	assert.deepEqual(ids({ role: "user", accountingAccess: true }), ["app-overview", "app-email", "app-calendar", "app-booking", ...workspaceWithAccounting]);
 	const admin = visibleApps(catalog, built, new Map(), { role: "admin" }).find((app) => app.id === "app-admin");
 	assert.deepEqual({ href: admin.href, menu: admin.menu, labelKey: admin.labelKey }, { href: "/admin", menu: true, labelKey: "apps.admin" });
 });

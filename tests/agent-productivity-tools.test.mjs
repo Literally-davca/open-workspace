@@ -180,7 +180,7 @@ test("extract proposes in chat, creates only on approval, never over MCP; brief 
 	const mcp = { ...chat, origin: "mcp" };
 
 	const tools = await productivityTools(env);
-	assert.deepEqual(tools.map((tool) => tool.name), ["extract_event_from_email", "day_brief", "triage_inbox", "get_dav_sync_status"]);
+	assert.deepEqual(tools.map((tool) => tool.name), ["extract_event_from_email", "day_brief", "triage_inbox", "get_dav_sync_status", "list_workspace_members"]);
 	assert.equal(tools[0].confirmInChat, true);
 	for (const tool of tools) assert.equal(tool.mcp?.scope, "mcp:read");
 
@@ -192,6 +192,28 @@ test("extract proposes in chat, creates only on approval, never over MCP; brief 
 	assert.deepEqual(dav.appPasswords, []);
 	assert.equal(dav.blockers.length, 2);
 	assert.match(dav.settingsUrl, /highlight=dav-sync/);
+
+	// Workspace members: plain directory for a member, management detail for an admin.
+	database.db.exec(`
+		UPDATE users SET role = 'admin', is_primary_admin = 1 WHERE id = 'user-1';
+		INSERT INTO users (id, email, password_hash, name, role, can_manage_mailboxes, created_at) VALUES ('user-2', 'admin2@example.com', 'hash', 'Second Admin', 'admin', 1, 1);
+		INSERT INTO users (id, email, password_hash, name, role, disabled, created_at) VALUES ('user-3', 'off@example.com', 'hash', 'Disabled Dana', 'user', 1, 1);
+		INSERT INTO users (id, email, password_hash, name, role, created_at) VALUES ('user-4', 'kolega@example.com', 'hash', 'Kolega', 'user', 1);
+	`);
+	const memberList = await runProductivityTool(chat, "list_workspace_members", {});
+	assert.equal(memberList.counts.total, 3);
+	assert.equal(memberList.counts.admins, 2);
+	assert.equal(memberList.members[0].role, "primary_admin");
+	assert.ok(!memberList.members.some((m) => m.email === "off@example.com"), "disabled hidden from members");
+	assert.ok(!("manages" in memberList.members[1]), "no management detail for non-admins");
+	const adminChat = { ...chat, user: { ...user, role: "admin" } };
+	const adminView = await runProductivityTool(adminChat, "list_workspace_members", { role: "admins", includeDisabled: true });
+	assert.equal(adminView.members.length, 2);
+	assert.deepEqual(adminView.members[1].manages, ["mailboxes"]);
+	assert.equal(adminView.counts.disabled, 1);
+	const found = await runProductivityTool(chat, "list_workspace_members", { query: "kolega" });
+	assert.equal(found.members.length, 1);
+	assert.equal(found.members[0].role, "user");
 
 	// Day brief for 2026-12-17: important unread mail, the seeded event, due + overdue tasks.
 	const brief = await runProductivityTool(chat, "day_brief", { date: "2026-12-17" });

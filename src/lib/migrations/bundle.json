@@ -1441,6 +1441,77 @@
         "CREATE INDEX ep_tables_views_table_idx ON ep_tables_views (table_id, sort_order);",
         "CREATE INDEX ep_tables_records_table_idx ON ep_tables_records (table_id, created_at);"
       ]
+    },
+    {
+      "name": "0144_ep_dashboards.sql",
+      "statements": [
+        "CREATE TABLE IF NOT EXISTS ep_dashboards (id VARCHAR(191) PRIMARY KEY, owner_id VARCHAR(191) NOT NULL, name TEXT NOT NULL, description TEXT NOT NULL DEFAULT '', scope VARCHAR(16) NOT NULL DEFAULT 'personal', created_at BIGINT NOT NULL, updated_at BIGINT NOT NULL);",
+        "CREATE TABLE IF NOT EXISTS ep_dashboard_widgets (id VARCHAR(191) PRIMARY KEY, dashboard_id VARCHAR(191) NOT NULL, kind VARCHAR(32) NOT NULL, title TEXT NOT NULL DEFAULT '', config_json TEXT NOT NULL DEFAULT '{}', sort_order INTEGER NOT NULL DEFAULT 0, created_at BIGINT NOT NULL, updated_at BIGINT NOT NULL);",
+        "CREATE TABLE IF NOT EXISTS ep_dashboard_members (dashboard_id VARCHAR(191) NOT NULL, user_id VARCHAR(191) NOT NULL, role VARCHAR(16) NOT NULL DEFAULT 'viewer', created_at BIGINT NOT NULL, PRIMARY KEY (dashboard_id, user_id));",
+        "CREATE TABLE IF NOT EXISTS ep_dashboard_reports (dashboard_id VARCHAR(191) NOT NULL, user_id VARCHAR(191) NOT NULL, enabled INTEGER NOT NULL DEFAULT 0, frequency VARCHAR(16) NOT NULL DEFAULT 'weekly', hour_utc INTEGER NOT NULL DEFAULT 7, day INTEGER NOT NULL DEFAULT 1, next_run_at BIGINT, last_sent_at BIGINT, created_at BIGINT NOT NULL, updated_at BIGINT NOT NULL, PRIMARY KEY (dashboard_id, user_id));",
+        "CREATE INDEX ep_dashboards_owner_idx ON ep_dashboards (owner_id, updated_at);",
+        "CREATE INDEX ep_dashboard_widgets_dashboard_idx ON ep_dashboard_widgets (dashboard_id, sort_order);",
+        "CREATE INDEX ep_dashboard_members_user_idx ON ep_dashboard_members (user_id);",
+        "CREATE INDEX ep_dashboard_reports_due_idx ON ep_dashboard_reports (enabled, next_run_at);"
+      ]
+    },
+    {
+      "name": "0145_ep_crm.sql",
+      "statements": [
+        "CREATE TABLE IF NOT EXISTS ep_crm_companies (id VARCHAR(191) PRIMARY KEY, name TEXT NOT NULL, domain VARCHAR(253) NOT NULL DEFAULT '', website TEXT NOT NULL DEFAULT '', industry VARCHAR(120) NOT NULL DEFAULT '', email VARCHAR(320) NOT NULL DEFAULT '', phone VARCHAR(60) NOT NULL DEFAULT '', address TEXT NOT NULL DEFAULT '', notes TEXT NOT NULL DEFAULT '', tags_json TEXT NOT NULL DEFAULT '[]', owner_id VARCHAR(191), created_by VARCHAR(191) NOT NULL DEFAULT '', created_at BIGINT NOT NULL, updated_at BIGINT NOT NULL);",
+        "CREATE TABLE IF NOT EXISTS ep_crm_contacts (id VARCHAR(191) PRIMARY KEY, company_id VARCHAR(191), name TEXT NOT NULL, email VARCHAR(320) NOT NULL DEFAULT '', phone VARCHAR(60) NOT NULL DEFAULT '', title VARCHAR(160) NOT NULL DEFAULT '', notes TEXT NOT NULL DEFAULT '', tags_json TEXT NOT NULL DEFAULT '[]', contact_id VARCHAR(191), owner_id VARCHAR(191), created_by VARCHAR(191) NOT NULL DEFAULT '', created_at BIGINT NOT NULL, updated_at BIGINT NOT NULL);",
+        "CREATE TABLE IF NOT EXISTS ep_crm_deals (id VARCHAR(191) PRIMARY KEY, company_id VARCHAR(191), contact_id VARCHAR(191), title TEXT NOT NULL, stage VARCHAR(24) NOT NULL DEFAULT 'lead', value_minor BIGINT NOT NULL DEFAULT 0, currency VARCHAR(3) NOT NULL DEFAULT 'CZK', probability INTEGER NOT NULL DEFAULT 10, expected_close_date VARCHAR(10), owner_id VARCHAR(191), assignee_id VARCHAR(191), notes TEXT NOT NULL DEFAULT '', tags_json TEXT NOT NULL DEFAULT '[]', created_by VARCHAR(191) NOT NULL DEFAULT '', created_at BIGINT NOT NULL, updated_at BIGINT NOT NULL);",
+        "CREATE TABLE IF NOT EXISTS ep_crm_tickets (id VARCHAR(191) PRIMARY KEY, company_id VARCHAR(191), contact_id VARCHAR(191), subject TEXT NOT NULL, description TEXT NOT NULL DEFAULT '', status VARCHAR(16) NOT NULL DEFAULT 'open', priority VARCHAR(16) NOT NULL DEFAULT 'normal', assignee_id VARCHAR(191), due_at BIGINT, resolved_at BIGINT, tags_json TEXT NOT NULL DEFAULT '[]', created_by VARCHAR(191) NOT NULL DEFAULT '', created_at BIGINT NOT NULL, updated_at BIGINT NOT NULL);",
+        "CREATE TABLE IF NOT EXISTS ep_crm_activities (id VARCHAR(191) PRIMARY KEY, entity_type VARCHAR(16) NOT NULL, entity_id VARCHAR(191) NOT NULL, kind VARCHAR(16) NOT NULL DEFAULT 'note', title TEXT NOT NULL, body TEXT NOT NULL DEFAULT '', link_type VARCHAR(24), link_id VARCHAR(191), link_url TEXT, due_at BIGINT, done_at BIGINT, created_by VARCHAR(191) NOT NULL DEFAULT '', created_at BIGINT NOT NULL, updated_at BIGINT NOT NULL);",
+        "CREATE INDEX ep_crm_companies_name_idx ON ep_crm_companies (name);",
+        "CREATE INDEX ep_crm_contacts_company_idx ON ep_crm_contacts (company_id);",
+        "CREATE INDEX ep_crm_contacts_email_idx ON ep_crm_contacts (email);",
+        "CREATE INDEX ep_crm_deals_stage_idx ON ep_crm_deals (stage, updated_at);",
+        "CREATE INDEX ep_crm_deals_company_idx ON ep_crm_deals (company_id);",
+        "CREATE INDEX ep_crm_tickets_status_idx ON ep_crm_tickets (status, priority, due_at);",
+        "CREATE INDEX ep_crm_tickets_company_idx ON ep_crm_tickets (company_id);",
+        "CREATE INDEX ep_crm_activities_entity_idx ON ep_crm_activities (entity_type, entity_id, created_at);"
+      ]
+    },
+    {
+      "name": "0146_ep_accounting.sql",
+      "statements": [
+        "CREATE TABLE IF NOT EXISTS ep_accounting_settings (id VARCHAR(191) PRIMARY KEY, settings_json TEXT NOT NULL DEFAULT '{}', updated_at BIGINT NOT NULL DEFAULT 0, updated_by VARCHAR(191) NOT NULL DEFAULT '');",
+        "CREATE TABLE IF NOT EXISTS ep_accounting_access (user_id VARCHAR(191) PRIMARY KEY, granted_by VARCHAR(191) NOT NULL DEFAULT '', created_at BIGINT NOT NULL);",
+        "CREATE TABLE IF NOT EXISTS ep_accounting_partners (id VARCHAR(191) PRIMARY KEY, name TEXT NOT NULL, ico VARCHAR(16) NOT NULL DEFAULT '', dic VARCHAR(16) NOT NULL DEFAULT '', street TEXT NOT NULL DEFAULT '', city TEXT NOT NULL DEFAULT '', zip VARCHAR(12) NOT NULL DEFAULT '', country VARCHAR(2) NOT NULL DEFAULT 'CZ', email TEXT NOT NULL DEFAULT '', created_at BIGINT NOT NULL, updated_at BIGINT NOT NULL);",
+        "CREATE TABLE IF NOT EXISTS ep_accounting_invoices (id VARCHAR(191) PRIMARY KEY, direction VARCHAR(16) NOT NULL, number VARCHAR(40), status VARCHAR(16) NOT NULL DEFAULT 'draft', issue_date VARCHAR(10) NOT NULL, taxable_date VARCHAR(10) NOT NULL, due_date VARCHAR(10) NOT NULL, currency VARCHAR(3) NOT NULL DEFAULT 'CZK', partner_json TEXT NOT NULL DEFAULT '{}', items_json TEXT NOT NULL DEFAULT '[]', vat_groups_json TEXT NOT NULL DEFAULT '[]', net_minor BIGINT NOT NULL DEFAULT 0, vat_minor BIGINT NOT NULL DEFAULT 0, rounding_minor BIGINT NOT NULL DEFAULT 0, total_minor BIGINT NOT NULL DEFAULT 0, paid_minor BIGINT NOT NULL DEFAULT 0, paid_date VARCHAR(10) NOT NULL DEFAULT '', payment_method VARCHAR(16) NOT NULL DEFAULT 'transfer', variable_symbol VARCHAR(10) NOT NULL DEFAULT '', constant_symbol VARCHAR(4) NOT NULL DEFAULT '', specific_symbol VARCHAR(10) NOT NULL DEFAULT '', bank_account VARCHAR(32) NOT NULL DEFAULT '', iban VARCHAR(34) NOT NULL DEFAULT '', note TEXT NOT NULL DEFAULT '', attachment_drive_id VARCHAR(191) NOT NULL DEFAULT '', attachment_name TEXT NOT NULL DEFAULT '', reminder_count INTEGER NOT NULL DEFAULT 0, last_reminder_at BIGINT, source VARCHAR(16) NOT NULL DEFAULT 'manual', created_by VARCHAR(191) NOT NULL DEFAULT '', created_at BIGINT NOT NULL, updated_at BIGINT NOT NULL, UNIQUE (direction, number));",
+        "CREATE TABLE IF NOT EXISTS ep_accounting_transactions (id VARCHAR(191) PRIMARY KEY, kind VARCHAR(16) NOT NULL, date VARCHAR(10) NOT NULL, description TEXT NOT NULL, category VARCHAR(80) NOT NULL DEFAULT '', amount_minor BIGINT NOT NULL, vat_rate_bps INTEGER, vat_minor BIGINT NOT NULL DEFAULT 0, partner_name TEXT NOT NULL DEFAULT '', invoice_id VARCHAR(191), attachment_drive_id VARCHAR(191) NOT NULL DEFAULT '', attachment_name TEXT NOT NULL DEFAULT '', created_by VARCHAR(191) NOT NULL DEFAULT '', created_at BIGINT NOT NULL, updated_at BIGINT NOT NULL);",
+        "CREATE INDEX ep_accounting_invoices_dir_idx ON ep_accounting_invoices (direction, status, due_date);",
+        "CREATE INDEX ep_accounting_invoices_partner_idx ON ep_accounting_invoices (direction, issue_date);",
+        "CREATE INDEX ep_accounting_transactions_date_idx ON ep_accounting_transactions (date, kind);",
+        "CREATE INDEX ep_accounting_transactions_invoice_idx ON ep_accounting_transactions (invoice_id);",
+        "CREATE INDEX ep_accounting_partners_name_idx ON ep_accounting_partners (name);"
+      ]
+    },
+    {
+      "name": "0147_ep_warehouse.sql",
+      "statements": [
+        "CREATE TABLE IF NOT EXISTS ep_warehouse_warehouses ( id VARCHAR(191) PRIMARY KEY, code VARCHAR(64) NOT NULL UNIQUE, name TEXT NOT NULL, description TEXT NOT NULL DEFAULT '', address TEXT NOT NULL DEFAULT '', archived INTEGER NOT NULL DEFAULT 0, created_by VARCHAR(191) NOT NULL DEFAULT '', created_at BIGINT NOT NULL, updated_at BIGINT NOT NULL );",
+        "CREATE TABLE IF NOT EXISTS ep_warehouse_locations ( id VARCHAR(191) PRIMARY KEY, warehouse_id VARCHAR(191) NOT NULL, code VARCHAR(64) NOT NULL, name TEXT NOT NULL DEFAULT '', zone VARCHAR(64) NOT NULL DEFAULT '', rack VARCHAR(64) NOT NULL DEFAULT '', shelf VARCHAR(64) NOT NULL DEFAULT '', bin VARCHAR(64) NOT NULL DEFAULT '', archived INTEGER NOT NULL DEFAULT 0, created_at BIGINT NOT NULL, updated_at BIGINT NOT NULL, UNIQUE (warehouse_id, code) );",
+        "CREATE TABLE IF NOT EXISTS ep_warehouse_items ( id VARCHAR(191) PRIMARY KEY, sku VARCHAR(64) NOT NULL UNIQUE, name TEXT NOT NULL, description TEXT NOT NULL DEFAULT '', ean VARCHAR(13) UNIQUE, barcode VARCHAR(64) NOT NULL DEFAULT '', unit VARCHAR(16) NOT NULL DEFAULT 'pcs', min_stock_milli BIGINT NOT NULL DEFAULT 0, price_cents BIGINT, currency VARCHAR(3) NOT NULL DEFAULT 'CZK', track_batch INTEGER NOT NULL DEFAULT 0, external_ref TEXT NOT NULL DEFAULT '', archived INTEGER NOT NULL DEFAULT 0, created_by VARCHAR(191) NOT NULL DEFAULT '', created_at BIGINT NOT NULL, updated_at BIGINT NOT NULL );",
+        "CREATE TABLE IF NOT EXISTS ep_warehouse_stock ( item_id VARCHAR(191) NOT NULL, warehouse_id VARCHAR(191) NOT NULL, location_id VARCHAR(191) NOT NULL DEFAULT '', batch VARCHAR(64) NOT NULL DEFAULT '', expiry_date VARCHAR(10) NOT NULL DEFAULT '', qty_milli BIGINT NOT NULL DEFAULT 0, updated_at BIGINT NOT NULL, PRIMARY KEY (item_id, warehouse_id, location_id, batch, expiry_date) );",
+        "CREATE TABLE IF NOT EXISTS ep_warehouse_movements ( id VARCHAR(191) PRIMARY KEY, item_id VARCHAR(191) NOT NULL, warehouse_id VARCHAR(191) NOT NULL, location_id VARCHAR(191) NOT NULL DEFAULT '', batch VARCHAR(64) NOT NULL DEFAULT '', expiry_date VARCHAR(10) NOT NULL DEFAULT '', kind VARCHAR(24) NOT NULL, qty_delta_milli BIGINT NOT NULL, qty_after_milli BIGINT NOT NULL, reason TEXT NOT NULL DEFAULT '', ref_type VARCHAR(24) NOT NULL DEFAULT '', ref_id VARCHAR(191) NOT NULL DEFAULT '', user_id VARCHAR(191) NOT NULL DEFAULT '', created_at BIGINT NOT NULL );",
+        "CREATE TABLE IF NOT EXISTS ep_warehouse_transfers ( id VARCHAR(191) PRIMARY KEY, from_warehouse_id VARCHAR(191) NOT NULL, from_location_id VARCHAR(191) NOT NULL DEFAULT '', to_warehouse_id VARCHAR(191) NOT NULL, to_location_id VARCHAR(191) NOT NULL DEFAULT '', status VARCHAR(16) NOT NULL DEFAULT 'draft', note TEXT NOT NULL DEFAULT '', created_by VARCHAR(191) NOT NULL DEFAULT '', created_at BIGINT NOT NULL, sent_by VARCHAR(191) NOT NULL DEFAULT '', sent_at BIGINT, received_by VARCHAR(191) NOT NULL DEFAULT '', received_at BIGINT, updated_at BIGINT NOT NULL );",
+        "CREATE TABLE IF NOT EXISTS ep_warehouse_transfer_lines ( id VARCHAR(191) PRIMARY KEY, transfer_id VARCHAR(191) NOT NULL, item_id VARCHAR(191) NOT NULL, batch VARCHAR(64) NOT NULL DEFAULT '', expiry_date VARCHAR(10) NOT NULL DEFAULT '', qty_milli BIGINT NOT NULL, received_qty_milli BIGINT );",
+        "CREATE TABLE IF NOT EXISTS ep_warehouse_stocktakes ( id VARCHAR(191) PRIMARY KEY, warehouse_id VARCHAR(191) NOT NULL, location_id VARCHAR(191) NOT NULL DEFAULT '', status VARCHAR(16) NOT NULL DEFAULT 'counting', note TEXT NOT NULL DEFAULT '', created_by VARCHAR(191) NOT NULL DEFAULT '', created_at BIGINT NOT NULL, approved_by VARCHAR(191) NOT NULL DEFAULT '', approved_at BIGINT, updated_at BIGINT NOT NULL );",
+        "CREATE TABLE IF NOT EXISTS ep_warehouse_stocktake_lines ( id VARCHAR(191) PRIMARY KEY, stocktake_id VARCHAR(191) NOT NULL, item_id VARCHAR(191) NOT NULL, location_id VARCHAR(191) NOT NULL DEFAULT '', batch VARCHAR(64) NOT NULL DEFAULT '', expiry_date VARCHAR(10) NOT NULL DEFAULT '', expected_milli BIGINT NOT NULL DEFAULT 0, counted_milli BIGINT );",
+        "CREATE TABLE IF NOT EXISTS ep_warehouse_members ( user_id VARCHAR(191) PRIMARY KEY, role VARCHAR(16) NOT NULL DEFAULT 'keeper', created_by VARCHAR(191) NOT NULL DEFAULT '', created_at BIGINT NOT NULL );",
+        "CREATE INDEX ep_warehouse_locations_wh_idx ON ep_warehouse_locations (warehouse_id, code);",
+        "CREATE INDEX ep_warehouse_items_ean_idx ON ep_warehouse_items (ean);",
+        "CREATE INDEX ep_warehouse_items_barcode_idx ON ep_warehouse_items (barcode);",
+        "CREATE INDEX ep_warehouse_stock_wh_idx ON ep_warehouse_stock (warehouse_id, item_id);",
+        "CREATE INDEX ep_warehouse_movements_item_idx ON ep_warehouse_movements (item_id, created_at);",
+        "CREATE INDEX ep_warehouse_movements_wh_idx ON ep_warehouse_movements (warehouse_id, created_at);",
+        "CREATE INDEX ep_warehouse_transfers_status_idx ON ep_warehouse_transfers (status, created_at);",
+        "CREATE INDEX ep_warehouse_transfer_lines_idx ON ep_warehouse_transfer_lines (transfer_id);",
+        "CREATE INDEX ep_warehouse_stocktakes_wh_idx ON ep_warehouse_stocktakes (warehouse_id, created_at);",
+        "CREATE INDEX ep_warehouse_stocktake_lines_idx ON ep_warehouse_stocktake_lines (stocktake_id);"
+      ]
     }
   ]
 }

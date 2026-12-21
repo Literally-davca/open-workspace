@@ -47,7 +47,7 @@ import {
 const QUICK_ACTION_ICONS: Record<AssistantApp, typeof Sparkles> = {
 	mail: Reply, drive: FileText, docs: FileText, sheets: Columns2, slides: Presentation, calendar: CalendarDays,
 	tasks: CheckSquare2, keep: Note, chat: MessageCircle, meet: Video, forms: ListChecks, contacts: Users, automate: Bot, workspace: Sparkles,
-	sites: FileText, mind: Sparkles, market: Server, tables: Columns2, guard: Settings2, vault: Server,
+	sites: FileText, mind: Sparkles, market: Server, tables: Columns2, dashboards: Columns2, crm: Users, accounting: FileText, warehouse: Server, guard: Settings2, vault: Server,
 };
 
 export function AgentPanel({ open, fullSize, onClose, onToggleFullSize, variant = "panel", collapsed = false, headerSlot }: AgentPanelProps) {

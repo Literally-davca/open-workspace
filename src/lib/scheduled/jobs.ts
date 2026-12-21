@@ -20,6 +20,7 @@ import { pruneShareLinkAttempts } from "@/lib/drive/share-links";
 import { runMemoryExtractionSweep } from "@/lib/agent/memory/producers";
 import { runSignSweep } from "@/lib/sign/reminders";
 import { runDriveTextIndexSweep } from "@/lib/drive-search/service";
+import { runDashboardReports } from "@/lib/dashboards/reports";
 
 /*
  * The recurring jobs of every runtime: the Worker cron triggers (worker.ts), the self-hosted scheduler
@@ -51,6 +52,8 @@ export function frequentJobs(env: CloudflareEnv, now: Date): ScheduledJob[] {
 		{ name: "OpenSign sweep", run: () => runSignSweep(env, now), everyFiveMinutes: true },
 		// Drive full-text index: one bounded batch of new/changed files per tick.
 		{ name: "Drive full-text indexing", run: () => runDriveTextIndexSweep(env), everyFiveMinutes: true },
+		// OpenDashboards: opt-in per-user e-mail reports whose slot has passed (module-gated inside).
+		{ name: "OpenDashboards reports", run: () => runDashboardReports(env, now), everyFiveMinutes: true },
 	];
 }
 

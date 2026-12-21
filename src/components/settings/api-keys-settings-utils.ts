@@ -24,6 +24,12 @@ export const STANDARD_KEY_SCOPES: { value: ApiKeyScope; labelKey: TranslationKey
 	{ value: "calendar:write", labelKey: "apiKeys.calendarWrite.label", descriptionKey: "apiKeys.calendarWrite.description" },
 	{ value: "tables:read", labelKey: "apiKeys.tablesRead.label", descriptionKey: "apiKeys.tablesRead.description" },
 	{ value: "tables:write", labelKey: "apiKeys.tablesWrite.label", descriptionKey: "apiKeys.tablesWrite.description" },
+	{ value: "crm:read", labelKey: "apiKeys.crmRead.label", descriptionKey: "apiKeys.crmRead.description" },
+	{ value: "crm:write", labelKey: "apiKeys.crmWrite.label", descriptionKey: "apiKeys.crmWrite.description" },
+	{ value: "accounting:read", labelKey: "apiKeys.accountingRead.label", descriptionKey: "apiKeys.accountingRead.description" },
+	{ value: "accounting:write", labelKey: "apiKeys.accountingWrite.label", descriptionKey: "apiKeys.accountingWrite.description" },
+	{ value: "warehouse:read", labelKey: "apiKeys.warehouseRead.label", descriptionKey: "apiKeys.warehouseRead.description" },
+	{ value: "warehouse:write", labelKey: "apiKeys.warehouseWrite.label", descriptionKey: "apiKeys.warehouseWrite.description" },
 ];
 
 async function responseData(response: Response): Promise<{ error?: unknown; code?: unknown; key?: string; apiKeys?: ManagedApiKey[] }> {

@@ -14,9 +14,10 @@
  * is a manifest + link/sandboxed iframe + scoped token (see core.ts).
  * The catalog holds integrations/extensions of external services only
  * (David, 2026-12-20): first-party product areas that do not exist yet —
- * Whiteboard, CRM, accounting, dashboards & reports — are unavailable
- * modules in Admin -> Plugins (see lib/workspace/modules.ts), not
- * coming-soon add-ons here.
+ * Whiteboard, CRM, accounting — are unavailable modules in
+ * Admin -> Plugins (see lib/workspace/modules.ts), not coming-soon
+ * add-ons here. Dashboards & reports shipped as OpenDashboards in
+ * patch44, likewise a first-party module, not an add-on.
  */
 
 import type { MarketScope } from "./core";

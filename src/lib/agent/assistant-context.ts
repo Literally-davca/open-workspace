@@ -24,6 +24,10 @@ export const ASSISTANT_APPS = [
 	"mind",
 	"market",
 	"tables",
+	"dashboards",
+	"crm",
+	"accounting",
+	"warehouse",
 	"guard",
 	"vault",
 	"workspace",
@@ -119,6 +123,10 @@ export function assistantContextFromRoute(pathname: string, search = ""): Assist
 	if (head === "market") return { app: "market" };
 	// The public share link is not an assistant surface.
 	if (head === "tables") return second === "public" ? null : withItem("tables", decodeSegment(second));
+	if (head === "dashboards") return withItem("dashboards", decodeSegment(second));
+	if (head === "crm") return { app: "crm" };
+	if (head === "accounting") return { app: "accounting" };
+	if (head === "warehouse") return { app: "warehouse" };
 	// OpenGuard/OpenVault are Admin settings; their routes live under the
 	// admin shell but keep their own paths.
 	if (head === "guard") return { app: "guard" };
@@ -290,6 +298,34 @@ export function assistantQuickActions(context: AssistantContext): AssistantQuick
 						action("tablesList", "List my OpenTables bases and their tables."),
 						action("tablesNew", `Help me design a new relational table: ask what it should track, then propose its fields. ${PROPOSE}`),
 					];
+		case "dashboards":
+			return id
+				? [
+						action("dashboardsSummarize", "Summarise this dashboard: the key numbers per widget and anything that stands out."),
+						action("dashboardsSuggest", "Suggest widgets I could add to this dashboard, and why."),
+					]
+				: [
+						action("dashboardsList", "List my dashboards and what each one shows."),
+						action("dashboardsSuggest", "Suggest a starter set of dashboard widgets for me."),
+					];
+		case "crm":
+			return [
+				action("crmOverview", "Summarise OpenCRM: pipeline by stage, open tickets and anything coming due."),
+				action("crmFind", "Ask me which company, contact, deal or ticket to look up, then search OpenCRM and summarise it with its recent activities."),
+				action("crmNote", `Help me add an activity note to a CRM record: ask which record and what happened. ${PROPOSE}`),
+			];
+		case "accounting":
+			return [
+				action("accountingReceivables", "Summarise my OpenAccounting receivables: what is unpaid, overdue and due soon."),
+				action("accountingDraft", `Help me draft an invoice in OpenAccounting: ask who it is for and what items, then create it as a draft for me to check. Never issue or send it yourself. ${PROPOSE}`),
+				action("accountingCheck", "Check my draft invoices' required particulars (náležitosti) and tell me what is missing before I issue them."),
+			];
+		case "warehouse":
+			return [
+				action("warehouseAlerts", "What warehouse stock is low, expiring soon, or has not moved for a long time?"),
+				action("warehouseFind", "Find an item in the warehouse by SKU or EAN and tell me how much is in stock and where. Ask me for the code."),
+				action("warehousePropose", `Help me prepare a stock movement or transfer: ask me for the item, warehouse and quantity. ${PROPOSE}`),
+			];
 		case "guard":
 			return [
 				action("guardOverview", "Summarise the OpenGuard rules and any open incidents."),
@@ -321,6 +357,10 @@ const APP_TOOL_HINT: Partial<Record<AssistantApp, string>> = {
 	mind: "List maps with list_mind_maps and read the open one with get_mind_map as an outline. You cannot edit a map, so suggest branches in words; converting a branch to tasks or a document is done in the map's own UI.",
 	market: "Use list_market_addons for the catalog and install state. You cannot install add-ons or issue/revoke tokens — that is admin work in the OpenMarket detail dialog, with step-up approval for write scopes — so explain permissions and point there. Never ask for or repeat a token.",
 	tables: "List bases, tables and fields with tables_list_bases; the open item id is a base id. Query records with tables_query_records (search or a saved view). You may create a table with tables_create_table and add records with tables_add_record when the user asks; sharing and the public link are owner work in the base UI, never do them yourself.",
+	dashboards: "List dashboards with dashboards_list; the open item id is a dashboard id — summarise it with dashboards_summarize and propose widgets with dashboards_suggest_widgets. Everything is read-only and computed with the user's access (instance data only for administrators); you cannot create, edit or share dashboards or set up e-mail reports, so point at the dashboard UI for that.",
+	crm: "Admin only: use crm_overview for pipeline/ticket totals, crm_search and crm_list to find companies, contacts, deals and tickets, and crm_activities for a record timeline. Adding an activity (crm_add_activity) only proposes it in chat for the user to approve; you cannot create or edit companies, contacts, deals or tickets, and you never send mail from CRM — point at /crm for record work.",
+	accounting: "OpenAccounting is for admins and admin-selected users only; every tool re-checks that. Summarise receivables with accounting_overview / accounting_list_invoices and check náležitosti with accounting_check_invoice. You may propose an invoice only as a draft via accounting_draft_invoice — issuing, sending, paying, cancelling and reminding are user actions in the UI and you have no tool for them; never claim you issued or sent an invoice.",
+	warehouse: "Read stock with warehouse_list_stock, find items by SKU/EAN/barcode with warehouse_find_item, warehouses with warehouse_list_warehouses, and low/expiring/stale alerts with warehouse_alerts. You can never change stock yourself: warehouse_propose_movement only validates a proposed receipt/issue/correction/transfer for the user to confirm and record in the OpenWarehouse UI — never claim stock was updated.",
 	guard: "Admin only: use guard_overview for rules and incident metadata (finding counts and types, never matched content). You cannot change rules or resolve incidents; point at Admin -> OpenGuard.",
 	vault: "Admin only: use vault_overview for retention policies, active holds and archive counts (metadata only, never archived content). You cannot change policies/holds or run exports; point at Admin -> OpenVault.",
 };

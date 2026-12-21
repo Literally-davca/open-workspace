@@ -22,7 +22,7 @@ const AgentPanel = lazy(() => import("./agent-panel").then((module) => ({ defaul
  * OpenSites/OpenMind/OpenMarket, plus Overview, Calls and Craft,
  * whose headers use the default controls without an AI button) gets this right-edge drawer.
  */
-const FLOATING_PREFIXES = ["/docs", "/sheets", "/slides", "/keep", "/tasks", "/chat", "/meet", "/forms", "/contacts", "/settings", "/shared-drives", "/automate", "/sites", "/mind", "/market", "/tables", "/overview", "/calls", "/craft"];
+const FLOATING_PREFIXES = ["/docs", "/sheets", "/slides", "/keep", "/tasks", "/chat", "/meet", "/forms", "/contacts", "/settings", "/shared-drives", "/automate", "/sites", "/mind", "/market", "/tables", "/dashboards", "/crm", "/accounting", "/warehouse", "/overview", "/calls", "/craft"];
 
 /**
  * Floating AI assistant side panel for the surfaces without a header button. It is gated only by

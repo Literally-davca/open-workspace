@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { HelpLink } from "@/components/help/help-link";
+import { AccountingSettingsForm } from "@/components/accounting/settings-form";
 import { useLanguage } from "@/components/language-provider";
 import { TextStateSwap } from "@/components/ui/micro-interactions";
 import { Alert, Badge, List, ListRow, PageHeader, SkeletonRows, Switch, Checkbox } from "@/design-system";
@@ -202,6 +203,10 @@ export default function PluginsPage() {
 								</div>
 							))}
 						</List>
+					</section>
+
+					<section data-ow-highlight="accounting-settings" className="space-y-4 rounded-2xl border border-line bg-surface p-5">
+						<AccountingSettingsForm />
 					</section>
 
 					<section data-ow-highlight="drive-encryption" className="space-y-4 rounded-2xl border border-line bg-surface p-5">

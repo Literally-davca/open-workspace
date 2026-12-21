@@ -177,22 +177,25 @@ test("market detail is a dialog with sections and pinned actions, not below the 
 	}
 });
 
-test("whiteboard/CRM/accounting/dashboards are unavailable like OpenSign: no tile, cannot be enabled", () => {
-	for (const id of ["whiteboard", "crm", "accounting", "dashboards"]) {
+test("whiteboard stays unavailable like OpenSign; CRM/accounting/dashboards/warehouse shipped as default-off modules", () => {
+	const whiteboard = modules.WORKSPACE_MODULES.find((candidate) => candidate.id === "whiteboard");
+	assert.equal(whiteboard.defaultEnabled, false);
+	assert.equal(whiteboard.unavailable, true);
+	assert.equal(whiteboard.appId, undefined);
+	assert.match(whiteboard.unavailableReason, /thinking phase/);
+	assert.equal(modules.isWorkspaceModuleUnavailable("whiteboard"), true);
+	for (const id of ["crm", "accounting", "dashboards", "warehouse"]) {
 		const mod = modules.WORKSPACE_MODULES.find((candidate) => candidate.id === id);
 		assert.ok(mod, id);
 		assert.equal(mod.defaultEnabled, false, id);
-		assert.equal(mod.unavailable, true, id);
-		assert.equal(mod.appId, undefined, id);
-		assert.match(mod.unavailableReason, /thinking phase/, id);
+		assert.equal(mod.unavailable, undefined, id);
+		assert.equal(mod.appId, `app-${id}`, id);
 		assert.equal(modules.defaultEnabledModulesMap()[id], false, id);
-		assert.equal(modules.isWorkspaceModuleUnavailable(id), true, id);
-		assert.equal(modules.APP_ID_TO_MODULE_ID[`app-${id}`], undefined, id);
+		assert.equal(modules.isWorkspaceModuleUnavailable(id), false, id);
+		assert.equal(modules.APP_ID_TO_MODULE_ID[`app-${id}`], id, id);
 	}
-	// And they are gone from the OpenMarket catalog.
 	const catalog = read("src/lib/market/catalog.ts");
 	assert.doesNotMatch(catalog, /id: "(crm-helpdesk|accounting|dashboards)"/);
-	// Only Drive still defaults on.
 	assert.equal(Object.values(modules.defaultEnabledModulesMap()).filter(Boolean).length, 1);
 });
 

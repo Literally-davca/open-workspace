@@ -129,7 +129,7 @@ test("a large message table stays far below D1's 1000 queries per invocation", a
 	const log = [];
 	await writeDatabaseBackup(d1(bodiesDatabase(5000, 50), log), bucket(), "k", [], { pageBytes: 4 * 1024 * 1024, indexRows: 2000 });
 	assert.ok(log.length - empty.length < 20, `5000 messages cost ${log.length - empty.length} more queries than none (${empty.length} -> ${log.length})`);
-	assert.ok(log.length < 200, `queries: ${log.length}`);
+	assert.ok(log.length < 220, `queries: ${log.length}`);
 });
 
 test("one message larger than the page budget is read alone and kept", async () => {
@@ -203,6 +203,6 @@ test("every table with text columns is byte-paged and none is read whole", async
 test("a whole backup of a mostly empty database costs about one query per table", async () => {
 	const log = [];
 	await writeDatabaseBackup(d1(database(10), log), bucket(), "k", []);
-	// 181 measured after wave 2/3 plus tables, drive-search, external-storage and chat-reaction tables joined the backup list; still one query per table, not per row.
-	assert.ok(log.length < 190, `queries: ${log.length}`);
+	// 205 measured after dashboards/CRM/accounting/warehouse tables (24) joined the backup list in patch44; still one query per table, not per row.
+	assert.ok(log.length < 215, `queries: ${log.length}`);
 });

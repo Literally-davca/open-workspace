@@ -159,8 +159,8 @@ not as a section below the catalog. Issuing a token closes the dialog so
 the one-time token banner is visible.
 
 The catalog holds integrations/extensions of external services only.
-First-party product areas still in the thinking phase — **OpenWhiteboard**,
-**OpenCRM**, **OpenAccounting** and **OpenDashboards** (dashboards &
-reports) — are listed in Admin → Plugins as unavailable modules (the
-OpenSign pattern): no app tile, cannot be switched on until they exist.
-CRM/accounting/dashboards were removed from this catalog on 2026-12-20.
+First-party product areas are modules, not add-ons: **OpenWhiteboard** is
+still in the thinking phase (unavailable in Admin → Plugins), while
+**OpenCRM**, **OpenAccounting**, **OpenDashboards** and **OpenWarehouse**
+ship as first-party modules (see `docs/crm.md`, `docs/accounting.md`,
+`docs/dashboards.md`, `docs/warehouse.md`).

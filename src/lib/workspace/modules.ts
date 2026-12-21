@@ -24,6 +24,7 @@ export type WorkspaceModuleId =
 	| "vault"
 	| "market"
 	| "tables"
+	| "warehouse"
 	| "whiteboard"
 	| "crm"
 	| "accounting"
@@ -73,15 +74,18 @@ export const WORKSPACE_MODULES: WorkspaceModuleDef[] = [
 	{ id: "vault", name: "OpenVault", description: "Retention policies, legal holds, archive search and eDiscovery export", defaultEnabled: false, adminOnly: true },
 	{ id: "market", name: "OpenMarket", description: "Curated add-on catalog and private instance add-ons with scoped API tokens", defaultEnabled: false, appId: "app-market" },
 	{ id: "tables", name: "OpenTables", description: "Relational tables like Airtable: bases, typed columns, linked records, kanban/calendar/gallery views, sharing and CSV", defaultEnabled: false, appId: "app-tables" },
+	{ id: "warehouse", name: "OpenWarehouse", description: "Stock management: multiple warehouses, items with SKU/EAN barcodes, locations, movements ledger, transfers, stocktakes and low-stock alerts", defaultEnabled: false, appId: "app-warehouse" },
 	// Whiteboard is still in the thinking phase (David, 2026-12-20): listed in Admin -> Plugins as unavailable like OpenSign, no app tile, cannot be switched on. No code behind it yet.
 	{ id: "whiteboard", name: "OpenWhiteboard", description: "Collaborative whiteboard for sketches, diagrams and workshops", defaultEnabled: false, unavailable: true, unavailableReason: "Still in the thinking phase — not available yet." },
 	// CRM, accounting and dashboards moved here from the OpenMarket catalog
-	// (David, 2026-12-20): first-party product areas in the thinking phase,
-	// not add-ons. OpenMarket keeps integrations/extensions of external
-	// services only. Same unavailable pattern: no tile, cannot be enabled.
-	{ id: "crm", name: "OpenCRM", description: "Customer records and support tickets linked to mail threads, contacts and tasks", defaultEnabled: false, unavailable: true, unavailableReason: "Still in the thinking phase — not available yet." },
-	{ id: "accounting", name: "OpenAccounting", description: "Invoices, expenses and exports for your accountant, stored as documents in Drive", defaultEnabled: false, unavailable: true, unavailableReason: "Still in the thinking phase — not available yet." },
-	{ id: "dashboards", name: "OpenDashboards", description: "Instance dashboards over mail, Drive, tasks and AI usage, with scheduled report exports", defaultEnabled: false, unavailable: true, unavailableReason: "Still in the thinking phase — not available yet." },
+	// (David, 2026-12-20) and shipped in patch44 (2026-12-21): first-party
+	// product areas, not add-ons. OpenMarket keeps integrations/extensions
+	// of external services only. CRM is for administrators; dashboards show
+	// instance data to admins and personal/team data to everyone else;
+	// accounting is for admins plus users an admin selects in its settings.
+	{ id: "crm", name: "OpenCRM", description: "Companies, contacts, deals and support tickets for administrators, linked to contacts, mail threads, calendar and tasks", defaultEnabled: false, appId: "app-crm" },
+	{ id: "accounting", name: "OpenAccounting", description: "Issued/received invoices, income & expenses, QR payments and ISDOC/CSV exports for admins and selected users", defaultEnabled: false, appId: "app-accounting" },
+	{ id: "dashboards", name: "OpenDashboards", description: "Saved dashboards over tasks, calendar, Drive, forms, AI usage and tables; instance data for admins, personal/team for everyone else, optional e-mail reports", defaultEnabled: false, appId: "app-dashboards" },
 	{ id: "figcraft", name: "FigCraft (Design & Whiteboard WASM)", description: "Collaborative interface design & prototyping in WebAssembly", defaultEnabled: false, appId: "app-figcraft" },
 	{ id: "photocraft", name: "PhotoCraft (Photo Editor WASM)", description: "Non-destructive raster photo editor in WebAssembly", defaultEnabled: false, appId: "app-photocraft" },
 	{ id: "vectorcraft", name: "VectorCraft (Vector Studio WASM)", description: "Precision SVG & vector illustration studio in WebAssembly", defaultEnabled: false, appId: "app-vectorcraft" },

@@ -1023,6 +1023,34 @@
       "when": 1797806610516,
       "tag": "0143_ep_tables",
       "breakpoints": true
+    },
+    {
+      "idx": 146,
+      "version": "6",
+      "when": 1797806611516,
+      "tag": "0144_ep_dashboards",
+      "breakpoints": true
+    },
+    {
+      "idx": 147,
+      "version": "6",
+      "when": 1797806612516,
+      "tag": "0145_ep_crm",
+      "breakpoints": true
+    },
+    {
+      "idx": 148,
+      "version": "6",
+      "when": 1797806613516,
+      "tag": "0146_ep_accounting",
+      "breakpoints": true
+    },
+    {
+      "idx": 149,
+      "version": "6",
+      "when": 1797806614516,
+      "tag": "0147_ep_warehouse",
+      "breakpoints": true
     }
   ]
 }
