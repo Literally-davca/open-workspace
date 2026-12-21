@@ -90,6 +90,8 @@ export default function CalendarPage() {
   const monthPickerPopupRef = useRef<HTMLDivElement | null>(null);
   const [monthPickerPos, setMonthPickerPos] = useState<{ top: number; left: number } | null>(null);
   const openedEventFromUrl = useRef<string | null>(null);
+  const gridScrollRef = useRef<HTMLDivElement | null>(null);
+  const scrolledToNowFor = useRef<string | null>(null);
   const headerTarget = useSyncExternalStore(subscribeToHeaderSlot, getHeaderSlot, getServerHeaderSlot);
   const [draggedEvent, setDraggedEvent] = useState<CalendarEvent | null>(null);
   const [resizingEvent, setResizingEvent] = useState<CalendarEvent | null>(null);
@@ -217,6 +219,23 @@ export default function CalendarPage() {
     const interval = window.setInterval(() => setCurrentTime(Date.now()), 60_000);
     return () => window.clearInterval(interval);
   }, []);
+
+  // The grid starts at midnight, so without this the current-time line is
+  // usually below the fold and looks missing. Scroll it into view once per
+  // view/day-range that contains today (not on every minute tick, and not
+  // again while the user is browsing the same range).
+  const nowScrollKey = view === "month" || !days.some((day) => dateKey(day) === dateKey(today))
+    ? null
+    : `${view}:${dateKey(days[0])}`;
+  useEffect(() => {
+    if (!nowScrollKey) { scrolledToNowFor.current = null; return; }
+    if (scrolledToNowFor.current === nowScrollKey) return;
+    const container = gridScrollRef.current;
+    if (!container) return;
+    scrolledToNowFor.current = nowScrollKey;
+    // 56px = the sticky day header (h-14) above the hour grid.
+    container.scrollTop = Math.max(0, 56 + currentTimePosition(new Date()) - container.clientHeight / 3);
+  }, [nowScrollKey]);
 
   useEffect(() => {
     if (!monthPickerOpen) return;
@@ -835,7 +854,7 @@ export default function CalendarPage() {
       <UpcomingSidebar events={events} onSelect={editEvent} onEventContextMenu={onEventContextMenuStable} />
 
       <section aria-busy={loading} className="min-h-0 min-w-0 flex-1 rounded-t-3xl bg-white flex flex-col overflow-hidden">
-        <div className="min-h-0 min-w-0 flex-1 overflow-auto overscroll-contain">
+        <div ref={gridScrollRef} className="min-h-0 min-w-0 flex-1 overflow-auto overscroll-contain">
           {view === "month" ? (
             <MonthGrid month={visibleDate} today={today} events={events} currentTime={currentTime}
               onSelectDay={(day) => openNewEvent(day)} onOpenDay={(day) => { setVisibleDate(day); setView("day"); }} onEdit={onEditEvent}
@@ -893,9 +912,9 @@ export default function CalendarPage() {
                   </div>
                 )}
                 {dateKey(day) === dateKey(now) && (
-                  <div aria-hidden="true" className="pointer-events-none absolute inset-x-0 z-30" style={{ top: currentTimePosition(now) }}>
-                    <div className="h-1 w-full bg-blue-600" />
-                    <div className="absolute -left-2.5 -top-2 h-5 w-5 rounded-full bg-blue-600" />
+                  <div aria-hidden="true" data-now-line="true" className="pointer-events-none absolute inset-x-0 z-30" style={{ top: currentTimePosition(now) }}>
+                    <div className="h-1 w-full -translate-y-1/2 bg-blue-600" />
+                    <div className="absolute left-0 top-0 h-3.5 w-3.5 -translate-x-1/2 -translate-y-1/2 rounded-full bg-blue-600 ring-2 ring-white" />
                   </div>
                 )}
               </div>

@@ -86,7 +86,7 @@ async function advance(
 async function sendOneReport(env: CloudflareEnv, row: ReportRow, nowMs: number): Promise<boolean> {
 	const db = env.DB;
 	const user = await db
-		.prepare("SELECT id, email, name, role FROM users WHERE id = ? AND disabled = 0 AND deleted_at IS NULL LIMIT 1")
+		.prepare("SELECT id, email, name, role FROM users WHERE id = ? AND disabled IS NOT TRUE AND deleted_at IS NULL LIMIT 1")
 		.bind(row.user_id)
 		.first<{ id: string; email: string; name: string; role: string }>();
 	if (!user) {

@@ -948,7 +948,7 @@ export function WorkspaceEditorHeader({
 						<div className="min-w-0 flex-1">
 							<div className="flex min-w-0 items-center gap-0.5 sm:gap-1">
 								{menus && menus.length > 0 && (
-									<div className="relative shrink-0 lg:hidden">
+									<div className="relative shrink-0 xl:hidden">
 										<button
 											type="button"
 											onClick={() => {
@@ -1066,7 +1066,7 @@ export function WorkspaceEditorHeader({
 							</div>
 
 							{menus && menus.length > 0 && (
-								<nav aria-label={t("workspace.editor.openMenu")} className="mt-0.5 hidden flex-nowrap items-center gap-0.5 lg:flex">
+								<nav aria-label={t("workspace.editor.openMenu")} className="mt-0.5 hidden flex-nowrap items-center gap-0.5 xl:flex">
 									{menus.map((group) => (
 										<div key={group.label} className="relative shrink-0">
 											<button

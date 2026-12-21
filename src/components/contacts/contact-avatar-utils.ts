@@ -1,7 +1,8 @@
 import { getEmailAddress } from "@/lib/email/address";
 
 export function getManagedContactAvatarUrl(mailboxId: string, address: string, version = 0): string {
-	const params = new URLSearchParams({ mailboxId, address: getEmailAddress(address) });
+	const params = new URLSearchParams({ address: getEmailAddress(address) });
+	if (mailboxId) params.set("mailboxId", mailboxId);
 	if (version) params.set("v", String(version));
 	return `/api/contacts/avatar?${params.toString()}`;
 }

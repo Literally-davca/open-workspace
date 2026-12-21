@@ -461,7 +461,10 @@ export default function DashboardDetailPage() {
 											{member.name} · {member.email} · {t(`dashboards.role.${member.role}` as DashboardsStringKey)}
 										</span>
 										<button type="button" disabled={busy}
-											onClick={() => void mutate(() => authFetch(`/api/dashboards/${dashboardId}/members`, jsonInit("DELETE", { userId: member.userId })))}
+											onClick={() => {
+												if (!window.confirm(t("dashboards.confirmRemoveMember"))) return;
+												void mutate(() => authFetch(`/api/dashboards/${dashboardId}/members`, jsonInit("DELETE", { userId: member.userId })));
+											}}
 											className="shrink-0 rounded-full border border-line px-3 py-1 text-xs hover:bg-surface-muted disabled:opacity-50">
 											{t("dashboards.shareRemove")}
 										</button>

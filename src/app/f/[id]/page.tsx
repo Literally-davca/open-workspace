@@ -76,13 +76,21 @@ export default function PublicFormResponderPage() {
 		}
 	}
 
-	async function uploadFiles(field: FormField, files: FileList | null) {
+	async function uploadFiles(field: FormField, files: File[] | null) {
 		if (!files || files.length === 0) return;
+		const existing: string[] = Array.isArray(answers[field.id]) ? [...(answers[field.id] as string[])] : [];
+		if (existing.length + files.length > (field.upload?.maxFiles ?? 1)) {
+			setError(w1(locale, "forms.upload.hint", {
+				maxFiles: field.upload?.maxFiles ?? 1,
+				maxSizeMb: field.upload?.maxSizeMb ?? 10,
+			}));
+			return;
+		}
 		setUploadingField(field.id);
 		setError(null);
 		try {
-			const refs: string[] = Array.isArray(answers[field.id]) ? [...(answers[field.id] as string[])] : [];
-			for (const file of Array.from(files)) {
+			const refs = existing;
+			for (const file of files) {
 				const body = new FormData();
 				body.set("fieldId", field.id);
 				body.set("file", file);
@@ -219,11 +227,18 @@ export default function PublicFormResponderPage() {
 									</p>
 									<input
 										type="file"
+										aria-label={field.label}
 										multiple={(field.upload?.maxFiles ?? 1) > 1}
 										accept={(field.upload?.allowedExtensions ?? []).map((ext) => `.${ext}`).join(",") || undefined}
 										disabled={uploadingField === field.id}
-										onChange={(e) => void uploadFiles(field, e.target.files)}
-										className="text-sm text-fg"
+										onChange={(e) => {
+											// Copy the selection, then reset the input so picking
+											// the same file again still fires onChange.
+											const files = e.target.files ? Array.from(e.target.files) : null;
+											e.target.value = "";
+											void uploadFiles(field, files);
+										}}
+										className="block max-w-full text-sm text-fg file:mr-3 file:rounded-full file:border-0 file:bg-surface-muted file:px-3.5 file:py-1.5 file:text-xs file:font-medium file:text-fg disabled:opacity-50"
 									/>
 									{uploadingField === field.id && (
 										<p className="text-xs text-fg-muted">{w1(locale, "forms.upload.uploading")}</p>

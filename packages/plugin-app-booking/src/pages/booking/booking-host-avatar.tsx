@@ -15,6 +15,12 @@ export function BookingHostAvatar({ host, currentUserId, size = "medium" }: Book
 	const avatarKey = `${host.id}:${host.hasAvatar}`;
 	const [triedKey, setTriedKey] = useState(avatarKey);
 	if (triedKey !== avatarKey) { setTriedKey(avatarKey); setImageFailed(false); }
-	if (host.hasAvatar && !imageFailed) return <ProgressiveAvatarImage src={imageUrl} alt={t("account.profilePicture", { name: host.name || host.email })} className={`${sizeClass} shrink-0 rounded-full border border-neutral-200 object-cover`} onError={() => setImageFailed(true)} />;
+	// Initial underneath the image, so loading never shows an empty circle.
+	if (host.hasAvatar && !imageFailed) return (
+		<span className={`${sizeClass} relative flex shrink-0 items-center justify-center overflow-hidden rounded-full font-semibold`} style={getAvatarColorStyle(host.email)}>
+			<span aria-hidden="true">{(host.name || host.email).slice(0, 1).toUpperCase()}</span>
+			<ProgressiveAvatarImage src={imageUrl} alt={t("account.profilePicture", { name: host.name || host.email })} className="absolute inset-0 h-full w-full rounded-full border border-neutral-200 object-cover" onError={() => setImageFailed(true)} />
+		</span>
+	);
 	return <span aria-hidden="true" className={`${sizeClass} flex shrink-0 items-center justify-center rounded-full font-semibold`} style={getAvatarColorStyle(host.email)}>{(host.name || host.email).slice(0, 1).toUpperCase()}</span>;
 }

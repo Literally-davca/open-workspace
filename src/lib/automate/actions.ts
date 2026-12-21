@@ -50,7 +50,7 @@ async function requireModule(env: CloudflareEnv, moduleId: WorkspaceModuleId): P
 
 async function findUserByEmail(db: Db, email: string): Promise<{ id: string; name: string; email: string } | null> {
 	const row = await db
-		.prepare(`SELECT id, name, email FROM users WHERE lower(email) = lower(?) AND disabled = 0 AND deleted_at IS NULL LIMIT 1`)
+		.prepare(`SELECT id, name, email FROM users WHERE lower(email) = lower(?) AND disabled IS NOT TRUE AND deleted_at IS NULL LIMIT 1`)
 		.bind(email.trim())
 		.first<{ id: string; name: string; email: string }>()
 		.catch(() => null);
@@ -79,14 +79,14 @@ async function resolveMailbox(
 		? await db
 				.prepare(
 					`SELECT m.id, m.local_part, d.hostname FROM mailboxes m JOIN domains d ON d.id = m.domain_id
-					 WHERE m.id = ? AND m.user_id = ? AND m.disabled = 0 LIMIT 1`,
+					 WHERE m.id = ? AND m.user_id = ? AND m.disabled IS NOT TRUE LIMIT 1`,
 				)
 				.bind(preferredId, ownerId)
 				.first<{ id: string; local_part: string; hostname: string }>()
 		: await db
 				.prepare(
 					`SELECT m.id, m.local_part, d.hostname FROM mailboxes m JOIN domains d ON d.id = m.domain_id
-					 WHERE m.user_id = ? AND m.disabled = 0 ORDER BY m.type ASC, m.created_at ASC LIMIT 1`,
+					 WHERE m.user_id = ? AND m.disabled IS NOT TRUE ORDER BY m.type ASC, m.created_at ASC LIMIT 1`,
 				)
 				.bind(ownerId)
 				.first<{ id: string; local_part: string; hostname: string }>();

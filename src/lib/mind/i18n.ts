@@ -53,6 +53,12 @@ export const MIND_STRINGS = {
 		"mind.newNode": "New idea",
 		"mind.untitled": "Untitled mind map",
 		"mind.notFound": "This mind map could not be opened. It may have been deleted or not shared with you.",
+		"mind.deleteMap": "Delete map",
+		"mind.confirmDeleteMap": "Move \u201c{name}\u201d to the Drive trash? You can restore it from the trash.",
+		"mind.trashed": "Moved to the Drive trash.",
+		"mind.undo": "Undo",
+		"mind.restored": "Restored.",
+		"mind.deleteFailed": "Could not delete the mind map.",
 	},
 	cs: {
 		"mind.title": "OpenMind",
@@ -102,6 +108,12 @@ export const MIND_STRINGS = {
 		"mind.newNode": "Nový nápad",
 		"mind.untitled": "Myšlenková mapa bez názvu",
 		"mind.notFound": "Tuto myšlenkovou mapu nelze otevřít. Možná byla smazána nebo s vámi není sdílená.",
+		"mind.deleteMap": "Smazat mapu",
+		"mind.confirmDeleteMap": "Přesunout \u201e{name}\u201c do koše Drive? Z koše ji lze obnovit.",
+		"mind.trashed": "Přesunuto do koše Drive.",
+		"mind.undo": "Vrátit zpět",
+		"mind.restored": "Obnoveno.",
+		"mind.deleteFailed": "Myšlenkovou mapu se nepodařilo smazat.",
 	},
 } as const;
 

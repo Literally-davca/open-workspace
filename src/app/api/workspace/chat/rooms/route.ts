@@ -5,7 +5,7 @@ import { getEnv } from "@/lib/cloudflare";
 import { readJsonBody } from "@/lib/http/request";
 import { newId } from "@/lib/ids";
 import { isWorkspaceModuleEnabled } from "@/lib/workspace/modules";
-import { ensureChatTables } from "@/lib/workspace/chat";
+import { canDeleteChatRoom, deleteChatRoom, ensureChatTables, ensureGeneralChatSpace } from "@/lib/workspace/chat";
 
 const createRoomSchema = z.object({
 	kind: z.enum(["space", "dm"]).default("space"),
@@ -27,19 +27,13 @@ export async function GET(request: Request) {
 	}
 	await ensureChatTables(env.DB);
 
-	// Auto-seed #general Space if no spaces exist yet.
-	const anyRoom = await env.DB.prepare(`SELECT id FROM ep_chat_rooms WHERE kind = 'space' LIMIT 1`).first<{ id: string }>();
-	if (!anyRoom) {
-		const now = Date.now();
-		await env.DB
-			.prepare(`INSERT INTO ep_chat_rooms (id, kind, name, description, created_by, created_at) VALUES ('room_general', 'space', 'general', 'Team-wide announcements & chat', ?, ?)`)
-			.bind(user.id, now)
-			.run();
-	}
+	// Auto-seed #general on a fresh install only; a deleted last space
+	// must stay deleted (see ensureGeneralChatSpace).
+	await ensureGeneralChatSpace(env.DB, user.id);
 
 	const { results } = await env.DB
 		.prepare(
-			`SELECT r.id, r.kind, r.name, r.description, r.created_at
+			`SELECT r.id, r.kind, r.name, r.description, r.created_by, r.created_at
 			 FROM ep_chat_rooms r
 			 LEFT JOIN ep_chat_members m ON m.room_id = r.id AND m.user_id = ?
 			 WHERE r.kind = 'space' OR m.user_id IS NOT NULL
@@ -47,10 +41,10 @@ export async function GET(request: Request) {
 			 LIMIT 100`,
 		)
 		.bind(user.id)
-		.all<{ id: string; kind: string; name: string; description: string; created_at: number }>();
+		.all<{ id: string; kind: string; name: string; description: string; created_by: string; created_at: number }>();
 
 	const { results: userRows } = await env.DB
-		.prepare(`SELECT id, name, email FROM users WHERE id != ? AND disabled = 0 AND deleted_at IS NULL ORDER BY name ASC LIMIT 100`)
+		.prepare(`SELECT id, name, email FROM users WHERE id != ? AND disabled IS NOT TRUE AND deleted_at IS NULL ORDER BY name ASC LIMIT 100`)
 		.bind(user.id)
 		.all<{ id: string; name: string | null; email: string }>()
 		.catch(() => ({ results: [] as { id: string; name: string | null; email: string }[] }));
@@ -62,6 +56,7 @@ export async function GET(request: Request) {
 				kind: r.kind as "space" | "dm",
 				name: r.name,
 				description: r.description,
+				canDelete: canDeleteChatRoom(r, user),
 				createdAt: Number(r.created_at),
 			})),
 			users: (userRows ?? []).map((u) => ({
@@ -104,7 +99,7 @@ export async function POST(request: Request) {
 			return NextResponse.json({ error: "Select a recipient user for a Direct Message" }, { status: 400 });
 		}
 		const target = await env.DB
-			.prepare(`SELECT id, name, email FROM users WHERE id = ? AND disabled = 0 AND deleted_at IS NULL LIMIT 1`)
+			.prepare(`SELECT id, name, email FROM users WHERE id = ? AND disabled IS NOT TRUE AND deleted_at IS NULL LIMIT 1`)
 			.bind(parsed.data.recipientUserId)
 			.first<{ id: string; name: string | null; email: string }>();
 		if (!target) {
@@ -123,7 +118,7 @@ export async function POST(request: Request) {
 	if (recipientId) {
 		const existingDm = await env.DB
 			.prepare(
-				`SELECT r.id, r.kind, r.name, r.description, r.created_at
+				`SELECT r.id, r.kind, r.name, r.description, r.created_by, r.created_at
 				 FROM ep_chat_rooms r
 				 INNER JOIN ep_chat_members m1 ON m1.room_id = r.id AND m1.user_id = ?
 				 INNER JOIN ep_chat_members m2 ON m2.room_id = r.id AND m2.user_id = ?
@@ -140,6 +135,7 @@ export async function POST(request: Request) {
 					kind: "dm",
 					name: roomName,
 					description: existingDm.description,
+					canDelete: false,
 					createdAt: Number(existingDm.created_at),
 				},
 			});
@@ -164,7 +160,33 @@ export async function POST(request: Request) {
 	}
 
 	return NextResponse.json(
-		{ room: { id, kind: parsed.data.kind, name: roomName, description: parsed.data.description ?? "", createdAt: now } },
+		{ room: { id, kind: parsed.data.kind, name: roomName, description: parsed.data.description ?? "", canDelete: parsed.data.kind === "space", createdAt: now } },
 		{ status: 201 },
 	);
+}
+
+export async function DELETE(request: Request) {
+	const env = getEnv();
+	if (!(await isWorkspaceModuleEnabled(env.DB, "chat"))) {
+		return NextResponse.json({ error: "Chat module is disabled" }, { status: 403 });
+	}
+	let user;
+	try {
+		user = await requireUser(env, request);
+	} catch {
+		return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+	}
+	await ensureChatTables(env.DB);
+	const id = new URL(request.url).searchParams.get("id")?.trim();
+	if (!id) return NextResponse.json({ error: "id is required" }, { status: 400 });
+	// Only the space's creator or a workspace admin may delete it; the
+	// check lives in deleteChatRoom so it cannot be bypassed from the UI.
+	const result = await deleteChatRoom(env.DB, id, user);
+	if (result === "not_found") {
+		return NextResponse.json({ error: "Space not found" }, { status: 404 });
+	}
+	if (result === "forbidden") {
+		return NextResponse.json({ error: "Only the space creator or an admin can delete this space" }, { status: 403 });
+	}
+	return NextResponse.json({ ok: true });
 }

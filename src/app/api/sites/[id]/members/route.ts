@@ -31,7 +31,7 @@ export async function POST(request: Request, { params }: Params) {
 		return NextResponse.json({ error: "Invalid member payload" }, { status: 400 });
 	}
 	const target = await ctx.env.DB.prepare(
-		`SELECT id, email, name FROM users WHERE lower(email) = lower(?) AND disabled = 0 AND deleted_at IS NULL LIMIT 1`,
+		`SELECT id, email, name FROM users WHERE lower(email) = lower(?) AND disabled IS NOT TRUE AND deleted_at IS NULL LIMIT 1`,
 	).bind(parsed.data.email).first<{ id: string; email: string; name: string }>().catch(() => null);
 	if (!target) return NextResponse.json({ error: "No workspace account with that email" }, { status: 404 });
 	if (target.id === site.ownerId) {

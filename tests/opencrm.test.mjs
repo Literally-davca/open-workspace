@@ -286,3 +286,62 @@ test("module is registered default-off, admin-only tile, scopes, migrations, bac
 	assert.match(readFileSync(join(root, "src/components/route-title-utils.ts"), "utf8"), /\["\/crm", "apps\.crm"\]/);
 	assert.match(readFileSync(join(root, "src/components/apps-menu.tsx"), "utf8"), /app-crm.*\/crm.*apps\.crm/);
 });
+
+/* ------------------------------------------- PostgreSQL boolean regression */
+
+test("service on PostgreSQL: members + owner check (users.disabled is BOOLEAN)", async (t) => {
+	// Production QA 2026-12-21: every CRM tab showed HTTP 500 on a Postgres
+	// install. listCrmMembers filtered `disabled = 0`, which is
+	// `boolean = integer` there and throws; the page loads members in the
+	// same Promise.all as the lists, so one 500 blanked all tabs. The
+	// owner/assignee check had the same predicate (swallowed by exists(),
+	// so every owner was refused). SQLite/MySQL tests cannot see this.
+	let PGlite;
+	try {
+		({ PGlite } = await import("@electric-sql/pglite"));
+	} catch {
+		t.skip("@electric-sql/pglite not installed");
+		return;
+	}
+	const pg = new PGlite();
+	t.after(() => pg.close());
+	await pg.exec(`
+		CREATE TABLE users (id TEXT PRIMARY KEY, email TEXT, name TEXT, role TEXT, disabled BOOLEAN NOT NULL DEFAULT false, deleted_at BIGINT);
+		INSERT INTO users VALUES
+			('admin1','a1@example.com','Admin One','admin',false,NULL),
+			('gone','gone@example.com','Gone Admin','admin',true,NULL),
+			('user1','u1@example.com','Plain User','user',false,NULL);
+		CREATE TABLE contacts (id TEXT PRIMARY KEY, email TEXT, display_name TEXT);
+		CREATE TABLE calendar_events (id TEXT PRIMARY KEY, title TEXT, starts_at BIGINT);
+		CREATE TABLE ep_tasks (id TEXT PRIMARY KEY, title TEXT, list_name TEXT, updated_at BIGINT);
+		CREATE TABLE messages (id TEXT PRIMARY KEY, subject TEXT, from_addr TEXT, thread_id TEXT, created_at BIGINT);
+	`);
+	const numbered = (sql) => { let i = 0; return sql.replace(/\?/g, () => `$${++i}`); };
+	const wrap = (sql, args = []) => ({
+		bind: (...next) => wrap(sql, next),
+		first: async () => (await pg.query(numbered(sql), args)).rows[0] ?? null,
+		all: async () => ({ results: (await pg.query(numbered(sql), args)).rows }),
+		run: async () => { await pg.query(numbered(sql), args); },
+	});
+	const db = { prepare: (sql) => wrap(sql) };
+	// The six calls the CRM page fires on load, plus an owner assignment.
+	const overview = await service.crmOverview(db, admin);
+	assert.equal(overview.counts.companies, 0);
+	for (const entity of ["companies", "contacts", "deals", "tickets"]) {
+		assert.deepEqual((await service.listEntities(db, admin, entity, { limit: 200 })).items, []);
+	}
+	assert.deepEqual((await service.listCrmMembers(db, admin)).map((member) => member.id), ["admin1"]);
+	const company = await service.createEntity(db, admin, "companies", { name: "Acme", ownerId: "admin1" });
+	assert.equal(company.ownerId, "admin1");
+	await assert.rejects(
+		() => service.createEntity(db, admin, "companies", { name: "Y", ownerId: "gone" }),
+		/active administrator/,
+	);
+	// The dialect-safe predicate, and no integer comparison left in CRM SQL.
+	const source = readFileSync(join(root, "src/lib/crm/service.ts"), "utf8");
+	assert.doesNotMatch(source, /AND disabled = 0|disabled = 0 AND/);
+	assert.match(source, /disabled IS NOT TRUE/);
+	// MySQL cannot index TEXT without a prefix length (migration + lazy DDL).
+	assert.match(readFileSync(join(root, "drizzle/migrations-mysql/0069_ep_crm.sql"), "utf8"), /ep_crm_companies \(name\(191\)\)/);
+	assert.match(readFileSync(join(root, "src/lib/crm/store.ts"), "utf8"), /name\(191\)/);
+});

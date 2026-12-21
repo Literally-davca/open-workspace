@@ -349,7 +349,7 @@ export async function shareBase(
 	const role = input.role === "editor" ? "editor" : input.role === "viewer" ? "viewer" : null;
 	if (!role) throw new TablesError('Role must be "viewer" or "editor"');
 	const user = await db
-		.prepare("SELECT id FROM users WHERE lower(email) = lower(?) AND disabled = 0 AND deleted_at IS NULL LIMIT 1")
+		.prepare("SELECT id FROM users WHERE lower(email) = lower(?) AND disabled IS NOT TRUE AND deleted_at IS NULL LIMIT 1")
 		.bind(email)
 		.first<{ id: string }>();
 	if (!user) throw new TablesError("No workspace account with that email", 404);
@@ -810,7 +810,7 @@ async function validateReferences(
 		} else if (field.type === "person") {
 			for (const id of value as string[]) {
 				const found = await db
-					.prepare("SELECT id FROM users WHERE id = ? AND disabled = 0 AND deleted_at IS NULL LIMIT 1")
+					.prepare("SELECT id FROM users WHERE id = ? AND disabled IS NOT TRUE AND deleted_at IS NULL LIMIT 1")
 					.bind(id)
 					.first<{ id: string }>();
 				if (!found) throw new TablesError(`"${field.name}" names a person who is not an active workspace account`);

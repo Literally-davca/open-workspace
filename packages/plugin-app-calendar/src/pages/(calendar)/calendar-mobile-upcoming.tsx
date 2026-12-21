@@ -1,9 +1,10 @@
 "use client";
 
-import { useRouter } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import { SidebarHeader } from "@mailflare/plugin-sdk/host/components/sidebar-header";
 import { useSidebar } from "@mailflare/plugin-sdk/host/components/sidebar-state";
 import { UpcomingSidebar } from "./upcoming-sidebar";
+import { useLanguage } from "@mailflare/plugin-sdk/host/components/language-provider";
 
 // Phone menu for the calendar section: the upcoming events list, as the desktop left column shows.
 // Stays mounted while the menu is closed so the loaded list is still there next time it opens;
@@ -11,10 +12,12 @@ import { UpcomingSidebar } from "./upcoming-sidebar";
 export function CalendarMobileUpcoming() {
 	const { mobile, mobileOpen, toggle } = useSidebar();
 	const router = useRouter();
+	const { t } = useLanguage();
+	const booking = usePathname()?.startsWith("/booking") ?? false;
 	if (!mobile) return null;
 	return (
 		<div className="flex h-full min-h-0 flex-col">
-			<div className="shrink-0 px-3 pt-4"><SidebarHeader href="/calendar" icon="/icons/apps/calendar.svg" label="Calendar" /></div>
+			<div className="shrink-0 px-3 pt-4">{booking ? <SidebarHeader href="/booking" icon="/icons/apps/booking.svg" label={t("module.booking")} /> : <SidebarHeader href="/calendar" icon="/icons/apps/calendar.svg" label={t("module.calendar")} />}</div>
 			<div className="min-h-0 flex-1">
 				<UpcomingSidebar drawer refreshKey={mobileOpen} onSelect={(event) => {
 					toggle();

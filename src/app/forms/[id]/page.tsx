@@ -37,6 +37,7 @@ export default function FormBuilderPage() {
 	const formId = params?.id ?? "";
 	const [form, setForm] = useState<WorkspaceForm | null>(null);
 	const [responses, setResponses] = useState<FormResponseItem[]>([]);
+	const [responsesTotal, setResponsesTotal] = useState(0);
 	const [tab, setTab] = useState<"questions" | "responses">("questions");
 	const [responsesView, setResponsesView] = useState<"summary" | "table">("summary");
 	const [loading, setLoading] = useState(true);
@@ -50,29 +51,35 @@ export default function FormBuilderPage() {
 		if (message) toast.error(message, { id: "form-editor-error" });
 	}, []);
 
-	const load = useCallback(async () => {
+	// Opening the editor only needs the form plus the response count for
+	// the tab badge, so the first load asks for a single response row and
+	// reads responsesTotal; the full paginated download (summary
+	// analytics, CSV export) happens when the Responses tab is opened.
+	const load = useCallback(async (includeResponses = true) => {
 		setLoading(true);
 		setError(null);
 		try {
-			// Responses come back paginated; walk every page so the summary
-			// analytics and the CSV export still cover all of them.
-			const pageSize = 500;
+			const pageSize = includeResponses ? 500 : 1;
 			const allResponses: FormResponseItem[] = [];
 			let loadedForm: WorkspaceForm | null = null;
+			let total: number | null = null;
 			for (let offset = 0; ; offset += pageSize) {
 				const res = await authFetch(`/api/workspace/forms/${encodeURIComponent(formId)}?limit=${pageSize}&offset=${offset}`);
 				if (!res.ok) throw new Error(`HTTP ${res.status}`);
 				const data = (await res.json()) as {
 					form: WorkspaceForm;
 					responses?: FormResponseItem[];
+					responsesTotal?: number;
 					hasMoreResponses?: boolean;
 				};
 				loadedForm = data.form;
+				if (typeof data.responsesTotal === "number") total = data.responsesTotal;
 				allResponses.push(...(data.responses ?? []));
-				if (!data.hasMoreResponses) break;
+				if (!includeResponses || !data.hasMoreResponses) break;
 			}
 			setForm(loadedForm);
-			setResponses(allResponses);
+			if (includeResponses) setResponses(allResponses);
+			setResponsesTotal(total ?? allResponses.length);
 		} catch (err) {
 			showError(err instanceof Error ? err.message : t("forms.errorLoadForm"));
 		} finally {
@@ -81,7 +88,7 @@ export default function FormBuilderPage() {
 	}, [formId, showError, t]);
 
 	useEffect(() => {
-		if (formId) void load();
+		if (formId) void load(false);
 	}, [formId, load]);
 
 	async function saveForm(override?: WorkspaceForm) {
@@ -108,6 +115,7 @@ export default function FormBuilderPage() {
 			});
 			if (!res.ok) throw new Error(t("forms.saveFailedHttp", { status: res.status }));
 			setSavedNotice(t("common.saved"));
+			toast.success(t("common.saved"), { id: "form-saved" });
 			setTimeout(() => setSavedNotice(null), 1800);
 		} catch (err) {
 			showError(err instanceof Error ? err.message : t("forms.saveFailed"));
@@ -221,6 +229,7 @@ export default function FormBuilderPage() {
 							onClick={() => {
 								void navigator.clipboard?.writeText(publicUrl).then(() => {
 									setCopied(true);
+									toast.success(t("forms.linkCopied"), { id: "form-link-copied" });
 									setTimeout(() => setCopied(false), 1800);
 								}).catch(() => undefined);
 							}}
@@ -279,7 +288,7 @@ export default function FormBuilderPage() {
 						className={`inline-flex items-center gap-1.5 border-b-2 pb-1.5 text-xs font-semibold transition-colors ${tab === "responses" ? "border-violet-600 text-violet-600 dark:border-violet-400 dark:text-violet-300" : "border-transparent text-fg-muted hover:text-fg"}`}
 					>
 						{t("forms.responses")}
-						<span className="rounded-full bg-surface-muted px-1.5 py-0.5 text-[10px] text-fg">{responses.length}</span>
+						<span className="rounded-full bg-surface-muted px-1.5 py-0.5 text-[10px] text-fg">{responsesTotal}</span>
 					</button>
 				</div>
 			</header>
@@ -317,6 +326,8 @@ export default function FormBuilderPage() {
 										<button
 											key={color}
 											type="button"
+											aria-label={`${t("forms.theme")}: ${color}`}
+											aria-pressed={form.themeColor === color}
 											onClick={() => setForm({ ...form, themeColor: color })}
 											className={`h-5 w-5 rounded-full transition-transform hover:scale-110 ${form.themeColor === color ? "ring-2 ring-fg ring-offset-2 ring-offset-surface" : ""}`}
 											style={{ backgroundColor: color }}
@@ -382,7 +393,8 @@ export default function FormBuilderPage() {
 									<button
 										type="button"
 										onClick={() => setImagePickerFieldIdx(idx)}
-										title="Add image"
+										title={t("docs.insertImage")}
+										aria-label={t("docs.insertImage")}
 										className="rounded-lg border border-line p-2 text-fg-muted hover:bg-surface-subtle hover:text-fg"
 									>
 										<ImageIcon size={14} />
@@ -396,6 +408,8 @@ export default function FormBuilderPage() {
 										<button
 											type="button"
 											onClick={() => updateField(idx, { imageUrl: undefined })}
+											title={t("contextMenu.deleteImage")}
+											aria-label={t("contextMenu.deleteImage")}
 											className="absolute top-1.5 right-1.5 rounded-full bg-black/65 px-2 py-0.5 text-xs text-white"
 										>
 											×

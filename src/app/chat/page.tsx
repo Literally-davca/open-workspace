@@ -1,18 +1,18 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { AtSign, Copy, ExternalLink, Link2, Plus, Reply, Trash2, X } from "@/components/icons";
 import { openContextMenu } from "@/components/context-menu";
 import { ChatMentionInput, ChatRichMessageText } from "@/components/workspace/chat-mention-input";
 import { WorkspaceImagePicker, imageFileFromClipboard, uploadImageFileToWorkspaceMedia } from "@/components/workspace/workspace-image-picker";
 import { Download, File, Image as ImageIcon, Paperclip } from "@/components/icons";
-import { Select } from "@/design-system";
+import { Select, confirmDestructive } from "@/design-system";
 import { AppHeader, HeaderPaletteSearch } from "@/components/app-header";
 import { useLanguage } from "@/components/language-provider";
 import { WORKSPACE_APP_ICONS } from "@/lib/apps/workspace-icons";
 import { authFetch } from "@/lib/auth/client";
 
-type ChatRoom = { id: string; kind: "space" | "dm"; name: string; description: string };
+type ChatRoom = { id: string; kind: "space" | "dm"; name: string; description: string; canDelete?: boolean };
 type ChatUser = { id: string; name: string; email: string };
 type ChatReaction = { emoji: string; count: number; userIds: string[]; userNames: string[]; mine: boolean };
 type ChatMsg = { id: string; roomId: string; threadId?: string | null; authorName: string; body: string; attachmentUrl: string | null; canDelete: boolean; createdAt: number; replyCount?: number; reactions?: ChatReaction[] };
@@ -67,6 +67,28 @@ export default function WorkspaceChatPage() {
 	const [threadDraft, setThreadDraft] = useState("");
 	const [reactionPickerFor, setReactionPickerFor] = useState<string | null>(null);
 	const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+	// Which room the loaded messages belong to, and guards against stale
+	// responses: a slow fetch/poll for the previous room must never paint
+	// its history under the newly opened (e.g. just created) space.
+	const [messagesRoomId, setMessagesRoomId] = useState<string | null>(null);
+	const [deleteRoomError, setDeleteRoomError] = useState<string | null>(null);
+	const activeRoomIdRef = useRef<string | null>(null);
+	const threadKeyRef = useRef<string | null>(null);
+
+	const selectRoom = useCallback((room: ChatRoom | null) => {
+		if (activeRoomIdRef.current !== (room?.id ?? null)) {
+			setMessages([]);
+			setMessagesRoomId(null);
+			setThreadParent(null);
+			setThreadMessages([]);
+			threadKeyRef.current = null;
+			setReactionPickerFor(null);
+			setPendingAttachmentUrl(null);
+			setPendingAttachmentName(null);
+		}
+		activeRoomIdRef.current = room?.id ?? null;
+		setActiveRoom(room);
+	}, []);
 
 	const loadRooms = useCallback(async () => {
 		const res = await authFetch("/api/workspace/chat/rooms").catch(() => null);
@@ -76,14 +98,30 @@ export default function WorkspaceChatPage() {
 		const list = data.rooms ?? [];
 		setRooms(list);
 		setUsers(data.users ?? []);
-		setActiveRoom((cur) => cur ?? list[0] ?? null);
-	}, []);
+		const current = list.find((r) => r.id === activeRoomIdRef.current);
+		if (current) {
+			// Refresh flags (e.g. canDelete) without switching rooms.
+			setActiveRoom((cur) => (cur && cur.id === current.id ? { ...cur, ...current } : cur));
+		} else {
+			// First load, or the open room was deleted elsewhere: move to
+			// the first room instead of keeping its stale history on screen.
+			selectRoom(list[0] ?? null);
+		}
+	}, [selectRoom]);
 
 	const loadMessages = useCallback(async (roomId: string) => {
-		const res = await authFetch(`/api/workspace/chat/messages?roomId=${encodeURIComponent(roomId)}`, { redirectOnUnauthorized: false });
+		const res = await authFetch(`/api/workspace/chat/messages?roomId=${encodeURIComponent(roomId)}`, { redirectOnUnauthorized: false }).catch(() => null);
+		// The user switched rooms while this was in flight: drop the result
+		// instead of showing the previous room's history in the new one.
+		if (!res || activeRoomIdRef.current !== roomId) return;
 		if (res.ok) {
 			const data = (await res.json()) as { messages?: ChatMsg[] };
-			setMessages(data.messages ?? []);
+			if (activeRoomIdRef.current !== roomId) return;
+			setMessages((data.messages ?? []).filter((m) => m.roomId === roomId));
+			setMessagesRoomId(roomId);
+		} else if (res.status === 403 || res.status === 404) {
+			setMessages([]);
+			setMessagesRoomId(roomId);
 		}
 	}, []);
 
@@ -100,33 +138,47 @@ export default function WorkspaceChatPage() {
 	}, [loadRooms]);
 
 	const loadThread = useCallback(async (roomId: string, parentId: string) => {
-		const res = await authFetch(`/api/workspace/chat/messages?roomId=${encodeURIComponent(roomId)}&threadId=${encodeURIComponent(parentId)}`, { redirectOnUnauthorized: false });
-		if (res.ok) {
-			const data = (await res.json()) as { messages?: ChatMsg[] };
-			setThreadMessages(data.messages ?? []);
-		}
+		const res = await authFetch(`/api/workspace/chat/messages?roomId=${encodeURIComponent(roomId)}&threadId=${encodeURIComponent(parentId)}`, { redirectOnUnauthorized: false }).catch(() => null);
+		if (!res?.ok || threadKeyRef.current !== `${roomId}:${parentId}`) return;
+		const data = (await res.json()) as { messages?: ChatMsg[] };
+		if (threadKeyRef.current !== `${roomId}:${parentId}`) return;
+		setThreadMessages((data.messages ?? []).filter((m) => m.roomId === roomId && m.threadId === parentId));
 	}, []);
 
+	const activeRoomId = activeRoom?.id ?? null;
 	useEffect(() => {
-		if (!activeRoom) return;
-		void loadMessages(activeRoom.id);
+		if (!activeRoomId) return;
+		void loadMessages(activeRoomId);
 		const timer = setInterval(() => {
 			if (document.visibilityState === "visible") {
-				void loadMessages(activeRoom.id);
-				if (threadParent && threadParent.roomId === activeRoom.id) void loadThread(activeRoom.id, threadParent.id);
+				void loadMessages(activeRoomId);
+				if (threadParent && threadParent.roomId === activeRoomId) void loadThread(activeRoomId, threadParent.id);
 			}
 		}, 4000);
 		return () => clearInterval(timer);
-	}, [activeRoom, loadMessages, loadThread, threadParent]);
+	}, [activeRoomId, loadMessages, loadThread, threadParent]);
 
 	// Switching rooms closes the thread panel: its parent lives in the old room.
 	useEffect(() => {
-		setThreadParent((cur) => (cur && activeRoom && cur.roomId !== activeRoom.id ? null : cur));
+		setThreadParent((cur) => {
+			if (cur && cur.roomId !== activeRoomId) {
+				threadKeyRef.current = null;
+				return null;
+			}
+			return cur;
+		});
 		setReactionPickerFor(null);
-	}, [activeRoom]);
+	}, [activeRoomId]);
+
+	function closeThread() {
+		threadKeyRef.current = null;
+		setThreadParent(null);
+		setThreadMessages([]);
+	}
 
 	function openThread(message: ChatMsg) {
 		if (!activeRoom || activeRoom.kind !== "space") return;
+		threadKeyRef.current = `${activeRoom.id}:${message.id}`;
 		setThreadParent(message);
 		setThreadMessages([]);
 		setThreadDraft("");
@@ -221,17 +273,32 @@ export default function WorkspaceChatPage() {
 			setRecipientUserId("");
 			setShowNewRoom(false);
 			await loadRooms();
-			setActiveRoom(data.room);
+			selectRoom(data.room);
 		} else {
 			const err = (await res.json().catch(() => ({}))) as { error?: string };
 			setRoomError(err.error || "Could not create room.");
 		}
 	}
 
+	async function deleteRoom(room: ChatRoom) {
+		if (!(await confirmDestructive(t("chat.deleteSpaceConfirm", { name: room.name })))) return;
+		setDeleteRoomError(null);
+		const res = await authFetch(`/api/workspace/chat/rooms?id=${encodeURIComponent(room.id)}`, { method: "DELETE" }).catch(() => null);
+		if (!res?.ok) {
+			const err = (await res?.json().catch(() => ({}))) as { error?: string } | undefined;
+			setDeleteRoomError(err?.error || t("chat.deleteSpaceFailed"));
+			return;
+		}
+		const remaining = rooms.filter((r) => r.id !== room.id);
+		setRooms(remaining);
+		if (activeRoomIdRef.current === room.id) selectRoom(remaining[0] ?? null);
+		await loadRooms();
+	}
+
 	async function deleteMsg(id: string) {
 		if (!activeRoom) return;
 		await authFetch(`/api/workspace/chat/messages?id=${encodeURIComponent(id)}`, { method: "DELETE" });
-		if (threadParent?.id === id) setThreadParent(null);
+		if (threadParent?.id === id) closeThread();
 		await loadMessages(activeRoom.id);
 		if (threadParent && threadParent.id !== id) await loadThread(activeRoom.id, threadParent.id);
 	}
@@ -284,13 +351,22 @@ export default function WorkspaceChatPage() {
 			y: event.clientY,
 			label: r.name,
 			items: [
-				{ label: t("contextMenu.open"), icon: <ExternalLink size={15} />, onSelect: () => { setActiveRoom(r); setMobileMenuOpen(false); } },
+				{ label: t("contextMenu.open"), icon: <ExternalLink size={15} />, onSelect: () => { selectRoom(r); setMobileMenuOpen(false); } },
 				{ label: t("contextMenu.copyName"), icon: <Copy size={15} />, onSelect: () => void navigator.clipboard?.writeText(r.name).catch(() => undefined) },
 				{ separator: true },
 				{ label: "New Space / DM", icon: <Plus size={15} />, onSelect: () => setShowNewRoom(true) },
+				...(r.canDelete
+					? [{ separator: true } as const, { label: t("chat.deleteSpace"), icon: <Trash2 size={15} />, danger: true, onSelect: () => void deleteRoom(r) }]
+					: []),
 			],
 		});
 	};
+	// Render only messages that belong to the open room, whatever state
+	// a stale fetch may have left behind.
+	const visibleMessages = activeRoom ? messages.filter((m) => m.roomId === activeRoom.id) : [];
+	const visibleThreadMessages = threadParent && activeRoom
+		? threadMessages.filter((m) => m.roomId === activeRoom.id && m.threadId === threadParent.id)
+		: [];
 	const spaces = rooms.filter((r) => r.kind === "space");
 	const dms = rooms.filter((r) => r.kind === "dm");
 
@@ -328,6 +404,7 @@ export default function WorkspaceChatPage() {
 						<Plus size={14} /> New Space / DM
 					</button>
 
+					{deleteRoomError && <p className="mb-4 rounded-xl border border-red-200 bg-red-50 px-2.5 py-2 text-[11px] text-red-700" role="alert">{deleteRoomError}</p>}
 					{showNewRoom && (
 						<form onSubmit={(e) => void createRoom(e)} className="mb-4 space-y-2 rounded-xl border border-neutral-200 bg-neutral-50 p-2.5">
 							<Select
@@ -392,7 +469,7 @@ export default function WorkspaceChatPage() {
 								key={r.id}
 								type="button"
 								onClick={() => {
-									setActiveRoom(r);
+									selectRoom(r);
 									setMobileMenuOpen(false);
 								}}
 								onContextMenu={roomContextMenu(r)}
@@ -416,7 +493,7 @@ export default function WorkspaceChatPage() {
 									key={r.id}
 									type="button"
 									onClick={() => {
-									setActiveRoom(r);
+									selectRoom(r);
 									setMobileMenuOpen(false);
 								}}
 								onContextMenu={roomContextMenu(r)}
@@ -439,13 +516,26 @@ export default function WorkspaceChatPage() {
 							</h1>
 							{activeRoom?.description && <p className="text-[11px] text-neutral-500">{activeRoom.description}</p>}
 						</div>
+						{activeRoom?.canDelete && (
+							<button
+								type="button"
+								onClick={() => void deleteRoom(activeRoom)}
+								title={t("chat.deleteSpace")}
+								aria-label={t("chat.deleteSpace")}
+								className="rounded-full p-1.5 text-neutral-400 hover:bg-red-50 hover:text-red-600"
+							>
+								<Trash2 size={15} />
+							</button>
+						)}
 					</div>
 
 					<div className="min-h-0 flex-1 space-y-3 overflow-y-auto px-5 py-4">
-						{messages.length === 0 ? (
-							<p className="py-12 text-center text-sm text-neutral-400">No messages yet. Say hello!</p>
+						{visibleMessages.length === 0 ? (
+							<p className="py-12 text-center text-sm text-neutral-400">
+								{activeRoom && messagesRoomId !== activeRoom.id ? t("chat.loadingMessages") : "No messages yet. Say hello!"}
+							</p>
 						) : (
-							messages.map((m) => (
+							visibleMessages.map((m) => (
 								<div
 									key={m.id}
 									className="group flex items-start justify-between gap-3 rounded-xl px-3 py-2 hover:bg-neutral-50"
@@ -647,7 +737,7 @@ export default function WorkspaceChatPage() {
 					<aside className="absolute inset-0 z-30 flex flex-col bg-white sm:static sm:w-80 sm:shrink-0 sm:border-l sm:border-neutral-200" aria-label={t("chat.thread.title")}>
 						<div className="flex h-12 shrink-0 items-center justify-between border-b border-neutral-200 px-4">
 							<h2 className="text-sm font-semibold text-neutral-900">{t("chat.thread.title")}</h2>
-							<button type="button" onClick={() => setThreadParent(null)} title={t("chat.thread.close")} aria-label={t("chat.thread.close")} className="rounded-full p-1 text-neutral-500 hover:bg-neutral-100">
+							<button type="button" onClick={closeThread} title={t("chat.thread.close")} aria-label={t("chat.thread.close")} className="rounded-full p-1 text-neutral-500 hover:bg-neutral-100">
 								<X size={16} />
 							</button>
 						</div>
@@ -660,10 +750,10 @@ export default function WorkspaceChatPage() {
 								<p className="mt-0.5 whitespace-pre-wrap text-sm text-neutral-800"><ChatRichMessageText text={threadParent.body} /></p>
 								{reactionRow(threadParent)}
 							</div>
-							{threadMessages.length === 0 ? (
+							{visibleThreadMessages.length === 0 ? (
 								<p className="py-6 text-center text-sm text-neutral-400">{t("chat.thread.empty")}</p>
 							) : (
-								threadMessages.map((m) => (
+								visibleThreadMessages.map((m) => (
 									<div key={m.id} className="group flex items-start justify-between gap-3 rounded-xl px-3 py-2 hover:bg-neutral-50">
 										<div className="min-w-0">
 											<div className="flex items-baseline gap-2">

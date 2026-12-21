@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
 import toast from "react-hot-toast";
 import { AppHeader, HeaderPaletteSearch } from "@/components/app-header";
+import { showUndoToast } from "@/components/undo-toast";
 import { useLanguage } from "@/components/language-provider";
 import { WORKSPACE_APP_ICONS } from "@/lib/apps/workspace-icons";
 import { authFetch } from "@/lib/auth/client";
@@ -31,6 +32,7 @@ export default function MindPage() {
 	const [title, setTitle] = useState("");
 	const [creating, setCreating] = useState<MindTemplateId | null>(null);
 	const [error, setError] = useState<string | null>(null);
+	const [deletingId, setDeletingId] = useState<string | null>(null);
 
 	useEffect(() => {
 		let active = true;
@@ -65,6 +67,35 @@ export default function MindPage() {
 			setError(t("mind.createFailed"));
 			toast.error(t("mind.createFailed"));
 			setCreating(null);
+		}
+	}
+
+	async function deleteMap(map: MindMapSummary) {
+		if (deletingId || !window.confirm(t("mind.confirmDeleteMap", { name: map.title }))) return;
+		setDeletingId(map.id);
+		try {
+			const response = await authFetch(`/api/mind/maps/${encodeURIComponent(map.id)}`, { method: "DELETE" });
+			if (!response.ok) throw new Error(`HTTP ${response.status}`);
+			setMaps((current) => (current ?? []).filter((candidate) => candidate.id !== map.id));
+			showUndoToast(t("mind.trashed"), t("mind.undo"), () => {
+				void (async () => {
+					const restore = await authFetch(`/api/mind/maps/${encodeURIComponent(map.id)}`, {
+						method: "PATCH",
+						headers: { "Content-Type": "application/json" },
+						body: JSON.stringify({ trashed: false }),
+					}).catch(() => null);
+					if (restore?.ok) {
+						setMaps((current) => [map, ...(current ?? [])]);
+						toast.success(t("mind.restored"));
+					} else {
+						toast.error(t("mind.deleteFailed"));
+					}
+				})();
+			});
+		} catch {
+			toast.error(t("mind.deleteFailed"));
+		} finally {
+			setDeletingId(null);
 		}
 	}
 
@@ -118,10 +149,10 @@ export default function MindPage() {
 					) : (
 						<ul className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
 							{(maps ?? []).map((map) => (
-								<li key={map.id}>
+								<li key={map.id} className="flex items-stretch gap-2">
 									<Link
 										href={map.url}
-										className="flex items-start gap-3 rounded-2xl border border-line bg-surface p-4 shadow-sm transition hover:bg-surface-muted"
+										className="flex min-w-0 flex-1 items-start gap-3 rounded-2xl border border-line bg-surface p-4 shadow-sm transition hover:bg-surface-muted"
 									>
 										{/* eslint-disable-next-line @next/next/no-img-element */}
 										<img src="/icons/formats/openmind.svg" alt="" aria-hidden className="h-10 w-10 shrink-0" />
@@ -138,6 +169,18 @@ export default function MindPage() {
 											</span>
 										</span>
 									</Link>
+									{!map.shared ? (
+										<button
+											type="button"
+											disabled={deletingId === map.id}
+											aria-label={`${t("mind.deleteMap")}: ${map.title}`}
+											title={t("mind.deleteMap")}
+											onClick={() => void deleteMap(map)}
+											className="shrink-0 self-start rounded-full border border-line bg-surface px-3 py-1.5 text-sm text-red-700 shadow-sm hover:bg-red-50 disabled:opacity-60"
+										>
+											{t("mind.deleteMap")}
+										</button>
+									) : null}
 								</li>
 							))}
 						</ul>

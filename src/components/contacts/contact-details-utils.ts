@@ -6,7 +6,8 @@ export async function fetchContactDetails(
 	mailboxId: string,
 	address: string,
 ): Promise<ContactDetailsRecord> {
-	const params = new URLSearchParams({ mailboxId, address: getEmailAddress(address) });
+	const params = new URLSearchParams({ address: getEmailAddress(address) });
+	if (mailboxId) params.set("mailboxId", mailboxId);
 	const response = await authFetch(`/api/contacts?${params.toString()}`);
 	const data = (await response.json()) as ContactDetailsResponse;
 	if (!response.ok || !data.contact) throw new Error(data.error ?? "Unable to load contact");
@@ -21,7 +22,7 @@ export async function updateContactName(
 	const response = await authFetch("/api/contacts", {
 		method: "PATCH",
 		headers: { "Content-Type": "application/json" },
-		body: JSON.stringify({ mailboxId, address: getEmailAddress(address), displayName }),
+		body: JSON.stringify({ ...(mailboxId ? { mailboxId } : {}), address: getEmailAddress(address), displayName }),
 	});
 	const data = (await response.json()) as ContactDetailsResponse;
 	if (!response.ok || !data.contact) throw new Error(data.error ?? "Unable to update contact");

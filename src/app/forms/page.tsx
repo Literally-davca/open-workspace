@@ -151,6 +151,7 @@ export default function FormsHubPage() {
 		const url = `${window.location.origin}/f/${id}`;
 		void navigator.clipboard?.writeText(url).then(() => {
 			setCopiedId(id);
+			toast.success(t("forms.linkCopied"), { id: `form-link-copied-${id}` });
 			setTimeout(() => setCopiedId((cur) => (cur === id ? null : cur)), 1800);
 		}).catch(() => undefined);
 	}

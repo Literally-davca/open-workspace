@@ -6,7 +6,7 @@ import { readJsonBody } from "@/lib/http/request";
 import { newId } from "@/lib/ids";
 import { isWorkspaceModuleEnabled } from "@/lib/workspace/modules";
 import { GuardBlockedError, enforceGuardText } from "@/lib/guard/enforce";
-import { accessibleChatRoom, chatReactionsFor, chatThreadError, ensureChatTables } from "@/lib/workspace/chat";
+import { accessibleChatRoom, chatReactionsFor, chatThreadError, ensureChatTables, listChatMessages } from "@/lib/workspace/chat";
 
 // Attachments are only ever the URLs our own upload endpoints mint.
 // Anything else (external URLs, other API paths, javascript:) would be
@@ -60,29 +60,7 @@ export async function GET(request: Request) {
 		if (threadError) return NextResponse.json({ error: "Thread not found" }, { status: 404 });
 	}
 
-	const { results } = threadId
-		? await env.DB
-				.prepare(
-					`SELECT id, room_id, thread_id, user_id, author_name, body, attachment_url, created_at, (SELECT COUNT(*) FROM ep_chat_messages r WHERE r.thread_id = ep_chat_messages.id) AS reply_count
-					 FROM ep_chat_messages
-					 WHERE room_id = ? AND thread_id = ?
-					 ORDER BY created_at DESC
-					 LIMIT 100`,
-				)
-				.bind(roomId, threadId)
-				.all<{ id: string; room_id: string; thread_id: string | null; user_id: string; author_name: string; body: string; attachment_url: string | null; created_at: number; reply_count: number }>()
-		: await env.DB
-				.prepare(
-					`SELECT id, room_id, thread_id, user_id, author_name, body, attachment_url, created_at, (SELECT COUNT(*) FROM ep_chat_messages r WHERE r.thread_id = ep_chat_messages.id) AS reply_count
-					 FROM ep_chat_messages
-					 WHERE room_id = ? AND thread_id IS NULL
-					 ORDER BY created_at DESC
-					 LIMIT 100`,
-				)
-				.bind(roomId)
-				.all<{ id: string; room_id: string; thread_id: string | null; user_id: string; author_name: string; body: string; attachment_url: string | null; created_at: number; reply_count: number }>();
-
-	const ordered = [...(results ?? [])].reverse();
+	const ordered = await listChatMessages(env.DB, roomId, threadId);
 	const reactions = await chatReactionsFor(env.DB, ordered.map((m) => m.id), user.id);
 	return NextResponse.json(
 		{

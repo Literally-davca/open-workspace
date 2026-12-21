@@ -94,10 +94,11 @@ export function AppsMenu({ user }: AppsMenuProps) {
 								key={href}
 								href={href}
 								onClick={() => setOpen(false)}
-								className="flex flex-col items-center rounded-lg px-1 pt-3 pb-4 text-center text-xs font-medium text-fg-body transition-[transform,background-color] duration-150 ease-[var(--ep-ease-out)] hover:bg-surface-muted active:scale-[0.97]"
+								title={t(labelKey as TranslationKey)}
+								className="flex min-w-0 flex-col items-center rounded-lg px-1 pt-3 pb-4 text-center text-xs font-medium text-fg-body transition-[transform,background-color] duration-150 ease-[var(--ep-ease-out)] hover:bg-surface-muted active:scale-[0.97]"
 							>
 								<AppIcon src={icon} className="size-12" />
-								<span className="mt-1 max-w-full break-words leading-tight">{t(labelKey as TranslationKey)}</span>
+								<span className="mt-1 w-full min-w-0 max-w-full leading-tight [overflow-wrap:anywhere]">{t(labelKey as TranslationKey)}</span>
 							</Link>
 						))}
 					</div>

@@ -168,6 +168,7 @@ export function EditorToolbarModeToggle({
 				onClick={() => setOpen((o) => !o)}
 				aria-haspopup="menu"
 				aria-expanded={open}
+				aria-label={cs ? "Možnosti zobrazení pásu karet" : "Ribbon display options"}
 				title={cs ? "Možnosti zobrazení pásu karet" : "Ribbon display options"}
 				className="inline-flex h-7 w-7 items-center justify-center rounded-lg border border-line/80 bg-surface-subtle text-fg-muted transition-[background-color,color,scale] duration-150 ease-[var(--ep-ease-out)] hover:bg-surface-muted hover:text-fg active:scale-[0.97] motion-reduce:transition-none"
 			>

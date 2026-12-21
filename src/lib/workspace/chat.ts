@@ -203,3 +203,139 @@ export async function toggleChatReaction(
 	const reactions = await chatReactionsFor(db, [input.messageId], input.userId);
 	return { reacted: !existing, reactions: reactions.get(input.messageId) ?? [] };
 }
+
+export type ChatMessageRow = {
+	id: string;
+	room_id: string;
+	thread_id: string | null;
+	user_id: string;
+	author_name: string;
+	body: string;
+	attachment_url: string | null;
+	created_at: number;
+	reply_count: number;
+};
+
+/**
+ * One page of a room's messages, oldest first. The room filter is part of
+ * the query itself (never applied by the caller afterwards), so a freshly
+ * created space returns an empty list even when other rooms have history.
+ * Callers must still check accessibleChatRoom first: this only scopes rows
+ * to the room, it does not grant access to it.
+ */
+export async function listChatMessages(
+	db: D1Database,
+	roomId: string,
+	threadId?: string | null,
+): Promise<ChatMessageRow[]> {
+	const { results } = threadId
+		? await db
+				.prepare(
+					`SELECT id, room_id, thread_id, user_id, author_name, body, attachment_url, created_at, (SELECT COUNT(*) FROM ep_chat_messages r WHERE r.thread_id = ep_chat_messages.id) AS reply_count
+					 FROM ep_chat_messages
+					 WHERE room_id = ? AND thread_id = ?
+					 ORDER BY created_at DESC
+					 LIMIT 100`,
+				)
+				.bind(roomId, threadId)
+				.all<ChatMessageRow>()
+		: await db
+				.prepare(
+					`SELECT id, room_id, thread_id, user_id, author_name, body, attachment_url, created_at, (SELECT COUNT(*) FROM ep_chat_messages r WHERE r.thread_id = ep_chat_messages.id) AS reply_count
+					 FROM ep_chat_messages
+					 WHERE room_id = ? AND thread_id IS NULL
+					 ORDER BY created_at DESC
+					 LIMIT 100`,
+				)
+				.bind(roomId)
+				.all<ChatMessageRow>();
+	// Belt and braces: a row from another room must never reach the caller,
+	// even if the query above is changed later.
+	return [...(results ?? [])].filter((m) => m.room_id === roomId).reverse();
+}
+
+/** Only a space's creator or a workspace admin may delete the space. DMs are never deletable here. */
+export function canDeleteChatRoom(
+	room: { kind: string; created_by: string },
+	user: { id: string; role?: string },
+): boolean {
+	return room.kind === "space" && (room.created_by === user.id || user.role === "admin");
+}
+
+/**
+ * Deletes a space with its messages, reactions, members and attachment
+ * rows. Returns why not instead of throwing so the route can map it to a
+ * status code; a forbidden delete leaves everything untouched.
+ */
+export async function deleteChatRoom(
+	db: D1Database,
+	roomId: string,
+	user: { id: string; role?: string },
+): Promise<"deleted" | "not_found" | "forbidden"> {
+	const room = await db
+		.prepare(`SELECT id, kind, created_by FROM ep_chat_rooms WHERE id = ? LIMIT 1`)
+		.bind(roomId)
+		.first<{ id: string; kind: string; created_by: string }>();
+	if (!room) return "not_found";
+	if (!canDeleteChatRoom(room, user)) return "forbidden";
+	await db
+		.prepare(`DELETE FROM ep_chat_reactions WHERE message_id IN (SELECT id FROM ep_chat_messages WHERE room_id = ?)`)
+		.bind(roomId)
+		.run();
+	await db.prepare(`DELETE FROM ep_chat_messages WHERE room_id = ?`).bind(roomId).run();
+	await db.prepare(`DELETE FROM ep_chat_members WHERE room_id = ?`).bind(roomId).run();
+	// Attachment rows live in a lazily created table that may not exist yet;
+	// the stored objects themselves are left for storage cleanup.
+	await db.prepare(`DELETE FROM ep_chat_attachments WHERE room_id = ?`).bind(roomId).run().catch(() => undefined);
+	await db.prepare(`DELETE FROM ep_chat_rooms WHERE id = ?`).bind(roomId).run();
+	// Deleting the last space must not resurrect the auto-seeded #general.
+	await markChatGeneralSeeded(db, user.id);
+	return "deleted";
+}
+
+// Marker row (kind 'meta', no members): records that #general was already
+// seeded once, without a new table the backup coverage check would reject.
+// Every room list/access check treats non-space kinds as member-only, so
+// the marker is never listed or readable as a room.
+const GENERAL_SEEDED_MARKER_ID = "meta_general_seeded";
+
+async function markChatGeneralSeeded(db: D1Database, userId: string): Promise<void> {
+	const existing = await db
+		.prepare(`SELECT id FROM ep_chat_rooms WHERE id = ? LIMIT 1`)
+		.bind(GENERAL_SEEDED_MARKER_ID)
+		.first<{ id: string }>();
+	if (existing) return;
+	await db
+		.prepare(
+			`INSERT INTO ep_chat_rooms (id, kind, name, description, created_by, created_at) VALUES (?, 'meta', '', '', ?, ?)`,
+		)
+		.bind(GENERAL_SEEDED_MARKER_ID, userId, Date.now())
+		.run()
+		.catch(() => undefined); // a concurrent request marked it first
+}
+
+/**
+ * Seeds #general on a fresh install only. Once any space has existed (or
+ * one was deleted), the marker stops the seed from recreating a space the
+ * owner/admin deliberately removed.
+ */
+export async function ensureGeneralChatSpace(db: D1Database, userId: string): Promise<void> {
+	const anyRoom = await db.prepare(`SELECT id FROM ep_chat_rooms WHERE kind = 'space' LIMIT 1`).first<{ id: string }>();
+	if (anyRoom) {
+		await markChatGeneralSeeded(db, userId);
+		return;
+	}
+	const seeded = await db
+		.prepare(`SELECT id FROM ep_chat_rooms WHERE id = ? LIMIT 1`)
+		.bind(GENERAL_SEEDED_MARKER_ID)
+		.first<{ id: string }>();
+	if (seeded) return;
+	await db
+		.prepare(
+			`INSERT INTO ep_chat_rooms (id, kind, name, description, created_by, created_at) VALUES ('room_general', 'space', 'general', 'Team-wide announcements & chat', ?, ?)`,
+		)
+		.bind(userId, Date.now())
+		.run()
+		.catch(() => undefined); // a concurrent first load already seeded it
+	await markChatGeneralSeeded(db, userId);
+}

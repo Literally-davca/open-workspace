@@ -117,7 +117,10 @@ export async function ensureCrmTables(db: CrmDb): Promise<void> {
 		// MySQL has no CREATE INDEX IF NOT EXISTS; a duplicate-index error on
 		// later boots is expected there and ignored.
 		for (const index of [
-			"CREATE INDEX ep_crm_companies_name_idx ON ep_crm_companies (name)",
+			// MySQL cannot index a TEXT column without a prefix length.
+			schemaDialect() === "mysql"
+				? "CREATE INDEX ep_crm_companies_name_idx ON ep_crm_companies (name(191))"
+				: "CREATE INDEX ep_crm_companies_name_idx ON ep_crm_companies (name)",
 			"CREATE INDEX ep_crm_contacts_company_idx ON ep_crm_contacts (company_id)",
 			"CREATE INDEX ep_crm_contacts_email_idx ON ep_crm_contacts (email)",
 			"CREATE INDEX ep_crm_deals_stage_idx ON ep_crm_deals (stage, updated_at)",

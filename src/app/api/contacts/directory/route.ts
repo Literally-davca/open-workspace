@@ -1,4 +1,4 @@
-import { eq, isNull } from "drizzle-orm";
+import { and, eq, isNull } from "drizzle-orm";
 import { NextResponse } from "next/server";
 import { getDb } from "@/db";
 import { domains, users } from "@/db/schema";
@@ -19,7 +19,9 @@ export async function GET(request: Request) {
 	const activeUsers = await db
 		.select({ id: users.id, email: users.email, name: users.name, role: users.role })
 		.from(users)
-		.where(isNull(users.deletedAt));
+		// Workspace members: deleted and disabled accounts are not in the directory.
+		.where(and(isNull(users.deletedAt), eq(users.disabled, false)))
+		.orderBy(users.name);
 
 	const entries: { id: string; kind: "user" | "group" | "shared_contact"; name: string; email: string; label?: string }[] = [];
 
@@ -59,5 +61,9 @@ export async function GET(request: Request) {
 		// Shared contacts table may not exist yet.
 	}
 
-	return NextResponse.json({ directory: entries.slice(0, 100) }, { headers: { "Cache-Control": "no-store" } });
+	// Both clients (Contacts Org Directory, workspace side panel) read
+	// `entries`; this used to return only `directory`, so the Org Directory
+	// always rendered empty. Keep the old key as an alias.
+	const page = entries.slice(0, 100);
+	return NextResponse.json({ entries: page, directory: page }, { headers: { "Cache-Control": "no-store" } });
 }

@@ -111,10 +111,10 @@ function makeDb() {
 		CREATE TABLE users (id TEXT PRIMARY KEY, email TEXT, name TEXT, role TEXT DEFAULT 'user', disabled INTEGER DEFAULT 0, deleted_at INTEGER, created_at INTEGER DEFAULT 0);
 		CREATE TABLE ep_workspace_modules (module_id TEXT PRIMARY KEY, enabled INTEGER, updated_at INTEGER);
 		CREATE TABLE ep_tasks (id TEXT PRIMARY KEY, user_id TEXT, list_name TEXT, title TEXT, due_date TEXT, completed INTEGER DEFAULT 0, assignee_id TEXT, created_at INTEGER, updated_at INTEGER);
-		CREATE TABLE calendar_events (id TEXT PRIMARY KEY, user_id TEXT, title TEXT, starts_at INTEGER, ends_at INTEGER);
+		CREATE TABLE calendar_events (id TEXT PRIMARY KEY, user_id TEXT, title TEXT, starts_at INTEGER, ends_at INTEGER, response_status TEXT);
 		CREATE TABLE drive_items (id TEXT PRIMARY KEY, owner_id TEXT, kind TEXT, name TEXT, size INTEGER DEFAULT 0, content_type TEXT, trashed_at INTEGER);
 		CREATE TABLE drive_shares (id TEXT PRIMARY KEY, item_id TEXT, user_id TEXT, role TEXT);
-		CREATE TABLE ep_forms (id TEXT PRIMARY KEY, owner_id TEXT, title TEXT, created_at INTEGER, updated_at INTEGER);
+		CREATE TABLE ep_forms (id TEXT PRIMARY KEY, owner_id TEXT, title TEXT, created_at INTEGER, updated_at INTEGER, trashed_at INTEGER);
 		CREATE TABLE ep_form_responses (id TEXT PRIMARY KEY, form_id TEXT, answers_json TEXT, submitted_at INTEGER);
 		CREATE TABLE ep_ai_usage_detail (id TEXT PRIMARY KEY, user_id TEXT, module TEXT, provider TEXT, model TEXT, input_tokens INTEGER, output_tokens INTEGER, cost_usd_micros INTEGER, created_at INTEGER);
 		CREATE TABLE ep_tables_bases (id TEXT PRIMARY KEY, owner_id TEXT, name TEXT, created_at INTEGER, updated_at INTEGER);
@@ -131,14 +131,18 @@ function makeDb() {
 			('t1','u1','Work','Owner open','${yesterday}',0,NULL,${now},${now}),
 			('t2','u1','Work','Owner done',NULL,1,NULL,${now},${now}),
 			('t3','u2','Home','Viewer open','${today}',0,NULL,${now},${now});
-		INSERT INTO calendar_events VALUES ('e1','u1','Meet',${Math.floor(now / 1000) + 3600},${Math.floor(now / 1000) + 7200});
+		INSERT INTO calendar_events VALUES
+			('e1','u1','Meet',${Math.floor(now / 1000) + 3600},${Math.floor(now / 1000) + 7200},NULL),
+			('e2','u1','Declined',${Math.floor(now / 1000) + 3600},${Math.floor(now / 1000) + 7200},'declined'),
+			('e3','u1','Cancelled',${Math.floor(now / 1000) + 3600},${Math.floor(now / 1000) + 7200},'cancelled');
 		INSERT INTO drive_items VALUES
 			('d1','u1','file','a.pdf',1000,'application/pdf',NULL),
 			('d2','u1','folder','Docs',0,'inode/directory',NULL),
-			('d3','u2','file','b.txt',500,'text/plain',NULL);
-		INSERT INTO drive_shares VALUES ('s1','d1','u2','view');
-		INSERT INTO ep_forms VALUES ('f1','u1','Survey',${now},${now});
-		INSERT INTO ep_form_responses VALUES ('r1','f1','{}',${now}),('r2','f1','{}',${now});
+			('d3','u2','file','b.txt',500,'text/plain',NULL),
+			('d4','u1','file','trashed.pdf',9999,'application/pdf',${now});
+		INSERT INTO drive_shares VALUES ('s1','d1','u2','view'),('s2','d4','u2','view');
+		INSERT INTO ep_forms VALUES ('f1','u1','Survey',${now},${now},NULL),('f2','u1','Trashed form',${now},${now},${now});
+		INSERT INTO ep_form_responses VALUES ('r1','f1','{}',${now}),('r2','f1','{}',${now}),('r3','f2','{}',${now});
 		INSERT INTO ep_ai_usage_detail VALUES ('a1','u1','chat','p','m1',10,5,1234,${now});
 		INSERT INTO ep_tables_bases VALUES ('b1','u1','Base',${now},${now});
 		INSERT INTO ep_tables_tables VALUES ('tb1','b1','Items',0,${now},${now});
@@ -195,11 +199,13 @@ test("service: scopes, sharing and guardrails", async () => {
 	assert.equal(byKind.tasks.stats.find((s) => s.key === "overdue").value, 1);
 	assert.equal(byKind.tasks.stats.find((s) => s.key === "completed_in_period").value, 1);
 	assert.equal(byKind.drive.stats.find((s) => s.key === "storage_bytes").value, 1000);
-	assert.equal(byKind.drive.stats.find((s) => s.key === "shared_items").value, 1);
-	assert.equal(byKind.forms.stats.find((s) => s.key === "responses_in_period").value, 2);
+	assert.equal(byKind.drive.stats.find((s) => s.key === "shared_items").value, 1, "trashed shared item excluded");
+	assert.equal(byKind.drive.stats.find((s) => s.key === "trashed").value, 1);
+	assert.equal(byKind.forms.stats.find((s) => s.key === "responses_in_period").value, 2, "trashed form responses excluded");
+	assert.equal(byKind.forms.stats.find((s) => s.key === "forms").value, 1, "trashed form excluded");
 	assert.equal(byKind.ai_usage.stats.find((s) => s.key === "cost_usd_micros").value, 1234);
 	assert.equal(byKind.tables.stats.find((s) => s.key === "records_total").value, 1);
-	assert.equal(byKind.calendar.stats.find((s) => s.key === "upcoming").value, 1);
+	assert.equal(byKind.calendar.stats.find((s) => s.key === "upcoming").value, 1, "declined/cancelled events excluded");
 
 	// Stranger: 404 like a missing dashboard. Viewer: read-only, and the
 	// personal tasks widget shows the viewer's own numbers, not the owner's.

@@ -282,8 +282,9 @@ export function FormsAiPanel({
 				<input
 					type="file"
 					accept="application/pdf,.pdf"
+					aria-label={w1(locale, "forms.ai.fromPdf")}
 					onChange={(e) => setFile(e.target.files?.[0] ?? null)}
-					className="text-xs text-fg"
+					className="block max-w-full text-xs text-fg file:mr-3 file:rounded-full file:border-0 file:bg-surface-muted file:px-3.5 file:py-1.5 file:text-xs file:font-medium file:text-fg disabled:opacity-50"
 				/>
 				<input
 					type="number"

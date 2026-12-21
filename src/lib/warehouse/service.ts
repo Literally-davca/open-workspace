@@ -988,7 +988,7 @@ export async function listAlerts(
 /** Who gets pushed about stock: workspace admins plus warehouse members. */
 export async function warehouseNotifyUserIds(db: WarehouseDb): Promise<string[]> {
 	await ensureWarehouseTables(db);
-	const admins = await all(db, "SELECT id FROM users WHERE role = 'admin' AND disabled = 0 AND deleted_at IS NULL").catch(() => [] as Row[]);
+	const admins = await all(db, "SELECT id FROM users WHERE role = 'admin' AND disabled IS NOT TRUE AND deleted_at IS NULL").catch(() => [] as Row[]);
 	const members = await all(db, "SELECT user_id FROM ep_warehouse_members");
 	return [...new Set([...admins.map((row) => str(row.id)), ...members.map((row) => str(row.user_id))])];
 }
@@ -1016,7 +1016,7 @@ export async function setMember(db: WarehouseDb, actor: WarehouseActor, input: u
 		throw new WarehouseError(`Role must be one of: ${WAREHOUSE_ROLES.join(", ")}`);
 	}
 	const user = await first(db,
-		"SELECT id, email, name, role FROM users WHERE LOWER(email) = ? AND disabled = 0 AND deleted_at IS NULL LIMIT 1", email);
+		"SELECT id, email, name, role FROM users WHERE LOWER(email) = ? AND disabled IS NOT TRUE AND deleted_at IS NULL LIMIT 1", email);
 	if (!user) throw new WarehouseError("No active workspace account with that email", 404);
 	if (str(user.role) === "admin") throw new WarehouseError("Administrators already manage the warehouse");
 	const existing = await first(db, "SELECT user_id FROM ep_warehouse_members WHERE user_id = ?", str(user.id));

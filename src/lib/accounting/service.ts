@@ -137,7 +137,7 @@ export async function listAccountingUsers(db: AccountingDb): Promise<AccountingU
 		.prepare(
 			`SELECT u.id, u.email, u.name, u.role, a.user_id AS access_user_id
 			 FROM users u LEFT JOIN ep_accounting_access a ON a.user_id = u.id
-			 WHERE u.disabled = 0 AND u.deleted_at IS NULL
+			 WHERE u.disabled IS NOT TRUE AND u.deleted_at IS NULL
 			 ORDER BY u.name ASC, u.email ASC LIMIT 500`,
 		)
 		.all<{ id: string; email: string; name: string; role: string; access_user_id: string | null }>()
@@ -170,7 +170,7 @@ export async function updateAccountingSettings(
 		const wanted = [...new Set(accessUserIds as string[])].slice(0, 500);
 		for (const userId of wanted) {
 			const user = await db
-				.prepare("SELECT id FROM users WHERE id = ? AND disabled = 0 AND deleted_at IS NULL LIMIT 1")
+				.prepare("SELECT id FROM users WHERE id = ? AND disabled IS NOT TRUE AND deleted_at IS NULL LIMIT 1")
 				.bind(userId)
 				.first<{ id: string }>()
 				.catch(() => null);

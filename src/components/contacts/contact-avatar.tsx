@@ -40,8 +40,8 @@ export function ContactAvatar({
 	}
 	const avatarUrl = managedAvatarUrl
 		? managedAvatarUrl
-		: managedAvatar && mailboxId
-			? getManagedContactAvatarUrl(mailboxId, address, avatarVersion)
+		: managedAvatar && mailboxId !== null
+			? getManagedContactAvatarUrl(mailboxId ?? "", address, avatarVersion)
 			: null;
 
 	useEffect(() => {

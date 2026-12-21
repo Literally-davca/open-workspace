@@ -352,7 +352,7 @@ export async function createSignRequest(
 			// An e-mail that belongs to a workspace account signs in-app; the
 			// account is bound now so a later address change cannot hijack it.
 			const account = await env.DB.prepare(
-				"SELECT id FROM users WHERE lower(email) = ? AND disabled = 0 AND deleted_at IS NULL LIMIT 1",
+				"SELECT id FROM users WHERE lower(email) = ? AND disabled IS NOT TRUE AND deleted_at IS NULL LIMIT 1",
 			)
 				.bind(signer.email)
 				.first<{ id: string }>()

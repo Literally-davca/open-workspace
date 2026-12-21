@@ -11,6 +11,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import toast from "react-hot-toast";
 import { AppHeader, HeaderPaletteSearch } from "@/components/app-header";
+import { showUndoToast } from "@/components/undo-toast";
 import { useLanguage } from "@/components/language-provider";
 import { WORKSPACE_APP_ICONS } from "@/lib/apps/workspace-icons";
 import { authFetch } from "@/lib/auth/client";
@@ -157,6 +158,25 @@ export default function WarehousePage() {
 		}
 	}, [busy, reload, t]);
 
+	// Soft delete where the record has history (server archives it): offer
+	// Undo, and archived rows get a Restore button. Without history the
+	// server deletes permanently — the confirm text says so.
+	const restoreArchived = useCallback((path: string) => {
+		void act(async () => {
+			await api(path, { method: "PATCH", body: JSON.stringify({ archived: false }) });
+		}, t("warehouse.restored"));
+	}, [act, t]);
+	const deleteArchivable = useCallback((path: string) => {
+		void act(async () => {
+			const result = await api<{ archived: boolean }>(path, { method: "DELETE" });
+			if (result.archived) {
+				showUndoToast(t("warehouse.archivedDone"), t("warehouse.undo"), () => restoreArchived(path));
+			} else {
+				toast.success(t("warehouse.deleted"));
+			}
+		});
+	}, [act, restoreArchived, t]);
+
 	/* -------------------------------------------------------------- scan */
 	const [scanCode, setScanCode] = useState("");
 	const [cameraOn, setCameraOn] = useState(false);
@@ -243,6 +263,7 @@ export default function WarehousePage() {
 	const [memberForm, setMemberForm] = useState({ email: "", role: "keeper" });
 
 	const locationsOf = (warehouseId: string) => locations.filter((location) => location.warehouseId === warehouseId && !location.archived);
+	const allLocationsOf = (warehouseId: string) => locations.filter((location) => location.warehouseId === warehouseId);
 	const activeWarehouses = warehouses.filter((warehouse) => !warehouse.archived);
 	const activeItems = items.filter((item) => !item.archived);
 
@@ -420,12 +441,10 @@ export default function WarehousePage() {
 																trackBatch: item.trackBatch, externalRef: item.externalRef,
 															});
 														}}>{t("warehouse.edit")}</button> : null}
-														{canManage ? <button type="button" className={ghostClass} disabled={busy} onClick={() => {
+														{canManage && item.archived ? <button type="button" className={ghostClass} disabled={busy} onClick={() => restoreArchived(`/api/warehouse/items/${item.id}`)}>{t("warehouse.restore")}</button> : null}
+														{canManage && !item.archived ? <button type="button" className={ghostClass} disabled={busy} onClick={() => {
 															if (!window.confirm(t("warehouse.confirmDelete", { name: item.sku }))) return;
-															void act(async () => {
-																const result = await api<{ archived: boolean }>(`/api/warehouse/items/${item.id}`, { method: "DELETE" });
-																toast.success(result.archived ? t("warehouse.archivedDone") : t("warehouse.deleted"));
-															});
+															deleteArchivable(`/api/warehouse/items/${item.id}`);
 														}}>{t("warehouse.delete")}</button> : null}
 													</div>
 												</td>
@@ -812,29 +831,35 @@ export default function WarehousePage() {
 								<article key={warehouse.id} className={`${cardClass} ${warehouse.archived ? "opacity-60" : ""}`}>
 									<div className="flex flex-wrap items-center justify-between gap-2">
 										<h3 className="text-sm font-semibold"><span className="font-mono">{warehouse.code}</span> — {warehouse.name}{warehouse.archived ? ` (${t("warehouse.archived")})` : ""}</h3>
-										{canManage && !warehouse.archived ? (
+										{canManage && warehouse.archived ? (
+											<button type="button" disabled={busy} className={ghostClass} onClick={() => restoreArchived(`/api/warehouse/warehouses/${warehouse.id}`)}>{t("warehouse.restore")}</button>
+										) : canManage && !warehouse.archived ? (
 											<button type="button" disabled={busy} className={ghostClass} onClick={() => {
 												if (!window.confirm(t("warehouse.confirmDelete", { name: warehouse.code }))) return;
-												void act(async () => {
-													const result = await api<{ archived: boolean }>(`/api/warehouse/warehouses/${warehouse.id}`, { method: "DELETE" });
-													toast.success(result.archived ? t("warehouse.archivedDone") : t("warehouse.deleted"));
-												});
+												deleteArchivable(`/api/warehouse/warehouses/${warehouse.id}`);
 											}}>{t("warehouse.delete")}</button>
 										) : null}
 									</div>
 									{warehouse.description || warehouse.address ? <p className="mt-1 text-xs text-fg-muted">{[warehouse.description, warehouse.address].filter(Boolean).join(" · ")}</p> : null}
 									<h4 className="mt-4 text-xs font-semibold uppercase tracking-wide text-fg-muted">{t("warehouse.locations")}</h4>
-									{locationsOf(warehouse.id).length === 0 ? <p className="mt-1 text-sm text-fg-muted">{t("warehouse.noLocations")}</p> : (
+									{allLocationsOf(warehouse.id).length === 0 ? <p className="mt-1 text-sm text-fg-muted">{t("warehouse.noLocations")}</p> : (
 										<ul className="mt-2 flex flex-wrap gap-2">
-											{locationsOf(warehouse.id).map((location) => (
-												<li key={location.id} className="flex items-center gap-1 rounded-full bg-surface-muted px-3 py-1 text-sm">
-													<span className="font-mono">{location.code}</span>
+											{allLocationsOf(warehouse.id).map((location) => (
+												<li key={location.id} className={`flex items-center gap-1 rounded-full bg-surface-muted px-3 py-1 text-sm ${location.archived ? "opacity-60" : ""}`}>
+													<span className="font-mono">{location.code}</span>{location.archived ? <span className="text-fg-muted">({t("warehouse.archived")})</span> : null}
 													{location.zone || location.rack || location.shelf || location.bin ? <span className="text-fg-muted">({[location.zone, location.rack, location.shelf, location.bin].filter(Boolean).join(" / ")})</span> : null}
 													{canManage ? (
-														<button type="button" disabled={busy} aria-label={`${t("warehouse.delete")} ${location.code}`} className="text-fg-muted hover:text-red-600"
-															onClick={() => void act(async () => { await api(`/api/warehouse/locations/${location.id}`, { method: "DELETE" }); }, t("warehouse.saved"))}>
-															×
-														</button>
+														location.archived ? (
+															<button type="button" disabled={busy} className="text-xs font-medium text-teal-700 hover:underline" onClick={() => restoreArchived(`/api/warehouse/locations/${location.id}`)}>{t("warehouse.restore")}</button>
+														) : (
+															<button type="button" disabled={busy} aria-label={`${t("warehouse.delete")} ${location.code}`} className="text-fg-muted hover:text-red-600"
+																onClick={() => {
+																	if (!window.confirm(t("warehouse.confirmDelete", { name: location.code }))) return;
+																	deleteArchivable(`/api/warehouse/locations/${location.id}`);
+																}}>
+																×
+															</button>
+														)
 													) : null}
 												</li>
 											))}
@@ -896,7 +921,10 @@ export default function WarehousePage() {
 											<span className="rounded-full bg-surface-muted px-3 py-1 text-xs">{t(`warehouse.role.${member.role}` as WarehouseStringKey)}</span>
 											{access === "admin" ? (
 												<button type="button" disabled={busy} className={ghostClass}
-													onClick={() => void act(async () => { await api(`/api/warehouse/members/${member.userId}`, { method: "DELETE" }); }, t("warehouse.saved"))}>
+													onClick={() => {
+												if (!window.confirm(t("warehouse.confirmRemoveMember"))) return;
+												void act(async () => { await api(`/api/warehouse/members/${member.userId}`, { method: "DELETE" }); }, t("warehouse.saved"));
+											}}>
 													{t("warehouse.remove")}
 												</button>
 											) : null}

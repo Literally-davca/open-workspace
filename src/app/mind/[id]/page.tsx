@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useParams } from "next/navigation";
+import { useParams, useRouter } from "next/navigation";
 import {
 	useCallback,
 	useEffect,
@@ -14,6 +14,7 @@ import {
 } from "react";
 import toast from "react-hot-toast";
 import { AppHeader } from "@/components/app-header";
+import { showUndoToast } from "@/components/undo-toast";
 import { useLanguage } from "@/components/language-provider";
 import { WORKSPACE_APP_ICONS } from "@/lib/apps/workspace-icons";
 import { authFetch } from "@/lib/auth/client";
@@ -73,6 +74,7 @@ function peerColor(userId: string): string {
 
 export default function MindEditorPage() {
 	const params = useParams<{ id: string }>();
+	const router = useRouter();
 	const mapId = params.id;
 	const { locale } = useLanguage();
 	const t = useCallback(
@@ -82,6 +84,8 @@ export default function MindEditorPage() {
 
 	const [doc, setDoc] = useState<MindDoc | null>(null);
 	const [canWrite, setCanWrite] = useState(false);
+	const [isOwner, setIsOwner] = useState(false);
+	const [deleting, setDeleting] = useState(false);
 	const [parentId, setParentId] = useState<string | null>(null);
 	const [loadError, setLoadError] = useState(false);
 	const [selectedId, setSelectedId] = useState<string | null>(null);
@@ -118,13 +122,14 @@ export default function MindEditorPage() {
 		});
 		if (!response.ok) throw new Error(`HTTP ${response.status}`);
 		const data = (await response.json()) as {
-			map: { canWrite: boolean; parentId: string | null };
+			map: { canWrite: boolean; parentId: string | null; ownerId: string };
 			doc: MindDoc;
 			seq: number;
 			presence: Presence[];
 			self: { userId: string };
 		};
 		setCanWrite(data.map.canWrite);
+		setIsOwner(data.map.ownerId === data.self.userId);
 		setParentId(data.map.parentId);
 		setPresence(data.presence);
 		setSelfUserId(data.self.userId);
@@ -469,6 +474,34 @@ export default function MindEditorPage() {
 		}
 	}
 
+	async function deleteMap() {
+		if (deleting || !window.confirm(t("mind.confirmDeleteMap", { name: doc?.title ?? "" }))) return;
+		setDeleting(true);
+		try {
+			const response = await authFetch(`/api/mind/maps/${encodeURIComponent(mapId)}`, { method: "DELETE" });
+			if (!response.ok) throw new Error(`HTTP ${response.status}`);
+			showUndoToast(t("mind.trashed"), t("mind.undo"), () => {
+				void (async () => {
+					const restore = await authFetch(`/api/mind/maps/${encodeURIComponent(mapId)}`, {
+						method: "PATCH",
+						headers: { "Content-Type": "application/json" },
+						body: JSON.stringify({ trashed: false }),
+					}).catch(() => null);
+					if (restore?.ok) {
+						toast.success(t("mind.restored"));
+						router.push(`/mind/${encodeURIComponent(mapId)}`);
+					} else {
+						toast.error(t("mind.deleteFailed"));
+					}
+				})();
+			});
+			router.push("/mind");
+		} catch {
+			toast.error(t("mind.deleteFailed"));
+			setDeleting(false);
+		}
+	}
+
 	const peers = presence.filter((p) => p.clientId !== clientIdRef.current);
 	const peerByNode = new Map<string, Presence>();
 	for (const peer of peers) {
@@ -558,6 +591,11 @@ export default function MindEditorPage() {
 					>
 						{t("mind.openInDrive")}
 					</Link>
+				) : null}
+				{isOwner && doc ? (
+					<button type="button" disabled={deleting} onClick={() => void deleteMap()} className="shrink-0 whitespace-nowrap rounded-full border border-red-300 px-3 py-1 text-red-700 hover:bg-red-50 disabled:opacity-60">
+						{t("mind.deleteMap")}
+					</button>
 				) : null}
 			</div>
 

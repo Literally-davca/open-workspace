@@ -237,6 +237,8 @@ export function ResizableMediaFrame({
 						<button
 							type="button"
 							onClick={onDelete}
+							aria-label={cs ? "Smazat" : "Delete"}
+							title={cs ? "Smazat" : "Delete"}
 							className="flex items-center rounded-md px-1.5 py-0.5 font-medium text-red-600 hover:bg-red-500/10"
 						>
 							<X size={12} aria-hidden="true" />

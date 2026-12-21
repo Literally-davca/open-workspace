@@ -13,6 +13,7 @@
  * team widgets over aggregate counts of owner + members.
  */
 
+import { ensureOnce } from "@/lib/ensure-once";
 import { newId } from "@/lib/ids";
 import { isWorkspaceModuleEnabled } from "@/lib/workspace/modules";
 import {
@@ -401,7 +402,7 @@ export async function shareDashboard(
 	const role = input.role === "editor" ? "editor" : input.role === "viewer" ? "viewer" : null;
 	if (!role) throw new DashboardsError('Role must be "viewer" or "editor"');
 	const user = await db
-		.prepare("SELECT id FROM users WHERE lower(email) = lower(?) AND disabled = 0 AND deleted_at IS NULL LIMIT 1")
+		.prepare("SELECT id FROM users WHERE lower(email) = lower(?) AND disabled IS NOT TRUE AND deleted_at IS NULL LIMIT 1")
 		.bind(email)
 		.first<{ id: string }>();
 	if (!user) throw new DashboardsError("No workspace account with that email", 404);
@@ -663,7 +664,7 @@ async function calendarData(
 	const where = users.ids ? `AND user_id IN (${placeholders(users.ids)})` : "";
 	const rows = await queryAll<{ starts_at: number }>(
 		db,
-		`SELECT starts_at FROM calendar_events WHERE starts_at >= ? AND starts_at < ? ${where} ORDER BY starts_at ASC LIMIT 5000`,
+		`SELECT starts_at FROM calendar_events WHERE starts_at >= ? AND starts_at < ? AND (response_status IS NULL OR response_status NOT IN ('declined', 'cancelled')) ${where} ORDER BY starts_at ASC LIMIT 5000`,
 		[fromSec, toSec, ...(users.ids ?? [])],
 	);
 	if (rows === null) return emptyWidgetData(widget, "source_missing");
@@ -701,8 +702,8 @@ async function driveData(db: DashboardsDb, widget: DashboardWidget, users: Scope
 	);
 	if (row === undefined) return emptyWidgetData(widget, "source_missing");
 	const sharedWhere = users.ids
-		? `WHERE i.owner_id IN (${placeholders(users.ids)})`
-		: "";
+		? `WHERE i.trashed_at IS NULL AND i.owner_id IN (${placeholders(users.ids)})`
+		: "WHERE i.trashed_at IS NULL";
 	const shared = await queryFirst<{ n: number }>(
 		db,
 		`SELECT COUNT(DISTINCT s.item_id) AS n FROM drive_shares s JOIN drive_items i ON i.id = s.item_id ${sharedWhere}`,
@@ -740,17 +741,20 @@ async function formsData(
 	nowMs: number,
 ): Promise<WidgetData> {
 	const sinceMs = nowMs - days * 86_400_000;
+	await ensureOnce(db, "ep_forms_trashed_at", async () => {
+		await db.prepare("ALTER TABLE ep_forms ADD COLUMN trashed_at BIGINT").run().catch(() => undefined);
+	});
 	const pinned = widget.config.sourceId;
 	if (pinned) {
 		// A pinned form is only read when the viewer owns it (or is admin);
 		// team scope does not widen form access.
-		const form = await queryFirst<{ owner_id: string; title: string }>(
+		const form = await queryFirst<{ owner_id: string; title: string; trashed_at: number | null }>(
 			db,
-			"SELECT owner_id, title FROM ep_forms WHERE id = ? LIMIT 1",
+			"SELECT owner_id, title, trashed_at FROM ep_forms WHERE id = ? LIMIT 1",
 			[pinned],
 		);
 		if (form === undefined) return emptyWidgetData(widget, "source_missing");
-		if (!form) return emptyWidgetData(widget, "source_missing");
+		if (!form || form.trashed_at) return emptyWidgetData(widget, "source_missing");
 		if (form.owner_id !== actor.id && !actorIsAdmin(actor)) return emptyWidgetData(widget, "source_forbidden");
 	}
 	const ownerWhere = users.ids ? `AND f.owner_id IN (${placeholders(users.ids)})` : "";
@@ -762,7 +766,7 @@ async function formsData(
 			SUM(CASE WHEN r.submitted_at >= ? THEN 1 ELSE 0 END) AS value,
 			COUNT(r.id) AS total
 		 FROM ep_forms f LEFT JOIN ep_form_responses r ON r.form_id = f.id
-		 WHERE 1 = 1 ${ownerWhere} ${pinnedWhere}
+		 WHERE f.trashed_at IS NULL ${ownerWhere} ${pinnedWhere}
 		 GROUP BY f.id, f.title ORDER BY value DESC LIMIT ?`,
 		[sinceMs, ...binds, DASHBOARDS_LIMITS.rowsMax],
 	);

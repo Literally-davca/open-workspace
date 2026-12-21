@@ -535,12 +535,13 @@ export default function TableBasePage() {
 														type="button"
 														title={t("tables.deleteRecord")}
 														className="text-fg-muted hover:text-red-600"
-														onClick={() =>
+														onClick={() => {
+															if (!window.confirm(t("tables.confirmDeleteRecord"))) return;
 															void mutate(
 																() => api(`/api/tables/tables/${table.id}/records/${record.id}`, { method: "DELETE" }),
 																"records",
-															)
-														}
+															);
+														}}
 													>
 														×
 													</button>
@@ -813,9 +814,10 @@ export default function TableBasePage() {
 						<button
 							type="button"
 							className={buttonClass}
-							onClick={() =>
-								void mutate(() => api(`/api/tables/tables/${table.id}/views/${view.id}`, { method: "DELETE" }), "detail")
-							}
+							onClick={() => {
+								if (!window.confirm(t("tables.confirmDeleteView"))) return;
+								void mutate(() => api(`/api/tables/tables/${table.id}/views/${view.id}`, { method: "DELETE" }), "detail");
+							}}
 						>
 							{t("tables.deleteView")}
 						</button>
@@ -1039,9 +1041,10 @@ export default function TableBasePage() {
 						onShare={(email, role) =>
 							void mutate(() => api(`/api/tables/bases/${baseId}/members`, { method: "POST", body: JSON.stringify({ email, role }) }), "detail")
 						}
-						onUnshare={(userId) =>
-							void mutate(() => api(`/api/tables/bases/${baseId}/members`, { method: "DELETE", body: JSON.stringify({ userId }) }), "detail")
-						}
+						onUnshare={(userId) => {
+							if (!window.confirm(t("tables.confirmRemoveMember"))) return;
+							void mutate(() => api(`/api/tables/bases/${baseId}/members`, { method: "DELETE", body: JSON.stringify({ userId }) }), "detail");
+						}}
 						onPublicLink={(enabled) =>
 							void mutate(() => api(`/api/tables/bases/${baseId}/public-link`, { method: "POST", body: JSON.stringify({ enabled }) }), "detail")
 						}

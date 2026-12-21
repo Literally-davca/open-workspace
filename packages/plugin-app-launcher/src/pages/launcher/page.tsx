@@ -67,7 +67,7 @@ export default function LauncherPage() {
 					{/* Keyed, so the grid animates in again once the apps replace the placeholders. */}
 				<ul key={apps ? "apps" : "loading"} className="launcher-grid grid grid-cols-3 gap-4 sm:grid-cols-3 md:grid-cols-4 [@media(max-height:560px)]:gap-2">
 						{apps?.filter((app) => app.menu).map((app) => (
-							<li key={app.id}>
+							<li key={app.id} className="min-w-0">
 								<Link
 									href={app.href}
 									onContextMenu={(event) => {
@@ -88,13 +88,14 @@ export default function LauncherPage() {
 											],
 										});
 									}}
-									className="group flex flex-col items-center gap-1 rounded-2xl p-2 text-center text-sm font-medium text-fg-body focus-visible:outline-2 focus-visible:outline-focus"
+									title={t(app.labelKey as Parameters<typeof t>[0])}
+									className="group flex h-full min-w-0 flex-col items-center gap-1 rounded-2xl p-2 text-center text-sm font-medium text-fg-body focus-visible:outline-2 focus-visible:outline-focus"
 								>
 									<span className="relative transition-transform duration-200 group-hover:scale-125 group-focus-visible:scale-125 motion-reduce:transition-none">
 										<AppIcon src={app.icon} />
 										{badges[app.id] > 0 && <span className="absolute -right-1 -top-1 min-w-5 rounded-full bg-danger px-1.5 text-center text-xs font-semibold leading-5 text-white">{badges[app.id] > 99 ? "99+" : badges[app.id]}</span>}
 									</span>
-									{t(app.labelKey as Parameters<typeof t>[0])}
+									<span className="w-full min-w-0 leading-tight [overflow-wrap:anywhere]">{t(app.labelKey as Parameters<typeof t>[0])}</span>
 								</Link>
 							</li>
 						))}

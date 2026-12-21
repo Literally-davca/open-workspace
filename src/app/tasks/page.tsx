@@ -635,40 +635,42 @@ export default function TasksPage() {
 		[query],
 	);
 
-	const visibleTasks = useMemo(() => {
-		return tasks.filter((task) => {
+	// One predicate for the visible list and every badge count, so the
+	// numbers can never drift from what clicking the badge would show:
+	// search and the assignment filter narrow both alike.
+	const taskVisibleIn = useCallback(
+		(task: WorkspaceTask, targetView: View, targetAssignment: AssignmentView = assignment) => {
 			if (!matchesQuery(task)) return false;
 			// The assignment filter narrows every view, My Day and plans
 			// included; only "all" is a no-op there, because in a plan it must
 			// keep other members' cards (the classic views below additionally
 			// hide foreign tasks under "all", staying personal).
-			const assignmentNarrows = assignment !== "all" && meId !== "" && !taskMatchesAssignmentFilter(task, meId, assignment);
-			if (view === "myday") return meId ? myDaySection(task, meId, today) !== null && !assignmentNarrows : false;
-			const onlyPlan = viewPlanId(view);
+			const assignmentNarrows = targetAssignment !== "all" && meId !== "" && !taskMatchesAssignmentFilter(task, meId, targetAssignment);
+			if (targetView === "myday") return meId ? myDaySection(task, meId, today) !== null && !assignmentNarrows : false;
+			const onlyPlan = viewPlanId(targetView);
 			if (onlyPlan !== null) return task.planId === onlyPlan && !assignmentNarrows;
 			// Classic list views stay personal; plan cards live on their board (and in My Day).
 			if (task.planId) return false;
-			if (meId && !taskMatchesAssignmentFilter(task, meId, assignment)) return false;
-			if (view === "starred" && !task.starred) return false;
-			const onlyList = viewListName(view);
+			if (meId && !taskMatchesAssignmentFilter(task, meId, targetAssignment)) return false;
+			if (targetView === "starred" && !task.starred) return false;
+			const onlyList = viewListName(targetView);
 			if (onlyList !== null && task.listName !== onlyList) return false;
 			return true;
-		});
-	}, [tasks, view, assignment, meId, matchesQuery, today]);
+		},
+		[assignment, matchesQuery, meId, today],
+	);
+
+	const visibleTasks = useMemo(
+		() => tasks.filter((task) => taskVisibleIn(task, view, assignment)),
+		[tasks, taskVisibleIn, view, assignment],
+	);
 
 	const activeTasks = visibleTasks.filter((task) => !task.completed);
 	const completedTasks = visibleTasks.filter((task) => task.completed);
-	const openCount = (predicate: (task: WorkspaceTask) => boolean) =>
-		tasks.filter((task) => !task.completed && predicate(task)).length;
-	const myDayCount = meId ? openCount((task) => myDaySection(task, meId, today) !== null) : 0;
-	const assignmentCount = (filter: TaskAssignmentFilter) =>
-		openCount((task) => {
-			if (meId && filter !== "all" && !taskMatchesAssignmentFilter(task, meId, filter)) return false;
-			if (view === "myday") return meId ? myDaySection(task, meId, today) !== null : false;
-			const onlyPlan = viewPlanId(view);
-			if (onlyPlan !== null) return task.planId === onlyPlan;
-			return !task.planId && (!meId || taskMatchesAssignmentFilter(task, meId, filter));
-		});
+	const openCountIn = (targetView: View, targetAssignment: AssignmentView = assignment) =>
+		tasks.filter((task) => !task.completed && taskVisibleIn(task, targetView, targetAssignment)).length;
+	const myDayCount = openCountIn("myday");
+	const assignmentCount = (filter: TaskAssignmentFilter) => openCountIn(view, filter);
 
 	const viewTitle =
 		view === "all"
@@ -1799,12 +1801,12 @@ export default function TasksPage() {
 						<button type="button" onClick={() => setView("all")} className={navItem(view === "all")}>
 							<ListChecks size={17} className="shrink-0" />
 							<span className="whitespace-nowrap">{t("tasks.all")}</span>
-							<span className={navBadge}>{openCount((task) => !task.planId)}</span>
+							<span className={navBadge}>{openCountIn("all")}</span>
 						</button>
 						<button type="button" onClick={() => setView("starred")} className={navItem(view === "starred")}>
 							<Star size={17} className="shrink-0" />
 							<span className="whitespace-nowrap">{t("tasks.starred")}</span>
-							<span className={navBadge}>{openCount((task) => task.starred && !task.planId)}</span>
+							<span className={navBadge}>{openCountIn("starred")}</span>
 						</button>
 
 						{/* Assignment is a filter on top of the view above, not another
@@ -1835,7 +1837,7 @@ export default function TasksPage() {
 						</p>
 
 						{lists.map((name) => {
-							const count = openCount((task) => !task.planId && task.listName === name);
+							const count = openCountIn(listView(name));
 							const total = tasks.filter((task) => !task.planId && task.listName === name).length;
 							return (
 								<div key={name} className="group relative flex shrink-0 items-center lg:w-full" onContextMenu={(event) => {
@@ -1949,7 +1951,7 @@ export default function TasksPage() {
 									<PlanGlyph icon={plan.icon} size={14} />
 								</span>
 								<span className="min-w-0 max-w-36 truncate">{plan.name}</span>
-								<span className={navBadge}>{openCount((task) => task.planId === plan.id)}</span>
+								<span className={navBadge}>{openCountIn(planView(plan.id))}</span>
 							</button>
 						))}
 						<button

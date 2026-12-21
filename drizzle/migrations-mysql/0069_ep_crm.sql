@@ -9,7 +9,7 @@ CREATE TABLE IF NOT EXISTS ep_crm_tickets (id VARCHAR(191) PRIMARY KEY, company_
 --> statement-breakpoint
 CREATE TABLE IF NOT EXISTS ep_crm_activities (id VARCHAR(191) PRIMARY KEY, entity_type VARCHAR(16) NOT NULL, entity_id VARCHAR(191) NOT NULL, kind VARCHAR(16) NOT NULL DEFAULT 'note', title TEXT NOT NULL, body LONGTEXT NOT NULL DEFAULT '', link_type VARCHAR(24), link_id VARCHAR(191), link_url TEXT, due_at BIGINT, done_at BIGINT, created_by VARCHAR(191) NOT NULL DEFAULT '', created_at BIGINT NOT NULL, updated_at BIGINT NOT NULL);
 --> statement-breakpoint
-CREATE INDEX ep_crm_companies_name_idx ON ep_crm_companies (name);
+CREATE INDEX ep_crm_companies_name_idx ON ep_crm_companies (name(191));
 --> statement-breakpoint
 CREATE INDEX ep_crm_contacts_company_idx ON ep_crm_contacts (company_id);
 --> statement-breakpoint

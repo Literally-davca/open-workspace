@@ -148,9 +148,13 @@ test("listings do not ship heavy columns", () => {
 
 test("chat poll is indexed and returns the latest messages", () => {
 	const messages = read("src/app/api/workspace/chat/messages/route.ts");
-	assert.match(read("src/lib/workspace/chat.ts"), /CREATE INDEX ep_chat_messages_room_created_idx/);
-	assert.match(messages, /ORDER BY created_at DESC/);
-	assert.match(messages, /\.reverse\(\)/);
+	const chatLib = read("src/lib/workspace/chat.ts");
+	assert.match(chatLib, /CREATE INDEX ep_chat_messages_room_created_idx/);
+	// The poll query lives in listChatMessages (patch45) so the room filter
+	// cannot be dropped; the route must go through it.
+	assert.match(messages, /listChatMessages/);
+	assert.match(chatLib, /ORDER BY created_at DESC/);
+	assert.match(chatLib, /\.reverse\(\)/);
 });
 
 test("route fallback replaces content with a skeleton, not just a bar", () => {

@@ -217,7 +217,7 @@ async function checkReferences(db: CrmDb, entity: CrmEntity, value: Record<strin
 		if (typeof userId === "string" && userId) {
 			const admin = await exists(
 				db,
-				"SELECT id FROM users WHERE id = ? AND role = 'admin' AND (disabled IS NULL OR disabled = 0) AND deleted_at IS NULL LIMIT 1",
+				"SELECT id FROM users WHERE id = ? AND role = 'admin' AND disabled IS NOT TRUE AND deleted_at IS NULL LIMIT 1",
 				userId,
 			);
 			if (!admin) throw new CrmError(`${key} must be an active administrator`, 400);
@@ -615,13 +615,18 @@ export async function searchCrm(db: CrmDb, actor: CrmActor, q: string, tag?: str
 	return { companies: companies.items, contacts: contacts.items, deals: deals.items, tickets: tickets.items };
 }
 
-/** Admins that can own/be assigned CRM records (the assignee picker). */
+/** Admins that can own/be assigned CRM records (the assignee picker).
+ * `disabled IS NOT TRUE`, not `disabled IS NOT TRUE`: users.disabled is BOOLEAN on
+ * PostgreSQL (integer on SQLite/MySQL), and `boolean = integer` errors
+ * there — that 500'd /api/crm/members and, via the page's Promise.all,
+ * every CRM tab on Postgres installs. IS NOT TRUE reads the same on all
+ * three dialects (false/0/NULL pass, true/1 do not). */
 export async function listCrmMembers(db: CrmDb, actor: CrmActor) {
 	requireAdmin(actor);
 	const { results } = await db
 		.prepare(
 			`SELECT id, name, email FROM users
-			 WHERE role = 'admin' AND (disabled IS NULL OR disabled = 0) AND deleted_at IS NULL
+			 WHERE role = 'admin' AND disabled IS NOT TRUE AND deleted_at IS NULL
 			 ORDER BY name ASC LIMIT 200`,
 		)
 		.all<Row>();

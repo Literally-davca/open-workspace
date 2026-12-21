@@ -504,7 +504,7 @@ export async function setFlowSharesByEmail(db: Db, flowId: string, ownerId: stri
 	const userIds: string[] = [];
 	for (const email of emails) {
 		const row = await db
-			.prepare(`SELECT id FROM users WHERE lower(email) = ? AND disabled = 0 AND deleted_at IS NULL LIMIT 1`)
+			.prepare(`SELECT id FROM users WHERE lower(email) = ? AND disabled IS NOT TRUE AND deleted_at IS NULL LIMIT 1`)
 			.bind(email)
 			.first<{ id: string }>()
 			.catch(() => null);

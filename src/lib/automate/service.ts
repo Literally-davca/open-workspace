@@ -108,7 +108,7 @@ async function executeRun(
 		const approverEmail = rendered.approverEmail?.trim();
 		if (approverEmail) {
 			const approver = await db
-				.prepare(`SELECT id FROM users WHERE lower(email) = lower(?) AND disabled = 0 AND deleted_at IS NULL LIMIT 1`)
+				.prepare(`SELECT id FROM users WHERE lower(email) = lower(?) AND disabled IS NOT TRUE AND deleted_at IS NULL LIMIT 1`)
 				.bind(approverEmail)
 				.first<{ id: string }>()
 				.catch(() => null);

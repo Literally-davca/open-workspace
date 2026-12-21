@@ -8,7 +8,8 @@ import type {
 export const CONTACTS_QUERY_LIMIT = 500;
 
 export async function fetchContacts(mailboxId: string, query: string): Promise<ContactListItem[]> {
-	const params = new URLSearchParams({ mailboxId, limit: String(CONTACTS_QUERY_LIMIT) });
+	const params = new URLSearchParams({ limit: String(CONTACTS_QUERY_LIMIT) });
+	if (mailboxId) params.set("mailboxId", mailboxId);
 	if (query.trim()) params.set("q", query.trim());
 	const response = await authFetch(`/api/contacts?${params.toString()}`);
 	const data = (await response.json()) as ContactsListResponse;
@@ -23,7 +24,7 @@ export async function createContact(
 	const response = await authFetch("/api/contacts", {
 		method: "POST",
 		headers: { "Content-Type": "application/json" },
-		body: JSON.stringify({ mailboxId, address: input.address, displayName: input.displayName }),
+		body: JSON.stringify({ ...(mailboxId ? { mailboxId } : {}), address: input.address, displayName: input.displayName }),
 	});
 	const data = (await response.json()) as ContactMutationResponse;
 	if (!response.ok || !data.contact) throw new Error(data.error ?? "Unable to save contact");
@@ -38,7 +39,7 @@ export async function renameContact(
 	const response = await authFetch("/api/contacts", {
 		method: "PATCH",
 		headers: { "Content-Type": "application/json" },
-		body: JSON.stringify({ mailboxId, address, displayName }),
+		body: JSON.stringify({ ...(mailboxId ? { mailboxId } : {}), address, displayName }),
 	});
 	const data = (await response.json()) as ContactMutationResponse;
 	if (!response.ok || !data.contact) throw new Error(data.error ?? "Unable to save contact");
@@ -46,7 +47,8 @@ export async function renameContact(
 }
 
 export async function deleteContact(mailboxId: string, address: string): Promise<void> {
-	const params = new URLSearchParams({ mailboxId, address });
+	const params = new URLSearchParams({ address });
+	if (mailboxId) params.set("mailboxId", mailboxId);
 	const response = await authFetch(`/api/contacts?${params.toString()}`, { method: "DELETE" });
 	if (!response.ok) {
 		const data = (await response.json()) as ContactMutationResponse;

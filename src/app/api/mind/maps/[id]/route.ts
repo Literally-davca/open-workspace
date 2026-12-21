@@ -6,7 +6,7 @@ import { driveItems } from "@/db/schema";
 import { getEnv } from "@/lib/cloudflare";
 import { normalizeDriveName } from "@/lib/drive/utils";
 import { readJsonBody } from "@/lib/http/request";
-import { mindDisplayName, mindFileName } from "@/lib/mind/model";
+import { isMindFile, mindDisplayName, mindFileName } from "@/lib/mind/model";
 import {
 	appendMindOps,
 	listMindPresence,
@@ -87,4 +87,61 @@ export async function PUT(request: Request, { params }: Params) {
 		.run()
 		.catch(() => undefined);
 	return NextResponse.json({ ok: true, title, name, seq: result?.seq ?? state.seq });
+}
+
+/**
+ * Delete a map: move its Drive file to the Drive trash (soft delete, like
+ * every other Drive file). Owner only — a shared editor must not yank the
+ * map from everyone; they can still delete branches inside it.
+ */
+export async function DELETE(request: Request, { params }: Params) {
+	const env = getEnv();
+	const auth = await requireMindUser(env, request);
+	if ("error" in auth) return auth.error;
+	const originError = requireMindMutationOrigin(request);
+	if (originError) return originError;
+	const { id } = await params;
+	const state = await loadMindMap(env, auth.user, id);
+	if (!state) return NextResponse.json({ error: "Mind map not found" }, { status: 404 });
+	if (state.item.ownerId !== auth.user.id) {
+		return NextResponse.json({ error: "Only the owner can delete this mind map" }, { status: 403 });
+	}
+	await getDb(env)
+		.update(driveItems)
+		.set({ trashedAt: new Date(), updatedAt: new Date() })
+		.where(eq(driveItems.id, id));
+	return NextResponse.json({ ok: true, trashed: true });
+}
+
+const restoreSchema = z.object({ trashed: z.literal(false) });
+
+/** Undo a delete: restore the owner's trashed map from the Drive trash. */
+export async function PATCH(request: Request, { params }: Params) {
+	const env = getEnv();
+	const auth = await requireMindUser(env, request);
+	if ("error" in auth) return auth.error;
+	const originError = requireMindMutationOrigin(request);
+	if (originError) return originError;
+	const { id } = await params;
+	let rawBody: unknown;
+	try {
+		rawBody = await readJsonBody(request, 16 * 1024);
+	} catch {
+		return NextResponse.json({ error: "Invalid JSON body" }, { status: 400 });
+	}
+	if (!restoreSchema.safeParse(rawBody).success) {
+		return NextResponse.json({ error: "Invalid restore payload" }, { status: 400 });
+	}
+	// loadMindMap hides trashed maps, so restore reads the row directly and
+	// only ever un-trashes a mind file the caller owns.
+	const db = getDb(env);
+	const [item] = await db.select().from(driveItems).where(eq(driveItems.id, id)).limit(1);
+	if (!item || item.kind !== "file" || item.ownerId !== auth.user.id || !isMindFile(item.name, item.contentType)) {
+		return NextResponse.json({ error: "Mind map not found" }, { status: 404 });
+	}
+	await db
+		.update(driveItems)
+		.set({ trashedAt: null, updatedAt: new Date() })
+		.where(eq(driveItems.id, id));
+	return NextResponse.json({ ok: true, trashed: false });
 }

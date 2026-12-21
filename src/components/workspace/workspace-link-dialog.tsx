@@ -157,7 +157,7 @@ export function WorkspaceLinkDialog({
 						<Link2 className="h-4 w-4 text-accent" />
 						{cs ? "Vložit odkaz" : "Insert link"}
 					</h2>
-					<button type="button" onClick={onClose} className="rounded-lg p-1.5 text-fg-muted hover:bg-surface-muted">
+					<button type="button" onClick={onClose} aria-label={cs ? "Zavřít" : "Close"} title={cs ? "Zavřít" : "Close"} className="rounded-lg p-1.5 text-fg-muted hover:bg-surface-muted">
 						<X className="h-4 w-4" />
 					</button>
 				</div>

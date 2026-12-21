@@ -65,17 +65,25 @@ function AccountAvatar({
 	}
 
 	if (hasAvatar && !imageFailed) {
+		// Initial underneath the image: while it loads (or if it is slow) the
+		// chip shows the initial instead of an empty grey circle.
 		return (
-			<ProgressiveAvatarImage
-				src={avatarUrl}
-				alt={t("account.profilePicture", { name })}
-				className={`${sizeClass} shrink-0 rounded-full border border-neutral-200 bg-neutral-200 object-cover`}
-				skipPreview={size === "small"}
-				onError={() => {
-					setImageFailed(true);
-					onAvatarError?.();
-				}}
-			/>
+			<span
+				className={`${sizeClass} relative flex shrink-0 items-center justify-center overflow-hidden rounded-full font-semibold text-white`}
+				style={getAvatarColorStyle(colorSeed)}
+			>
+				<span aria-hidden="true">{placeholder ? <UserRound className={iconClass} /> : getAccountInitial(name)}</span>
+				<ProgressiveAvatarImage
+					src={avatarUrl}
+					alt={t("account.profilePicture", { name })}
+					className="absolute inset-0 h-full w-full rounded-full border border-neutral-200 object-cover"
+					skipPreview={size === "small"}
+					onError={() => {
+						setImageFailed(true);
+						onAvatarError?.();
+					}}
+				/>
+			</span>
 		);
 	}
 
