@@ -43,7 +43,7 @@ export default function WarehouseSettingsPage() {
 	return (
 		<WarehouseShell>
 			<h1 className="text-xl font-semibold text-fg">{isCs ? "Nastavení skladu, lokace & CSV" : "Warehouse Settings, Locations & CSV"}</h1>
-			{error ? <Alert variant="danger" className="mt-4">{error}</Alert> : null}
+			{error ? <Alert tone="danger" className="mt-4">{error}</Alert> : null}
 
 			<section className="mt-5 rounded-2xl border border-line bg-surface p-5 shadow-sm">
 				<h2 className="text-sm font-semibold text-fg">{isCs ? "Sklady" : "Warehouses"} ({warehouses.length})</h2>
@@ -55,7 +55,7 @@ export default function WarehouseSettingsPage() {
 								<span className="font-medium text-fg">{w.name}</span>
 								{w.address ? <span className="ml-2 text-xs text-fg-muted">{w.address}</span> : null}
 							</div>
-							{w.archived ? <Badge variant="neutral">archived</Badge> : null}
+							{w.archived ? <Badge variant="secondary">archived</Badge> : null}
 						</div>
 					))}
 				</div>
@@ -65,7 +65,7 @@ export default function WarehouseSettingsPage() {
 				<h2 className="text-sm font-semibold text-fg">{isCs ? "Lokace" : "Locations"} ({locations.length})</h2>
 				<div className="mt-3 flex flex-wrap gap-2">
 					{locations.map((l) => (
-						<Badge key={l.id} variant="neutral">{l.code}{l.label ? ` · ${l.label}` : ""}</Badge>
+						<Badge key={l.id} variant="secondary">{l.code}{l.label ? ` · ${l.label}` : ""}</Badge>
 					))}
 				</div>
 			</section>

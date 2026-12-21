@@ -100,7 +100,7 @@ export function CrmEntityView({ entity }: { entity: CrmEntity }) {
 	async function removeRecord(id: string) {
 		const ok = await confirmDestructive({
 			title: isCs ? "Smazat záznam?" : "Delete record?",
-			description: isCs ? "Tato akce je nevratná." : "This action cannot be undone.",
+			message: isCs ? "Tato akce je nevratná." : "This action cannot be undone.",
 		});
 		if (!ok) return;
 		try {
@@ -215,7 +215,7 @@ export function CrmEntityView({ entity }: { entity: CrmEntity }) {
 				) : null}
 			</div>
 
-			{error ? <Alert variant="danger" className="mt-4">{error}</Alert> : null}
+			{error ? <Alert tone="danger" className="mt-4">{error}</Alert> : null}
 
 			{loading ? (
 				<p className="mt-6 text-sm text-fg-muted">…</p>
@@ -227,7 +227,7 @@ export function CrmEntityView({ entity }: { entity: CrmEntity }) {
 							<div key={col} className="rounded-2xl border border-line bg-surface p-3">
 								<div className="mb-2 flex items-center justify-between text-xs font-semibold uppercase text-fg-muted">
 									<span>{col}</span>
-									<Badge variant="neutral">{colDeals.length}</Badge>
+									<Badge variant="secondary">{colDeals.length}</Badge>
 								</div>
 								<div className="space-y-2">
 									{colDeals.map((deal) => (
@@ -265,9 +265,9 @@ export function CrmEntityView({ entity }: { entity: CrmEntity }) {
 									<div className="truncate font-medium text-fg">{labelOf(rec)}</div>
 									<div className="mt-0.5 flex flex-wrap items-center gap-2 text-xs text-fg-muted">
 										{"email" in rec && rec.email ? <span>{rec.email}</span> : null}
-										{"stage" in rec ? <Badge variant="info">{rec.stage}</Badge> : null}
-										{"status" in rec ? <Badge variant="neutral">{rec.status}</Badge> : null}
-										{"priority" in rec ? <Badge variant="neutral">{rec.priority}</Badge> : null}
+										{"stage" in rec ? <Badge variant="default">{rec.stage}</Badge> : null}
+										{"status" in rec ? <Badge variant="secondary">{rec.status}</Badge> : null}
+										{"priority" in rec ? <Badge variant="secondary">{rec.priority}</Badge> : null}
 									</div>
 								</div>
 								<Button variant="ghost" size="sm" onClick={() => void removeRecord(rec.id)}>

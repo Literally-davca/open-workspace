@@ -37,6 +37,17 @@ ChangesAssociations=yes
 Name: "english"; MessagesFile: "compiler:Default.isl"
 Name: "czech"; MessagesFile: "compiler:Languages\Czech.isl"
 
+[Types]
+Name: "compact"; Description: "Core only (doporučeno pro menší týmy)"
+Name: "full"; Description: "Všechny nativní komponenty (včetně Skladu a zkratek)"
+Name: "custom"; Description: "Vlastní výběr komponent"; Flags: iscustom
+
+[Components]
+Name: "core"; Description: "Core (WebDAV/Mirror sync, notifikace, .open* asociace vč. .openmind)"; Types: compact full custom; Flags: fixed
+Name: "warehouse"; Description: "OpenWarehouse Hardware Bridge (USB/HID čtečka čárových kódů + tisk štítků ZPL / systémový)"; Types: full
+Name: "launcher"; Description: "Globální klávesová zkratka (Ctrl+Shift+Space mini-launcher)"; Types: full
+Name: "explorer"; Description: "Kontextové menu v Průzkumníku Windows (Otevřít ve webu / Sdílet odkaz)"; Types: full
+
 [Tasks]
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"; Flags: unchecked
 Name: "autostart"; Description: "Start Open Workspace automatically when Windows starts"; GroupDescription: "Startup:"
@@ -54,6 +65,7 @@ Source: "..\assets\filetypes\openkeep.ico"; DestDir: "{app}\icons"; Flags: ignor
 Source: "..\assets\filetypes\opentasks.ico"; DestDir: "{app}\icons"; Flags: ignoreversion
 Source: "..\assets\filetypes\openchat.ico"; DestDir: "{app}\icons"; Flags: ignoreversion
 Source: "..\assets\filetypes\openautomate.ico"; DestDir: "{app}\icons"; Flags: ignoreversion
+Source: "..\assets\filetypes\openmind.ico"; DestDir: "{app}\icons"; Flags: ignoreversion
 Source: "..\assets\filetypes\epdoc.ico"; DestDir: "{app}\icons"; Flags: ignoreversion
 Source: "..\assets\filetypes\epsheet.ico"; DestDir: "{app}\icons"; Flags: ignoreversion
 Source: "..\assets\filetypes\epslides.ico"; DestDir: "{app}\icons"; Flags: ignoreversion
@@ -181,6 +193,31 @@ Root: HKCU; Subkey: "Software\Classes\.openautomate"; ValueType: string; ValueNa
 Root: HKCU; Subkey: "Software\Classes\.openautomate\OpenWithProgids"; ValueType: string; ValueName: "OpenWorkspace.OpenAutomate"; ValueData: ""; Flags: uninsdeletevalue
 Root: HKCU; Subkey: "Software\OpenWorkspace\Desktop\Capabilities\FileAssociations"; ValueType: string; ValueName: ".openautomate"; ValueData: "OpenWorkspace.OpenAutomate"; Flags: uninsdeletevalue
 Root: HKCU; Subkey: "Software\Classes\Applications\open-workspace-desktop.exe\SupportedTypes"; ValueType: string; ValueName: ".openautomate"; ValueData: ""; Flags: uninsdeletevalue
+
+; .openmind
+Root: HKCU; Subkey: "Software\Classes\OpenWorkspace.OpenMind"; ValueType: string; ValueData: "Myšlenková mapa OpenMind"; Flags: uninsdeletekey
+Root: HKCU; Subkey: "Software\Classes\OpenWorkspace.OpenMind\DefaultIcon"; ValueType: string; ValueData: """{app}\icons\openmind.ico"",0"
+Root: HKCU; Subkey: "Software\Classes\OpenWorkspace.OpenMind\shell\open"; ValueType: string; ValueData: "Otevřít v Open Workspace"
+Root: HKCU; Subkey: "Software\Classes\OpenWorkspace.OpenMind\shell\open\command"; ValueType: string; ValueData: """{app}\open-workspace-desktop.exe"" ""%1"""
+Root: HKCU; Subkey: "Software\Classes\.openmind"; ValueType: string; ValueData: "OpenWorkspace.OpenMind"
+Root: HKCU; Subkey: "Software\Classes\.openmind"; ValueType: string; ValueName: "Content Type"; ValueData: "application/vnd.open-workspace.mind+json"; Flags: uninsdeletevalue
+Root: HKCU; Subkey: "Software\Classes\.openmind"; ValueType: string; ValueName: "PerceivedType"; ValueData: "document"; Flags: uninsdeletevalue
+Root: HKCU; Subkey: "Software\Classes\.openmind\OpenWithProgids"; ValueType: string; ValueName: "OpenWorkspace.OpenMind"; ValueData: ""; Flags: uninsdeletevalue
+Root: HKCU; Subkey: "Software\OpenWorkspace\Desktop\Capabilities\FileAssociations"; ValueType: string; ValueName: ".openmind"; ValueData: "OpenWorkspace.OpenMind"; Flags: uninsdeletevalue
+Root: HKCU; Subkey: "Software\Classes\Applications\open-workspace-desktop.exe\SupportedTypes"; ValueType: string; ValueName: ".openmind"; ValueData: ""; Flags: uninsdeletevalue
+
+; Optional Explorer context menu (opt-in component)
+Root: HKCU; Subkey: "Software\Classes\*\shell\OpenWorkspace.OpenInWeb"; ValueType: string; ValueData: "Otevřít v Open Workspace (web)"; Flags: uninsdeletekey; Components: explorer
+Root: HKCU; Subkey: "Software\Classes\*\shell\OpenWorkspace.OpenInWeb"; ValueType: string; ValueName: "Icon"; ValueData: """{app}\icon.ico"",0"; Components: explorer
+Root: HKCU; Subkey: "Software\Classes\*\shell\OpenWorkspace.OpenInWeb\command"; ValueType: string; ValueData: """{app}\open-workspace-desktop.exe"" ""--open-web"" ""%1"""; Components: explorer
+Root: HKCU; Subkey: "Software\Classes\*\shell\OpenWorkspace.CopyLink"; ValueType: string; ValueData: "Kopírovat odkaz Open Workspace"; Flags: uninsdeletekey; Components: explorer
+Root: HKCU; Subkey: "Software\Classes\*\shell\OpenWorkspace.CopyLink"; ValueType: string; ValueName: "Icon"; ValueData: """{app}\icon.ico"",0"; Components: explorer
+Root: HKCU; Subkey: "Software\Classes\*\shell\OpenWorkspace.CopyLink\command"; ValueType: string; ValueData: """{app}\open-workspace-desktop.exe"" ""--copy-link"" ""%1"""; Components: explorer
+
+; Record opt-in component selections in HKCU so the app seeds config.json on first boot
+Root: HKCU; Subkey: "Software\OpenWorkspace\Desktop\Components"; ValueType: dword; ValueName: "warehouse_bridge"; ValueData: "1"; Flags: uninsdeletevalue; Components: warehouse
+Root: HKCU; Subkey: "Software\OpenWorkspace\Desktop\Components"; ValueType: dword; ValueName: "quick_launcher"; ValueData: "1"; Flags: uninsdeletevalue; Components: launcher
+Root: HKCU; Subkey: "Software\OpenWorkspace\Desktop\Components"; ValueType: dword; ValueName: "explorer_menu"; ValueData: "1"; Flags: uninsdeletevalue; Components: explorer
 
 ; .epdoc
 Root: HKCU; Subkey: "Software\Classes\OpenWorkspace.EpDoc"; ValueType: string; ValueData: "Dokument OpenDocs (starší formát .epdoc)"; Flags: uninsdeletekey

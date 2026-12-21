@@ -54,7 +54,7 @@ export default function WarehouseOverviewPage() {
 				{isCs ? "Rychlý přehled nízkých stavů, expirací a vstup do jednotlivých sekcí." : "Low-stock and expiry alerts with direct navigation into stock, movements, transfers, and stocktakes."}
 			</p>
 
-			{error ? <Alert variant="danger" className="mt-4">{error}</Alert> : null}
+			{error ? <Alert tone="danger" className="mt-4">{error}</Alert> : null}
 
 			<div className="mt-5 grid gap-3 sm:grid-cols-3">
 				<Link href="/warehouse/settings" className="rounded-2xl border border-line bg-surface p-4 shadow-sm hover:border-teal-500">
@@ -86,7 +86,7 @@ export default function WarehouseOverviewPage() {
 									<span className="font-medium text-fg">{a.name}</span>
 									{a.expiryDate ? <span className="ml-2 text-xs text-fg-muted">exp {a.expiryDate}</span> : null}
 								</div>
-								<Badge variant={a.kind === "expired" ? "danger" : "warning"}>{a.kind}</Badge>
+								<Badge variant={a.kind === "expired" ? "warning" : "secondary"}>{a.kind}</Badge>
 							</div>
 						))}
 					</div>

@@ -71,13 +71,40 @@ export default function WarehouseItemsPage() {
 				/>
 			</div>
 
-			{error ? <Alert variant="danger" className="mt-4">{error}</Alert> : null}
+			{error ? <Alert tone="danger" className="mt-4">{error}</Alert> : null}
 
 			{labelItem ? (
 				<div className="mt-4 flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-line bg-surface p-4 shadow-sm">
 					<BarcodeLabel item={labelItem} />
 					<div className="flex gap-2">
 						<Button size="sm" onClick={() => window.print()}>{isCs ? "Tisknout štítek" : "Print label"}</Button>
+						<Button
+							variant="ghost"
+							size="sm"
+							onClick={async () => {
+								const token = localStorage.getItem("ep-warehouse-bridge-token") || "";
+								const port = localStorage.getItem("ep-warehouse-bridge-port") || "47291";
+								if (!token) {
+									const entered = window.prompt(isCs ? "Zadejte párovací token z Open Workspace Desktop (Nastavení → Komponenty):" : "Enter pairing token from Open Workspace Desktop (Settings → Components):");
+									if (!entered?.trim()) return;
+									localStorage.setItem("ep-warehouse-bridge-token", entered.trim());
+								}
+								const activeToken = localStorage.getItem("ep-warehouse-bridge-token") || "";
+								const zpl = `^XA^FO40,30^A0N,32,32^FD${labelItem.name.slice(0, 32)}^FS^FO40,75^BY2^BCN,70,Y,N,N^FD${labelItem.ean || labelItem.sku}^FS^XZ`;
+								try {
+									const res = await fetch(`http://127.0.0.1:${port}/print/zpl`, {
+										method: "POST",
+										headers: { Authorization: `Bearer ${activeToken}`, "Content-Type": "text/plain" },
+										body: zpl,
+									});
+									if (!res.ok) throw new Error(`HTTP ${res.status}`);
+								} catch {
+									window.print();
+								}
+							}}
+						>
+							{isCs ? "Tisk (Desktop Bridge / ZPL)" : "Print (Desktop Bridge / ZPL)"}
+						</Button>
 						<Button variant="ghost" size="sm" onClick={() => setLabelItem(null)}>{isCs ? "Zavřít" : "Close"}</Button>
 					</div>
 				</div>
@@ -97,13 +124,13 @@ export default function WarehouseItemsPage() {
 									<span className="font-medium text-fg">{item.name}</span>
 									<div className="mt-0.5 flex flex-wrap items-center gap-2 text-xs text-fg-muted">
 										{item.ean ? <span>EAN: {item.ean}</span> : null}
-										{item.priceCents !== null ? <span>{formatPriceCents(item.priceCents, item.currency)}</span> : null}
-										{item.externalRef ? <Badge variant="neutral">{item.externalRef}</Badge> : null}
+										{item.priceCents !== null ? <span>{formatPriceCents(item.priceCents)} {item.currency}</span> : null}
+										{item.externalRef ? <Badge variant="secondary">{item.externalRef}</Badge> : null}
 									</div>
 								</div>
 								<div className="flex items-center gap-3">
 									<span className="text-xs font-semibold text-fg">
-										{formatQtyMilli(item.totalMilli, item.unit)} {item.unit}
+										{formatQtyMilli(item.totalMilli)} {item.unit}
 									</span>
 									<Button variant="ghost" size="sm" onClick={() => setLabelItem(item)}>
 										{isCs ? "Štítek" : "Label"}

@@ -552,7 +552,7 @@ function settingsHtml(){
       <span class="mono">${esc(a.localDir)}</span>
       <button class="btn ghost" data-act="openFolder" data-id="${a.id}">Otevřít složku</button></div>`:""}
     <p class="hint" style="margin-top:10px"><b>Oznámení z tohoto účtu</b></p>
-    ${[["mail","Pošta"],["chat","Chat"],["calendarTasks","Kalendář a úkoly"],["drive","Disk"],["formsMeet","Formuláře a Meet"]]
+    ${[["mail","Pošta"],["chat","Chat"],["calendarTasks","Kalendář a úkoly"],["drive","Disk"],["formsMeet","Formuláře a Meet"],["crm","OpenCRM"],["warehouse","OpenWarehouse (sklad)"],["automate","OpenAutomate (schválení)"]]
       .map(([k,label])=>`<label class="check"><input type="checkbox" data-acct-notif="${a.id}:${k}" ${a.notifications[k]?"checked":""}> ${label}</label>`).join("")}
   </section>`).join("")}
   <section class="card"><h2>Obecné</h2>
@@ -574,6 +574,21 @@ function settingsHtml(){
     <div class="row"><button class="btn ghost" data-act="openThemeFolder">Otevřít složku tématu</button>
     <button class="btn" data-act="reloadTheme">Znovu načíst téma</button></div>
     ${S.themeStatus?`<p class="hint">${esc(S.themeStatus)}</p>`:""}
+  </section>
+  <section class="card"><h2>Volitelné komponenty</h2>
+    <p class="sub">Výchozí instalace obsahuje jen lehké jádro (Core). Nativní moduly zapněte jen pokud je potřebujete.</p>
+    <label class="check"><input type="checkbox" data-comp="warehouseBridge" ${(S.components&&S.components.warehouse_bridge)?"checked":""}>
+      OpenWarehouse Hardware Bridge (čtečka čárových kódů + tisk štítků ZPL / systémový na 127.0.0.1:${(S.components&&S.components.warehouse_bridge_port)||47291})</label>
+    ${(S.components&&S.components.warehouse_bridge)?`<div style="margin:6px 0 10px 24px">
+      <div class="row"><span class="hint">Párovací token:</span> <span class="mono">${esc(S.components.warehouse_bridge_token||"—")}</span>
+      <button class="btn ghost" data-act="rotateBridgeToken">Nový token</button></div>
+      <div class="row" style="margin-top:6px"><input type="text" id="zebraHost" placeholder="Zebra ZPL (např. 192.168.1.50:9100)" value="${esc(S.components.zebra_printer_host||"")}" data-preserve>
+      <button class="btn ghost" data-act="saveZebraHost">Uložit tiskárnu</button></div>
+    </div>`:""}
+    <label class="check"><input type="checkbox" data-comp="quickLauncher" ${(S.components&&S.components.quick_launcher)?"checked":""}>
+      Globální mini-launcher (${esc((S.components&&S.components.quick_launcher_hotkey)||"Ctrl+Shift+Space")})</label>
+    <label class="check"><input type="checkbox" data-comp="explorerMenu" ${(S.components&&S.components.explorer_menu)?"checked":""}>
+      Kontextové menu v Průzkumníku Windows (Otevřít ve webu / Kopírovat odkaz)</label>
   </section>
   <section class="card"><h2>Aktualizace</h2>
     <p class="sub">Nová verze se nainstaluje přímo v aplikaci, bez instalátoru, a aplikace se sama restartuje.</p>
@@ -689,6 +704,8 @@ document.addEventListener("click",e=>{
   if(!b||b.disabled) return;
   const act=b.dataset.act;
   if(act==="confirmBeta"){confirmBeta=false;send("updateChannel",{value:"beta"});return;}
+  if(act==="rotateBridgeToken"){send("rotateBridgeToken");return;}
+  if(act==="saveZebraHost"){const el=document.getElementById("zebraHost");send("setComponents",{zebraPrinterHost:el?el.value:""});return;}
   if(act==="cancelBeta"){confirmBeta=false;render();return;}
   if(act==="confirmRemove"){confirmRemove=b.dataset.id;render();return;}
   if(act==="cancelRemove"){confirmRemove=null;render();return;}
@@ -731,6 +748,7 @@ document.addEventListener("change",e=>{
   else if(el.dataset.acctLetter) send("accountLetter",{id:el.dataset.acctLetter,value:el.value});
   else if(el.dataset.acctNotif){const [id,key]=el.dataset.acctNotif.split(":");
     send("accountNotif",{id,key,value:el.checked});}
+  else if(el.dataset.comp){send("setComponents",{[el.dataset.comp]:el.checked});}
 });
 document.addEventListener("keydown",e=>{
   if(e.target.id==="search"&&e.key==="Enter") send("search",{query:e.target.value});

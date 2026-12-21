@@ -130,7 +130,7 @@ export function HelpCenter() {
 										activeCategory === cat.id ? "bg-teal-600/12 text-teal-700 dark:text-teal-300" : "text-fg-secondary hover:bg-surface-muted"
 									}`}
 								>
-									<span className="truncate">{cat.title[lang]}</span>
+									<span className="truncate">{cat.label[lang]}</span>
 									<span className="text-xs text-fg-muted">{cat.articles.length}</span>
 								</button>
 							))}
@@ -159,7 +159,7 @@ export function HelpCenter() {
 							{visibleCategories.map((cat) => (
 								<section key={cat.id}>
 									<h2 className="mb-3 text-xs font-semibold tracking-wide text-fg-muted uppercase">
-										{cat.title[lang]}
+										{cat.label[lang]}
 									</h2>
 									<div className="space-y-2">
 										{cat.articles.map((article) => (

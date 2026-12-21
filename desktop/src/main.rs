@@ -14,13 +14,16 @@
 
 mod auth;
 mod config;
+mod explorer_menu;
 mod filetypes;
 mod notifications;
 mod platform;
+mod quick_launcher;
 mod sync;
 mod theme;
 mod tray;
 mod updater;
+mod warehouse_bridge;
 
 use config::{
     default_drive_letter, default_sync_dir, delete_token, load_config, read_token, save_config,
@@ -87,6 +90,7 @@ struct App {
     dnd_shared: Arc<Mutex<bool>>,
     update_interval_shared: Arc<Mutex<UpdateCheckInterval>>,
     update_channel_shared: Arc<Mutex<UpdateChannel>>,
+    bridge_cfg: Arc<Mutex<DesktopConfig>>,
     notifications: Arc<Mutex<Vec<DesktopNotificationItem>>>,
     notifications_seen: usize,
     pending_account: Arc<Mutex<Option<AccountConfig>>>,
@@ -159,7 +163,16 @@ impl App {
         let update_info = Arc::new(Mutex::new(None));
         let banner: Arc<Mutex<Option<Banner>>> = Arc::new(Mutex::new(None));
         let registry = notifications::registry_from_accounts(&cfg.accounts);
+        let bridge_cfg = Arc::new(Mutex::new(cfg.clone()));
         let wizard_done = !cfg.accounts.is_empty();
+
+        // Opt-in OpenWarehouse Hardware Bridge (127.0.0.1 loopback; idle until enabled).
+        {
+            let bridge_cfg_c = Arc::clone(&bridge_cfg);
+            rt.spawn(async move {
+                warehouse_bridge::run_bridge_loop(bridge_cfg_c).await;
+            });
+        }
 
         // Background update scheduler.
         {
@@ -249,6 +262,7 @@ impl App {
             dnd_shared,
             update_interval_shared,
             update_channel_shared,
+            bridge_cfg,
             notifications,
             notifications_seen: 0,
             pending_account: Arc::new(Mutex::new(None)),
@@ -293,6 +307,9 @@ impl App {
     }
 
     fn save_cfg(&self) {
+        if let Ok(mut shared) = self.bridge_cfg.lock() {
+            *shared = self.cfg.clone();
+        }
         if let Err(e) = save_config(&self.cfg) {
             self.set_banner(
                 "danger",
@@ -1157,6 +1174,9 @@ impl App {
                         "calendarTasks": a.notifications.calendar_tasks,
                         "drive": a.notifications.drive,
                         "formsMeet": a.notifications.forms_meet,
+                        "crm": a.notifications.crm,
+                        "warehouse": a.notifications.warehouse,
+                        "automate": a.notifications.automate,
                     },
                     "status": {
                         "health": match st.health {
@@ -1264,6 +1284,7 @@ impl App {
             "themeStatus": self.theme_status,
             "themeMode": self.cfg.theme_mode.as_str(),
             "themeModeLabel": self.cfg.theme_mode.label(),
+            "components": &self.cfg.components,
             "resolvedTheme": if self.resolved_dark { "dark" } else { "light" },
             "systemTheme": match self.system_dark {
                 Some(true) => "dark",
@@ -1578,6 +1599,9 @@ impl App {
                         "calendarTasks" => acc.notifications.calendar_tasks = value,
                         "drive" => acc.notifications.drive = value,
                         "formsMeet" => acc.notifications.forms_meet = value,
+                        "crm" => acc.notifications.crm = value,
+                        "warehouse" => acc.notifications.warehouse = value,
+                        "automate" => acc.notifications.automate = value,
                         _ => {}
                     }
                 }
@@ -1630,6 +1654,55 @@ impl App {
                 let report = theme::load_user_theme(false, self.resolved_dark);
                 self.theme_status = report.summary();
                 self.push_theme(webview);
+            }
+            "setComponents" => {
+                if let Some(v) = msg["warehouseBridge"].as_bool() {
+                    self.cfg.components.warehouse_bridge = v;
+                    if v && self.cfg.components.warehouse_bridge_token.is_empty() {
+                        self.cfg.components.warehouse_bridge_token =
+                            warehouse_bridge::generate_pairing_token();
+                    }
+                }
+                if let Some(v) = msg["quickLauncher"].as_bool() {
+                    self.cfg.components.quick_launcher = v;
+                }
+                if let Some(v) = msg["explorerMenu"].as_bool() {
+                    self.cfg.components.explorer_menu = v;
+                    if let Ok(exe) = std::env::current_exe() {
+                        let icon = exe
+                            .parent()
+                            .map(|p| p.join("icon.ico"))
+                            .unwrap_or_else(|| exe.clone());
+                        let _ = explorer_menu::sync_explorer_menu(v, &exe, &icon);
+                    }
+                }
+                if let Some(port) = msg["warehouseBridgePort"].as_u64() {
+                    if (1024..=65535).contains(&port) {
+                        self.cfg.components.warehouse_bridge_port = port as u16;
+                    }
+                }
+                if let Some(host) = msg["zebraPrinterHost"].as_str() {
+                    self.cfg.components.zebra_printer_host = host.trim().to_string();
+                }
+                if let Some(hk) = msg["quickLauncherHotkey"].as_str() {
+                    self.cfg.components.quick_launcher_hotkey =
+                        quick_launcher::normalize_hotkey(hk);
+                }
+                self.save_cfg();
+            }
+            "rotateBridgeToken" => {
+                self.cfg.components.warehouse_bridge_token =
+                    warehouse_bridge::generate_pairing_token();
+                self.save_cfg();
+            }
+            "quickAction" => {
+                let kind_str = msg["kind"].as_str().unwrap_or_default();
+                let query = msg["query"].as_str().unwrap_or_default();
+                if let Some(kind) = quick_launcher::QuickActionKind::from_str(kind_str) {
+                    if let Some(url) = quick_launcher::resolve_quick_action_url(&self.cfg, kind, query) {
+                        let _ = open::that(url);
+                    }
+                }
             }
             "openThemeFolder" => {
                 let path = theme::theme_css_path();

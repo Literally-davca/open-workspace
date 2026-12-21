@@ -41,6 +41,7 @@ pub enum NativeKind {
     Tasks,
     Chat,
     Automate,
+    Mind,
 }
 
 impl NativeKind {
@@ -56,6 +57,7 @@ impl NativeKind {
             Self::Tasks => "tasks",
             Self::Chat => "chat",
             Self::Automate => "automate",
+            Self::Mind => "mind",
         }
     }
 
@@ -69,6 +71,7 @@ impl NativeKind {
             "tasks" => Some(Self::Tasks),
             "chat" => Some(Self::Chat),
             "automate" => Some(Self::Automate),
+            "mind" => Some(Self::Mind),
             _ => None,
         }
     }
@@ -182,6 +185,16 @@ pub const FILE_TYPES: &[FileType] = &[
         icon_stem: "openautomate",
         legacy: false,
         file_backed: false,
+    },
+    FileType {
+        extension: "openmind",
+        kind: NativeKind::Mind,
+        prog_id: "OpenWorkspace.OpenMind",
+        label: "Myšlenková mapa OpenMind",
+        mime: "application/vnd.open-workspace.mind+json",
+        icon_stem: "openmind",
+        legacy: false,
+        file_backed: true,
     },
     FileType {
         extension: "epdoc",
@@ -1080,6 +1093,7 @@ fn embedded_icon(stem: &str) -> &'static [u8] {
         "opentasks" => include_bytes!("../assets/filetypes/opentasks.ico"),
         "openchat" => include_bytes!("../assets/filetypes/openchat.ico"),
         "openautomate" => include_bytes!("../assets/filetypes/openautomate.ico"),
+        "openmind" => include_bytes!("../assets/filetypes/openmind.ico"),
         "epdoc" => include_bytes!("../assets/filetypes/epdoc.ico"),
         "epslides" => include_bytes!("../assets/filetypes/epslides.ico"),
         "epsheet" => include_bytes!("../assets/filetypes/epsheet.ico"),
@@ -1325,6 +1339,7 @@ mod tests {
                 "opentasks",
                 "openchat",
                 "openautomate",
+                "openmind",
                 "epdoc",
                 "epsheet",
                 "epslides"

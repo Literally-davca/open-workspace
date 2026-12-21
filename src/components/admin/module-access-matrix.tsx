@@ -106,10 +106,10 @@ export function ModuleAccessMatrixCard({
 						Newly enabled modules default to Admins only. Grant roles, groups, or specific users Read, Write, or Manager access.
 					</p>
 				</div>
-				<Badge variant="neutral">{grants.length} rules</Badge>
+				<Badge variant="secondary">{grants.length} rules</Badge>
 			</div>
 
-			{error ? <Alert variant="danger" className="mt-3">{error}</Alert> : null}
+			{error ? <Alert tone="danger" className="mt-3">{error}</Alert> : null}
 
 			<div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
 				<Select value={moduleId} onChange={(e) => setModuleId(e.target.value)} aria-label="Module">
@@ -187,7 +187,7 @@ export function ModuleAccessMatrixCard({
 									<span className="font-medium text-fg">{mod?.name ?? grant.moduleId}</span>
 									<span className="text-fg-muted">→</span>
 									<span className="text-fg-secondary">{subjectLabel}</span>
-									<Badge variant={grant.level === "none" ? "neutral" : "info"}>{grant.level}</Badge>
+									<Badge variant={grant.level === "none" ? "secondary" : "default"}>{grant.level}</Badge>
 								</div>
 								<Button variant="ghost" size="sm" onClick={() => void removeGrant(grant.id)} disabled={busy}>
 									Remove

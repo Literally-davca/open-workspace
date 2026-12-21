@@ -39,7 +39,8 @@ export async function requireCrmAdmin(request: Request, minLevel: Exclude<Module
 				error: NextResponse.json({ error: "OpenCRM access denied" }, { status: 403 }),
 			};
 		}
-		const actor: CrmActor = { id: user.id, email: user.email, name: user.name, role: level === "manager" ? "admin" : user.role, accessLevel: level };
+		const grantedLevel = level as Exclude<ModuleAccessLevel, "none">;
+		const actor: CrmActor = { id: user.id, email: user.email, name: user.name, role: grantedLevel === "manager" ? "admin" : user.role, accessLevel: grantedLevel };
 		return { env: gate.env, actor, accessLevel: level, error: null };
 	} catch {
 		return {

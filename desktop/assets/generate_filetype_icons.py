@@ -43,6 +43,7 @@ FILE_TYPES = {
     "opentasks": ("tasks", False),
     "openchat": ("chat", False),
     "openautomate": ("automate", False),
+    "openmind": ("mind", False),
     "epdoc": ("doc", True),
     "epsheet": ("sheet", True),
     "epslides": ("slide", True),
@@ -136,6 +137,13 @@ def draw_glyph(d, kind, s, colors):
         pts = [(x * s, y * s) for x, y in check]
         d.line(pts, fill=colors[1] + (255,), width=round(14 * s),
                joint="curve")
+    elif kind == "mind":
+        for bx, by in [(188, 244), (324, 244), (188, 364), (324, 364)]:
+            line(d, [(256, 304), (bx, by)], s, 22)
+            r = 22 * s
+            d.ellipse([bx * s - r, by * s - r, bx * s + r, by * s + r], fill=WHITE)
+        r = 34 * s
+        d.ellipse([256 * s - r, 304 * s - r, 256 * s + r, 304 * s + r], fill=WHITE)
     else:  # pragma: no cover - FILE_TYPES is closed
         raise ValueError(kind)
 

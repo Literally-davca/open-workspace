@@ -24,6 +24,12 @@ pub struct NotificationPrefs {
     pub drive: bool,
     #[serde(default = "default_true")]
     pub forms_meet: bool,
+    #[serde(default = "default_true")]
+    pub crm: bool,
+    #[serde(default = "default_true")]
+    pub warehouse: bool,
+    #[serde(default = "default_true")]
+    pub automate: bool,
 }
 
 fn default_true() -> bool {
@@ -38,6 +44,9 @@ impl Default for NotificationPrefs {
             calendar_tasks: true,
             drive: true,
             forms_meet: true,
+            crm: true,
+            warehouse: true,
+            automate: true,
         }
     }
 }
@@ -239,6 +248,49 @@ impl ThemeMode {
     }
 }
 
+/// Opt-in native desktop components. All optional components default to `false`
+/// so a Core-only installation stays minimal; users opt in via installer checkboxes
+/// or Settings -> Komponenty.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct DesktopComponents {
+    #[serde(default)]
+    pub warehouse_bridge: bool,
+    #[serde(default)]
+    pub quick_launcher: bool,
+    #[serde(default)]
+    pub explorer_menu: bool,
+    #[serde(default = "default_bridge_port")]
+    pub warehouse_bridge_port: u16,
+    #[serde(default)]
+    pub warehouse_bridge_token: String,
+    #[serde(default)]
+    pub zebra_printer_host: String,
+    #[serde(default = "default_quick_launcher_hotkey")]
+    pub quick_launcher_hotkey: String,
+}
+
+fn default_bridge_port() -> u16 {
+    47291
+}
+
+fn default_quick_launcher_hotkey() -> String {
+    "Ctrl+Shift+Space".to_string()
+}
+
+impl Default for DesktopComponents {
+    fn default() -> Self {
+        Self {
+            warehouse_bridge: false,
+            quick_launcher: false,
+            explorer_menu: false,
+            warehouse_bridge_port: default_bridge_port(),
+            warehouse_bridge_token: String::new(),
+            zebra_printer_host: String::new(),
+            quick_launcher_hotkey: default_quick_launcher_hotkey(),
+        }
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct DesktopConfig {
     #[serde(default)]
@@ -269,6 +321,8 @@ pub struct DesktopConfig {
     pub installed_version: String,
     #[serde(default)]
     pub installed_commit: String,
+    #[serde(default)]
+    pub components: DesktopComponents,
 }
 
 fn default_custom_update_hours() -> u64 {
@@ -289,6 +343,7 @@ impl Default for DesktopConfig {
             installed_channel: None,
             installed_version: String::new(),
             installed_commit: String::new(),
+            components: DesktopComponents::default(),
         }
     }
 }

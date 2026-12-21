@@ -7,12 +7,7 @@
 // @ts-expect-error TS5097: allowImportingTsExtensions is off
 import { ensureOnce } from "../ensure-once.ts";
 // @ts-expect-error TS5097: allowImportingTsExtensions is off
-import {
-	ALL_AI_PROVIDER_PRESETS,
-	getAiProviderPolicy,
-	type AiProviderPolicy,
-	type AiProviderPresetId,
-} from "../workspace/preferences.ts";
+import { ALL_AI_PROVIDER_PRESETS, getAiProviderPolicy, type AiProviderPolicy, type AiProviderPresetId } from "../workspace/preferences.ts";
 
 export type UserAiProviderRecord = {
 	userId: string;

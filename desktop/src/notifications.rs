@@ -53,6 +53,9 @@ fn should_notify(prefs: &NotificationPrefs, category: &str) -> bool {
         "calendar" | "tasks" => prefs.calendar_tasks,
         "drive" => prefs.drive,
         "forms" | "meet" => prefs.forms_meet,
+        "crm" => prefs.crm,
+        "warehouse" => prefs.warehouse,
+        "automate" => prefs.automate,
         _ => true,
     }
 }
@@ -117,6 +120,48 @@ fn classify_event(ev: &RealtimeEvent, base_url: &str) -> Option<(String, String,
             .clone()
             .unwrap_or_else(|| format!("{base_url}/drive"));
         return Some(("drive".to_string(), title, body, url));
+    }
+    if lower.contains("crm") || lower.contains("deal") || lower.contains("ticket") {
+        let title = ev
+            .title
+            .clone()
+            .unwrap_or_else(|| "Aktualizace v OpenCRM".to_string());
+        let body = ev
+            .body
+            .clone()
+            .unwrap_or_else(|| "Nový obchod, změna fáze nebo přiřazený ticket.".to_string());
+        let url = ev.url.clone().unwrap_or_else(|| format!("{base_url}/crm"));
+        return Some(("crm".to_string(), title, body, url));
+    }
+    if lower.contains("warehouse") || lower.contains("stock") || lower.contains("expiry") {
+        let title = ev
+            .title
+            .clone()
+            .unwrap_or_else(|| "Upozornění skladu".to_string());
+        let body = ev
+            .body
+            .clone()
+            .unwrap_or_else(|| "Nízký stav zásob nebo blížící se expirace šarže.".to_string());
+        let url = ev
+            .url
+            .clone()
+            .unwrap_or_else(|| format!("{base_url}/warehouse"));
+        return Some(("warehouse".to_string(), title, body, url));
+    }
+    if lower.contains("automate") || lower.contains("approval") {
+        let title = ev
+            .title
+            .clone()
+            .unwrap_or_else(|| "Čekající schválení (OpenAutomate)".to_string());
+        let body = ev
+            .body
+            .clone()
+            .unwrap_or_else(|| "Tok čeká na vaše schválení nebo zamítnutí.".to_string());
+        let url = ev
+            .url
+            .clone()
+            .unwrap_or_else(|| format!("{base_url}/automate"));
+        return Some(("automate".to_string(), title, body, url));
     }
     if lower.contains("form") || lower.contains("meet") {
         let title = ev

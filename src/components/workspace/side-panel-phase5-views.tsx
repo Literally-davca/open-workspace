@@ -54,7 +54,7 @@ export function CrmMiniView() {
 					{deals.slice(0, 5).map((d) => (
 						<div key={d.id} className="flex items-center justify-between rounded-lg border border-line bg-canvas px-2.5 py-1.5">
 							<span className="truncate font-medium text-fg">{d.title}</span>
-							<Badge variant="info">{d.stage}</Badge>
+							<Badge variant="default">{d.stage}</Badge>
 						</div>
 					))}
 				</div>
@@ -68,7 +68,7 @@ export function CrmMiniView() {
 					{tickets.slice(0, 5).map((tk) => (
 						<div key={tk.id} className="flex items-center justify-between rounded-lg border border-line bg-canvas px-2.5 py-1.5">
 							<span className="truncate font-medium text-fg">{tk.subject}</span>
-							<Badge variant="neutral">{tk.priority}</Badge>
+							<Badge variant="secondary">{tk.priority}</Badge>
 						</div>
 					))}
 				</div>
@@ -124,7 +124,7 @@ export function WarehouseMiniView() {
 							<div className="truncate font-medium text-fg">{item.name}</div>
 							<div className="font-mono text-[10px] text-fg-muted">{item.sku}</div>
 						</div>
-						<span className="shrink-0 font-semibold text-fg">{formatQtyMilli(item.totalMilli, item.unit)} {item.unit}</span>
+						<span className="shrink-0 font-semibold text-fg">{formatQtyMilli(item.totalMilli)} {item.unit}</span>
 					</div>
 				))}
 			</div>
@@ -139,8 +139,8 @@ export function DashboardsMiniView() {
 
 	useEffect(() => {
 		authFetch("/api/dashboards", { cache: "no-store" })
-			.then((r) => (r.ok ? r.json() : null))
-			.then((d: { dashboards?: { id: string; name: string; scope: string; widgetCount: number }[] } | null) => {
+			.then((r) => (r.ok ? (r.json() as Promise<{ dashboards?: { id: string; name: string; scope: string; widgetCount: number }[] }>) : null))
+			.then((d) => {
 				if (d?.dashboards) setDashboards(d.dashboards);
 			})
 			.catch(() => {});
@@ -176,19 +176,19 @@ export function NotificationsMiniView() {
 	useEffect(() => {
 		let active = true;
 		Promise.allSettled([
-			authFetch("/api/warehouse/alerts", { cache: "no-store" }).then((r) => (r.ok ? r.json() : null)),
-			authFetch("/api/crm/overview", { cache: "no-store" }).then((r) => (r.ok ? r.json() : null)),
+			authFetch("/api/warehouse/alerts", { cache: "no-store" }).then((r) => (r.ok ? (r.json() as Promise<{ alerts?: { kind: string; sku: string; name: string }[] }>) : null)),
+			authFetch("/api/crm/overview", { cache: "no-store" }).then((r) => (r.ok ? (r.json() as Promise<{ dueTickets?: { id: string; subject: string }[] }>) : null)),
 		])
 			.then(([wh, crm]) => {
 				if (!active) return;
 				const next: { id: string; source: string; title: string; href: string }[] = [];
 				if (wh.status === "fulfilled" && wh.value?.alerts) {
-					for (const a of (wh.value.alerts as { kind: string; sku: string; name: string }[]).slice(0, 5)) {
+					for (const a of wh.value.alerts.slice(0, 5)) {
 						next.push({ id: `wh-${a.sku}-${a.kind}`, source: "Warehouse", title: `${a.sku} · ${a.name} (${a.kind})`, href: "/warehouse" });
 					}
 				}
 				if (crm.status === "fulfilled" && crm.value?.dueTickets) {
-					for (const tk of (crm.value.dueTickets as { id: string; subject: string }[]).slice(0, 5)) {
+					for (const tk of crm.value.dueTickets.slice(0, 5)) {
 						next.push({ id: `crm-${tk.id}`, source: "CRM", title: tk.subject, href: "/crm/tickets" });
 					}
 				}
@@ -212,7 +212,7 @@ export function NotificationsMiniView() {
 			) : (
 				items.map((n) => (
 					<Link key={n.id} href={n.href} className="block rounded-xl border border-line bg-canvas px-3 py-2 hover:border-teal-500">
-						<Badge variant="neutral">{n.source}</Badge>
+						<Badge variant="secondary">{n.source}</Badge>
 						<div className="mt-1 truncate font-medium text-fg">{n.title}</div>
 					</Link>
 				))

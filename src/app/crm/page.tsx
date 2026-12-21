@@ -61,7 +61,7 @@ export default function CrmOverviewPage() {
 				</div>
 			</div>
 
-			{error ? <Alert variant="danger" className="mt-4">{error}</Alert> : null}
+			{error ? <Alert tone="danger" className="mt-4">{error}</Alert> : null}
 
 			{loading ? (
 				<p className="mt-6 text-sm text-fg-muted">…</p>
@@ -116,7 +116,7 @@ export default function CrmOverviewPage() {
 							) : (
 								<div className="mt-3 flex flex-wrap gap-2">
 									{overview.openTickets.map((row) => (
-										<Badge key={row.priority} variant="neutral">
+										<Badge key={row.priority} variant="secondary">
 											{row.priority}: {row.count}
 										</Badge>
 									))}

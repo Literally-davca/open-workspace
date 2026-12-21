@@ -26,8 +26,8 @@ export default function WarehouseStockPage() {
 
 	useEffect(() => {
 		authFetch("/api/warehouse/warehouses", { cache: "no-store" })
-			.then((r) => (r.ok ? r.json() : null))
-			.then((d: { warehouses?: Warehouse[] } | null) => {
+			.then((r) => (r.ok ? (r.json() as Promise<{ warehouses?: Warehouse[] }>) : null))
+			.then((d) => {
 				if (d?.warehouses) setWarehouses(d.warehouses);
 			})
 			.catch(() => {});
@@ -73,7 +73,7 @@ export default function WarehouseStockPage() {
 				</Select>
 			</div>
 
-			{error ? <Alert variant="danger" className="mt-4">{error}</Alert> : null}
+			{error ? <Alert tone="danger" className="mt-4">{error}</Alert> : null}
 
 			{loading ? (
 				<p className="mt-6 text-sm text-fg-muted">…</p>
@@ -94,7 +94,7 @@ export default function WarehouseStockPage() {
 									</div>
 								</div>
 								<div className="font-semibold text-fg">
-									{formatQtyMilli(r.qtyMilli, r.unit)} {r.unit}
+									{formatQtyMilli(r.qtyMilli)} {r.unit}
 								</div>
 							</div>
 						))

@@ -40,7 +40,7 @@ export default function WarehouseStocktakesPage() {
 	return (
 		<WarehouseShell>
 			<h1 className="text-xl font-semibold text-fg">{isCs ? "Inventury" : "Stocktakes"}</h1>
-			{error ? <Alert variant="danger" className="mt-4">{error}</Alert> : null}
+			{error ? <Alert tone="danger" className="mt-4">{error}</Alert> : null}
 			{loading ? (
 				<p className="mt-6 text-sm text-fg-muted">…</p>
 			) : (
@@ -57,7 +57,7 @@ export default function WarehouseStocktakesPage() {
 									{st.note ? <div className="text-xs text-fg-muted">{st.note}</div> : null}
 								</div>
 								<div className="flex items-center gap-2">
-									<Badge variant="info">{st.status}</Badge>
+									<Badge variant="default">{st.status}</Badge>
 									<span className="text-xs text-fg-muted">{st.lines.length} {isCs ? "položek" : "lines"}</span>
 								</div>
 							</div>

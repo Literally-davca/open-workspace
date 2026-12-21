@@ -216,15 +216,22 @@ function FloatingAssistantPanel({ pathname }: { pathname: string }) {
 				>
 					<MailboxProvider>
 						<ComposeProvider>
-							<Suspense fallback={null}>
-								<AgentPanel
-									open={open}
-									fullSize={fullSize}
-									headerSlot={modeControls}
-									onToggleFullSize={() => setFullSize((current) => !current)}
-									onClose={() => { setOpen(false); setFullSize(false); }}
-								/>
-							</Suspense>
+							<div className="flex h-full flex-col overflow-hidden rounded-2xl border border-line bg-surface shadow-2xl">
+								<div className="flex items-center justify-between border-b border-line bg-canvas/80 px-2.5 py-1.5">
+									<span className="text-[11px] font-medium text-fg-muted">{isCs ? "Asistent" : "Assistant"}</span>
+									{modeControls}
+								</div>
+								<div className="min-h-0 flex-1">
+									<Suspense fallback={null}>
+										<AgentPanel
+											open={open}
+											fullSize={fullSize}
+											onToggleFullSize={() => setFullSize((current) => !current)}
+											onClose={() => { setOpen(false); setFullSize(false); }}
+										/>
+									</Suspense>
+								</div>
+							</div>
 							<FloatingComposer />
 						</ComposeProvider>
 					</MailboxProvider>

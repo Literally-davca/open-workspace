@@ -43,7 +43,7 @@ export default function WarehouseMovementsPage() {
 	return (
 		<WarehouseShell>
 			<h1 className="text-xl font-semibold text-fg">{isCs ? "Deník pohybů" : "Movement Ledger"}</h1>
-			{error ? <Alert variant="danger" className="mt-4">{error}</Alert> : null}
+			{error ? <Alert tone="danger" className="mt-4">{error}</Alert> : null}
 			{loading ? (
 				<p className="mt-6 text-sm text-fg-muted">…</p>
 			) : (
@@ -56,7 +56,7 @@ export default function WarehouseMovementsPage() {
 								<div>
 									<span className="font-mono text-xs text-fg-muted">{m.sku}</span>{" "}
 									<span className="font-medium text-fg">{m.itemName}</span>{" "}
-									<Badge variant="neutral">{m.kind}</Badge>
+									<Badge variant="secondary">{m.kind}</Badge>
 									<div className="text-xs text-fg-muted">
 										{m.warehouseCode}{m.locationCode ? ` / ${m.locationCode}` : ""}
 										{m.reason ? ` · ${m.reason}` : ""}
@@ -65,9 +65,9 @@ export default function WarehouseMovementsPage() {
 								</div>
 								<div className="text-right text-xs">
 									<div className={`font-semibold ${m.qtyDeltaMilli >= 0 ? "text-emerald-600" : "text-red-600"}`}>
-										{m.qtyDeltaMilli >= 0 ? "+" : ""}{formatQtyMilli(m.qtyDeltaMilli, m.unit)} {m.unit}
+										{m.qtyDeltaMilli >= 0 ? "+" : ""}{formatQtyMilli(m.qtyDeltaMilli)} {m.unit}
 									</div>
-									<div className="text-fg-muted">→ {formatQtyMilli(m.qtyAfterMilli, m.unit)} {m.unit}</div>
+									<div className="text-fg-muted">→ {formatQtyMilli(m.qtyAfterMilli)} {m.unit}</div>
 								</div>
 							</div>
 						))

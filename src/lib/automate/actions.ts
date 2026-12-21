@@ -445,7 +445,7 @@ async function warehouseMovementAction(runtime: ActionRuntime, params: Record<st
 			reason: params.reason || `OpenAutomate: ${runtime.flow.name}`,
 		},
 	);
-	return { movementId: movement.id, qtyAfter: movement.qtyAfterMilli };
+	return { movementId: movement.movementId, qtyAfter: movement.qtyAfterMilli };
 }
 
 async function tablesAddRecordAction(runtime: ActionRuntime, params: Record<string, string>) {
@@ -460,7 +460,7 @@ async function tablesAddRecordAction(runtime: ActionRuntime, params: Record<stri
 	}
 	const record = await createRecord(
 		db,
-		{ id: runtime.owner.id, email: runtime.owner.email, name: runtime.owner.name, role: runtime.owner.role ?? "user" },
+		{ id: runtime.owner.id, email: runtime.owner.email, name: runtime.owner.name },
 		params.tableId,
 		values,
 	);
