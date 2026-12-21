@@ -2,9 +2,10 @@
 
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
-import { Alert, Badge } from "@/design-system";
+import { Alert, Badge, Button } from "@/design-system";
 import { useLanguage } from "@/components/language-provider";
 import { authFetch } from "@/lib/auth/client";
+import { warehouseText, type WarehouseStringKey } from "@/lib/warehouse/i18n";
 import { WarehouseShell } from "@/components/warehouse/warehouse-shell";
 
 type Warehouse = { id: string; code: string; name: string; address: string; archived: boolean };
@@ -13,6 +14,10 @@ type Location = { id: string; warehouseId: string; code: string; label: string }
 export default function WarehouseSettingsPage() {
 	const { locale } = useLanguage();
 	const isCs = locale.startsWith("cs");
+	const t = useCallback(
+		(key: WarehouseStringKey, vars?: Record<string, string | number>) => warehouseText(locale, key, vars),
+		[locale],
+	);
 	const [warehouses, setWarehouses] = useState<Warehouse[]>([]);
 	const [locations, setLocations] = useState<Location[]>([]);
 	const [error, setError] = useState<string | null>(null);
@@ -40,6 +45,18 @@ export default function WarehouseSettingsPage() {
 		void load();
 	}, [load]);
 
+	async function deleteWarehouse(warehouse: Warehouse) {
+		if (!window.confirm(t("warehouse.confirmDelete", { name: warehouse.code }))) return;
+		await authFetch(`/api/warehouse/warehouses/${warehouse.id}`, { method: "DELETE" });
+		await load();
+	}
+
+	async function deleteLocation(location: Location) {
+		if (!window.confirm(t("warehouse.confirmDelete", { name: location.code }))) return;
+		await authFetch(`/api/warehouse/locations/${location.id}`, { method: "DELETE" });
+		await load();
+	}
+
 	return (
 		<WarehouseShell>
 			<h1 className="text-xl font-semibold text-fg">{isCs ? "Nastavení skladu, lokace & CSV" : "Warehouse Settings, Locations & CSV"}</h1>
@@ -55,7 +72,12 @@ export default function WarehouseSettingsPage() {
 								<span className="font-medium text-fg">{w.name}</span>
 								{w.address ? <span className="ml-2 text-xs text-fg-muted">{w.address}</span> : null}
 							</div>
-							{w.archived ? <Badge variant="secondary">archived</Badge> : null}
+							<div className="flex items-center gap-2">
+								{w.archived ? <Badge variant="secondary">archived</Badge> : null}
+								<Button variant="ghost" size="sm" onClick={() => void deleteWarehouse(w)}>
+									{isCs ? "Smazat" : "Delete"}
+								</Button>
+							</div>
 						</div>
 					))}
 				</div>
@@ -65,7 +87,10 @@ export default function WarehouseSettingsPage() {
 				<h2 className="text-sm font-semibold text-fg">{isCs ? "Lokace" : "Locations"} ({locations.length})</h2>
 				<div className="mt-3 flex flex-wrap gap-2">
 					{locations.map((l) => (
-						<Badge key={l.id} variant="secondary">{l.code}{l.label ? ` · ${l.label}` : ""}</Badge>
+						<span key={l.id} className="inline-flex items-center gap-1">
+							<Badge variant="secondary">{l.code}{l.label ? ` · ${l.label}` : ""}</Badge>
+							<button type="button" onClick={() => void deleteLocation(l)} className="text-xs text-fg-muted hover:text-red-600" aria-label="Delete location">×</button>
+						</span>
 					))}
 				</div>
 			</section>

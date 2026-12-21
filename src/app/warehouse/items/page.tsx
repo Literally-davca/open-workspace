@@ -2,9 +2,11 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { Alert, Badge, Button, Input } from "@/design-system";
+import { showUndoToast } from "@/components/undo-toast";
 import { useLanguage } from "@/components/language-provider";
 import { authFetch } from "@/lib/auth/client";
 import { barcodeSvgPath, formatPriceCents, formatQtyMilli, itemBarcode } from "@/lib/warehouse/core";
+import { warehouseText, type WarehouseStringKey } from "@/lib/warehouse/i18n";
 import { WarehouseShell } from "@/components/warehouse/warehouse-shell";
 
 type Item = {
@@ -32,6 +34,10 @@ function BarcodeLabel({ item }: { item: Item }) {
 export default function WarehouseItemsPage() {
 	const { locale } = useLanguage();
 	const isCs = locale.startsWith("cs");
+	const t = useCallback(
+		(key: WarehouseStringKey, vars?: Record<string, string | number>) => warehouseText(locale, key, vars),
+		[locale],
+	);
 	const [search, setSearch] = useState("");
 	const [items, setItems] = useState<Item[]>([]);
 	const [labelItem, setLabelItem] = useState<Item | null>(null);
@@ -58,6 +64,32 @@ export default function WarehouseItemsPage() {
 	useEffect(() => {
 		void load();
 	}, [load]);
+
+	async function deleteOrArchiveItem(item: Item) {
+		if (!window.confirm(t("warehouse.confirmDelete", { name: item.sku }))) return;
+		const res = await authFetch(`/api/warehouse/items/${item.id}`, { method: "DELETE" });
+		if (!res.ok) return;
+		const data = (await res.json().catch(() => ({}))) as { archived?: boolean };
+		if (data.archived) {
+			showUndoToast(t("warehouse.archivedDone"), t("warehouse.undo"), () => {
+				void authFetch(`/api/warehouse/items/${item.id}`, {
+					method: "PATCH",
+					headers: { "Content-Type": "application/json" },
+					body: JSON.stringify({ archived: false }),
+				}).then(() => load());
+			});
+		}
+		await load();
+	}
+
+	async function restoreItem(item: Item) {
+		await authFetch(`/api/warehouse/items/${item.id}`, {
+			method: "PATCH",
+			headers: { "Content-Type": "application/json" },
+			body: JSON.stringify({ archived: false }),
+		});
+		await load();
+	}
 
 	return (
 		<WarehouseShell>
@@ -135,6 +167,15 @@ export default function WarehouseItemsPage() {
 									<Button variant="ghost" size="sm" onClick={() => setLabelItem(item)}>
 										{isCs ? "Štítek" : "Label"}
 									</Button>
+									{item.archived ? (
+										<Button variant="ghost" size="sm" onClick={() => void restoreItem(item)}>
+											{t("warehouse.restore")}
+										</Button>
+									) : (
+										<Button variant="ghost" size="sm" onClick={() => void deleteOrArchiveItem(item)}>
+											{isCs ? "Smazat" : "Delete"}
+										</Button>
+									)}
 								</div>
 							</div>
 						))

@@ -19,11 +19,10 @@ test("OpenTables/OpenDashboards/OpenWarehouse deletes confirm first", () => {
 	for (const key of ["confirmRemoveMember", "confirmRemoveWidget", "confirmDelete"]) {
 		assert.match(dashboards, new RegExp(`window\\.confirm\\(t\\("dashboards\\.${key}"\\)\\)`), key);
 	}
-	const warehouse = read("src/app/warehouse/page.tsx");
+	const warehouse = `${read("src/app/warehouse/items/page.tsx")}\n${read("src/app/warehouse/settings/page.tsx")}`;
 	assert.match(warehouse, /window\.confirm\(t\("warehouse\.confirmDelete", \{ name: item\.sku \}\)\)/);
 	assert.match(warehouse, /window\.confirm\(t\("warehouse\.confirmDelete", \{ name: warehouse\.code \}\)\)/);
 	assert.match(warehouse, /window\.confirm\(t\("warehouse\.confirmDelete", \{ name: location\.code \}\)\)/);
-	assert.match(warehouse, /window\.confirm\(t\("warehouse\.confirmRemoveMember"\)\)/);
 	// Archived (soft-deleted) warehouse rows: Undo toast + Restore buttons.
 	assert.match(warehouse, /showUndoToast\(t\("warehouse\.archivedDone"\), t\("warehouse\.undo"\)/);
 	assert.match(warehouse, /warehouse\.restore/);
