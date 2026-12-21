@@ -1,8 +1,8 @@
 "use client";
 
-import { lazy, Suspense, useEffect } from "react";
+import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { usePathname } from "next/navigation";
-import { Sparkles } from "@/components/icons";
+import { ArrowLeft, ArrowRight, Maximize2, Minimize2, Sparkles } from "@/components/icons";
 import { useLanguage } from "@/components/language-provider";
 import { MailboxProvider } from "@/components/mailbox-provider";
 import { ComposeProvider } from "@/components/compose/compose-context";
@@ -11,57 +11,113 @@ import { useAssistantAvailability } from "@/app/(dashboard)/use-assistant-availa
 import { useDashboardState } from "@/app/(dashboard)/dashboard-state";
 import { cn } from "@/lib/utils";
 
-// Only downloaded when the assistant is opened on one of these surfaces.
 const AgentPanel = lazy(() => import("./agent-panel").then((module) => ({ default: module.AgentPanel })));
 
-/**
- * Surfaces whose layout has no assistant button of its own. Mail, Drive, Calendar, Admin and the
- * launcher already place the panel in their header (OpenGuard/OpenVault live in Admin, so they
- * get that header panel too), so they are not listed here; every other app
- * (Docs, Sheets, Slides, Keep, Tasks, Chat, Meet, Forms, Contacts, OpenAutomate and the newer
- * OpenSites/OpenMind/OpenMarket, plus Overview, Calls and Craft,
- * whose headers use the default controls without an AI button) gets this right-edge drawer.
- */
-const FLOATING_PREFIXES = ["/docs", "/sheets", "/slides", "/keep", "/tasks", "/chat", "/meet", "/forms", "/contacts", "/settings", "/shared-drives", "/automate", "/sites", "/mind", "/market", "/tables", "/dashboards", "/crm", "/accounting", "/warehouse", "/overview", "/calls", "/craft"];
+const FLOATING_PREFIXES = [
+	"/docs", "/sheets", "/slides", "/keep", "/tasks", "/chat", "/meet", "/forms",
+	"/contacts", "/settings", "/shared-drives", "/automate", "/sites", "/mind",
+	"/market", "/tables", "/dashboards", "/crm", "/accounting", "/warehouse",
+	"/overview", "/calls", "/craft", "/help",
+];
 
-/**
- * Floating AI assistant side panel for the surfaces without a header button. It is gated only by
- * the assistant's own availability (admin toggle; the panel explains a missing AI provider), never
- * by the Mail app: with no mailbox selected the chat is workspace-scoped. Open/full-size state is
- * the shared per-user preference, so the panel stays as the user left it across apps and devices.
- */
+type AssistantLayoutMode = "docked" | "floating";
+type AssistantDockSide = "right" | "left";
+
+type AssistantWindowPrefs = {
+	mode: AssistantLayoutMode;
+	side: AssistantDockSide;
+	floatX: number;
+	floatY: number;
+	floatW: number;
+	floatH: number;
+};
+
+const PREFS_KEY = "ep-workspace:assistant-window-prefs";
+
+function loadWindowPrefs(): AssistantWindowPrefs {
+	if (typeof window === "undefined") {
+		return { mode: "docked", side: "right", floatX: 80, floatY: 84, floatW: 420, floatH: 600 };
+	}
+	try {
+		const raw = localStorage.getItem(PREFS_KEY);
+		if (!raw) return { mode: "docked", side: "right", floatX: Math.max(24, window.innerWidth - 460), floatY: 84, floatW: 420, floatH: Math.min(640, window.innerHeight - 120) };
+		const parsed = JSON.parse(raw) as Partial<AssistantWindowPrefs>;
+		return {
+			mode: parsed.mode === "floating" ? "floating" : "docked",
+			side: parsed.side === "left" ? "left" : "right",
+			floatX: typeof parsed.floatX === "number" ? Math.max(12, Math.min(parsed.floatX, window.innerWidth - 320)) : 80,
+			floatY: typeof parsed.floatY === "number" ? Math.max(12, Math.min(parsed.floatY, window.innerHeight - 200)) : 84,
+			floatW: typeof parsed.floatW === "number" ? Math.max(340, Math.min(parsed.floatW, 760)) : 420,
+			floatH: typeof parsed.floatH === "number" ? Math.max(360, Math.min(parsed.floatH, window.innerHeight - 40)) : 600,
+		};
+	} catch {
+		return { mode: "docked", side: "right", floatX: 80, floatY: 84, floatW: 420, floatH: 600 };
+	}
+}
+
 export function FloatingAssistant() {
 	const pathname = usePathname() ?? "";
 	const enabled = useAssistantAvailability();
 	const onSurface = FLOATING_PREFIXES.some((prefix) => pathname === prefix || pathname.startsWith(`${prefix}/`));
-	// The state hook lives in the inner component so it only runs on these surfaces: it must not
-	// fight the inline panel's copy in Mail/Drive/Calendar, and remounting on the way back from
-	// there re-reads the remembered state instead of holding a stale one.
 	if (!enabled || !onSurface) return null;
 	return <FloatingAssistantPanel pathname={pathname} />;
 }
 
 function FloatingAssistantPanel({ pathname }: { pathname: string }) {
-	const { t } = useLanguage();
+	const { t, locale } = useLanguage();
+	const isCs = locale.startsWith("cs");
 	const { assistantOpen: open, setAssistantOpen: setOpen, assistantFullSize: fullSize, setAssistantFullSize: setFullSize } = useDashboardState();
-	// Chat and Meet keep their own bottom bar; the toggle and drawer sit above it.
-	const lifted = pathname.startsWith("/chat") || pathname.startsWith("/meet");
-	// Open editors keep a status bar along the bottom edge (Docs
-	// words/Editing/zoom, Sheets sheet tabs + zoom, Slides status): at
-	// the default lg:bottom-6 the FAB sat right on top of its right end.
-	// Lift toggle and drawer clear of that bar on editor routes only —
-	// the hub pages have no status bar and keep the lower spot.
+	const [prefs, setPrefs] = useState<AssistantWindowPrefs>(loadWindowPrefs);
+	const [hasHeaderTrigger, setHasHeaderTrigger] = useState(true);
+	const dragRef = useRef<{ startX: number; startY: number; origX: number; origY: number } | null>(null);
+
 	const editorSurface = /^\/(docs|sheets|slides)\/.+/.test(pathname);
 
-	// Publish the drawer's footprint so editor layouts can pad their right
-	// edge by it (see --ep-assistant-offset in globals.css): the drawer then
-	// sits beside the ribbon/formula bar/status bar instead of over them.
-	// Full-size intentionally covers everything, so it reserves nothing.
+	// Detect whether the current page renders WorkspaceAppControls (header button).
+	// If not, keep the FAB visible as a fallback.
+	useEffect(() => {
+		const check = () => setHasHeaderTrigger(Boolean(document.querySelector('[data-ep-header-assistant="1"]')));
+		check();
+		const id = window.setTimeout(check, 250);
+		return () => window.clearTimeout(id);
+	}, [pathname]);
+
+	// Listen for header button toggle events.
+	useEffect(() => {
+		const onToggle = () => {
+			setOpen((current) => !current);
+			setFullSize(false);
+		};
+		const onOpen = () => {
+			setOpen(true);
+		};
+		window.addEventListener("ep:assistant-toggle", onToggle);
+		window.addEventListener("ep:assistant-open", onOpen);
+		return () => {
+			window.removeEventListener("ep:assistant-toggle", onToggle);
+			window.removeEventListener("ep:assistant-open", onOpen);
+		};
+	}, [setOpen, setFullSize]);
+
+	const updatePrefs = (patch: Partial<AssistantWindowPrefs>) => {
+		setPrefs((prev) => {
+			const next = { ...prev, ...patch };
+			try {
+				localStorage.setItem(PREFS_KEY, JSON.stringify(next));
+			} catch {
+				// ignore storage quota errors
+			}
+			return next;
+		});
+	};
+
+	// Publish right-dock footprint so page content shrinks cleanly beside the rail without overlap.
 	useEffect(() => {
 		const root = document.documentElement;
-		root.style.setProperty("--ep-assistant-offset", open && !fullSize ? "calc(min(390px, 100vw - 2rem) + 2rem)" : "0px");
+		const reserveRight = open && !fullSize && prefs.mode === "docked" && prefs.side === "right";
+		root.style.setProperty("--ep-assistant-offset", reserveRight ? "calc(min(390px, 100vw - 2rem) + 1rem)" : "0px");
 		return () => root.style.setProperty("--ep-assistant-offset", "0px");
-	}, [open, fullSize]);
+	}, [open, fullSize, prefs.mode, prefs.side]);
 
 	useEffect(() => {
 		if (!open) return;
@@ -77,28 +133,84 @@ function FloatingAssistantPanel({ pathname }: { pathname: string }) {
 		return () => document.removeEventListener("keydown", onKeyDown);
 	}, [open, setOpen, setFullSize]);
 
+	// Dragging for floating window mode
+	useEffect(() => {
+		const onMove = (event: MouseEvent) => {
+			if (!dragRef.current) return;
+			const dx = event.clientX - dragRef.current.startX;
+			const dy = event.clientY - dragRef.current.startY;
+			updatePrefs({
+				floatX: Math.max(12, Math.min(dragRef.current.origX + dx, window.innerWidth - 320)),
+				floatY: Math.max(12, Math.min(dragRef.current.origY + dy, window.innerHeight - 120)),
+			});
+		};
+		const onUp = () => {
+			dragRef.current = null;
+		};
+		window.addEventListener("mousemove", onMove);
+		window.addEventListener("mouseup", onUp);
+		return () => {
+			window.removeEventListener("mousemove", onMove);
+			window.removeEventListener("mouseup", onUp);
+		};
+	}, []);
+
+	const isFloating = !fullSize && prefs.mode === "floating";
+	const isDockedLeft = !fullSize && prefs.mode === "docked" && prefs.side === "left";
+
+	const modeControls = (
+		<div
+			className="flex items-center gap-1"
+			onMouseDown={(event) => {
+				if (!isFloating) return;
+				dragRef.current = { startX: event.clientX, startY: event.clientY, origX: prefs.floatX, origY: prefs.floatY };
+			}}
+		>
+			{!fullSize && prefs.mode === "docked" ? (
+				<button
+					type="button"
+					onClick={() => updatePrefs({ side: prefs.side === "right" ? "left" : "right" })}
+					title={prefs.side === "right" ? (isCs ? "Přesunout vlevo" : "Move to left") : (isCs ? "Přesunout vpravo" : "Move to right")}
+					className="flex h-7 w-7 items-center justify-center rounded-full text-fg-muted hover:bg-surface-muted hover:text-fg"
+				>
+					{prefs.side === "right" ? <ArrowLeft size={14} /> : <ArrowRight size={14} />}
+				</button>
+			) : null}
+			{!fullSize ? (
+				<button
+					type="button"
+					onClick={() => updatePrefs({ mode: prefs.mode === "docked" ? "floating" : "docked" })}
+					title={prefs.mode === "docked" ? (isCs ? "Přepnout na plovoucí okno" : "Switch to floating window") : (isCs ? "Ukotvit ke kraji" : "Dock to side")}
+					className="flex h-7 items-center gap-1 rounded-full border border-line px-2 text-[11px] font-medium text-fg-secondary hover:bg-surface-muted"
+				>
+					{prefs.mode === "docked" ? <Maximize2 size={12} /> : <Minimize2 size={12} />}
+					<span>{prefs.mode === "docked" ? (isCs ? "Plovoucí" : "Float") : (isCs ? "Ukotvit" : "Dock")}</span>
+				</button>
+			) : null}
+		</div>
+	);
+
 	return (
 		<>
 			{open && (
 				<div
+					style={
+						isFloating
+							? { left: prefs.floatX, top: prefs.floatY, width: prefs.floatW, height: prefs.floatH, resize: "both", overflow: "hidden" }
+							: undefined
+					}
 					className={cn(
-						"ep-drawer-in fixed z-40 transition-[bottom] duration-200 ease-[var(--ep-ease-out)] motion-reduce:animate-none motion-reduce:transition-none",
+						"ep-drawer-in fixed z-40 transition-[left,right,top,bottom] duration-200 ease-[var(--ep-ease-out)] motion-reduce:animate-none motion-reduce:transition-none",
 						fullSize
 							? "inset-3 sm:inset-4"
-							: cn(
-									// Bottom clears the toggle below it; when the side panel
-									// owns the corner (--ep-fab-min-bottom, globals.css) the
-									// toggle lifts above that occupant and the drawer lifts
-									// by the same amount, keeping the gap between them.
-									"inset-x-3 top-20 bottom-[max(9rem,calc(var(--ep-fab-min-bottom,0px)+3.75rem))] sm:inset-x-auto sm:right-4 sm:w-[min(390px,calc(100vw-2rem))]",
-									// Open editors stack title/menus + ribbon above the canvas;
-									// at top-20 the drawer covered the toolbar's right end.
-									editorSurface && "lg:top-[12.5rem]",
-									lifted
-										? "lg:bottom-[max(10rem,calc(var(--ep-fab-min-bottom,0px)+3.75rem))] lg:right-[calc(var(--ep-right-rail-width)+1rem)]"
-										: editorSurface
-											? "lg:bottom-[max(8rem,calc(var(--ep-fab-min-bottom,0px)+3.75rem))] lg:right-[calc(var(--ep-right-rail-width)+1rem)]"
-											: "lg:bottom-[max(6rem,calc(var(--ep-fab-min-bottom,0px)+3.75rem))] lg:right-[calc(var(--ep-right-rail-width)+1rem)]",
+							: isFloating
+								? "rounded-2xl shadow-2xl max-md:inset-x-2 max-md:top-16 max-md:bottom-2 max-md:!left-2 max-md:!top-16 max-md:!h-auto max-md:!w-auto"
+								: cn(
+									"inset-x-2 bottom-2 top-16 sm:inset-x-auto sm:top-[4.5rem] sm:bottom-3 sm:w-[min(390px,calc(100vw-2rem))]",
+									editorSurface && "lg:top-[12rem]",
+									isDockedLeft
+										? "sm:left-3"
+										: "sm:right-3 lg:right-[calc(var(--ep-right-rail-width)+0.75rem)]",
 								),
 					)}
 				>
@@ -108,6 +220,7 @@ function FloatingAssistantPanel({ pathname }: { pathname: string }) {
 								<AgentPanel
 									open={open}
 									fullSize={fullSize}
+									headerSlot={modeControls}
 									onToggleFullSize={() => setFullSize((current) => !current)}
 									onClose={() => { setOpen(false); setFullSize(false); }}
 								/>
@@ -117,30 +230,22 @@ function FloatingAssistantPanel({ pathname }: { pathname: string }) {
 					</MailboxProvider>
 				</div>
 			)}
-			<button
-				type="button"
-				onClick={() => { setOpen((current) => !current); setFullSize(false); }}
-				aria-expanded={open}
-				aria-controls="email-assistant-panel"
-				aria-label={open ? t("agent.assistant.close") : t("agent.assistant.open")}
-				title={open ? t("agent.assistant.close") : t("agent.assistant.open")}
-				className={cn(
-					// --ep-fab-min-bottom is the shared corner slot: the side panel
-					// raises it when its show-panel tab (rail hidden) or mobile
-					// companion pill occupies this corner, so the two round buttons
-					// stack with a gap instead of overlapping. With the desktop
-					// rail visible it stays 0 and the button sits left of the rail.
-					"fixed bottom-[max(5rem,var(--ep-fab-min-bottom,0px))] right-4 z-40 flex h-12 w-12 items-center justify-center rounded-full border border-[var(--ep-border-subtle)] bg-surface/95 shadow-lg backdrop-blur-xs transition-[bottom,right,background-color,color,transform] duration-200 ease-[var(--ep-ease-out)] motion-reduce:transition-none hover:bg-surface-muted active:scale-[0.97] lg:right-[calc(var(--ep-right-rail-width)+1rem)]",
-					lifted
-						? "lg:bottom-[max(6rem,var(--ep-fab-min-bottom,0px))]"
-						: editorSurface
-							? "lg:bottom-[max(3.5rem,var(--ep-fab-min-bottom,0px))]"
-							: "lg:bottom-[max(1.5rem,var(--ep-fab-min-bottom,0px))]",
-					open ? "text-blue-700" : "text-fg-muted hover:text-fg",
-				)}
-			>
-				<Sparkles className="h-5 w-5" aria-hidden="true" />
-			</button>
+			{!hasHeaderTrigger ? (
+				<button
+					type="button"
+					onClick={() => { setOpen((current) => !current); setFullSize(false); }}
+					aria-expanded={open}
+					aria-controls="email-assistant-panel"
+					aria-label={open ? t("agent.assistant.close") : t("agent.assistant.open")}
+					title={open ? t("agent.assistant.close") : t("agent.assistant.open")}
+					className={cn(
+						"fixed bottom-[max(5rem,var(--ep-fab-min-bottom,0px))] right-4 z-40 flex h-12 w-12 items-center justify-center rounded-full border border-[var(--ep-border-subtle)] bg-surface/95 shadow-lg backdrop-blur-xs transition-[bottom,right,background-color,color,transform] duration-200 ease-[var(--ep-ease-out)] hover:bg-surface-muted active:scale-[0.97] lg:right-[calc(var(--ep-right-rail-width)+1rem)]",
+						open ? "text-blue-700" : "text-fg-muted hover:text-fg",
+					)}
+				>
+					<Sparkles className="h-5 w-5" aria-hidden="true" />
+				</button>
+			) : null}
 		</>
 	);
 }

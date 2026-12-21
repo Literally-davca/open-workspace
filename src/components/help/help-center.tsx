@@ -1,8 +1,9 @@
 "use client";
 
 import Link from "next/link";
-import { useMemo, useState } from "react";
-import { ArrowLeft, ChevronRight, HelpCircle, Search } from "@/components/icons";
+import { useSearchParams } from "next/navigation";
+import { useEffect, useMemo, useState } from "react";
+import { ArrowLeft, ChevronRight, HelpCircle, Search, Sparkles } from "@/components/icons";
 import { useBranding } from "@/components/branding-provider";
 import { useLanguage } from "@/components/language-provider";
 import {
@@ -36,79 +37,141 @@ function ArticleRow({ article, lang }: { article: HelpArticle; lang: HelpLocale 
 	);
 }
 
-/** Help center home: search across titles/keywords, then articles by category. */
+/** Help center home: contextual ?module= filter, sidebar chapters, full-text search, and "Ask the assistant". */
 export function HelpCenter() {
 	const { t } = useLanguage();
 	const branding = useBranding();
 	const lang = useHelpLocale();
-	const [query, setQuery] = useState("");
+	const isCs = lang === "cs";
+	const searchParams = useSearchParams();
+	const initialModule = searchParams?.get("module") ?? "";
+	const [query, setQuery] = useState(initialModule);
+	const [activeCategory, setActiveCategory] = useState<string>("all");
+
+	useEffect(() => {
+		if (initialModule) setQuery(initialModule);
+	}, [initialModule]);
+
 	const searching = query.trim().length > 0;
 	const results = useMemo(() => searchHelpArticles(query), [query]);
 
+	const categories = useMemo(
+		() => HELP_CATEGORIES.map((cat) => ({ ...cat, articles: helpArticlesByCategory(cat.id) })).filter((c) => c.articles.length > 0),
+		[],
+	);
+
+	const visibleCategories = useMemo(
+		() => (activeCategory === "all" ? categories : categories.filter((c) => c.id === activeCategory)),
+		[categories, activeCategory],
+	);
+
 	return (
-		<div className="mx-auto w-full max-w-3xl px-4 pb-16 pt-6 sm:pt-10">
-			<header className="mb-10 flex items-center gap-3">
-				<Link href="/launch" aria-label={t("workspace.moduleDisabled.backToLauncher")} title={t("workspace.moduleDisabled.backToLauncher")} className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-fg-secondary transition-colors hover:bg-surface-muted">
+		<div className="mx-auto w-full max-w-6xl px-4 pb-16 pt-6 sm:pt-10">
+			<header className="mb-8 flex flex-wrap items-center gap-3">
+				<Link
+					href="/launch"
+					aria-label={t("workspace.moduleDisabled.backToLauncher")}
+					title={t("workspace.moduleDisabled.backToLauncher")}
+					className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-fg-secondary transition-colors hover:bg-surface-muted"
+				>
 					<ArrowLeft aria-hidden="true" className="h-5 w-5 rtl:rotate-180" />
 				</Link>
 				<img src={branding.iconUrl} alt="" className="h-8 w-8 shrink-0" />
 				<span className="truncate text-lg font-semibold tracking-tight text-fg">{branding.appName}</span>
 				<span aria-hidden="true" className="h-5 w-px shrink-0 bg-line" />
 				<span className="truncate text-lg text-fg-muted">{t("help.title")}</span>
+				<button
+					type="button"
+					onClick={() => window.dispatchEvent(new CustomEvent("ep:assistant-open"))}
+					className="ml-auto inline-flex items-center gap-1.5 rounded-full border border-line bg-surface px-3.5 py-1.5 text-xs font-medium text-fg-secondary transition-colors hover:bg-surface-muted hover:text-fg"
+				>
+					<Sparkles size={14} className="text-teal-600" />
+					<span>{isCs ? "Zeptat se asistenta" : "Ask the assistant"}</span>
+				</button>
 			</header>
-			<h1 className="text-center text-3xl font-medium text-fg sm:text-4xl">{t("help.heading")}</h1>
 
-			<div className="relative mx-auto mt-7 max-w-xl">
-				<Search
-					aria-hidden="true"
-					className="pointer-events-none absolute left-4 top-1/2 h-5 w-5 -translate-y-1/2 text-fg-muted"
-				/>
-				<input
-					type="search"
-					value={query}
-					onChange={(event) => setQuery(event.target.value)}
-					aria-label={t("help.searchLabel")}
-					placeholder={t("help.searchPlaceholder")}
-					className="h-12 w-full rounded-full border border-line bg-surface pl-12 pr-4 text-[15px] text-fg shadow-sm outline-none placeholder:text-fg-muted focus:border-blue-500 focus:ring-2 focus:ring-blue-500/30 dark:focus:border-blue-400"
-				/>
+			<div className="mx-auto max-w-2xl text-center">
+				<h1 className="text-3xl font-medium text-fg sm:text-4xl">{t("help.heading")}</h1>
+				<div className="relative mt-6">
+					<Search
+						aria-hidden="true"
+						className="pointer-events-none absolute left-4 top-1/2 h-5 w-5 -translate-y-1/2 text-fg-muted"
+					/>
+					<input
+						type="search"
+						value={query}
+						onChange={(event) => setQuery(event.target.value)}
+						aria-label={t("help.searchLabel")}
+						placeholder={t("help.searchPlaceholder")}
+						className="h-12 w-full rounded-full border border-line bg-surface pl-12 pr-4 text-[15px] text-fg shadow-sm outline-none placeholder:text-fg-muted focus:border-blue-500 focus:ring-2 focus:ring-blue-500/30 dark:focus:border-blue-400"
+					/>
+				</div>
 			</div>
 
-			{searching ? (
-				<section className="mt-10" aria-live="polite">
-					<p className="text-sm text-fg-muted">{t("help.resultsCount", { count: results.length })}</p>
-					{results.length === 0 ? (
-						<p className="mt-4 rounded-2xl border border-line bg-surface px-4 py-6 text-center text-sm text-fg-muted">
-							{t("help.noResults", { query: query.trim() })}
-						</p>
-					) : (
-						<div className="mt-4 space-y-2">
-							{results.map((article) => (
-								<ArticleRow key={article.slug} article={article} lang={lang} />
+			<div className="mt-10 flex flex-col gap-6 lg:flex-row">
+				{!searching ? (
+					<aside className="w-full shrink-0 lg:w-56">
+						<nav aria-label={isCs ? "Kapitoly nápovědy" : "Help chapters"} className="sticky top-6 space-y-1">
+							<button
+								type="button"
+								onClick={() => setActiveCategory("all")}
+								className={`block w-full rounded-xl px-3 py-2 text-left text-sm font-medium transition-colors ${
+									activeCategory === "all" ? "bg-teal-600/12 text-teal-700 dark:text-teal-300" : "text-fg-secondary hover:bg-surface-muted"
+								}`}
+							>
+								{isCs ? "Všechny kategorie" : "All categories"}
+							</button>
+							{categories.map((cat) => (
+								<button
+									key={cat.id}
+									type="button"
+									onClick={() => setActiveCategory(cat.id)}
+									className={`flex w-full items-center justify-between rounded-xl px-3 py-2 text-left text-sm font-medium transition-colors ${
+										activeCategory === cat.id ? "bg-teal-600/12 text-teal-700 dark:text-teal-300" : "text-fg-secondary hover:bg-surface-muted"
+									}`}
+								>
+									<span className="truncate">{cat.title[lang]}</span>
+									<span className="text-xs text-fg-muted">{cat.articles.length}</span>
+								</button>
 							))}
-						</div>
-					)}
-				</section>
-			) : (
-				<div className="mt-12 space-y-10">
-					{HELP_CATEGORIES.map((category) => {
-						const articles = helpArticlesByCategory(category.id);
-						if (articles.length === 0) return null;
-						return (
-							<section key={category.id} aria-labelledby={`help-category-${category.id}`}>
-								<h2 id={`help-category-${category.id}`} className="text-lg font-semibold text-fg">
-									{category.label[lang]}
-								</h2>
-								<p className="mt-0.5 text-sm text-fg-muted">{category.description[lang]}</p>
-								<div className="mt-3 space-y-2">
-									{articles.map((article) => (
+						</nav>
+					</aside>
+				) : null}
+
+				<div className="min-w-0 flex-1">
+					{searching ? (
+						<section aria-live="polite">
+							<p className="text-sm text-fg-muted">{t("help.resultsCount", { count: results.length })}</p>
+							{results.length === 0 ? (
+								<p className="mt-4 rounded-2xl border border-line bg-surface px-4 py-6 text-center text-sm text-fg-muted">
+									{t("help.noResults", { query: query.trim() })}
+								</p>
+							) : (
+								<div className="mt-4 space-y-2">
+									{results.map((article) => (
 										<ArticleRow key={article.slug} article={article} lang={lang} />
 									))}
 								</div>
-							</section>
-						);
-					})}
+							)}
+						</section>
+					) : (
+						<div className="space-y-8">
+							{visibleCategories.map((cat) => (
+								<section key={cat.id}>
+									<h2 className="mb-3 text-xs font-semibold tracking-wide text-fg-muted uppercase">
+										{cat.title[lang]}
+									</h2>
+									<div className="space-y-2">
+										{cat.articles.map((article) => (
+											<ArticleRow key={article.slug} article={article} lang={lang} />
+										))}
+									</div>
+								</section>
+							))}
+						</div>
+					)}
 				</div>
-			)}
+			</div>
 		</div>
 	);
 }

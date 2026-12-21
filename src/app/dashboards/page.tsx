@@ -8,7 +8,9 @@ import { AppHeader, HeaderPaletteSearch } from "@/components/app-header";
 import { useLanguage } from "@/components/language-provider";
 import { WORKSPACE_APP_ICONS } from "@/lib/apps/workspace-icons";
 import { authFetch } from "@/lib/auth/client";
+import { DASHBOARD_STARTER_TEMPLATES, type DashboardStarterTemplate } from "@/lib/dashboards/core";
 import { dashboardsText, type DashboardsStringKey } from "@/lib/dashboards/i18n";
+import { useHideTemplates } from "@/hooks/use-hide-templates";
 import { Dropdown } from "./ui";
 
 type DashboardSummary = {
@@ -25,6 +27,8 @@ const SCOPES = ["personal", "team", "instance"] as const;
 
 export default function DashboardsPage() {
 	const { locale } = useLanguage();
+	const isCs = locale.startsWith("cs");
+	const { hidden: templatesHidden } = useHideTemplates();
 	const t = useCallback(
 		(key: DashboardsStringKey, vars?: Record<string, string | number>) => dashboardsText(locale, key, vars),
 		[locale],
@@ -49,7 +53,40 @@ export default function DashboardsPage() {
 			.catch(() => {
 				if (active) setError(t("dashboards.loadFailed"));
 			});
-		return () => {
+		async function createFromTemplate(tpl: DashboardStarterTemplate) {
+		if (creating) return;
+		setCreating(true);
+		setError(null);
+		try {
+			const response = await authFetch("/api/dashboards", {
+				method: "POST",
+				headers: { "Content-Type": "application/json" },
+				body: JSON.stringify({
+					name: isCs ? tpl.nameCs : tpl.nameEn,
+					description: isCs ? tpl.descriptionCs : tpl.descriptionEn,
+					scope: tpl.scope,
+					withSuggestedWidgets: false,
+				}),
+			});
+			const data = (await response.json().catch(() => null)) as { dashboard?: { id: string }; error?: string } | null;
+			if (!response.ok || !data?.dashboard) throw new Error(data?.error ?? `HTTP ${response.status}`);
+			for (const w of tpl.widgets) {
+				await authFetch(`/api/dashboards/${data.dashboard.id}/widgets`, {
+					method: "POST",
+					headers: { "Content-Type": "application/json" },
+					body: JSON.stringify({ kind: w.kind, title: w.title, scope: tpl.scope, chart: w.chart, days: w.days }),
+				}).catch(() => {});
+			}
+			router.push(`/dashboards/${data.dashboard.id}`);
+		} catch (cause) {
+			const message = cause instanceof Error && cause.message ? cause.message : t("dashboards.createFailed");
+			setError(message);
+			toast.error(message);
+			setCreating(false);
+		}
+	}
+
+	return () => {
 			active = false;
 		};
 	}, [t]);
@@ -66,6 +103,39 @@ export default function DashboardsPage() {
 			});
 			const data = (await response.json().catch(() => null)) as { dashboard?: { id: string }; error?: string } | null;
 			if (!response.ok || !data?.dashboard) throw new Error(data?.error ?? `HTTP ${response.status}`);
+			router.push(`/dashboards/${data.dashboard.id}`);
+		} catch (cause) {
+			const message = cause instanceof Error && cause.message ? cause.message : t("dashboards.createFailed");
+			setError(message);
+			toast.error(message);
+			setCreating(false);
+		}
+	}
+
+	async function createFromTemplate(tpl: DashboardStarterTemplate) {
+		if (creating) return;
+		setCreating(true);
+		setError(null);
+		try {
+			const response = await authFetch("/api/dashboards", {
+				method: "POST",
+				headers: { "Content-Type": "application/json" },
+				body: JSON.stringify({
+					name: isCs ? tpl.nameCs : tpl.nameEn,
+					description: isCs ? tpl.descriptionCs : tpl.descriptionEn,
+					scope: tpl.scope,
+					withSuggestedWidgets: false,
+				}),
+			});
+			const data = (await response.json().catch(() => null)) as { dashboard?: { id: string }; error?: string } | null;
+			if (!response.ok || !data?.dashboard) throw new Error(data?.error ?? `HTTP ${response.status}`);
+			for (const w of tpl.widgets) {
+				await authFetch(`/api/dashboards/${data.dashboard.id}/widgets`, {
+					method: "POST",
+					headers: { "Content-Type": "application/json" },
+					body: JSON.stringify({ kind: w.kind, title: w.title, scope: tpl.scope, chart: w.chart, days: w.days }),
+				}).catch(() => {});
+			}
 			router.push(`/dashboards/${data.dashboard.id}`);
 		} catch (cause) {
 			const message = cause instanceof Error && cause.message ? cause.message : t("dashboards.createFailed");
@@ -128,6 +198,31 @@ export default function DashboardsPage() {
 					</button>
 					{error ? <p className="mt-3 text-sm text-red-600">{error}</p> : null}
 				</section>
+
+				{!templatesHidden ? (
+					<section className="mt-6">
+						<h2 className="mb-3 text-xs font-semibold tracking-wide text-fg-muted uppercase">
+							{isCs ? "Startovací šablony podle role" : "Role-based starter templates"}
+						</h2>
+						<div className="grid gap-3 sm:grid-cols-3">
+							{DASHBOARD_STARTER_TEMPLATES.map((tpl) => (
+								<button
+									key={tpl.id}
+									type="button"
+									disabled={creating}
+									onClick={() => void createFromTemplate(tpl)}
+									className="rounded-2xl border border-line bg-surface p-4 text-left shadow-sm transition hover:border-teal-500 hover:bg-surface-muted disabled:opacity-60"
+								>
+									<div className="text-sm font-semibold text-fg">{isCs ? tpl.nameCs : tpl.nameEn}</div>
+									<p className="mt-1 text-xs text-fg-muted">{isCs ? tpl.descriptionCs : tpl.descriptionEn}</p>
+									<div className="mt-2 text-[11px] font-medium text-teal-600">
+										{tpl.widgets.length} {isCs ? "widgety" : "widgets"} · {t(`dashboards.scope.${tpl.scope}` as DashboardsStringKey)}
+									</div>
+								</button>
+							))}
+						</div>
+					</section>
+				) : null}
 
 				<section className="mt-8">
 					{dashboards === null && !error ? (

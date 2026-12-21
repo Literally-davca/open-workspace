@@ -2,6 +2,7 @@ import { getPluginStates } from "@/lib/plugins/state";
 import { buildPlugins } from "@/lib/plugins/host";
 import { catalog } from "@/lib/plugins/sync";
 import { APP_ID_TO_MODULE_ID, getEnabledModulesMap } from "@/lib/workspace/modules";
+import { getUserModuleAccessMap } from "@/lib/workspace/module-access";
 import { hasAccountingAccess } from "@/lib/accounting/service";
 import { isAppOn, visibleApps, type MenuApp } from "./availability-utils";
 
@@ -25,20 +26,24 @@ export async function isAppAvailable(env: CloudflareEnv, appId: string): Promise
 }
 
 /** The apps one account can open, from the account's own switches, plugin states, and admin module toggles (default: Drive only). */
-export async function getVisibleApps(env: CloudflareEnv, user: { id?: string; calendarEnabled?: boolean | null; driveEnabled?: boolean | null; role?: string | null }): Promise<MenuApp[]> {
-	const [states, enabledModules] = await Promise.all([
+export async function getVisibleApps(env: CloudflareEnv, user: { id?: string; calendarEnabled?: boolean | null; driveEnabled?: boolean | null; role?: string | null; isPrimaryAdmin?: boolean | null }): Promise<MenuApp[]> {
+	const [states, enabledModules, accessMap] = await Promise.all([
 		getPluginStates(env),
 		getEnabledModulesMap(env.DB),
+		getUserModuleAccessMap(env.DB, user),
 	]);
-	// OpenAccounting additionally needs the admin-selected access list; only
-	// look it up when the module is on and the account is not an admin.
-	const accountingAccess = enabledModules.accounting === true && user.role !== "admin" && user.id
+	// OpenAccounting additionally supports legacy admin-selected list alongside the central matrix.
+	const legacyAccountingAccess = enabledModules.accounting === true && user.role !== "admin" && user.id
 		? await hasAccountingAccess(env.DB, { id: user.id, role: user.role }).catch(() => false)
 		: false;
-	const all = visibleApps(catalog.available, builtIds(), states, { ...user, accountingAccess });
+	const accountingAccess = accessMap.accounting !== "none" || legacyAccountingAccess;
+	const crmAccess = accessMap.crm !== "none";
+	const all = visibleApps(catalog.available, builtIds(), states, { ...user, accountingAccess, crmAccess });
 	return all.filter((app) => {
 		const modId = APP_ID_TO_MODULE_ID[app.id];
 		if (!modId) return true;
-		return enabledModules[modId] === true;
+		if (enabledModules[modId] !== true) return false;
+		if (modId === "accounting") return accountingAccess;
+		return accessMap[modId] !== "none";
 	});
 }

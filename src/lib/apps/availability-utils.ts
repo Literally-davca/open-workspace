@@ -17,7 +17,7 @@ export function isAppOn(catalog: Catalog, built: ReadonlySet<string>, states: Re
 export type MenuApp = { id: string; href: string; labelKey: string; icon: string; menu: boolean; order: number };
 
 /** The apps this account sees: available ones its account switches allow, in menu order. */
-export function visibleApps(catalog: Catalog, built: ReadonlySet<string>, states: ReadonlyMap<string, Pick<PluginState, "enabled">>, account: Partial<Record<"calendarEnabled" | "driveEnabled", boolean | null | undefined>> & { role?: string | null; accountingAccess?: boolean }): MenuApp[] {
+export function visibleApps(catalog: Catalog, built: ReadonlySet<string>, states: ReadonlyMap<string, Pick<PluginState, "enabled">>, account: Partial<Record<"calendarEnabled" | "driveEnabled", boolean | null | undefined>> & { role?: string | null; accountingAccess?: boolean; crmAccess?: boolean }): MenuApp[] {
 	const apps: MenuApp[] = catalog
 		.flatMap((entry) => (entry.app && isAppOn(catalog, built, states, entry.id) && (!entry.app.account || account[entry.app.account] !== false) ? [{ id: entry.id, href: entry.app.href, labelKey: entry.app.labelKey, icon: resolveWorkspaceAppIcon(entry.app.icon ?? entry.id), menu: !!entry.app.menu, order: entry.app.order }] : []));
 	if (isAppOn(catalog, built, states, "app-drive") && account.driveEnabled !== false) {
@@ -62,11 +62,11 @@ export function visibleApps(catalog: Catalog, built: ReadonlySet<string>, states
 	// the same shape (a module, but administrators only): its tile rides on
 	// the role here and getVisibleApps still filters it by the module toggle,
 	// so a plain user never sees it and an admin sees it only while it is on.
+	if (account.role === "admin" || account.crmAccess) {
+		apps.push({ id: "app-crm", href: "/crm", labelKey: "apps.crm", icon: WORKSPACE_APP_ICONS.crm, menu: true, order: 66.5 });
+	}
 	if (account.role === "admin") {
-		apps.push(
-			{ id: "app-crm", href: "/crm", labelKey: "apps.crm", icon: WORKSPACE_APP_ICONS.crm, menu: true, order: 66.5 },
-			{ id: "app-admin", href: "/admin", labelKey: "apps.admin", icon: WORKSPACE_APP_ICONS.admin, menu: true, order: 90 },
-		);
+		apps.push({ id: "app-admin", href: "/admin", labelKey: "apps.admin", icon: WORKSPACE_APP_ICONS.admin, menu: true, order: 90 });
 	}
 	return apps.sort((a, b) => a.order - b.order);
 }

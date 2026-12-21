@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { HelpLink } from "@/components/help/help-link";
 import { AccountingSettingsForm } from "@/components/accounting/settings-form";
+import { ModuleAccessMatrixCard } from "@/components/admin/module-access-matrix";
 import { useLanguage } from "@/components/language-provider";
 import { TextStateSwap } from "@/components/ui/micro-interactions";
 import { Alert, Badge, List, ListRow, PageHeader, SkeletonRows, Switch, Checkbox } from "@/design-system";
@@ -313,6 +314,8 @@ export default function PluginsPage() {
 							</button>
 						</div>
 					</section>
+
+					<ModuleAccessMatrixCard modules={modules} users={users} />
 				</>
 			)}
 		</div>

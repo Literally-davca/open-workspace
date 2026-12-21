@@ -16,6 +16,7 @@
 import { ensureOnce } from "@/lib/ensure-once";
 import { newId } from "@/lib/ids";
 import { isWorkspaceModuleEnabled } from "@/lib/workspace/modules";
+import { hasModuleAccess } from "@/lib/workspace/module-access";
 import {
 	DASHBOARDS_LIMITS,
 	dashboardsRoleAtLeast,
@@ -597,6 +598,10 @@ async function computeWidgetData(
 				return await aiUsageData(db, widget, users, days, nowMs);
 			case "tables":
 				return await tablesData(db, actor, widget, users, days, nowMs);
+			case "crm":
+				return await crmData(db, actor, widget);
+			case "warehouse":
+				return await warehouseData(db, actor, widget, days, nowMs);
 			case "instance":
 				return await instanceData(db, widget, days, nowMs);
 		}
@@ -874,6 +879,86 @@ async function tablesData(
 	];
 	data.series = perTable.slice(0, 10).map((entry) => ({ label: String(entry.label ?? ""), value: num(entry.value) }));
 	data.rows = perTable.map((entry) => ({ label: String(entry.label ?? ""), value: String(num(entry.value)) }));
+	return data;
+}
+
+async function crmData(
+	db: DashboardsDb,
+	actor: DashboardsActor,
+	widget: DashboardWidget,
+): Promise<WidgetData> {
+	if (!(await isWorkspaceModuleEnabled(db, "crm"))) {
+		return emptyWidgetData(widget, "source_missing");
+	}
+	if (!(await hasModuleAccess(db, actor, "crm", "read"))) {
+		return emptyWidgetData(widget, "source_forbidden");
+	}
+	const companies = await queryFirst<{ total: number }>(db, "SELECT COUNT(*) AS total FROM ep_crm_companies", []);
+	if (companies === undefined) return emptyWidgetData(widget, "source_missing");
+	const dealsByStage = await queryAll<{ stage: string; count: number }>(
+		db,
+		"SELECT stage, COUNT(*) AS count FROM ep_crm_deals GROUP BY stage ORDER BY count DESC LIMIT ?",
+		[DASHBOARDS_LIMITS.rowsMax],
+	);
+	const openTickets = await queryFirst<{ total: number }>(
+		db,
+		"SELECT COUNT(*) AS total FROM ep_crm_tickets WHERE status IN ('open', 'pending')",
+		[],
+	);
+	const totalDeals = (dealsByStage ?? []).reduce((sum, entry) => sum + num(entry.count), 0);
+	const data = emptyWidgetData(widget);
+	data.stats = [
+		{ key: "crm_companies", value: num(companies?.total) },
+		{ key: "crm_deals", value: totalDeals },
+		{ key: "crm_open_tickets", value: num(openTickets?.total) },
+	];
+	data.series = (dealsByStage ?? []).slice(0, 10).map((entry) => ({ label: String(entry.stage ?? ""), value: num(entry.count) }));
+	data.rows = (dealsByStage ?? []).map((entry) => ({ label: String(entry.stage ?? ""), value: String(num(entry.count)) }));
+	return data;
+}
+
+async function warehouseData(
+	db: DashboardsDb,
+	actor: DashboardsActor,
+	widget: DashboardWidget,
+	days: number,
+	nowMs: number,
+): Promise<WidgetData> {
+	if (!(await isWorkspaceModuleEnabled(db, "warehouse"))) {
+		return emptyWidgetData(widget, "source_missing");
+	}
+	if (!(await hasModuleAccess(db, actor, "warehouse", "read"))) {
+		return emptyWidgetData(widget, "source_forbidden");
+	}
+	const items = await queryFirst<{ total: number }>(
+		db,
+		"SELECT COUNT(*) AS total FROM ep_warehouse_items WHERE archived = 0",
+		[],
+	);
+	if (items === undefined) return emptyWidgetData(widget, "source_missing");
+	const sinceMs = nowMs - days * 86_400_000;
+	const movements = await queryFirst<{ total: number }>(
+		db,
+		"SELECT COUNT(*) AS total FROM ep_warehouse_movements WHERE created_at >= ?",
+		[sinceMs],
+	);
+	const byWarehouse = await queryAll<{ label: string; value: number }>(
+		db,
+		`SELECT w.code AS label, COUNT(DISTINCT s.item_id) AS value
+		 FROM ep_warehouse_warehouses w
+		 LEFT JOIN ep_warehouse_stock s ON s.warehouse_id = w.id AND s.qty_milli > 0
+		 WHERE w.archived = 0
+		 GROUP BY w.id, w.code ORDER BY value DESC LIMIT ?`,
+		[DASHBOARDS_LIMITS.rowsMax],
+	);
+	const data = emptyWidgetData(widget);
+	data.stats = [
+		{ key: "warehouse_items", value: num(items?.total) },
+		{ key: "warehouse_movements", value: num(movements?.total) },
+		{ key: "warehouse_warehouses", value: (byWarehouse ?? []).length },
+	];
+	data.series = (byWarehouse ?? []).slice(0, 10).map((entry) => ({ label: String(entry.label ?? ""), value: num(entry.value) }));
+	data.rows = (byWarehouse ?? []).map((entry) => ({ label: String(entry.label ?? ""), value: String(num(entry.value)) }));
 	return data;
 }
 

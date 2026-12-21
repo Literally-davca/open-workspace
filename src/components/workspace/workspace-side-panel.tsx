@@ -19,8 +19,16 @@ import {
 	DriveMiniView,
 	MailMiniView,
 } from "@/components/workspace/side-panel-extra-views";
+import {
+	CrmMiniView,
+	DashboardsMiniView,
+	NotificationsMiniView,
+	QuickActionsMiniView,
+	WarehouseMiniView,
+} from "@/components/workspace/side-panel-phase5-views";
+import { RAIL_PLUGINS, RAIL_PLUGIN_MAP, type RailPluginId } from "@/components/workspace/rail-registry";
 
-type RailAppId = "calendar" | "keep" | "tasks" | "contacts" | "drive" | "chat" | "mail";
+type RailAppId = RailPluginId;
 type CustomLinkItem = Extract<SidePanelItem, { kind: "custom-link" }>;
 type RailTab = RailAppId | `clink:${string}` | null;
 
@@ -31,19 +39,13 @@ type RailPrefs = {
 	drawerWidthPx?: number;
 };
 
-const DEFAULT_ORDER: RailAppId[] = ["calendar", "keep", "tasks", "contacts", "drive", "chat", "mail"];
+const DEFAULT_ORDER: RailAppId[] = RAIL_PLUGINS.map((p) => p.id);
 const RAIL_HIDDEN_KEY = "ep-workspace:right-rail-hidden";
 const RAIL_PREFS_KEY = "ep-workspace:right-rail-prefs";
 
-const RAIL_META: Record<RailAppId, { appId: string; label: string; icon: string; href: string; activeRing: string }> = {
-	calendar: { appId: "app-calendar", label: "OpenCal", icon: WORKSPACE_APP_ICONS.calendar, href: "/calendar", activeRing: "bg-blue-100 ring-2 ring-blue-500/40" },
-	keep: { appId: "app-keep", label: "OpenKeep", icon: WORKSPACE_APP_ICONS.keep, href: "/keep", activeRing: "bg-amber-100 ring-2 ring-amber-500/40" },
-	tasks: { appId: "app-tasks", label: "OpenTasks", icon: WORKSPACE_APP_ICONS.tasks, href: "/tasks", activeRing: "bg-blue-100 ring-2 ring-blue-500/40" },
-	contacts: { appId: "app-contacts", label: "OpenContacts", icon: WORKSPACE_APP_ICONS.contacts, href: "/contacts", activeRing: "bg-blue-100 ring-2 ring-blue-500/40" },
-	drive: { appId: "app-drive", label: "OpenDrive", icon: WORKSPACE_APP_ICONS.drive, href: "/drive", activeRing: "bg-emerald-100 ring-2 ring-emerald-500/40" },
-	chat: { appId: "app-chat", label: "OpenChat", icon: WORKSPACE_APP_ICONS.chat, href: "/chat", activeRing: "bg-emerald-100 ring-2 ring-emerald-500/40" },
-	mail: { appId: "app-email", label: "OpenMail", icon: WORKSPACE_APP_ICONS.mail, href: "/inbox", activeRing: "bg-blue-100 ring-2 ring-blue-500/40" },
-};
+const RAIL_META: Record<RailAppId, { appId: string | null; label: string; icon: string; href: string; activeRing: string }> = Object.fromEntries(
+	RAIL_PLUGINS.map((p) => [p.id, { appId: p.appId, label: p.labelEn, icon: p.icon, href: p.href, activeRing: p.activeRing }]),
+) as Record<RailAppId, { appId: string | null; label: string; icon: string; href: string; activeRing: string }>;
 
 type KeepNote = { id: string; title: string; content: string; color: string; pinned: boolean; updatedAt: number };
 type WorkspaceTask = { id: string; title: string; dueDate: string | null; completed: boolean; sourceUrl: string | null };
@@ -52,15 +54,9 @@ type DirectoryEntry = { id: string; kind: string; name: string; email: string; l
 
 // Routes that belong to a rail app, for the current-module marker (the open
 // drawer tab keeps its stronger ring; being in the module is a quiet fill).
-const RAIL_CURRENT_PREFIXES: Record<RailAppId, string[]> = {
-	calendar: ["/calendar", "/booking"],
-	keep: ["/keep"],
-	tasks: ["/tasks"],
-	contacts: ["/contacts"],
-	drive: ["/drive", "/shared-drives"],
-	chat: ["/chat"],
-	mail: ["/inbox", "/compose", "/sent", "/drafts", "/starred", "/snoozed", "/spam", "/trash", "/archived", "/labels/", "/folders/"],
-};
+const RAIL_CURRENT_PREFIXES: Record<RailAppId, string[]> = Object.fromEntries(
+	RAIL_PLUGINS.map((p) => [p.id, p.prefixes]),
+) as Record<RailAppId, string[]>;
 
 const HIDDEN_PREFIXES = ["/login", "/register", "/setup", "/welcome", "/forgot-password", "/reset-password", "/backup-recovery", "/onboarding", "/auth/", "/book/", "/c/", "/d/", "/f/", "/sign-doc/", "/mail/confidential/", "/help"];
 
@@ -202,7 +198,10 @@ export function WorkspaceSidePanel() {
 
 	const adminEnabledRailApps = useMemo(() => {
 		if (!enabledIds) return [] as RailAppId[];
-		return prefs.order.filter((id) => enabledIds.has(RAIL_META[id].appId));
+		return prefs.order.filter((id) => {
+			const reqApp = RAIL_PLUGIN_MAP[id]?.appId;
+			return reqApp === null || enabledIds.has(reqApp);
+		});
 	}, [enabledIds, prefs.order]);
 
 	const shownRailApps = useMemo(
@@ -295,7 +294,7 @@ export function WorkspaceSidePanel() {
 	// Active-task badge on the rail; the tasks API 403s when the module is
 	// disabled, in which case no badge is shown.
 	useEffect(() => {
-		if (hidden || !enabledIds?.has(RAIL_META.tasks.appId)) return;
+		if (hidden || (RAIL_META.tasks.appId && !enabledIds?.has(RAIL_META.tasks.appId))) return;
 		let cancelled = false;
 		// Lightweight count endpoint: this refetches on every navigation, and
 		// the full tasks payload cost ~25 sequential queries for one number.
@@ -833,6 +832,11 @@ export function WorkspaceSidePanel() {
 						{tab === "drive" && <DriveMiniView />}
 						{tab === "chat" && <ChatMiniView />}
 						{tab === "mail" && <MailMiniView />}
+						{tab === "crm" && <CrmMiniView />}
+						{tab === "warehouse" && <WarehouseMiniView />}
+						{tab === "dashboards" && <DashboardsMiniView />}
+						{tab === "notifications" && <NotificationsMiniView />}
+						{tab === "quick-actions" && <QuickActionsMiniView />}
 						{tab.startsWith("clink:") && (() => {
 							const link = (prefs.customLinks ?? []).find((l) => `clink:${l.id}` === tab);
 							return link ? <CustomLinkIframeView item={link} /> : null;

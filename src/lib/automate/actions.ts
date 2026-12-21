@@ -23,6 +23,11 @@ import { encryptDriveBytes, getDriveEncryptionPolicy, shouldEncryptDriveForUser 
 import { getDriveStorageLimit, getDriveStorageUsed } from "@/lib/drive/storage";
 import { driveObjectKey, normalizeDriveName } from "@/lib/drive/utils";
 import { isWorkspaceModuleEnabled, type WorkspaceModuleId } from "@/lib/workspace/modules";
+import { hasModuleAccess } from "@/lib/workspace/module-access";
+import { createActivity } from "@/lib/crm/service";
+import { recordMovement } from "@/lib/warehouse/service";
+import { createRecord } from "@/lib/tables/service";
+import { getSiteById, getSiteRole, publishSite } from "@/lib/sites/store";
 import { escapeHtml, zonedParts, type AutomateContext, type AutomateStep } from "./definition";
 import { runAiStep } from "./ai";
 import { runCodeStep } from "./code-step";
@@ -31,7 +36,7 @@ import { recordArtifact } from "./store";
 
 type Db = CloudflareEnv["DB"];
 
-export type AutomateOwner = { id: string; name: string; email: string; timeZone: string | null };
+export type AutomateOwner = { id: string; name: string; email: string; role?: string | null; timeZone: string | null };
 
 export type ActionRuntime = {
 	env: CloudflareEnv;
@@ -43,8 +48,12 @@ export type ActionRuntime = {
 
 export const AUTOMATE_CHAIN_HEADER = "X-OpenAutomate-Chain";
 
-async function requireModule(env: CloudflareEnv, moduleId: WorkspaceModuleId): Promise<Db> {
+async function requireModule(env: CloudflareEnv, moduleId: WorkspaceModuleId, owner?: AutomateOwner, minLevel: "read" | "write" = "write"): Promise<Db> {
 	if (!(await isWorkspaceModuleEnabled(env.DB, moduleId))) throw new Error(`The ${moduleId} module is disabled`);
+	if (owner) {
+		const allowed = await hasModuleAccess(env.DB, owner, moduleId, minLevel);
+		if (!allowed) throw new Error(`Flow owner lacks ${minLevel} access to ${moduleId}`);
+	}
 	return env.DB;
 }
 
@@ -59,12 +68,12 @@ async function findUserByEmail(db: Db, email: string): Promise<{ id: string; nam
 
 export async function loadOwner(db: Db, userId: string): Promise<AutomateOwner | null> {
 	const row = await db
-		.prepare(`SELECT id, name, email, time_zone, disabled, deleted_at FROM users WHERE id = ? LIMIT 1`)
+		.prepare(`SELECT id, name, email, role, time_zone, disabled, deleted_at FROM users WHERE id = ? LIMIT 1`)
 		.bind(userId)
-		.first<{ id: string; name: string; email: string; time_zone: string | null; disabled: number | boolean; deleted_at: unknown }>()
+		.first<{ id: string; name: string; email: string; role: string | null; time_zone: string | null; disabled: number | boolean; deleted_at: unknown }>()
 		.catch(() => null);
 	if (!row || row.disabled || row.deleted_at) return null;
-	return { id: row.id, name: row.name, email: row.email, timeZone: row.time_zone };
+	return { id: row.id, name: row.name, email: row.email, role: row.role, timeZone: row.time_zone };
 }
 
 /* -------------------------------------------------------------------- mail */
@@ -408,6 +417,132 @@ async function dayBriefAction(runtime: ActionRuntime) {
 	};
 }
 
+async function crmCreateActivityAction(runtime: ActionRuntime, params: Record<string, string>) {
+	const db = await requireModule(runtime.env, "crm", runtime.owner, "write");
+	const activity = await createActivity(
+		db,
+		{ id: runtime.owner.id, email: runtime.owner.email, name: runtime.owner.name, role: runtime.owner.role, accessLevel: "write" },
+		{
+			entityType: params.entityType,
+			entityId: params.entityId,
+			kind: params.kind || "note",
+			summary: params.summary || "",
+		},
+	);
+	return { activityId: activity.id };
+}
+
+async function warehouseMovementAction(runtime: ActionRuntime, params: Record<string, string>) {
+	const db = await requireModule(runtime.env, "warehouse", runtime.owner, "write");
+	const movement = await recordMovement(
+		db,
+		{ id: runtime.owner.id, email: runtime.owner.email, name: runtime.owner.name, role: runtime.owner.role },
+		{
+			itemId: params.itemId,
+			warehouseId: params.warehouseId,
+			kind: params.kind,
+			qty: params.qty,
+			reason: params.reason || `OpenAutomate: ${runtime.flow.name}`,
+		},
+	);
+	return { movementId: movement.id, qtyAfter: movement.qtyAfterMilli };
+}
+
+async function tablesAddRecordAction(runtime: ActionRuntime, params: Record<string, string>) {
+	const db = await requireModule(runtime.env, "tables", runtime.owner, "write");
+	let values: Record<string, unknown>;
+	try {
+		const parsed = JSON.parse(params.valuesJson || "{}");
+		if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) throw new Error("Must be JSON object");
+		values = parsed as Record<string, unknown>;
+	} catch {
+		throw new Error("valuesJson must be a valid JSON object");
+	}
+	const record = await createRecord(
+		db,
+		{ id: runtime.owner.id, email: runtime.owner.email, name: runtime.owner.name, role: runtime.owner.role ?? "user" },
+		params.tableId,
+		values,
+	);
+	return { recordId: record.id };
+}
+
+async function accountingDraftExpenseAction(runtime: ActionRuntime, params: Record<string, string>) {
+	const db = await requireModule(runtime.env, "accounting", runtime.owner, "write");
+	const id = newId("tx");
+	const now = Date.now();
+	const amount = Math.max(0, Math.round(Number(params.amountMinor ?? 0)));
+	const currency = (params.currency || "CZK").trim().toUpperCase().slice(0, 3);
+	const today = new Date(now).toISOString().slice(0, 10);
+	await db
+		.prepare(
+			`INSERT INTO ep_accounting_transactions (id, direction, tx_date, amount_minor, currency, category, description, created_by, created_at, updated_at)
+			 VALUES (?, 'expense', ?, ?, ?, 'automate', ?, ?, ?, ?)`,
+		)
+		.bind(id, today, amount, currency, (params.description || runtime.flow.name).slice(0, 300), runtime.owner.id, now, now)
+		.run();
+	return { transactionId: id };
+}
+
+async function sitePublishAction(runtime: ActionRuntime, params: Record<string, string>) {
+	const db = await requireModule(runtime.env, "sites", runtime.owner, "write");
+	const site = await getSiteById(db, params.siteId);
+	const role = site ? await getSiteRole(db, site, runtime.owner.id) : null;
+	if (!site || (role !== "owner" && role !== "editor")) throw new Error("Site not found or not editable by flow owner");
+	const version = await publishSite(db, site, runtime.owner.id);
+	return { versionNo: version.versionNo, publicPath: `/s/${site.slug}` };
+}
+
+function assertSafeExternalHttpsUrl(rawUrl: string): URL {
+	const parsed = new URL(rawUrl.trim());
+	if (parsed.protocol !== "https:") throw new Error("External HTTP requests must use HTTPS");
+	if (parsed.username || parsed.password) throw new Error("Credentials in URL are not allowed");
+	const host = parsed.hostname.toLowerCase();
+	if (
+		host === "localhost" ||
+		host.endsWith(".local") ||
+		host.endsWith(".internal") ||
+		host === "127.0.0.1" ||
+		host === "::1" ||
+		host === "169.254.169.254" ||
+		/^10\./.test(host) ||
+		/^192\.168\./.test(host) ||
+		/^172\.(1[6-9]|2\d|3[01])\./.test(host)
+	) {
+		throw new Error("Private, loopback, or metadata hosts are blocked");
+	}
+	return parsed;
+}
+
+async function httpRequestAction(runtime: ActionRuntime, params: Record<string, string>) {
+	const method = (params.method || "GET").toUpperCase();
+	if (!["GET", "POST", "PATCH"].includes(method)) throw new Error("Unsupported HTTP method");
+	const url = assertSafeExternalHttpsUrl(params.url || "");
+	const headers: Record<string, string> = { "User-Agent": "OpenWorkspace-Automate/1.0" };
+	if (params.headersJson?.trim()) {
+		const parsed = JSON.parse(params.headersJson);
+		if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+			for (const [k, v] of Object.entries(parsed as Record<string, unknown>)) {
+				if (typeof v === "string") headers[k] = v;
+			}
+		}
+	}
+	const res = await fetch(url.toString(), {
+		method,
+		headers,
+		body: method === "GET" ? undefined : params.body || undefined,
+		redirect: "error",
+	});
+	const text = (await res.text()).slice(0, 64 * 1024);
+	let json: unknown = null;
+	try {
+		json = JSON.parse(text);
+	} catch {
+		json = null;
+	}
+	return { status: res.status, ok: res.ok, text, json };
+}
+
 /* --------------------------------------------------------------- executor */
 
 export function createStepExecutor(runtime: ActionRuntime) {
@@ -466,6 +601,18 @@ export function createStepExecutor(runtime: ActionRuntime) {
 				return notifyAction(runtime, params);
 			case "move_mail":
 				return moveMailAction(runtime, params, context);
+			case "crm_create_activity":
+				return crmCreateActivityAction(runtime, params);
+			case "warehouse_movement":
+				return warehouseMovementAction(runtime, params);
+			case "tables_add_record":
+				return tablesAddRecordAction(runtime, params);
+			case "accounting_draft_expense":
+				return accountingDraftExpenseAction(runtime, params);
+			case "site_publish":
+				return sitePublishAction(runtime, params);
+			case "http_request":
+				return httpRequestAction(runtime, params);
 			default:
 				throw new Error(`Step type "${step.type}" cannot be executed directly`);
 		}

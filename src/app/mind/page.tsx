@@ -11,6 +11,7 @@ import { WORKSPACE_APP_ICONS } from "@/lib/apps/workspace-icons";
 import { authFetch } from "@/lib/auth/client";
 import { mindText, type MindStringKey } from "@/lib/mind/i18n";
 import { MIND_TEMPLATE_IDS, type MindTemplateId } from "@/lib/mind/model";
+import { useHideTemplates } from "@/hooks/use-hide-templates";
 
 type MindMapSummary = {
 	id: string;
@@ -23,6 +24,7 @@ type MindMapSummary = {
 
 export default function MindPage() {
 	const { locale } = useLanguage();
+	const { hidden: templatesHidden } = useHideTemplates();
 	const t = useCallback(
 		(key: MindStringKey, vars?: Record<string, string | number>) => mindText(locale, key, vars),
 		[locale],
@@ -124,20 +126,24 @@ export default function MindPage() {
 							{t("mind.create")}
 						</button>
 					</div>
-					<p className="mt-4 text-xs font-medium text-fg-muted">{t("mind.templates")}</p>
-					<div className="mt-2 flex flex-wrap gap-2">
-						{MIND_TEMPLATE_IDS.filter((id) => id !== "blank").map((id) => (
-							<button
-								key={id}
-								type="button"
-								disabled={creating !== null}
-								onClick={() => void create(id)}
-								className="rounded-full border border-line px-4 py-1.5 text-sm hover:bg-surface-muted disabled:opacity-60"
-							>
-								{t(`mind.template.${id}` as MindStringKey)}
-							</button>
-						))}
-					</div>
+					{!templatesHidden ? (
+						<>
+							<p className="mt-4 text-xs font-medium text-fg-muted">{t("mind.templates")}</p>
+							<div className="mt-2 flex flex-wrap gap-2">
+								{MIND_TEMPLATE_IDS.filter((id) => id !== "blank").map((id) => (
+									<button
+										key={id}
+										type="button"
+										disabled={creating !== null}
+										onClick={() => void create(id)}
+										className="rounded-full border border-line px-4 py-1.5 text-sm hover:bg-surface-muted disabled:opacity-60"
+									>
+										{t(`mind.template.${id}` as MindStringKey)}
+									</button>
+								))}
+							</div>
+						</>
+					) : null}
 					{error ? <p className="mt-3 text-sm text-red-600">{error}</p> : null}
 				</section>
 

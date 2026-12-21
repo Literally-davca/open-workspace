@@ -1,10 +1,8 @@
 "use client";
 
-/* Small shared bits for the OpenDashboards pages: a custom dropdown (no
- * native <select>, per the workspace convention) and value formatting. */
+/* Shared OpenDashboards UI helpers built on top of @/design-system (no custom dropdowns). */
 
-import { useRef, useState } from "react";
-import { useDismissible } from "@/components/use-dismissible";
+import { Select } from "@/design-system";
 
 export type DropdownOption = { value: string; label: string };
 
@@ -21,50 +19,21 @@ export function Dropdown({
 	onChange: (value: string) => void;
 	disabled?: boolean;
 }) {
-	const [open, setOpen] = useState(false);
-	const ref = useRef<HTMLDivElement>(null);
-	useDismissible(open, () => setOpen(false), ref);
-	const current = options.find((option) => option.value === value);
 	return (
-		<div ref={ref} className="relative">
+		<div>
 			<span className="mb-1 block text-xs font-medium text-fg-muted">{label}</span>
-			<button
-				type="button"
+			<Select
+				aria-label={label}
+				value={value}
 				disabled={disabled}
-				aria-haspopup="listbox"
-				aria-expanded={open}
-				onClick={() => setOpen((value) => !value)}
-				className="flex w-full items-center justify-between gap-2 rounded-full border border-line bg-canvas px-4 py-2 text-left text-sm outline-none focus:border-teal-500 disabled:opacity-60"
+				onChange={(event) => onChange(event.target.value)}
 			>
-				<span className="truncate">{current?.label ?? value}</span>
-				<span aria-hidden className="text-fg-muted">▾</span>
-			</button>
-			{open ? (
-				<ul
-					role="listbox"
-					aria-label={label}
-					className="absolute z-20 mt-1 max-h-64 w-full overflow-auto rounded-2xl border border-line bg-surface p-1 shadow-lg"
-				>
-					{options.map((option) => (
-						<li key={option.value}>
-							<button
-								type="button"
-								role="option"
-								aria-selected={option.value === value}
-								onClick={() => {
-									onChange(option.value);
-									setOpen(false);
-								}}
-								className={`block w-full rounded-xl px-3 py-2 text-left text-sm hover:bg-surface-muted ${
-									option.value === value ? "font-semibold" : ""
-								}`}
-							>
-								{option.label}
-							</button>
-						</li>
-					))}
-				</ul>
-			) : null}
+				{options.map((option) => (
+					<option key={option.value} value={option.value}>
+						{option.label}
+					</option>
+				))}
+			</Select>
 		</div>
 	);
 }

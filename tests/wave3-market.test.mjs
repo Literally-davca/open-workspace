@@ -199,11 +199,8 @@ test("the official catalog is truthful and installable only when available", () 
 	}
 	for (const id of [
 		"github-gitlab",
-		"import-nextcloud-m365",
-		"backups-s3-webdav",
 		"rss-reader",
 		"ocr-translate",
-		"qualified-signatures",
 		"booking-meet",
 		"media-convert",
 		"ai-providers",

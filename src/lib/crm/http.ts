@@ -5,6 +5,7 @@ import { requireUser } from "@/lib/auth/cookies";
 import { hasValidSessionMutationOrigin } from "@/lib/auth/origin";
 import { getEnv } from "@/lib/cloudflare";
 import { isWorkspaceModuleEnabled } from "@/lib/workspace/modules";
+import { getUserModuleAccess, accessLevelAtLeast, type ModuleAccessLevel } from "@/lib/workspace/module-access";
 import { CrmError, type CrmActor } from "./service";
 import { ensureCrmTables } from "./store";
 
@@ -22,24 +23,24 @@ export async function requireCrmModule() {
 }
 
 /**
- * CRM is for administrators: a signed-in non-admin gets 403 (the module
- * exists, their account just may not use it), matching the admin-only
- * launcher tile. The service layer checks the role again.
+ * Central module access check for OpenCRM: admins always have manager access;
+ * non-admins need an explicit grant (read/write/manager) in ep_module_access.
  */
-export async function requireCrmAdmin(request: Request) {
+export async function requireCrmAdmin(request: Request, minLevel: Exclude<ModuleAccessLevel, "none"> = "read") {
 	const gate = await requireCrmModule();
 	if (gate.error) return { env: gate.env, actor: null as CrmActor | null, error: gate.error };
 	try {
 		const user = await requireUser(gate.env, request);
-		if (user.role !== "admin") {
+		const level = await getUserModuleAccess(gate.env.DB, user, "crm");
+		if (!accessLevelAtLeast(level, minLevel)) {
 			return {
 				env: gate.env,
 				actor: null as CrmActor | null,
-				error: NextResponse.json({ error: "OpenCRM is for administrators only" }, { status: 403 }),
+				error: NextResponse.json({ error: "OpenCRM access denied" }, { status: 403 }),
 			};
 		}
-		const actor: CrmActor = { id: user.id, email: user.email, name: user.name, role: user.role };
-		return { env: gate.env, actor, error: null };
+		const actor: CrmActor = { id: user.id, email: user.email, name: user.name, role: level === "manager" ? "admin" : user.role, accessLevel: level };
+		return { env: gate.env, actor, accessLevel: level, error: null };
 	} catch {
 		return {
 			env: gate.env,

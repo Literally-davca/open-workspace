@@ -149,42 +149,6 @@ export const MARKET_CATALOG: readonly MarketCatalogEntry[] = [
 		scopes: ["drive:read", "drive:write", "workspace:read", "workspace:write"],
 	},
 	{
-		id: "import-nextcloud-m365",
-		name: { en: "Import from Nextcloud / Microsoft 365", cs: "Import z Nextcloudu / Microsoft 365" },
-		description: {
-			en: "Direct migration of files, mail, calendar and contacts from Nextcloud or Microsoft 365.",
-			cs: "Přímá migrace souborů, pošty, kalendáře a kontaktů z Nextcloudu nebo Microsoft 365.",
-		},
-		note: {
-			en: "Not available yet. Today only Google Takeout / IMAP import is built in (see the entry above).",
-			cs: "Zatím nedostupné. Dnes je vestavěný jen import Google Takeout / IMAP (viz položka výše).",
-		},
-		category: "migration",
-		status: "coming-soon",
-		version: "0.1.0",
-		vendor: "Open Workspace",
-		launchPath: null,
-		scopes: ["drive:write", "workspace:write", "calendar:write", "mail:draft"],
-	},
-	{
-		id: "backups-s3-webdav",
-		name: { en: "Backups to S3 / WebDAV", cs: "Zálohy na S3 / WebDAV" },
-		description: {
-			en: "Scheduled off-site backups of the whole instance to an S3-compatible bucket or a WebDAV server.",
-			cs: "Plánované zálohy celé instance mimo server na S3-kompatibilní úložiště nebo WebDAV server.",
-		},
-		note: {
-			en: "Not available yet as an add-on destination. Built-in instance backups exist in Admin → Backups; S3/WebDAV targets are planned.",
-			cs: "Jako cíl záloh zatím nedostupné. Vestavěné zálohy instance jsou v Admin → Zálohy; cíle S3/WebDAV jsou v plánu.",
-		},
-		category: "admin",
-		status: "coming-soon",
-		version: "0.1.0",
-		vendor: "Open Workspace",
-		launchPath: null,
-		scopes: ["drive:read", "workspace:read", "calendar:read", "mail:read"],
-	},
-	{
 		id: "rss-reader",
 		name: { en: "RSS reader", cs: "RSS čtečka" },
 		description: {
@@ -201,24 +165,6 @@ export const MARKET_CATALOG: readonly MarketCatalogEntry[] = [
 		vendor: "Open Workspace",
 		launchPath: null,
 		scopes: ["drive:write", "workspace:write"],
-	},
-	{
-		id: "qualified-signatures",
-		name: { en: "Qualified signatures (eIDAS)", cs: "Kvalifikované podpisy (eIDAS)" },
-		description: {
-			en: "Advanced/qualified electronic signatures with a trust-service provider certificate.",
-			cs: "Zaručené/kvalifikované elektronické podpisy s certifikátem poskytovatele důvěryhodných služeb.",
-		},
-		note: {
-			en: "Not available yet. OpenSign provides simple electronic signatures only; it is not a qualified signature under eIDAS.",
-			cs: "Zatím nedostupné. OpenSign poskytuje jen prosté elektronické podpisy; nejde o kvalifikovaný podpis dle eIDAS.",
-		},
-		category: "documents",
-		status: "coming-soon",
-		version: "0.1.0",
-		vendor: "Open Workspace",
-		launchPath: null,
-		scopes: ["drive:read", "drive:write", "mail:request-send"],
 	},
 ];
 

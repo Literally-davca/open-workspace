@@ -20,6 +20,9 @@ import { crmTools } from "@/lib/crm/tools";
 import { accountingTools } from "@/lib/accounting/tools";
 import { warehouseTools } from "@/lib/warehouse/tools";
 import { personalizationTools } from "@/lib/agent/personalization-tools";
+import { accessLevelAtLeast, listModuleAccessGrants, resolveModuleAccess } from "@/lib/workspace/module-access";
+import { evaluateToolPolicy, inferToolModuleId, listAssistantToolPolicies } from "@/lib/agent/tool-policies";
+import type { WorkspaceModuleId } from "@/lib/workspace/modules";
 
 /*
  * One registry for every tool: plugins offer theirs (`registers.tools`), the core workspace modules (Keep, Tasks,
@@ -34,11 +37,31 @@ import { personalizationTools } from "@/lib/agent/personalization-tools";
 
 const run = (tool: ToolEntry) => tool.run as (context: unknown, input: unknown) => Promise<unknown>;
 
+const RESTRICTED_BY_DEFAULT_MODULES = new Set<string>(["crm", "accounting", "guard", "vault"]);
+
 /** The tools of every active plugin and enabled core module that this account may see, in plugin order. */
 export async function activeTools(env: CloudflareEnv, user: SessionUser): Promise<ToolEntry[]> {
-	const plugins = await activePlugins(env, (plugin) => !!plugin.registers?.tools);
+	const [plugins, accessGrants, toolPolicies] = await Promise.all([
+		activePlugins(env, (plugin) => !!plugin.registers?.tools),
+		listModuleAccessGrants(env.DB),
+		listAssistantToolPolicies(env.DB),
+	]);
 	const lists = await Promise.all([...plugins.map((plugin) => plugin.registers!.tools!()), workspaceTools(env), moduleTools(env), writingTools(env), productivityTools(env), tablesTools(env), dashboardsTools(env), crmTools(env), accountingTools(env), warehouseTools(env), personalizationTools()]);
-	return [...lists.flat(), ...driveFileTools, ...ragTools, ...driveSearchTools].filter((tool) => !tool.available || tool.available(user));
+	return [...lists.flat(), ...driveFileTools, ...ragTools, ...driveSearchTools].filter((tool) => {
+		if (tool.available && !tool.available(user)) return false;
+		const isWrite = tool.mcp ? tool.mcp.readOnly !== true : Boolean(tool.confirmInChat);
+		const moduleId = inferToolModuleId(tool.name);
+		if (moduleId) {
+			const hasExplicitRules = accessGrants.some((g) => g.moduleId === moduleId);
+			if (hasExplicitRules || RESTRICTED_BY_DEFAULT_MODULES.has(moduleId)) {
+				const level = resolveModuleAccess(user, moduleId as WorkspaceModuleId, accessGrants);
+				const required = isWrite ? "write" : "read";
+				if (!accessLevelAtLeast(level, required)) return false;
+			}
+		}
+		const decision = evaluateToolPolicy(user, { name: tool.name, moduleId, isWrite }, toolPolicies);
+		return decision.allowed;
+	});
 }
 
 /** One line per tool call, on either surface, so reads and writes done by an agent can be traced afterwards. */

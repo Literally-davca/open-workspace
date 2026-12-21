@@ -190,3 +190,28 @@ export async function ensureWarehouseTables(db: WarehouseDb): Promise<void> {
 		}
 	});
 }
+
+/**
+ * Runs a multi-statement warehouse operation inside a DB transaction when the
+ * underlying driver supports BEGIN/COMMIT/ROLLBACK (SQLite/PostgreSQL/MySQL),
+ * gracefully falling back on single-statement D1 bindings that forbid explicit BEGIN.
+ */
+export async function withWarehouseTransaction<T>(db: WarehouseDb, work: () => Promise<T>): Promise<T> {
+	let started = false;
+	try {
+		await db.prepare("BEGIN").run();
+		started = true;
+	} catch {
+		started = false;
+	}
+	try {
+		const result = await work();
+		if (started) await db.prepare("COMMIT").run();
+		return result;
+	} catch (error) {
+		if (started) {
+			await db.prepare("ROLLBACK").run().catch(() => undefined);
+		}
+		throw error;
+	}
+}

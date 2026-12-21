@@ -42,7 +42,8 @@ import {
 	type WarehouseAccess,
 	type WarehouseRole,
 } from "./core";
-import { ensureWarehouseTables, type WarehouseDb } from "./store";
+import { ensureWarehouseTables, withWarehouseTransaction, type WarehouseDb } from "./store";
+import { getUserModuleAccess } from "@/lib/workspace/module-access";
 
 export class WarehouseError extends Error {
 	constructor(
@@ -127,9 +128,11 @@ async function run(db: WarehouseDb, sql: string, ...binds: unknown[]): Promise<n
 export async function warehouseAccess(db: WarehouseDb, actor: WarehouseActor): Promise<WarehouseAccess> {
 	if (actor.role === "admin") return "admin";
 	await ensureWarehouseTables(db);
+	const centralLevel = await getUserModuleAccess(db, actor, "warehouse");
+	if (centralLevel === "manager") return "manager";
 	const member = await first(db, "SELECT role FROM ep_warehouse_members WHERE user_id = ? LIMIT 1", actor.id);
 	if (member?.role === "manager") return "manager";
-	if (member?.role === "keeper") return "keeper";
+	if (centralLevel === "write" || member?.role === "keeper") return "keeper";
 	return "reader";
 }
 
@@ -717,16 +720,18 @@ export async function sendTransfer(db: WarehouseDb, actor: WarehouseActor, id: s
 			);
 		}
 	}
-	for (const line of transfer.lines) {
-		await postMovement(db, actor, {
-			item: await itemRow(db, line.itemId),
-			warehouseId: transfer.fromWarehouseId, locationId: transfer.fromLocationId,
-			batch: line.batch, expiryDate: line.expiryDate, kind: "transfer_out",
-			deltaMilli: -line.qtyMilli, reason: transfer.note, refType: "transfer", refId: id,
-		});
-	}
-	await run(db, "UPDATE ep_warehouse_transfers SET status = 'sent', sent_by = ?, sent_at = ?, updated_at = ? WHERE id = ? AND status = 'draft'",
-		actor.id, Date.now(), Date.now(), id);
+	await withWarehouseTransaction(db, async () => {
+		for (const line of transfer.lines) {
+			await postMovement(db, actor, {
+				item: await itemRow(db, line.itemId),
+				warehouseId: transfer.fromWarehouseId, locationId: transfer.fromLocationId,
+				batch: line.batch, expiryDate: line.expiryDate, kind: "transfer_out",
+				deltaMilli: -line.qtyMilli, reason: transfer.note, refType: "transfer", refId: id,
+			});
+		}
+		await run(db, "UPDATE ep_warehouse_transfers SET status = 'sent', sent_by = ?, sent_at = ?, updated_at = ? WHERE id = ? AND status = 'draft'",
+			actor.id, Date.now(), Date.now(), id);
+	});
 	return transferDetail(db, id);
 }
 
@@ -753,23 +758,25 @@ export async function receiveTransfer(
 		}
 		plan.push({ line, receivedMilli });
 	}
-	for (const { line, receivedMilli } of plan) {
-		await run(db, "UPDATE ep_warehouse_transfer_lines SET received_qty_milli = ? WHERE id = ?", receivedMilli, line.id);
-		if (receivedMilli > 0) {
-			await postMovement(db, actor, {
-				item: await itemRow(db, line.itemId),
-				warehouseId: transfer.toWarehouseId, locationId: transfer.toLocationId,
-				batch: line.batch, expiryDate: line.expiryDate, kind: "transfer_in",
-				deltaMilli: receivedMilli,
-				reason: receivedMilli < line.qtyMilli
-					? `Received short: ${formatQtyMilli(receivedMilli)} of ${formatQtyMilli(line.qtyMilli)} ${line.unit}`
-					: transfer.note,
-				refType: "transfer", refId: id,
-			});
+	await withWarehouseTransaction(db, async () => {
+		for (const { line, receivedMilli } of plan) {
+			await run(db, "UPDATE ep_warehouse_transfer_lines SET received_qty_milli = ? WHERE id = ?", receivedMilli, line.id);
+			if (receivedMilli > 0) {
+				await postMovement(db, actor, {
+					item: await itemRow(db, line.itemId),
+					warehouseId: transfer.toWarehouseId, locationId: transfer.toLocationId,
+					batch: line.batch, expiryDate: line.expiryDate, kind: "transfer_in",
+					deltaMilli: receivedMilli,
+					reason: receivedMilli < line.qtyMilli
+						? `Received short: ${formatQtyMilli(receivedMilli)} of ${formatQtyMilli(line.qtyMilli)} ${line.unit}`
+						: transfer.note,
+					refType: "transfer", refId: id,
+				});
+			}
 		}
-	}
-	await run(db, "UPDATE ep_warehouse_transfers SET status = 'received', received_by = ?, received_at = ?, updated_at = ? WHERE id = ? AND status = 'sent'",
-		actor.id, Date.now(), Date.now(), id);
+		await run(db, "UPDATE ep_warehouse_transfers SET status = 'received', received_by = ?, received_at = ?, updated_at = ? WHERE id = ? AND status = 'sent'",
+			actor.id, Date.now(), Date.now(), id);
+	});
 	return transferDetail(db, id);
 }
 
@@ -933,20 +940,22 @@ export async function approveStocktake(db: WarehouseDb, actor: WarehouseActor, i
 	if (uncounted.length > 0) {
 		throw new WarehouseError(`${uncounted.length} line(s) are not counted yet (${uncounted.slice(0, 5).map((line) => line.sku).join(", ")})`, 409);
 	}
-	for (const line of stocktake.lines) {
-		const diff = (line.countedMilli ?? 0) - line.expectedMilli;
-		if (diff === 0) continue;
-		await postMovement(db, actor, {
-			item: await itemRow(db, line.itemId),
-			warehouseId: stocktake.warehouseId, locationId: line.locationId,
-			batch: line.batch, expiryDate: line.expiryDate, kind: "stocktake",
-			deltaMilli: diff,
-			reason: `Stocktake: counted ${formatQtyMilli(line.countedMilli ?? 0)}, expected ${formatQtyMilli(line.expectedMilli)} ${line.unit}`,
-			refType: "stocktake", refId: id,
-		});
-	}
-	await run(db, "UPDATE ep_warehouse_stocktakes SET status = 'approved', approved_by = ?, approved_at = ?, updated_at = ? WHERE id = ? AND status = 'counting'",
-		actor.id, Date.now(), Date.now(), id);
+	await withWarehouseTransaction(db, async () => {
+		for (const line of stocktake.lines) {
+			const diff = (line.countedMilli ?? 0) - line.expectedMilli;
+			if (diff === 0) continue;
+			await postMovement(db, actor, {
+				item: await itemRow(db, line.itemId),
+				warehouseId: stocktake.warehouseId, locationId: line.locationId,
+				batch: line.batch, expiryDate: line.expiryDate, kind: "stocktake",
+				deltaMilli: diff,
+				reason: `Stocktake: counted ${formatQtyMilli(line.countedMilli ?? 0)}, expected ${formatQtyMilli(line.expectedMilli)} ${line.unit}`,
+				refType: "stocktake", refId: id,
+			});
+		}
+		await run(db, "UPDATE ep_warehouse_stocktakes SET status = 'approved', approved_by = ?, approved_at = ?, updated_at = ? WHERE id = ? AND status = 'counting'",
+			actor.id, Date.now(), Date.now(), id);
+	});
 	return stocktakeDetail(db, id);
 }
 

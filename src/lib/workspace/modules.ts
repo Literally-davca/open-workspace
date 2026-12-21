@@ -35,10 +35,13 @@ export type WorkspaceModuleId =
 	| "vectorcraft"
 	| "designcraft";
 
+export type WorkspaceModuleCategory = "communication" | "office" | "productivity" | "business" | "admin";
+
 export type WorkspaceModuleDef = {
 	id: WorkspaceModuleId;
 	name: string;
 	description: string;
+	category?: WorkspaceModuleCategory;
 	defaultEnabled: boolean;
 	appId?: string;
 	/** Admin settings only: never listed among the apps (launcher, apps menu, Ctrl+K, right rail). */
@@ -46,6 +49,40 @@ export type WorkspaceModuleDef = {
 	/** Hard-disabled in code: cannot be enabled until this flag is removed, whatever the DB says. */
 	unavailable?: boolean;
 	unavailableReason?: string;
+};
+
+export const MODULE_CATEGORY_MAP: Record<WorkspaceModuleId, WorkspaceModuleCategory> = {
+	mail: "communication",
+	chat: "communication",
+	meet: "communication",
+	calendar: "communication",
+	contacts: "communication",
+	booking: "communication",
+	drive: "office",
+	docs: "office",
+	sheets: "office",
+	slides: "office",
+	pdfcraft: "office",
+	figcraft: "office",
+	photocraft: "office",
+	vectorcraft: "office",
+	designcraft: "office",
+	keep: "productivity",
+	tasks: "productivity",
+	forms: "productivity",
+	sites: "productivity",
+	mind: "productivity",
+	whiteboard: "productivity",
+	sign: "productivity",
+	automate: "productivity",
+	tables: "business",
+	crm: "business",
+	warehouse: "business",
+	accounting: "business",
+	dashboards: "business",
+	market: "admin",
+	guard: "admin",
+	vault: "admin",
 };
 
 /** By default, ONLY Drive is enabled. Admins enable any additional modules they want in Admin -> Plugins / Modules. */

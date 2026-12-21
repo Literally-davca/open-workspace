@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { Suspense } from "react";
 import { HelpCenter } from "@/components/help/help-center";
 import { getHomeBranding } from "../home-server-utils";
 
@@ -14,7 +15,9 @@ export async function generateMetadata(): Promise<Metadata> {
 export default function HelpPage() {
 	return (
 		<main className="min-h-dvh bg-background">
-			<HelpCenter />
+			<Suspense fallback={null}>
+				<HelpCenter />
+			</Suspense>
 		</main>
 	);
 }

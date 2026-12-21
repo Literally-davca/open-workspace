@@ -11,6 +11,7 @@ import { NextResponse } from "next/server";
 import { authenticateApiRequest, hasScope } from "@/lib/api/key-auth";
 import { ADMIN_API_KEY_SCOPES } from "@/lib/api/scopes";
 import { requireCrmModule } from "./http";
+import { hasModuleAccess } from "@/lib/workspace/module-access";
 import type { CrmActor } from "./service";
 
 export async function requireCrmApiKey(request: Request, write: boolean) {
@@ -31,11 +32,12 @@ export async function requireCrmApiKey(request: Request, write: boolean) {
 			error: NextResponse.json({ error: "Admin keys cannot use the CRM API" }, { status: 403 }),
 		};
 	}
-	if (key.user.role !== "admin") {
+	const allowed = await hasModuleAccess(gate.env.DB, key.user, "crm", write ? "write" : "read");
+	if (!allowed) {
 		return {
 			env: gate.env,
 			actor: null as CrmActor | null,
-			error: NextResponse.json({ error: "OpenCRM is for administrators only" }, { status: 403 }),
+			error: NextResponse.json({ error: "OpenCRM access denied" }, { status: 403 }),
 		};
 	}
 	const required = write ? "crm:write" : "crm:read";

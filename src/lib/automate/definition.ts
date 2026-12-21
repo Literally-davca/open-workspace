@@ -27,7 +27,17 @@ export const AUTOMATE_CODE_DEFAULT_TIMEOUT_SECONDS = 5;
 export const AUTOMATE_CODE_MAX_TIMEOUT_SECONDS = 30;
 export const AUTOMATE_CODE_MAX_ALLOWED_DOMAINS = 20;
 
-export type AutomateTriggerType = "manual" | "mail" | "form" | "drive" | "schedule" | "webhook";
+export type AutomateTriggerType =
+	| "manual"
+	| "mail"
+	| "form"
+	| "drive"
+	| "schedule"
+	| "webhook"
+	| "crm_event"
+	| "warehouse_event"
+	| "tables_event"
+	| "accounting_event";
 
 export type AutomateStepType =
 	| "condition"
@@ -43,7 +53,13 @@ export type AutomateStepType =
 	| "send_chat"
 	| "notify"
 	| "move_mail"
-	| "code";
+	| "code"
+	| "crm_create_activity"
+	| "warehouse_movement"
+	| "tables_add_record"
+	| "accounting_draft_expense"
+	| "site_publish"
+	| "http_request";
 
 export type AutomateConditionOperator =
 	| "equals"
@@ -184,6 +200,63 @@ export const TRIGGER_CATALOG: AutomateCatalogEntry<AutomateTriggerType>[] = [
 		descriptionEn: "Fires on POST to the flow's secret URL. The token is shown once when you save.",
 		descriptionCs: "Spustí se POST požadavkem na tajnou URL toku. Token se zobrazí jednou při uložení.",
 		fields: [], outputs: ["trigger.bodyText", "trigger.payloadJson"],
+	},
+	{
+		type: "crm_event", en: "OpenCRM event", cs: "Událost v OpenCRM",
+		descriptionEn: "Fires on a new deal, deal stage change, or new support ticket.",
+		descriptionCs: "Spustí se při novém obchodu, změně fáze obchodu nebo novém ticketu.",
+		fields: [
+			field({
+				key: "event", kind: "select", required: true, en: "Event", cs: "Událost",
+				options: [
+					{ value: "deal_created", en: "New deal", cs: "Nový obchod" },
+					{ value: "deal_stage_changed", en: "Deal stage changed", cs: "Změna fáze obchodu" },
+					{ value: "ticket_created", en: "New ticket", cs: "Nový ticket" },
+				],
+			}),
+		],
+		outputs: ["trigger.entityId", "trigger.title", "trigger.stage", "trigger.status"],
+	},
+	{
+		type: "warehouse_event", en: "OpenWarehouse event", cs: "Událost v OpenWarehouse",
+		descriptionEn: "Fires on low-stock alert, batch expiry, or stock movement.",
+		descriptionCs: "Spustí se při poklesu pod minimum, expiraci šarže nebo skladovém pohybu.",
+		fields: [
+			field({
+				key: "event", kind: "select", required: true, en: "Event", cs: "Událost",
+				options: [
+					{ value: "low_stock", en: "Below minimum stock", cs: "Stav pod minimem" },
+					{ value: "expiry_soon", en: "Batch expiring soon", cs: "Blížící se expirace" },
+					{ value: "movement_posted", en: "Stock movement posted", cs: "Zapsaný pohyb" },
+				],
+			}),
+		],
+		outputs: ["trigger.sku", "trigger.itemName", "trigger.warehouseCode", "trigger.qty"],
+	},
+	{
+		type: "tables_event", en: "OpenTables record event", cs: "Událost v OpenTables",
+		descriptionEn: "Fires when a record is created or updated in a table.",
+		descriptionCs: "Spustí se při vytvoření nebo úpravě záznamu v tabulce.",
+		fields: [
+			field({ key: "tableId", kind: "text", required: true, en: "Table ID", cs: "ID tabulky" }),
+		],
+		outputs: ["trigger.tableId", "trigger.recordId", "trigger.valuesJson"],
+	},
+	{
+		type: "accounting_event", en: "OpenAccounting invoice event", cs: "Událost v OpenAccounting",
+		descriptionEn: "Fires when an invoice is issued, paid, or becomes overdue.",
+		descriptionCs: "Spustí se při vystavení, zaplacení nebo prodlení faktury.",
+		fields: [
+			field({
+				key: "event", kind: "select", required: true, en: "Event", cs: "Událost",
+				options: [
+					{ value: "invoice_issued", en: "Invoice issued", cs: "Faktura vystavena" },
+					{ value: "invoice_paid", en: "Invoice paid", cs: "Faktura zaplacena" },
+					{ value: "invoice_overdue", en: "Invoice overdue", cs: "Faktura po splatnosti" },
+				],
+			}),
+		],
+		outputs: ["trigger.invoiceId", "trigger.number", "trigger.total", "trigger.currency"],
 	},
 ];
 
@@ -373,6 +446,93 @@ export const STEP_CATALOG: AutomateCatalogEntry<AutomateStepType>[] = [
 			field({ key: "saveAs", kind: "text", en: "Save result text as variable", cs: "Uložit text výsledku jako proměnnou", placeholder: "scriptResult" }),
 		],
 		outputs: ["text", "result", "log"],
+	},
+	{
+		type: "crm_create_activity", en: "OpenCRM: add activity", cs: "OpenCRM: přidat aktivitu",
+		descriptionEn: "Records a note, call, meeting, or task activity in OpenCRM (requires CRM write access).",
+		descriptionCs: "Zapíše poznámku, hovor, schůzku nebo úkol do OpenCRM (vyžaduje právo zápisu do CRM).",
+		fields: [
+			field({ key: "entityType", kind: "select", required: true, en: "Record type", cs: "Typ záznamu", options: [
+				{ value: "company", en: "Company", cs: "Firma" },
+				{ value: "contact", en: "Contact", cs: "Kontakt" },
+				{ value: "deal", en: "Deal", cs: "Obchod" },
+				{ value: "ticket", en: "Ticket", cs: "Ticket" },
+			] }),
+			field({ key: "entityId", kind: "text", required: true, en: "Record ID", cs: "ID záznamu" }),
+			field({ key: "kind", kind: "select", en: "Activity kind", cs: "Druh aktivity", options: [
+				{ value: "note", en: "Note", cs: "Poznámka" },
+				{ value: "call", en: "Call", cs: "Hovor" },
+				{ value: "email", en: "Email", cs: "E-mail" },
+				{ value: "meeting", en: "Meeting", cs: "Schůzka" },
+				{ value: "task", en: "Task", cs: "Úkol" },
+			] }),
+			field({ key: "summary", kind: "textarea", required: true, en: "Summary", cs: "Shrnutí" }),
+		],
+		outputs: ["activityId"],
+	},
+	{
+		type: "warehouse_movement", en: "OpenWarehouse: record movement", cs: "OpenWarehouse: zapsat pohyb",
+		descriptionEn: "Posts a stock receipt, issue, or correction (requires Warehouse write access).",
+		descriptionCs: "Zapíše příjem, výdej nebo korekci na skladě (vyžaduje právo zápisu do skladu).",
+		fields: [
+			field({ key: "itemId", kind: "text", required: true, en: "Item ID", cs: "ID položky" }),
+			field({ key: "warehouseId", kind: "text", required: true, en: "Warehouse ID", cs: "ID skladu" }),
+			field({ key: "kind", kind: "select", required: true, en: "Kind", cs: "Druh", options: [
+				{ value: "receipt", en: "Receipt", cs: "Příjem" },
+				{ value: "issue", en: "Issue", cs: "Výdej" },
+				{ value: "correction", en: "Correction", cs: "Korekce" },
+			] }),
+			field({ key: "qty", kind: "text", required: true, en: "Quantity", cs: "Množství" }),
+			field({ key: "reason", kind: "text", en: "Reason", cs: "Důvod" }),
+		],
+		outputs: ["movementId", "qtyAfter"],
+	},
+	{
+		type: "tables_add_record", en: "OpenTables: add record", cs: "OpenTables: přidat záznam",
+		descriptionEn: "Inserts a record into an OpenTables table (requires Tables write access).",
+		descriptionCs: "Přidá záznam do tabulky v OpenTables (vyžaduje právo zápisu do OpenTables).",
+		fields: [
+			field({ key: "tableId", kind: "text", required: true, en: "Table ID", cs: "ID tabulky" }),
+			field({ key: "valuesJson", kind: "textarea", required: true, en: "Values JSON", cs: "Hodnoty (JSON)", placeholder: "{\"fld_1\": \"Hello\"}" }),
+		],
+		outputs: ["recordId"],
+	},
+	{
+		type: "accounting_draft_expense", en: "OpenAccounting: log expense", cs: "OpenAccounting: zapsat výdaj",
+		descriptionEn: "Records an expense transaction in OpenAccounting (requires Accounting write access).",
+		descriptionCs: "Zapíše výdajovou transakci do OpenAccounting (vyžaduje právo zápisu do účetnictví).",
+		fields: [
+			field({ key: "description", kind: "text", required: true, en: "Description", cs: "Popis" }),
+			field({ key: "amountMinor", kind: "number", required: true, en: "Amount (minor units)", cs: "Částka (haléře/centy)" }),
+			field({ key: "currency", kind: "text", en: "Currency", cs: "Měna", placeholder: "CZK" }),
+		],
+		outputs: ["transactionId"],
+	},
+	{
+		type: "site_publish", en: "OpenSites: publish site", cs: "OpenSites: publikovat web",
+		descriptionEn: "Publishes the current draft of an OpenSites website (requires Sites write access).",
+		descriptionCs: "Publikuje aktuální koncept webu v OpenSites (vyžaduje právo zápisu do OpenSites).",
+		fields: [
+			field({ key: "siteId", kind: "text", required: true, en: "Site ID", cs: "ID webu" }),
+		],
+		outputs: ["versionNo", "publicPath"],
+	},
+	{
+		type: "http_request", en: "External HTTP Request", cs: "Externí HTTP požadavek",
+		descriptionEn: "Calls an external HTTPS endpoint (GET/POST/PATCH) with optional JSON headers and body. Private/localhost URLs are blocked.",
+		descriptionCs: "Zavolá externí HTTPS endpoint (GET/POST/PATCH) s volitelnými hlavičkami a tělem. Privátní a localhost URL jsou blokované.",
+		fields: [
+			field({ key: "method", kind: "select", required: true, en: "Method", cs: "Metoda", options: [
+				{ value: "GET", en: "GET", cs: "GET" },
+				{ value: "POST", en: "POST", cs: "POST" },
+				{ value: "PATCH", en: "PATCH", cs: "PATCH" },
+			] }),
+			field({ key: "url", kind: "text", required: true, en: "HTTPS URL", cs: "HTTPS URL", placeholder: "https://api.example.com/hook" }),
+			field({ key: "headersJson", kind: "textarea", en: "Headers (JSON object, optional)", cs: "Hlavičky (JSON objekt, volitelné)" }),
+			field({ key: "body", kind: "textarea", en: "Body (optional)", cs: "Tělo požadavku (volitelné)" }),
+			field({ key: "saveAs", kind: "text", en: "Save response text as variable", cs: "Uložit odpověď jako proměnnou", placeholder: "httpResponse" }),
+		],
+		outputs: ["status", "ok", "text", "json"],
 	},
 ];
 

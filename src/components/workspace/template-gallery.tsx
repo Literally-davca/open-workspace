@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from "react";
 import { Pencil, Plus, Trash2 } from "@/components/icons";
 import { useLanguage } from "@/components/language-provider";
 import { Checkbox } from "@/design-system";
+import { useHideTemplates } from "@/hooks/use-hide-templates";
 import { authFetch } from "@/lib/auth/client";
 import type { TranslationKey } from "@/lib/i18n/types";
 import type { TemplateKind } from "@/lib/workspace/files";
@@ -93,7 +94,9 @@ export function TemplateGallery({
 	nameKeys?: Record<string, { name: TranslationKey; description: TranslationKey }>;
 	reloadKey?: number;
 }) {
-	const { t } = useLanguage();
+	const { t, locale } = useLanguage();
+	const isCs = locale.startsWith("cs");
+	const { hidden: templatesHidden, setHidden: setTemplatesHidden } = useHideTemplates();
 	const [templates, setTemplates] = useState<GalleryTemplate[]>(() => templateCache.get(kind) ?? []);
 	const [loading, setLoading] = useState(() => !templateCache.has(kind));
 	const [query, setQuery] = useState("");
@@ -177,6 +180,31 @@ export function TemplateGallery({
 				: "border-line bg-surface text-fg-body hover:bg-surface-muted"
 		}`;
 
+	if (templatesHidden) {
+		return (
+			<div className="flex flex-wrap items-center justify-between gap-3">
+				{blank ? (
+					<button
+						type="button"
+						disabled={creatingId !== null}
+						onClick={blank.onClick}
+						className="inline-flex items-center gap-2 rounded-full bg-teal-600 px-4 py-2 text-sm font-semibold text-white transition-colors hover:bg-teal-700 disabled:opacity-60"
+					>
+						<Plus size={16} />
+						<span>{creatingId === "blank" ? t("workspace.creating") : blank.label}</span>
+					</button>
+				) : <div />}
+				<button
+					type="button"
+					onClick={() => void setTemplatesHidden(false)}
+					className="rounded-full border border-line bg-surface px-3 py-1.5 text-xs font-medium text-fg-muted transition-colors hover:bg-surface-muted hover:text-fg"
+				>
+					{isCs ? "Zobrazit šablony" : "Show templates"}
+				</button>
+			</div>
+		);
+	}
+
 	return (
 		<div>
 			<div className="mb-4 flex flex-wrap items-center gap-2">
@@ -210,6 +238,13 @@ export function TemplateGallery({
 							{CATEGORY_KEYS[value] ? t(CATEGORY_KEYS[value]!) : value}
 						</button>
 					))}
+				<button
+					type="button"
+					onClick={() => void setTemplatesHidden(true)}
+					className="ml-auto rounded-full border border-line bg-surface px-3 py-1.5 text-xs font-medium text-fg-muted transition-colors hover:bg-surface-muted hover:text-fg"
+				>
+					{isCs ? "Skrýt šablony" : "Hide templates"}
+				</button>
 			</div>
 
 			<div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
@@ -398,7 +433,9 @@ export function SaveAsTemplateButton({
 	className?: string;
 	onSaved?: () => void;
 }) {
-	const { t } = useLanguage();
+	const { t, locale } = useLanguage();
+	const isCs = locale.startsWith("cs");
+	const { hidden: templatesHidden, setHidden: setTemplatesHidden } = useHideTemplates();
 	const [open, setOpen] = useState(false);
 	const [name, setName] = useState("");
 	const [description, setDescription] = useState("");

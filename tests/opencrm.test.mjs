@@ -274,9 +274,9 @@ test("module is registered default-off, admin-only tile, scopes, migrations, bac
 	const http = readFileSync(join(root, "src/lib/crm/http.ts"), "utf8");
 	assert.match(http, /isWorkspaceModuleEnabled\(env\.DB, "crm"\)/);
 	assert.match(http, /status: 404/);
-	assert.match(http, /user\.role !== "admin"[\s\S]*status: 403/);
+	assert.match(http, /getUserModuleAccess\(gate\.env\.DB, user, "crm"\)[\s\S]*status: 403/);
 	const apiAuth = readFileSync(join(root, "src/lib/crm/api-auth.ts"), "utf8");
-	assert.match(apiAuth, /key\.user\.role !== "admin"/);
+	assert.match(apiAuth, /hasModuleAccess\(gate\.env\.DB, key\.user, "crm"/);
 	// Help article exists and the market article no longer calls CRM thinking-phase.
 	const help = readFileSync(join(root, "src/lib/help/articles.ts"), "utf8");
 	assert.match(help, /slug: "opencrm-companies-deals-tickets"/);

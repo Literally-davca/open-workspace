@@ -42,10 +42,12 @@ export class CrmError extends Error {
 	}
 }
 
-export type CrmActor = { id: string; email: string; name: string; role?: string | null };
+export type CrmActor = { id: string; email: string; name: string; role?: string | null; accessLevel?: "read" | "write" | "manager" };
 
 function requireAdmin(actor: CrmActor): void {
-	if (actor.role !== "admin") throw new CrmError("OpenCRM is for administrators only", 403);
+	if (actor.role === "admin") return;
+	if (actor.accessLevel === "read" || actor.accessLevel === "write" || actor.accessLevel === "manager") return;
+	throw new CrmError("OpenCRM is for administrators only unless granted access", 403);
 }
 
 const newId = (prefix: string) =>

@@ -28,9 +28,62 @@ export const WIDGET_KINDS = [
 	"forms",
 	"ai_usage",
 	"tables",
+	"crm",
+	"warehouse",
 	"instance",
 ] as const;
 export type WidgetKind = (typeof WIDGET_KINDS)[number];
+
+export type DashboardStarterTemplate = {
+	id: string;
+	nameEn: string;
+	nameCs: string;
+	descriptionEn: string;
+	descriptionCs: string;
+	scope: DashboardScope;
+	widgets: { kind: WidgetKind; title: string; chart: WidgetChart; days: number }[];
+};
+
+export const DASHBOARD_STARTER_TEMPLATES: readonly DashboardStarterTemplate[] = [
+	{
+		id: "sales-crm",
+		nameEn: "Sales & CRM",
+		nameCs: "Obchod & CRM",
+		descriptionEn: "Pipeline stages, open tickets, and upcoming tasks.",
+		descriptionCs: "Obchodní příležitosti podle fází, otevřené tickety a úkoly.",
+		scope: "team",
+		widgets: [
+			{ kind: "crm", title: "CRM Pipeline & Tickets", chart: "bar", days: 30 },
+			{ kind: "tasks", title: "Tasks", chart: "stat", days: 30 },
+		],
+	},
+	{
+		id: "warehouse-ops",
+		nameEn: "Warehouse Operations",
+		nameCs: "Provoz skladu",
+		descriptionEn: "Stock levels, low-stock alerts, and recent movements.",
+		descriptionCs: "Stav skladu, upozornění na minimum a poslední pohyby.",
+		scope: "team",
+		widgets: [
+			{ kind: "warehouse", title: "Warehouse Overview", chart: "bar", days: 30 },
+			{ kind: "tasks", title: "Warehouse Tasks", chart: "stat", days: 14 },
+		],
+	},
+	{
+		id: "admin-company",
+		nameEn: "Company & Instance (Admin)",
+		nameCs: "Firma & Instance (Admin)",
+		descriptionEn: "Users, enabled modules, storage, CRM, and warehouse KPIs.",
+		descriptionCs: "Uživatelé, zapnuté moduly, úložiště, CRM a skladové KPI.",
+		scope: "instance",
+		widgets: [
+			{ kind: "instance", title: "Instance Overview", chart: "stat", days: 30 },
+			{ kind: "crm", title: "CRM Overview", chart: "bar", days: 30 },
+			{ kind: "warehouse", title: "Warehouse Overview", chart: "bar", days: 30 },
+			{ kind: "ai_usage", title: "AI Usage", chart: "line", days: 30 },
+		],
+	},
+];
 
 export const WIDGET_CHARTS = ["bar", "line", "pie", "stat", "table"] as const;
 export type WidgetChart = (typeof WIDGET_CHARTS)[number];

@@ -897,16 +897,57 @@ export async function deleteRecord(
 	tableId: string,
 	recordId: string,
 ): Promise<void> {
-	await requireTable(db, actor, tableId, "editor");
+	const { table } = await requireTable(db, actor, tableId, "editor");
 	const row = await db
 		.prepare("SELECT id FROM ep_tables_records WHERE id = ? AND table_id = ? LIMIT 1")
 		.bind(recordId, tableId)
 		.first<{ id: string }>();
 	if (!row) throw new TablesError("Record not found", 404);
 	await db.prepare("DELETE FROM ep_tables_records WHERE id = ? AND table_id = ?").bind(recordId, tableId).run();
-	// Note: link cells in other tables may still hold this id; they render as
-	// the raw id and can be cleared by an editor. (Airtable unlinks silently;
-	// keeping the id makes the breakage visible instead of hiding data loss.)
+
+	// Clean up stale link references in other tables of the same base so deleted record IDs never linger.
+	const { results: linkFields } = await db
+		.prepare(
+			`SELECT f.id, f.table_id, f.config_json
+			 FROM ep_tables_fields f
+			 JOIN ep_tables_tables t ON t.id = f.table_id
+			 WHERE t.base_id = ? AND f.type = 'link'`,
+		)
+		.bind(table.base_id)
+		.all<{ id: string; table_id: string; config_json: string }>()
+		.catch(() => ({ results: [] as { id: string; table_id: string; config_json: string }[] }));
+
+	for (const lf of linkFields ?? []) {
+		let targetTableId = "";
+		try {
+			const cfg = JSON.parse(lf.config_json || "{}") as { targetTableId?: string };
+			targetTableId = cfg.targetTableId ?? "";
+		} catch {
+			continue;
+		}
+		if (targetTableId !== tableId) continue;
+		const { results: candidateRows } = await db
+			.prepare("SELECT id, values_json FROM ep_tables_records WHERE table_id = ? AND values_json LIKE ?")
+			.bind(lf.table_id, `%${recordId}%`)
+			.all<{ id: string; values_json: string }>()
+			.catch(() => ({ results: [] as { id: string; values_json: string }[] }));
+		const now = Date.now();
+		for (const candidate of candidateRows ?? []) {
+			try {
+				const values = JSON.parse(candidate.values_json || "{}") as Record<string, unknown>;
+				const cell = values[lf.id];
+				if (Array.isArray(cell) && cell.includes(recordId)) {
+					values[lf.id] = cell.filter((id) => id !== recordId);
+					await db
+						.prepare("UPDATE ep_tables_records SET values_json = ?, updated_at = ? WHERE id = ?")
+						.bind(JSON.stringify(values), now, candidate.id)
+						.run();
+				}
+			} catch {
+				// skip malformed row
+			}
+		}
+	}
 }
 
 /* ---------------------------------------------------------------------- CSV */
