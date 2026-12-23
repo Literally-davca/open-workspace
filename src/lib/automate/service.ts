@@ -9,7 +9,7 @@
 
 import { newId } from "@/lib/ids";
 import { sendPushContent } from "@/lib/push/server";
-import { isWorkspaceModuleEnabled } from "@/lib/workspace/modules";
+import { isWorkspaceModuleEnabled, type WorkspaceModuleId } from "@/lib/workspace/modules";
 import {
 	AUTOMATE_APPROVAL_TTL_MS,
 	AUTOMATE_MAX_CHAIN_DEPTH,
@@ -20,15 +20,17 @@ import {
 	emptyContext,
 	formTriggerMatches,
 	mailTriggerMatches,
+	moduleEventTriggerMatches,
 	parseDefinition,
 	redactSecrets,
 	renderParams,
 	scheduleSlotKey,
+	TRIGGER_MODULE_REQUIREMENT,
 	type AutomateContext,
 	type AutomateDefinition,
 } from "./definition";
 import { executeDefinition, type StepResult } from "./engine";
-import { createStepExecutor, loadOwner } from "./actions";
+import { createStepExecutor, loadOwner, ownerHasModuleAccess } from "./actions";
 import {
 	countRunsSince,
 	decideApproval,
@@ -41,6 +43,9 @@ import {
 	insertRun,
 	listEnabledFlows,
 	listExpiredApprovals,
+	listPendingAutomateEvents,
+	markAutomateEventProcessed,
+	pruneAutomateEvents,
 	updateRun,
 	type AutomateFlowRow,
 } from "./store";
@@ -151,6 +156,23 @@ export async function startFlowRun(env: CloudflareEnv, flow: AutomateFlowRow, op
 	if (!flow.enabled && !options.allowDisabled) return { ok: false, runId: null, reason: "flow disabled" };
 	const definition = parseDefinition(flow.definition_json);
 	if (!definition) return { ok: false, runId: null, reason: "flow definition is invalid" };
+
+	// Trigger permission enforcement (plan phase 4): a flow whose trigger
+	// reads another module only runs while that module is enabled and the
+	// owner still holds read access to it — revoking the grant stops the
+	// flow even though it stays enabled. Manual test runs are not exempt:
+	// they execute the same steps.
+	const triggerRequirement = TRIGGER_MODULE_REQUIREMENT[definition.trigger.type];
+	if (triggerRequirement) {
+		const moduleId = triggerRequirement.moduleId as WorkspaceModuleId;
+		if (!(await isWorkspaceModuleEnabled(db, moduleId).catch(() => false))) {
+			return { ok: false, runId: null, reason: `${moduleId} module disabled` };
+		}
+		const owner = await loadOwner(db, flow.owner_id);
+		if (!owner || !(await ownerHasModuleAccess(env, owner, moduleId, triggerRequirement.level))) {
+			return { ok: false, runId: null, reason: `flow owner lacks ${triggerRequirement.level} access to ${moduleId}` };
+		}
+	}
 
 	const chain = options.chain ?? [];
 	if (chain.includes(flow.id)) return { ok: false, runId: null, reason: "loop guard: flow already in chain" };
@@ -374,6 +396,186 @@ export async function dispatchFormTrigger(env: CloudflareEnv, event: FormSubmiss
 	}
 }
 
+
+/* ------------------------------------------------- trigger: module events */
+
+/**
+ * Drains the module-event outbox (ep_automate_events): CRM/Warehouse/Tables/
+ * Accounting service hooks append events there, this dispatch — called from
+ * the minute sweep — starts matching enabled flows. Dedupe keys, rate
+ * limits, trigger permissions and the artifact loop guard all apply through
+ * startFlowRun, exactly like the mail/form/drive triggers. A flow never
+ * receives an event from before it was created, and events older than a day
+ * are dropped instead of fired late after long downtime.
+ */
+export async function dispatchModuleEvents(env: CloudflareEnv, now = new Date()): Promise<number> {
+	let started = 0;
+	try {
+		if (!(await automateEnabled(env))) return 0;
+		const db = env.DB;
+		await ensureAutomateTables(db);
+		const events = await listPendingAutomateEvents(db, 200);
+		const flowsByType = new Map<string, AutomateFlowRow[]>();
+		for (const event of events) {
+			try {
+				if (Number(event.created_at) < now.getTime() - 24 * 60 * 60_000) continue;
+				let flows = flowsByType.get(event.trigger_type);
+				if (!flows) {
+					flows = await listEnabledFlows(db, event.trigger_type);
+					flowsByType.set(event.trigger_type, flows);
+				}
+				if (!flows.length) continue;
+				let payload: Record<string, unknown> = {};
+				try {
+					const parsed = JSON.parse(event.payload_json) as unknown;
+					if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) payload = parsed as Record<string, unknown>;
+				} catch {
+					payload = {};
+				}
+				const tableId = typeof payload.tableId === "string" ? payload.tableId : undefined;
+				const chain = event.artifact_kind && event.artifact_ref_id
+					? (await getArtifactChain(db, event.artifact_kind, event.artifact_ref_id)) ?? []
+					: [];
+				for (const flow of flows) {
+					if (Number(flow.created_at) > Number(event.created_at)) continue;
+					const definition = parseDefinition(flow.definition_json);
+					if (!definition) continue;
+					if (!moduleEventTriggerMatches(definition.trigger.params, { event: event.event, tableId })) continue;
+					if (chain.includes(flow.id)) continue;
+					const result = await startFlowRun(env, flow, {
+						triggerKey: event.dedupe_key,
+						trigger: { ...payload, event: event.event },
+						chain,
+					}).catch((error) => {
+						console.error(`OpenAutomate module-event flow ${flow.id} failed`, error);
+						return { ok: false, runId: null, reason: "error" } as StartRunResult;
+					});
+					if (result.runId) started += 1;
+				}
+			} finally {
+				await markAutomateEventProcessed(db, event.id);
+			}
+		}
+		await pruneAutomateEvents(db, now.getTime() - 7 * 24 * 60 * 60_000);
+	} catch (error) {
+		console.error("OpenAutomate module-event dispatch failed", error);
+	}
+	return started;
+}
+
+/**
+ * Time-based module events have no write to hook: stock sitting below its
+ * minimum, batches approaching expiry and invoices past due are evaluated
+ * by the sweep, at most once per flow per day (the dedupe key carries the
+ * date), and only when an enabled flow actually listens for them.
+ */
+async function dispatchTimedModuleEvents(env: CloudflareEnv, now: Date): Promise<number> {
+	const db = env.DB;
+	const today = now.toISOString().slice(0, 10);
+	let started = 0;
+	const fire = async (
+		triggerType: "warehouse_event" | "accounting_event",
+		event: string,
+		dedupeKey: string,
+		payload: Record<string, unknown>,
+	) => {
+		for (const flow of await listEnabledFlows(db, triggerType)) {
+			const definition = parseDefinition(flow.definition_json);
+			if (!definition || !moduleEventTriggerMatches(definition.trigger.params, { event })) continue;
+			const result = await startFlowRun(env, flow, {
+				triggerKey: dedupeKey,
+				trigger: { ...payload, event },
+			}).catch(() => ({ ok: false, runId: null, reason: "error" }) as StartRunResult);
+			if (result.runId) started += 1;
+		}
+	};
+
+	const warehouseFlows = await listEnabledFlows(db, "warehouse_event").catch(() => []);
+	const wantsWarehouse = (event: string) => warehouseFlows.some((flow) => {
+		const definition = parseDefinition(flow.definition_json);
+		return definition ? moduleEventTriggerMatches(definition.trigger.params, { event }) : false;
+	});
+	if (wantsWarehouse("low_stock")) {
+		const { results } = await db
+			.prepare(
+				`SELECT i.id, i.sku, i.name, i.min_stock_milli, COALESCE(SUM(s.qty_milli), 0) AS total_milli
+				 FROM ep_warehouse_items i LEFT JOIN ep_warehouse_stock s ON s.item_id = i.id
+				 WHERE i.archived = 0 AND i.min_stock_milli > 0
+				 GROUP BY i.id, i.sku, i.name, i.min_stock_milli
+				 HAVING COALESCE(SUM(s.qty_milli), 0) <= i.min_stock_milli
+				 LIMIT 200`,
+			)
+			.all<{ id: string; sku: string; name: string; min_stock_milli: number; total_milli: number }>()
+			.catch(() => ({ results: [] as { id: string; sku: string; name: string; min_stock_milli: number; total_milli: number }[] }));
+		for (const item of results ?? []) {
+			await fire("warehouse_event", "low_stock", `warehouse:low_stock:${item.id}:${today}`, {
+				itemId: item.id, sku: item.sku, itemName: item.name, warehouseId: "", warehouseCode: "",
+				qty: String(Number(item.total_milli) / 1000), qtyMilli: Number(item.total_milli),
+				minStockMilli: Number(item.min_stock_milli), batch: "", expiryDate: "",
+			});
+		}
+	}
+	if (wantsWarehouse("expiry_soon")) {
+		const horizon = new Date(now.getTime() + 14 * 86_400_000).toISOString().slice(0, 10);
+		const { results } = await db
+			.prepare(
+				`SELECT s.item_id, s.warehouse_id, s.batch, s.expiry_date, s.qty_milli, i.sku, i.name AS item_name, w.code AS warehouse_code
+				 FROM ep_warehouse_stock s
+				 JOIN ep_warehouse_items i ON i.id = s.item_id
+				 JOIN ep_warehouse_warehouses w ON w.id = s.warehouse_id
+				 WHERE s.qty_milli > 0 AND s.expiry_date <> '' AND s.expiry_date >= ? AND s.expiry_date <= ?
+				 ORDER BY s.expiry_date ASC LIMIT 200`,
+			)
+			.bind(today, horizon)
+			.all<{ item_id: string; warehouse_id: string; batch: string; expiry_date: string; qty_milli: number; sku: string; item_name: string; warehouse_code: string }>()
+			.catch(() => ({ results: [] as { item_id: string; warehouse_id: string; batch: string; expiry_date: string; qty_milli: number; sku: string; item_name: string; warehouse_code: string }[] }));
+		for (const row of results ?? []) {
+			await fire(
+				"warehouse_event", "expiry_soon",
+				`warehouse:expiry_soon:${row.item_id}:${row.warehouse_id}:${row.batch}:${row.expiry_date}:${today}`,
+				{
+					itemId: row.item_id, sku: row.sku, itemName: row.item_name,
+					warehouseId: row.warehouse_id, warehouseCode: row.warehouse_code,
+					qty: String(Number(row.qty_milli) / 1000), qtyMilli: Number(row.qty_milli),
+					batch: row.batch, expiryDate: row.expiry_date,
+				},
+			);
+		}
+	}
+
+	const accountingFlows = await listEnabledFlows(db, "accounting_event").catch(() => []);
+	const wantsOverdue = accountingFlows.some((flow) => {
+		const definition = parseDefinition(flow.definition_json);
+		return definition ? moduleEventTriggerMatches(definition.trigger.params, { event: "invoice_overdue" }) : false;
+	});
+	if (wantsOverdue) {
+		const { results } = await db
+			.prepare(
+				`SELECT id, number, status, direction, total_minor, currency, due_date, partner_json
+				 FROM ep_accounting_invoices
+				 WHERE status = 'issued' AND due_date < ? AND paid_minor < total_minor
+				 ORDER BY due_date ASC LIMIT 200`,
+			)
+			.bind(today)
+			.all<{ id: string; number: string | null; status: string; direction: string; total_minor: number; currency: string; due_date: string; partner_json: string }>()
+			.catch(() => ({ results: [] as { id: string; number: string | null; status: string; direction: string; total_minor: number; currency: string; due_date: string; partner_json: string }[] }));
+		for (const invoice of results ?? []) {
+			let partnerName = "";
+			try {
+				partnerName = String((JSON.parse(invoice.partner_json) as { name?: unknown }).name ?? "");
+			} catch {
+				partnerName = "";
+			}
+			await fire("accounting_event", "invoice_overdue", `accounting:invoice_overdue:${invoice.id}:${today}`, {
+				invoiceId: invoice.id, number: invoice.number ?? "", status: invoice.status,
+				direction: invoice.direction, totalMinor: Number(invoice.total_minor),
+				currency: invoice.currency, dueDate: invoice.due_date, partnerName,
+			});
+		}
+	}
+	return started;
+}
+
 /* ------------------------------------------------------------------- sweep */
 
 /**
@@ -381,8 +583,8 @@ export async function dispatchFormTrigger(env: CloudflareEnv, event: FormSubmiss
  * created through any route — upload, WebDAV, copy, the editor — all count)
  * and expired approvals. Dedupe keys make overlapping sweeps harmless.
  */
-export async function runAutomateSweep(env: CloudflareEnv, now = new Date()): Promise<{ schedules: number; drive: number; expired: number }> {
-	const counts = { schedules: 0, drive: 0, expired: 0 };
+export async function runAutomateSweep(env: CloudflareEnv, now = new Date()): Promise<{ schedules: number; drive: number; expired: number; moduleEvents: number }> {
+	const counts = { schedules: 0, drive: 0, expired: 0, moduleEvents: 0 };
 	if (!(await automateEnabled(env))) return counts;
 	const db = env.DB;
 	await ensureAutomateTables(db);
@@ -453,6 +655,12 @@ export async function runAutomateSweep(env: CloudflareEnv, now = new Date()): Pr
 			}
 		}
 	}
+
+	counts.moduleEvents += await dispatchModuleEvents(env, now).catch(() => 0);
+	counts.moduleEvents += await dispatchTimedModuleEvents(env, now).catch((error) => {
+		console.error("OpenAutomate timed module events failed", error);
+		return 0;
+	});
 
 	for (const approval of await listExpiredApprovals(db, now.getTime())) {
 		const result = await decideFlowApproval(env, approval.id, null, "expired").catch(() => ({ ok: false }));

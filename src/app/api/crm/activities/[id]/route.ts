@@ -7,7 +7,7 @@ type Params = { params: Promise<{ id: string }> };
 export async function PATCH(request: Request, { params }: Params) {
 	const origin = checkMutationOrigin(request);
 	if (origin) return origin;
-	const { env, actor, error } = await requireCrmAdmin(request);
+	const { env, actor, error } = await requireCrmAdmin(request, "write");
 	if (error) return error;
 	try {
 		const item = await updateActivity(env.DB, actor as CrmActor, (await params).id, await readJsonBody(request));
@@ -20,7 +20,7 @@ export async function PATCH(request: Request, { params }: Params) {
 export async function DELETE(request: Request, { params }: Params) {
 	const origin = checkMutationOrigin(request);
 	if (origin) return origin;
-	const { env, actor, error } = await requireCrmAdmin(request);
+	const { env, actor, error } = await requireCrmAdmin(request, "write");
 	if (error) return error;
 	try {
 		await deleteActivity(env.DB, actor as CrmActor, (await params).id);

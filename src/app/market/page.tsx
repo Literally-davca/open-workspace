@@ -499,71 +499,81 @@ export default function MarketPage() {
 				</section>
 
 				{/* -------------------------------------------------------- catalog */}
-				<section className="mt-10">
-					<h2 className="text-base font-semibold">{t("market.catalog")}</h2>
-					<div className="mt-3 grid gap-3 sm:grid-cols-2">
-						{(data?.addons ?? []).map((addon) => {
-							const install = installsByAddon.get(addon.id);
-							return (
-								<article key={addon.id} className="rounded-2xl border border-line bg-surface p-5 shadow-sm">
-									<div className="flex flex-wrap items-center gap-2">
-										<h3 className="font-semibold">{addon.name[lang]}</h3>
-										<span
-											className={`rounded-full px-2 py-0.5 text-xs ${
-												addon.status === "available"
-													? "bg-green-100 text-green-900 dark:bg-green-950 dark:text-green-200"
-													: "bg-surface-muted text-fg-muted"
-											}`}
-										>
-											{addon.status === "available" ? t("market.available") : t("market.comingSoon")}
-										</span>
-										{addon.source === "official" && addon.status === "available" && (
-											<span className="rounded-full bg-surface-muted px-2 py-0.5 text-xs">{t("market.builtIn")}</span>
-										)}
-										{addon.source === "private" && (
-											<span className="rounded-full bg-surface-muted px-2 py-0.5 text-xs">{t("market.privateBadge")}</span>
-										)}
-										{install && (
-											<span className="rounded-full bg-blue-100 px-2 py-0.5 text-xs text-blue-900 dark:bg-blue-950 dark:text-blue-200">
-												{t("market.installedBadge")}
-											</span>
-										)}
-									</div>
-									<p className="mt-2 text-sm text-fg-muted">{addon.description[lang]}</p>
-									<p className="mt-2 text-xs text-fg-muted">
-										{t("market.version", { version: addon.version })}
-										{addon.vendor ? ` · ${addon.vendor}` : ""}
-									</p>
-									<div className="mt-3 flex flex-wrap gap-2">
-										<button type="button" className={ghostButton} onClick={() => select(addon)}>
-											{t("market.detail")}
-										</button>
-										{data?.isAdmin && addon.source === "private" && !install && (
-											<button
-												type="button"
-												className={dangerButton}
-												disabled={busy}
-												onClick={() => {
-													if (!window.confirm(t("market.removePrivateConfirm"))) return;
-													void run(
-														async () => {
-															await call(`/api/market/addons?id=${encodeURIComponent(addon.id)}`, {
-																method: "DELETE",
-															});
-														},
-														{ success: t("market.removedOk") },
-													);
-												}}
+				{([
+					{ kind: "built-in", title: t("market.sectionBuiltIn"), hint: t("market.sectionBuiltInHint") },
+					{ kind: "external", title: t("market.sectionExternal"), hint: t("market.sectionExternalHint") },
+				] as const).map((group) => {
+					const addons = (data?.addons ?? []).filter((addon) => addon.kind === group.kind);
+					if (addons.length === 0) return null;
+					return (
+						<section key={group.kind} className="mt-10">
+							<h2 className="text-base font-semibold">{group.title}</h2>
+							<p className="mt-1 max-w-3xl text-sm text-fg-muted">{group.hint}</p>
+							<div className="mt-3 grid gap-3 sm:grid-cols-2">
+								{addons.map((addon) => {
+								const install = installsByAddon.get(addon.id);
+								return (
+									<article key={addon.id} className="rounded-2xl border border-line bg-surface p-5 shadow-sm">
+										<div className="flex flex-wrap items-center gap-2">
+											<h3 className="font-semibold">{addon.name[lang]}</h3>
+											<span
+												className={`rounded-full px-2 py-0.5 text-xs ${
+													addon.status === "available"
+														? "bg-green-100 text-green-900 dark:bg-green-950 dark:text-green-200"
+														: "bg-surface-muted text-fg-muted"
+												}`}
 											>
-												{t("market.removePrivate")}
+												{addon.status === "available" ? t("market.available") : t("market.comingSoon")}
+											</span>
+											{addon.source === "official" && addon.status === "available" && (
+												<span className="rounded-full bg-surface-muted px-2 py-0.5 text-xs">{t("market.builtIn")}</span>
+											)}
+											{addon.source === "private" && (
+												<span className="rounded-full bg-surface-muted px-2 py-0.5 text-xs">{t("market.privateBadge")}</span>
+											)}
+											{install && (
+												<span className="rounded-full bg-blue-100 px-2 py-0.5 text-xs text-blue-900 dark:bg-blue-950 dark:text-blue-200">
+													{t("market.installedBadge")}
+												</span>
+											)}
+										</div>
+										<p className="mt-2 text-sm text-fg-muted">{addon.description[lang]}</p>
+										<p className="mt-2 text-xs text-fg-muted">
+											{t("market.version", { version: addon.version })}
+											{addon.vendor ? ` · ${addon.vendor}` : ""}
+										</p>
+										<div className="mt-3 flex flex-wrap gap-2">
+											<button type="button" className={ghostButton} onClick={() => select(addon)}>
+												{t("market.detail")}
 											</button>
-										)}
-									</div>
-								</article>
-							);
-						})}
-					</div>
-				</section>
+											{data?.isAdmin && addon.source === "private" && !install && (
+												<button
+													type="button"
+													className={dangerButton}
+													disabled={busy}
+													onClick={() => {
+														if (!window.confirm(t("market.removePrivateConfirm"))) return;
+														void run(
+															async () => {
+																await call(`/api/market/addons?id=${encodeURIComponent(addon.id)}`, {
+																	method: "DELETE",
+																});
+															},
+															{ success: t("market.removedOk") },
+														);
+													}}
+												>
+													{t("market.removePrivate")}
+												</button>
+											)}
+										</div>
+									</article>
+								);
+								})}
+							</div>
+						</section>
+					);
+				})}
 
 				{/* --------------------------------------------------------- detail */}
 				{/* A modal dialog, not a section under the catalog: the detail used

@@ -10,6 +10,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/u
 import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
 import { useLanguage } from "@/components/language-provider";
+import { useHideTemplates } from "@/hooks/use-hide-templates";
 import { AppHeader, HeaderPaletteSearch } from "@/components/app-header";
 import { OPEN_FORMAT_ICONS, WORKSPACE_APP_ICONS } from "@/lib/apps/workspace-icons";
 import { authFetch } from "@/lib/auth/client";
@@ -157,6 +158,7 @@ function dueLabel(dueDate: string, locale: string): { label: string; overdue: bo
 
 export function OverviewHub() {
 	const { t, locale } = useLanguage();
+	const { hidden: templatesHidden } = useHideTemplates();
 	const router = useRouter();
 	const visibleApps = useVisibleApps();
 
@@ -300,7 +302,7 @@ export function OverviewHub() {
 		return () => window.removeEventListener("keydown", onKeyDown);
 	}, [newMenuOpen]);
 
-	const templates = TEMPLATES.filter((tpl) => moduleOn(KIND_APP_ID[tpl.kind]));
+	const templates = TEMPLATES.filter((tpl) => moduleOn(KIND_APP_ID[tpl.kind]) && (!templatesHidden || tpl.templateId === null));
 	const showKeep = moduleOn("app-keep") && notes !== null;
 	const showTasks = moduleOn("app-tasks") && tasks !== null;
 	const upcomingTasks = useMemo(() => {

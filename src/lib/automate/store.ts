@@ -10,6 +10,7 @@
 import { schemaDialect } from "@/db/dialect";
 import { newId } from "@/lib/ids";
 import { parseDefinition, type AutomateDefinition } from "./definition";
+import { AUTOMATE_EVENTS_DDL } from "./events";
 import type { RunStatus, StepResult } from "./engine";
 
 type Db = CloudflareEnv["DB"];
@@ -131,7 +132,14 @@ export async function ensureAutomateTables(db: Db): Promise<void> {
 			PRIMARY KEY (kind, ref_id)
 		)`,
 	];
+	statements.push(AUTOMATE_EVENTS_DDL(json));
 	for (const statement of statements) await db.prepare(statement).run();
+	// MySQL has no CREATE INDEX IF NOT EXISTS; a duplicate-index error on
+	// later boots is expected there and ignored.
+	await db
+		.prepare("CREATE INDEX ep_automate_events_pending_idx ON ep_automate_events (processed_at, created_at)")
+		.run()
+		.catch(() => undefined);
 }
 
 /* ------------------------------------------------------------------- flows */
@@ -475,6 +483,14 @@ export async function listExpiredApprovals(db: Db, now: number): Promise<Automat
  * itself (or a cycle of flows trigger each other) through its own output.
  */
 export async function recordArtifact(db: Db, kind: string, refId: string, flowId: string, chain: string[]): Promise<void> {
+	// Upsert by delete+insert (dialect-neutral): a flow that updates a record
+	// it created earlier must refresh the chain, or the event its update
+	// emits would carry the stale chain and could re-trigger the flow.
+	await db
+		.prepare("DELETE FROM ep_automate_artifacts WHERE kind = ? AND ref_id = ?")
+		.bind(kind, refId)
+		.run()
+		.catch(() => undefined);
 	await db
 		.prepare(`INSERT INTO ep_automate_artifacts (kind, ref_id, flow_id, chain_json, created_at) VALUES (?, ?, ?, ?, ?)`)
 		.bind(kind, refId, flowId, JSON.stringify(chain), Date.now())
@@ -511,4 +527,47 @@ export async function setFlowSharesByEmail(db: Db, flowId: string, ownerId: stri
 		if (row && row.id !== ownerId) userIds.push(row.id);
 	}
 	await setFlowShares(db, flowId, userIds);
+}
+
+/* ------------------------------------------------------- module event outbox */
+
+export type AutomateEventRow = {
+	id: string;
+	trigger_type: string;
+	event: string;
+	dedupe_key: string;
+	payload_json: string;
+	artifact_kind: string;
+	artifact_ref_id: string;
+	created_at: number;
+};
+
+/** Oldest unprocessed module events first; the sweep bounds the batch. */
+export async function listPendingAutomateEvents(db: Db, limit = 200): Promise<AutomateEventRow[]> {
+	const { results } = await db
+		.prepare(
+			`SELECT * FROM ep_automate_events WHERE processed_at IS NULL
+			 ORDER BY created_at ASC, id ASC LIMIT ?`,
+		)
+		.bind(Math.min(Math.max(limit, 1), 500))
+		.all<AutomateEventRow>()
+		.catch(() => ({ results: [] as AutomateEventRow[] }));
+	return results ?? [];
+}
+
+export async function markAutomateEventProcessed(db: Db, id: string): Promise<void> {
+	await db
+		.prepare("UPDATE ep_automate_events SET processed_at = ? WHERE id = ?")
+		.bind(Date.now(), id)
+		.run()
+		.catch(() => undefined);
+}
+
+/** Processed (and long-stale) outbox rows are housekeeping, not history. */
+export async function pruneAutomateEvents(db: Db, beforeMs: number): Promise<void> {
+	await db
+		.prepare("DELETE FROM ep_automate_events WHERE created_at < ?")
+		.bind(beforeMs)
+		.run()
+		.catch(() => undefined);
 }

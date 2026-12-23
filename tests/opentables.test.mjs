@@ -330,3 +330,62 @@ test("module is registered default-off with app tile, scopes, migrations and bac
 	assert.match(http, /isWorkspaceModuleEnabled\(env\.DB, "tables"\)/);
 	assert.match(http, /status: 404/);
 });
+
+test("pagination: pages beyond the first, page metadata, clamping", async () => {
+	assert.deepEqual(core.normalizeRecordsPage(5000, -3), { limit: 1000, offset: 0 });
+	assert.deepEqual(core.normalizeRecordsPage(undefined, undefined), { limit: 1000, offset: 0 });
+	const db = makeDb();
+	const base = await service.createBase(db, owner, { name: "Paged" });
+	const detail = await service.getBaseDetail(db, owner, base.id);
+	const table = detail.tables[0];
+	const nameField = table.fields[0];
+	for (let i = 0; i < 7; i++) {
+		await service.createRecord(db, owner, table.id, { [nameField.id]: `Row ${i}` });
+	}
+	const first = await service.listRecords(db, owner, table.id, { limit: 3, offset: 0 });
+	assert.equal(first.records.length, 3);
+	assert.deepEqual(first.page, { limit: 3, offset: 0, total: 7, hasMore: true });
+	const last = await service.listRecords(db, owner, table.id, { limit: 3, offset: 6 });
+	assert.equal(last.records.length, 1);
+	assert.equal(last.page.hasMore, false);
+	assert.equal(last.page.total, 7);
+	// Search applies before paging: total is the filtered count.
+	const searched = await service.listRecords(db, owner, table.id, { search: "Row 5", limit: 3 });
+	assert.equal(searched.page.total, 1);
+	assert.equal(searched.records[0].values[nameField.id], "Row 5");
+	// CSV export is not capped at one page.
+	const exported = await service.exportTableCsv(db, owner, table.id);
+	assert.equal(exported.csv.trim().split("\n").length, 8);
+});
+
+test("deleting a record cleans stale link references in the same base", async () => {
+	const db = makeDb();
+	const base = await service.createBase(db, owner, { name: "Links" });
+	let detail = await service.getBaseDetail(db, owner, base.id);
+	const tasks = detail.tables[0];
+	const people = await service.createTable(db, owner, base.id, { name: "People" });
+	detail = await service.getBaseDetail(db, owner, base.id);
+	const peopleDetail = detail.tables.find((t) => t.id === people.id);
+	const assignee = await service.addField(db, owner, tasks.id, {
+		name: "Assignee", type: "link", options: { linkedTableId: people.id },
+	});
+	const ada = await service.createRecord(db, owner, people.id, { [peopleDetail.fields[0].id]: "Ada" });
+	const grace = await service.createRecord(db, owner, people.id, { [peopleDetail.fields[0].id]: "Grace" });
+	const task = await service.createRecord(db, owner, tasks.id, {
+		[tasks.fields[0].id]: "Ship it", [assignee.id]: [ada.id, grace.id],
+	});
+	await service.deleteRecord(db, owner, people.id, ada.id);
+	const after = await service.listRecords(db, owner, tasks.id, {});
+	const row = after.records.find((record) => record.id === task.id);
+	assert.deepEqual(row.values[assignee.id], [grace.id], "deleted id must not linger in link cells");
+});
+
+test("gallery thumbnails and split controls are wired", () => {
+	const controls = readFileSync(join(root, "src/components/tables/table-controls.tsx"), "utf8");
+	assert.match(controls, /export function GalleryCover/);
+	assert.match(controls, /createObjectURL/);
+	const page = readFileSync(join(root, "src/app/tables/[baseId]/page.tsx"), "utf8");
+	assert.match(page, /GalleryCover file=\{cover\}/);
+	assert.match(page, /loadMoreRecords/);
+	assert.ok(page.split("\n").length < 1100, "base page stays split down from the 1,354-line monolith");
+});

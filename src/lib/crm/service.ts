@@ -33,6 +33,7 @@ import {
 	type Ticket,
 } from "./core";
 import { ensureCrmTables, type CrmDb } from "./store";
+import { emitAutomateModuleEvent } from "@/lib/automate/events";
 
 export class CrmError extends Error {
 	status: number;
@@ -354,7 +355,28 @@ export async function createEntity(db: CrmDb, actor: CrmActor, entity: CrmEntity
 		)
 		.bind(id, ...params, ...extraParams, actor.id, now, now)
 		.run();
-	return getEntity(db, actor, entity, id);
+	const created = await getEntity(db, actor, entity, id);
+	// OpenAutomate hook: a new deal/ticket may start flows (outbox, best-effort).
+	if (entity === "deals" || entity === "tickets") {
+		const record = created as Deal | Ticket;
+		await emitAutomateModuleEvent(db, {
+			triggerType: "crm_event",
+			event: entity === "deals" ? "deal_created" : "ticket_created",
+			dedupeKey: `crm:${entity === "deals" ? "deal_created" : "ticket_created"}:${id}`,
+			payload: {
+				event: entity === "deals" ? "deal_created" : "ticket_created",
+				entityType: ENTITY_TYPE[entity],
+				entityId: id,
+				title: "title" in record ? record.title : record.subject,
+				stage: "stage" in record ? record.stage : "",
+				status: "status" in record ? record.status : "",
+				priority: "priority" in record ? record.priority : "",
+			},
+			artifactKind: entity === "deals" ? "crm_deal" : "crm_ticket",
+			artifactRefId: id,
+		});
+	}
+	return created;
 }
 
 export async function updateEntity(db: CrmDb, actor: CrmActor, entity: CrmEntity, id: string, input: unknown) {
@@ -380,7 +402,31 @@ export async function updateEntity(db: CrmDb, actor: CrmActor, entity: CrmEntity
 	sets.push("updated_at = ?");
 	params.push(now, id);
 	await db.prepare(`UPDATE ${ENTITY_TABLE[entity]} SET ${sets.join(", ")} WHERE id = ?`).bind(...params).run();
-	return getEntity(db, actor, entity, id);
+	const updated = await getEntity(db, actor, entity, id);
+	// OpenAutomate hook: a deal stage transition may start flows. The dedupe
+	// key carries the transition and the update time, so moving a deal back
+	// and forth fires each time but a redelivered event never fires twice.
+	if (entity === "deals" && typeof checked.value.stage === "string" && checked.value.stage !== str(existing.stage)) {
+		const deal = updated as Deal;
+		await emitAutomateModuleEvent(db, {
+			triggerType: "crm_event",
+			event: "deal_stage_changed",
+			dedupeKey: `crm:deal_stage_changed:${id}:${str(existing.stage)}->${deal.stage}:${now}`,
+			payload: {
+				event: "deal_stage_changed",
+				entityType: "deal",
+				entityId: id,
+				title: deal.title,
+				stage: deal.stage,
+				previousStage: str(existing.stage),
+				status: "",
+				priority: "",
+			},
+			artifactKind: "crm_deal",
+			artifactRefId: id,
+		});
+	}
+	return updated;
 }
 
 const ENTITY_TYPE: Record<CrmEntity, string> = {
@@ -407,6 +453,13 @@ export async function deleteEntity(db: CrmDb, actor: CrmActor, entity: CrmEntity
 			await db.prepare(`UPDATE ${table} SET contact_id = NULL WHERE contact_id = ?`).bind(id).run();
 		}
 	}
+	// Warehouse link seam rows pointing at this record go with it (the table
+	// is warehouse-owned and may not exist when that module never ran).
+	await db
+		.prepare("DELETE FROM ep_warehouse_crm_links WHERE crm_entity_type = ? AND crm_entity_id = ?")
+		.bind(ENTITY_TYPE[entity], id)
+		.run()
+		.catch(() => undefined);
 	await db
 		.prepare("DELETE FROM ep_crm_activities WHERE entity_type = ? AND entity_id = ?")
 		.bind(ENTITY_TYPE[entity], id)
@@ -465,7 +518,7 @@ async function checkActivityLink(
 export async function listActivities(
 	db: CrmDb,
 	actor: CrmActor,
-	options: { entityType?: string; entityId?: string; limit?: number } = {},
+	options: { entityType?: string; entityId?: string; limit?: number; offset?: number } = {},
 ): Promise<Activity[]> {
 	requireAdmin(actor);
 	await ensureCrmTables(db);
@@ -480,12 +533,13 @@ export async function listActivities(
 		params.push(options.entityId);
 	}
 	const limit = Math.min(200, Math.max(1, Math.trunc(options.limit ?? 100) || 100));
+	const offset = Math.max(0, Math.trunc(options.offset ?? 0) || 0);
 	const { results } = await db
 		.prepare(
 			`SELECT * FROM ep_crm_activities${where.length ? ` WHERE ${where.join(" AND ")}` : ""}
-			 ORDER BY created_at DESC LIMIT ?`,
+			 ORDER BY created_at DESC, id DESC LIMIT ? OFFSET ?`,
 		)
-		.bind(...params, limit)
+		.bind(...params, limit, offset)
 		.all<Row>();
 	return (results ?? []).map(toActivity);
 }
@@ -684,6 +738,44 @@ export async function listLinkOptions(db: CrmDb, actor: CrmActor, q: string) {
 		...shape(tasks, "task"),
 		...shape(mail, "mail_thread"),
 	];
+}
+
+/* ------------------------------------------------- warehouse link seam */
+
+/**
+ * Warehouse items linked to a CRM company/deal (see ep_warehouse_crm_links,
+ * owned by OpenWarehouse). Best-effort: with the warehouse module never
+ * enabled its tables do not exist and the answer is simply "no links" —
+ * CRM must not depend on the warehouse being on.
+ */
+export async function listWarehouseLinksForCrm(
+	db: CrmDb,
+	actor: CrmActor,
+	entityType: string,
+	entityId: string,
+): Promise<{ linkId: string; itemId: string; sku: string; name: string; unit: string; totalMilli: number }[]> {
+	requireAdmin(actor);
+	if (entityType !== "company" && entityType !== "deal") throw new CrmError('entityType must be "company" or "deal"');
+	if (!entityId) throw new CrmError("entityId is required");
+	try {
+		const { results } = await db
+			.prepare(
+				`SELECT l.id AS link_id, i.id AS item_id, i.sku, i.name, i.unit,
+					COALESCE((SELECT SUM(qty_milli) FROM ep_warehouse_stock st WHERE st.item_id = i.id), 0) AS total_milli
+				 FROM ep_warehouse_crm_links l
+				 JOIN ep_warehouse_items i ON i.id = l.item_id
+				 WHERE l.crm_entity_type = ? AND l.crm_entity_id = ?
+				 ORDER BY i.sku ASC LIMIT 100`,
+			)
+			.bind(entityType, entityId)
+			.all<Row>();
+		return (results ?? []).map((row) => ({
+			linkId: str(row.link_id), itemId: str(row.item_id), sku: str(row.sku),
+			name: str(row.name), unit: str(row.unit), totalMilli: num(row.total_milli),
+		}));
+	} catch {
+		return [];
+	}
 }
 
 /* ---------------------------------------------------------------------- CSV */

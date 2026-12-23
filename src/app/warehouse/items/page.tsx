@@ -1,18 +1,22 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { Alert, Badge, Button, Input } from "@/design-system";
+import { Alert, Badge, Button, Checkbox, Input } from "@/design-system";
 import { showUndoToast } from "@/components/undo-toast";
 import { useLanguage } from "@/components/language-provider";
 import { authFetch } from "@/lib/auth/client";
 import { barcodeSvgPath, formatPriceCents, formatQtyMilli, itemBarcode } from "@/lib/warehouse/core";
 import { warehouseText, type WarehouseStringKey } from "@/lib/warehouse/i18n";
 import { WarehouseShell } from "@/components/warehouse/warehouse-shell";
+import { WarehouseItemForm } from "@/components/warehouse/item-form";
+import { canManageUi, useWarehouseMeta, WarehousePager } from "@/components/warehouse/warehouse-ui";
+
+const PAGE_SIZE = 50;
 
 type Item = {
-	id: string; sku: string; name: string; ean: string | null; barcode: string;
+	id: string; sku: string; name: string; description: string; ean: string | null; barcode: string;
 	unit: string; minStockMilli: number; priceCents: number | null; currency: string;
-	externalRef: string; archived: boolean; totalMilli: number;
+	trackBatch: boolean; externalRef: string; archived: boolean; totalMilli: number;
 };
 
 function BarcodeLabel({ item }: { item: Item }) {
@@ -38,8 +42,12 @@ export default function WarehouseItemsPage() {
 		(key: WarehouseStringKey, vars?: Record<string, string | number>) => warehouseText(locale, key, vars),
 		[locale],
 	);
+	const { access } = useWarehouseMeta();
 	const [search, setSearch] = useState("");
+	const [showArchived, setShowArchived] = useState(false);
+	const [offset, setOffset] = useState(0);
 	const [items, setItems] = useState<Item[]>([]);
+	const [formItem, setFormItem] = useState<Item | null | undefined>(undefined);
 	const [labelItem, setLabelItem] = useState<Item | null>(null);
 	const [loading, setLoading] = useState(true);
 	const [error, setError] = useState<string | null>(null);
@@ -48,8 +56,9 @@ export default function WarehouseItemsPage() {
 		setLoading(true);
 		setError(null);
 		try {
-			const params = new URLSearchParams({ limit: "200" });
+			const params = new URLSearchParams({ limit: String(PAGE_SIZE), offset: String(offset) });
 			if (search.trim()) params.set("search", search.trim());
+			if (showArchived) params.set("archived", "1");
 			const res = await authFetch(`/api/warehouse/items?${params.toString()}`, { cache: "no-store" });
 			const data = (await res.json().catch(() => ({}))) as { items?: Item[]; error?: string };
 			if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
@@ -59,7 +68,7 @@ export default function WarehouseItemsPage() {
 		} finally {
 			setLoading(false);
 		}
-	}, [search]);
+	}, [search, showArchived, offset]);
 
 	useEffect(() => {
 		void load();
@@ -93,14 +102,28 @@ export default function WarehouseItemsPage() {
 
 	return (
 		<WarehouseShell>
-			<h1 className="text-xl font-semibold text-fg">{isCs ? "Katalog položek & Čárové kódy" : "Items & Barcode Labels"}</h1>
-			<div className="mt-4">
+			<div className="flex flex-wrap items-center justify-between gap-3">
+				<h1 className="text-xl font-semibold text-fg">{isCs ? "Katalog položek & Čárové kódy" : "Items & Barcode Labels"}</h1>
+				{canManageUi(access) ? (
+					<Button onClick={() => setFormItem(null)}>{isCs ? "Nová položka" : "New item"}</Button>
+				) : null}
+			</div>
+			{formItem !== undefined ? (
+				<WarehouseItemForm item={formItem} isCs={isCs}
+					onClose={() => setFormItem(undefined)} onSaved={() => void load()} />
+			) : null}
+			<div className="mt-4 flex flex-wrap items-center gap-3">
 				<Input
 					value={search}
-					onChange={(e) => setSearch(e.target.value)}
+					onChange={(e) => { setSearch(e.target.value); setOffset(0); }}
 					placeholder={isCs ? "Hledat SKU, EAN nebo název…" : "Search SKU, EAN, or name…"}
 					className="w-72"
 				/>
+				<label className="flex items-center gap-2 text-sm text-fg">
+					<Checkbox checked={showArchived}
+						onChange={(event) => { setShowArchived(event.target.checked); setOffset(0); }} />
+					{isCs ? "Zobrazit archivované" : "Show archived"}
+				</label>
 			</div>
 
 			{error ? <Alert tone="danger" className="mt-4">{error}</Alert> : null}
@@ -167,6 +190,11 @@ export default function WarehouseItemsPage() {
 									<Button variant="ghost" size="sm" onClick={() => setLabelItem(item)}>
 										{isCs ? "Štítek" : "Label"}
 									</Button>
+									{canManageUi(access) ? (
+										<Button variant="ghost" size="sm" onClick={() => setFormItem(item)}>
+											{isCs ? "Upravit" : "Edit"}
+										</Button>
+									) : null}
 									{item.archived ? (
 										<Button variant="ghost" size="sm" onClick={() => void restoreItem(item)}>
 											{t("warehouse.restore")}
@@ -182,6 +210,7 @@ export default function WarehouseItemsPage() {
 					)}
 				</div>
 			)}
+			<WarehousePager offset={offset} pageSize={PAGE_SIZE} count={items.length} isCs={isCs} onOffset={setOffset} />
 		</WarehouseShell>
 	);
 }

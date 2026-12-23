@@ -55,9 +55,18 @@ export type AutomateStepType =
 	| "move_mail"
 	| "code"
 	| "crm_create_activity"
+	| "crm_create_deal"
+	| "crm_create_ticket"
+	| "crm_update_record"
 	| "warehouse_movement"
+	| "warehouse_create_transfer"
+	| "warehouse_find_item"
 	| "tables_add_record"
+	| "tables_update_record"
+	| "tables_query_records"
 	| "accounting_draft_expense"
+	| "accounting_create_draft_invoice"
+	| "dashboards_report"
 	| "site_publish"
 	| "http_request";
 
@@ -215,7 +224,7 @@ export const TRIGGER_CATALOG: AutomateCatalogEntry<AutomateTriggerType>[] = [
 				],
 			}),
 		],
-		outputs: ["trigger.entityId", "trigger.title", "trigger.stage", "trigger.status"],
+		outputs: ["trigger.event", "trigger.entityType", "trigger.entityId", "trigger.title", "trigger.stage", "trigger.previousStage", "trigger.status", "trigger.priority"],
 	},
 	{
 		type: "warehouse_event", en: "OpenWarehouse event", cs: "Událost v OpenWarehouse",
@@ -231,7 +240,7 @@ export const TRIGGER_CATALOG: AutomateCatalogEntry<AutomateTriggerType>[] = [
 				],
 			}),
 		],
-		outputs: ["trigger.sku", "trigger.itemName", "trigger.warehouseCode", "trigger.qty"],
+		outputs: ["trigger.event", "trigger.itemId", "trigger.sku", "trigger.itemName", "trigger.warehouseId", "trigger.warehouseCode", "trigger.qty", "trigger.qtyMilli", "trigger.movementId", "trigger.expiryDate", "trigger.batch"],
 	},
 	{
 		type: "tables_event", en: "OpenTables record event", cs: "Událost v OpenTables",
@@ -239,8 +248,16 @@ export const TRIGGER_CATALOG: AutomateCatalogEntry<AutomateTriggerType>[] = [
 		descriptionCs: "Spustí se při vytvoření nebo úpravě záznamu v tabulce.",
 		fields: [
 			field({ key: "tableId", kind: "text", required: true, en: "Table ID", cs: "ID tabulky" }),
+			field({
+				key: "event", kind: "select", en: "Event", cs: "Událost",
+				options: [
+					{ value: "", en: "Created or updated", cs: "Vytvoření i úprava" },
+					{ value: "record_created", en: "Record created", cs: "Záznam vytvořen" },
+					{ value: "record_updated", en: "Record updated", cs: "Záznam upraven" },
+				],
+			}),
 		],
-		outputs: ["trigger.tableId", "trigger.recordId", "trigger.valuesJson"],
+		outputs: ["trigger.event", "trigger.tableId", "trigger.recordId", "trigger.valuesJson"],
 	},
 	{
 		type: "accounting_event", en: "OpenAccounting invoice event", cs: "Událost v OpenAccounting",
@@ -256,7 +273,7 @@ export const TRIGGER_CATALOG: AutomateCatalogEntry<AutomateTriggerType>[] = [
 				],
 			}),
 		],
-		outputs: ["trigger.invoiceId", "trigger.number", "trigger.total", "trigger.currency"],
+		outputs: ["trigger.event", "trigger.invoiceId", "trigger.number", "trigger.status", "trigger.totalMinor", "trigger.currency", "trigger.dueDate", "trigger.partnerName"],
 	},
 ];
 
@@ -466,9 +483,11 @@ export const STEP_CATALOG: AutomateCatalogEntry<AutomateStepType>[] = [
 				{ value: "meeting", en: "Meeting", cs: "Schůzka" },
 				{ value: "task", en: "Task", cs: "Úkol" },
 			] }),
-			field({ key: "summary", kind: "textarea", required: true, en: "Summary", cs: "Shrnutí" }),
+			field({ key: "title", kind: "text", en: "Title", cs: "Nadpis", placeholder: "{{trigger.subject}}" }),
+			field({ key: "body", kind: "textarea", en: "Body", cs: "Text" }),
+			field({ key: "summary", kind: "textarea", en: "Summary (legacy, used as title when title is empty)", cs: "Shrnutí (starší pole, použije se jako nadpis, když je nadpis prázdný)" }),
 		],
-		outputs: ["activityId"],
+		outputs: ["activityId", "title"],
 	},
 	{
 		type: "warehouse_movement", en: "OpenWarehouse: record movement", cs: "OpenWarehouse: zapsat pohyb",
@@ -483,6 +502,9 @@ export const STEP_CATALOG: AutomateCatalogEntry<AutomateStepType>[] = [
 				{ value: "correction", en: "Correction", cs: "Korekce" },
 			] }),
 			field({ key: "qty", kind: "text", required: true, en: "Quantity", cs: "Množství" }),
+			field({ key: "locationId", kind: "text", en: "Location ID (optional)", cs: "ID umístění (volitelné)" }),
+			field({ key: "batch", kind: "text", en: "Batch (optional)", cs: "Šarže (volitelná)" }),
+			field({ key: "expiryDate", kind: "text", en: "Expiry date (YYYY-MM-DD, optional)", cs: "Expirace (RRRR-MM-DD, volitelná)" }),
 			field({ key: "reason", kind: "text", en: "Reason", cs: "Důvod" }),
 		],
 		outputs: ["movementId", "qtyAfter"],
@@ -504,9 +526,137 @@ export const STEP_CATALOG: AutomateCatalogEntry<AutomateStepType>[] = [
 		fields: [
 			field({ key: "description", kind: "text", required: true, en: "Description", cs: "Popis" }),
 			field({ key: "amountMinor", kind: "number", required: true, en: "Amount (minor units)", cs: "Částka (haléře/centy)" }),
-			field({ key: "currency", kind: "text", en: "Currency", cs: "Měna", placeholder: "CZK" }),
+			field({ key: "category", kind: "text", en: "Category", cs: "Kategorie", placeholder: "automate" }),
+			field({ key: "partnerName", kind: "text", en: "Partner name", cs: "Partner" }),
+			field({ key: "date", kind: "text", en: "Date (YYYY-MM-DD, empty = today)", cs: "Datum (RRRR-MM-DD, prázdné = dnes)" }),
+			field({ key: "currency", kind: "text", en: "Currency (ignored: transactions use the accounting currency)", cs: "Měna (ignoruje se: transakce používají měnu účetnictví)", placeholder: "CZK" }),
 		],
-		outputs: ["transactionId"],
+		outputs: ["transactionId", "amountMinor"],
+	},
+	{
+		type: "crm_create_deal", en: "OpenCRM: create deal", cs: "OpenCRM: vytvořit obchod",
+		descriptionEn: "Creates a deal in OpenCRM (requires CRM write access).",
+		descriptionCs: "Vytvoří obchod v OpenCRM (vyžaduje právo zápisu do CRM).",
+		fields: [
+			field({ key: "title", kind: "text", required: true, en: "Title", cs: "Název" }),
+			field({ key: "companyId", kind: "text", en: "Company ID (optional)", cs: "ID firmy (volitelné)" }),
+			field({ key: "contactId", kind: "text", en: "Contact ID (optional)", cs: "ID kontaktu (volitelné)" }),
+			field({ key: "stage", kind: "select", en: "Stage", cs: "Fáze", options: [
+				{ value: "lead", en: "Lead", cs: "Lead" }, { value: "qualified", en: "Qualified", cs: "Kvalifikovaný" },
+				{ value: "proposal", en: "Proposal", cs: "Nabídka" }, { value: "negotiation", en: "Negotiation", cs: "Vyjednávání" },
+				{ value: "won", en: "Won", cs: "Vyhraný" }, { value: "lost", en: "Lost", cs: "Prohraný" },
+			] }),
+			field({ key: "valueMinor", kind: "number", en: "Value (minor units)", cs: "Hodnota (haléře/centy)" }),
+			field({ key: "currency", kind: "text", en: "Currency", cs: "Měna", placeholder: "CZK" }),
+			field({ key: "notes", kind: "textarea", en: "Notes", cs: "Poznámky" }),
+		],
+		outputs: ["dealId", "title", "stage"],
+	},
+	{
+		type: "crm_create_ticket", en: "OpenCRM: create ticket", cs: "OpenCRM: vytvořit ticket",
+		descriptionEn: "Creates a support ticket in OpenCRM (requires CRM write access).",
+		descriptionCs: "Vytvoří ticket v OpenCRM (vyžaduje právo zápisu do CRM).",
+		fields: [
+			field({ key: "subject", kind: "text", required: true, en: "Subject", cs: "Předmět" }),
+			field({ key: "description", kind: "textarea", en: "Description", cs: "Popis" }),
+			field({ key: "companyId", kind: "text", en: "Company ID (optional)", cs: "ID firmy (volitelné)" }),
+			field({ key: "contactId", kind: "text", en: "Contact ID (optional)", cs: "ID kontaktu (volitelné)" }),
+			field({ key: "priority", kind: "select", en: "Priority", cs: "Priorita", options: [
+				{ value: "low", en: "Low", cs: "Nízká" }, { value: "normal", en: "Normal", cs: "Normální" },
+				{ value: "high", en: "High", cs: "Vysoká" }, { value: "urgent", en: "Urgent", cs: "Urgentní" },
+			] }),
+		],
+		outputs: ["ticketId", "subject", "status"],
+	},
+	{
+		type: "crm_update_record", en: "OpenCRM: update record", cs: "OpenCRM: upravit záznam",
+		descriptionEn: "Updates a deal stage/status or other fields from a JSON object (requires CRM write access).",
+		descriptionCs: "Upraví fázi/stav obchodu či jiná pole z JSON objektu (vyžaduje právo zápisu do CRM).",
+		fields: [
+			field({ key: "entity", kind: "select", required: true, en: "Record type", cs: "Typ záznamu", options: [
+				{ value: "deals", en: "Deal", cs: "Obchod" }, { value: "tickets", en: "Ticket", cs: "Ticket" },
+				{ value: "companies", en: "Company", cs: "Firma" }, { value: "contacts", en: "Contact", cs: "Kontakt" },
+			] }),
+			field({ key: "entityId", kind: "text", required: true, en: "Record ID", cs: "ID záznamu" }),
+			field({ key: "fieldsJson", kind: "textarea", required: true, en: "Fields JSON", cs: "Pole (JSON)", placeholder: "{\"stage\": \"won\"}" }),
+		],
+		outputs: ["entityId", "stage", "status"],
+	},
+	{
+		type: "warehouse_create_transfer", en: "OpenWarehouse: create transfer", cs: "OpenWarehouse: vytvořit převod",
+		descriptionEn: "Creates a draft transfer of one item between warehouses (requires Warehouse write access). It is not sent automatically.",
+		descriptionCs: "Vytvoří koncept převodu jedné položky mezi sklady (vyžaduje právo zápisu do skladu). Neodesílá se automaticky.",
+		fields: [
+			field({ key: "itemId", kind: "text", required: true, en: "Item ID", cs: "ID položky" }),
+			field({ key: "fromWarehouseId", kind: "text", required: true, en: "From warehouse ID", cs: "ID zdrojového skladu" }),
+			field({ key: "toWarehouseId", kind: "text", required: true, en: "To warehouse ID", cs: "ID cílového skladu" }),
+			field({ key: "fromLocationId", kind: "text", en: "From location ID (optional)", cs: "ID zdrojového umístění (volitelné)" }),
+			field({ key: "toLocationId", kind: "text", en: "To location ID (optional)", cs: "ID cílového umístění (volitelné)" }),
+			field({ key: "qty", kind: "text", required: true, en: "Quantity", cs: "Množství" }),
+			field({ key: "batch", kind: "text", en: "Batch (optional)", cs: "Šarže (volitelná)" }),
+			field({ key: "note", kind: "text", en: "Note", cs: "Poznámka" }),
+		],
+		outputs: ["transferId", "status"],
+	},
+	{
+		type: "warehouse_find_item", en: "OpenWarehouse: find item", cs: "OpenWarehouse: najít položku",
+		descriptionEn: "Looks an item up by SKU, EAN or barcode and reports its total stock (requires Warehouse read access).",
+		descriptionCs: "Najde položku podle SKU, EAN nebo čárového kódu a vrátí celkový stav (vyžaduje právo čtení skladu).",
+		fields: [
+			field({ key: "code", kind: "text", required: true, en: "SKU / EAN / barcode", cs: "SKU / EAN / čárový kód" }),
+			field({ key: "saveAs", kind: "text", en: "Save summary text as variable", cs: "Uložit shrnutí jako proměnnou", placeholder: "stockSummary" }),
+		],
+		outputs: ["found", "itemId", "sku", "itemName", "totalMilli", "text"],
+	},
+	{
+		type: "tables_update_record", en: "OpenTables: update record", cs: "OpenTables: upravit záznam",
+		descriptionEn: "Updates fields of an OpenTables record (requires Tables write access).",
+		descriptionCs: "Upraví pole záznamu v OpenTables (vyžaduje právo zápisu do OpenTables).",
+		fields: [
+			field({ key: "tableId", kind: "text", required: true, en: "Table ID", cs: "ID tabulky" }),
+			field({ key: "recordId", kind: "text", required: true, en: "Record ID", cs: "ID záznamu" }),
+			field({ key: "valuesJson", kind: "textarea", required: true, en: "Values JSON", cs: "Hodnoty (JSON)", placeholder: "{\"fld_1\": \"Done\"}" }),
+		],
+		outputs: ["recordId"],
+	},
+	{
+		type: "tables_query_records", en: "OpenTables: query records", cs: "OpenTables: dotaz na záznamy",
+		descriptionEn: "Reads records from an OpenTables table as JSON text (requires Tables read access).",
+		descriptionCs: "Přečte záznamy z tabulky v OpenTables jako JSON text (vyžaduje právo čtení OpenTables).",
+		fields: [
+			field({ key: "tableId", kind: "text", required: true, en: "Table ID", cs: "ID tabulky" }),
+			field({ key: "search", kind: "text", en: "Search text (optional)", cs: "Hledaný text (volitelné)" }),
+			field({ key: "limit", kind: "number", en: "Limit (1-100, default 20)", cs: "Limit (1-100, výchozí 20)" }),
+			field({ key: "saveAs", kind: "text", en: "Save JSON text as variable", cs: "Uložit JSON text jako proměnnou", placeholder: "recordsJson" }),
+		],
+		outputs: ["count", "recordsJson", "text"],
+	},
+	{
+		type: "accounting_create_draft_invoice", en: "OpenAccounting: create draft invoice", cs: "OpenAccounting: vytvořit koncept faktury",
+		descriptionEn: "Creates a DRAFT invoice only — never issued, sent or paid (requires Accounting write access).",
+		descriptionCs: "Vytvoří jen KONCEPT faktury — nikdy ji nevystaví, nepošle ani nezaplatí (vyžaduje právo zápisu do účetnictví).",
+		fields: [
+			field({ key: "direction", kind: "select", en: "Direction", cs: "Směr", options: [
+				{ value: "issued", en: "Issued", cs: "Vydaná" }, { value: "received", en: "Received", cs: "Přijatá" },
+			] }),
+			field({ key: "partnerName", kind: "text", required: true, en: "Partner name", cs: "Partner" }),
+			field({ key: "itemDescription", kind: "text", required: true, en: "Item description", cs: "Popis položky" }),
+			field({ key: "amountMinor", kind: "number", required: true, en: "Unit price (minor units, excl. VAT)", cs: "Jednotková cena (haléře, bez DPH)" }),
+			field({ key: "quantity", kind: "text", en: "Quantity (default 1)", cs: "Množství (výchozí 1)" }),
+			field({ key: "vatRateBps", kind: "number", en: "VAT rate (basis points, 2100 = 21%)", cs: "Sazba DPH (bazické body, 2100 = 21 %)" }),
+			field({ key: "note", kind: "textarea", en: "Note", cs: "Poznámka" }),
+		],
+		outputs: ["invoiceId", "status", "totalMinor"],
+	},
+	{
+		type: "dashboards_report", en: "OpenDashboards: KPI report text", cs: "OpenDashboards: text KPI reportu",
+		descriptionEn: "Computes a dashboard as its owner would see it and returns the KPI report as text for later steps (requires Dashboards read access).",
+		descriptionCs: "Spočítá dashboard tak, jak ho vidí vlastník, a vrátí KPI report jako text pro další kroky (vyžaduje právo čtení OpenDashboards).",
+		fields: [
+			field({ key: "dashboardId", kind: "text", required: true, en: "Dashboard ID", cs: "ID dashboardu" }),
+			field({ key: "saveAs", kind: "text", en: "Save report text as variable", cs: "Uložit text reportu jako proměnnou", placeholder: "kpiReport" }),
+		],
+		outputs: ["dashboardName", "text"],
 	},
 	{
 		type: "site_publish", en: "OpenSites: publish site", cs: "OpenSites: publikovat web",
@@ -519,8 +669,8 @@ export const STEP_CATALOG: AutomateCatalogEntry<AutomateStepType>[] = [
 	},
 	{
 		type: "http_request", en: "External HTTP Request", cs: "Externí HTTP požadavek",
-		descriptionEn: "Calls an external HTTPS endpoint (GET/POST/PATCH) with optional JSON headers and body. Private/localhost URLs are blocked.",
-		descriptionCs: "Zavolá externí HTTPS endpoint (GET/POST/PATCH) s volitelnými hlavičkami a tělem. Privátní a localhost URL jsou blokované.",
+		descriptionEn: "Calls an external HTTPS endpoint (GET/POST/PATCH) with optional JSON headers and body. Only port 443; private/localhost/metadata hosts are blocked literally and after DNS resolution, redirects are re-validated, and time/response size are capped.",
+		descriptionCs: "Zavolá externí HTTPS endpoint (GET/POST/PATCH) s volitelnými hlavičkami a tělem. Jen port 443; privátní/localhost/metadata hosty jsou blokované doslovně i po DNS rozlišení, přesměrování se znovu ověřují a čas i velikost odpovědi jsou omezené.",
 		fields: [
 			field({ key: "method", kind: "select", required: true, en: "Method", cs: "Metoda", options: [
 				{ value: "GET", en: "GET", cs: "GET" },
@@ -716,7 +866,7 @@ export function validateDefinition(
 				errors.push(`${where} (${type}): "${f.key}" must be a number`);
 			}
 		}
-		if ((type === "ai" || type === "day_brief") && params.saveAs && !VARIABLE_PATTERN.test(params.saveAs)) {
+		if ((type === "ai" || type === "day_brief" || type === "http_request" || type === "warehouse_find_item" || type === "tables_query_records" || type === "dashboards_report") && params.saveAs && !VARIABLE_PATTERN.test(params.saveAs)) {
 			errors.push(`${where} (${type}): "saveAs" must be a variable name`);
 		}
 		if (type === "set_variable" && params.name && !VARIABLE_PATTERN.test(params.name)) {
@@ -1054,6 +1204,77 @@ export function canViewFlow(flow: FlowAccess, userId: string): boolean {
 /** Only the owner edits, enables, runs or deletes; shares are read-only. */
 export function canEditFlow(flow: FlowAccess, userId: string): boolean {
 	return flow.ownerId === userId;
+}
+
+/**
+ * The central module-access requirement of every trigger and step, in one
+ * place so the executor, the trigger dispatcher and the tests cannot drift.
+ * `null` means the step/trigger touches no other module (the flow owner's
+ * right to run OpenAutomate itself is checked separately); day_brief reads
+ * several personal modules and filters per section instead of failing.
+ * Module ids are WorkspaceModuleId values, kept as strings here so this
+ * module stays dependency-free for the client editor and unit tests.
+ */
+export type AutomateModuleRequirement = { moduleId: string; level: "read" | "write" };
+
+export const TRIGGER_MODULE_REQUIREMENT: Record<AutomateTriggerType, AutomateModuleRequirement | null> = {
+	manual: null,
+	mail: { moduleId: "mail", level: "read" },
+	form: { moduleId: "forms", level: "read" },
+	drive: { moduleId: "drive", level: "read" },
+	schedule: null,
+	webhook: null,
+	crm_event: { moduleId: "crm", level: "read" },
+	warehouse_event: { moduleId: "warehouse", level: "read" },
+	tables_event: { moduleId: "tables", level: "read" },
+	accounting_event: { moduleId: "accounting", level: "read" },
+};
+
+export const STEP_MODULE_REQUIREMENT: Record<AutomateStepType, AutomateModuleRequirement | null> = {
+	condition: null,
+	approval: null,
+	ai: null,
+	set_variable: null,
+	day_brief: null,
+	send_mail: { moduleId: "mail", level: "write" },
+	create_task: { moduleId: "tasks", level: "write" },
+	create_event: { moduleId: "calendar", level: "write" },
+	create_drive_file: { moduleId: "drive", level: "write" },
+	create_drive_folder: { moduleId: "drive", level: "write" },
+	send_chat: { moduleId: "chat", level: "write" },
+	notify: null,
+	move_mail: { moduleId: "mail", level: "write" },
+	code: null,
+	crm_create_activity: { moduleId: "crm", level: "write" },
+	crm_create_deal: { moduleId: "crm", level: "write" },
+	crm_create_ticket: { moduleId: "crm", level: "write" },
+	crm_update_record: { moduleId: "crm", level: "write" },
+	warehouse_movement: { moduleId: "warehouse", level: "write" },
+	warehouse_create_transfer: { moduleId: "warehouse", level: "write" },
+	warehouse_find_item: { moduleId: "warehouse", level: "read" },
+	tables_add_record: { moduleId: "tables", level: "write" },
+	tables_update_record: { moduleId: "tables", level: "write" },
+	tables_query_records: { moduleId: "tables", level: "read" },
+	accounting_draft_expense: { moduleId: "accounting", level: "write" },
+	accounting_create_draft_invoice: { moduleId: "accounting", level: "write" },
+	dashboards_report: { moduleId: "dashboards", level: "read" },
+	site_publish: { moduleId: "sites", level: "write" },
+	http_request: null,
+};
+
+/**
+ * Whether a module event (CRM/Warehouse/Tables/Accounting) matches a flow's
+ * trigger parameters. `event` is the concrete event name the module hook
+ * emitted; an empty/absent trigger event parameter matches any of them
+ * (Tables), a set one must match exactly.
+ */
+export function moduleEventTriggerMatches(
+	params: Record<string, string>,
+	event: { event: string; tableId?: string },
+): boolean {
+	if (params.event && params.event !== event.event) return false;
+	if (params.tableId && params.tableId !== (event.tableId ?? "")) return false;
+	return true;
 }
 
 /* ----------------------------------------------------------------- secrets */

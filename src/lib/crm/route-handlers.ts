@@ -91,7 +91,7 @@ export function sessionCollection(entity: CrmEntity) {
 		GET: (request: Request) => collection(entity, request, () => requireCrmAdmin(request)),
 		POST: (request: Request) => {
 			const origin = checkMutationOrigin(request);
-			return origin ?? collection(entity, request, () => requireCrmAdmin(request));
+			return origin ?? collection(entity, request, (write) => requireCrmAdmin(request, write ? "write" : "read"));
 		},
 	};
 }
@@ -103,7 +103,7 @@ export function sessionItem(entity: CrmEntity) {
 			const origin = checkMutationOrigin(request);
 			if (origin) return origin;
 		}
-		return item(entity, request, (await context.params).id, () => requireCrmAdmin(request));
+		return item(entity, request, (await context.params).id, (write) => requireCrmAdmin(request, write ? "write" : "read"));
 	};
 	return { GET: handle, PATCH: handle, DELETE: handle };
 }

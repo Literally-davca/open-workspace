@@ -12,7 +12,8 @@ import { NextResponse } from "next/server";
 import { authenticateApiRequest, hasScope } from "@/lib/api/key-auth";
 import { ADMIN_API_KEY_SCOPES } from "@/lib/api/scopes";
 import { requireAccountingModule } from "./http";
-import { hasAccountingAccess, type AccountingActor } from "./service";
+import { accountingAccessLevel, type AccountingActor } from "./service";
+import { accessLevelAtLeast } from "@/lib/workspace/module-access";
 
 export async function requireAccountingApiKey(request: Request, write: boolean) {
 	const gate = await requireAccountingModule();
@@ -41,7 +42,7 @@ export async function requireAccountingApiKey(request: Request, write: boolean) 
 		};
 	}
 	const actor: AccountingActor = { id: key.userId, email: key.email, name: key.user.name, role: key.user.role };
-	if (!(await hasAccountingAccess(gate.env.DB, actor))) {
+	if (!accessLevelAtLeast(await accountingAccessLevel(gate.env.DB, actor), write ? "write" : "read")) {
 		return {
 			env: gate.env,
 			actor: null as AccountingActor | null,

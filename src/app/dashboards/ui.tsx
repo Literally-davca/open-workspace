@@ -1,42 +1,7 @@
 "use client";
 
-/* Shared OpenDashboards UI helpers built on top of @/design-system (no custom dropdowns). */
-
-import { Select } from "@/design-system";
-
-export type DropdownOption = { value: string; label: string };
-
-export function Dropdown({
-	label,
-	value,
-	options,
-	onChange,
-	disabled,
-}: {
-	label: string;
-	value: string;
-	options: DropdownOption[];
-	onChange: (value: string) => void;
-	disabled?: boolean;
-}) {
-	return (
-		<div>
-			<span className="mb-1 block text-xs font-medium text-fg-muted">{label}</span>
-			<Select
-				aria-label={label}
-				value={value}
-				disabled={disabled}
-				onChange={(event) => onChange(event.target.value)}
-			>
-				{options.map((option) => (
-					<option key={option.value} value={option.value}>
-						{option.label}
-					</option>
-				))}
-			</Select>
-		</div>
-	);
-}
+/* Shared OpenDashboards UI helpers. Selects come straight from
+ * @/design-system at the call sites — no local dropdown wrapper. */
 
 export function formatStatValue(
 	value: number,

@@ -11,7 +11,7 @@ import { authFetch } from "@/lib/auth/client";
 import { DASHBOARD_STARTER_TEMPLATES, type DashboardStarterTemplate } from "@/lib/dashboards/core";
 import { dashboardsText, type DashboardsStringKey } from "@/lib/dashboards/i18n";
 import { useHideTemplates } from "@/hooks/use-hide-templates";
-import { Dropdown } from "./ui";
+import { Select } from "@/design-system";
 
 type DashboardSummary = {
 	id: string;
@@ -53,39 +53,6 @@ export default function DashboardsPage() {
 			.catch(() => {
 				if (active) setError(t("dashboards.loadFailed"));
 			});
-		async function createFromTemplate(tpl: DashboardStarterTemplate) {
-		if (creating) return;
-		setCreating(true);
-		setError(null);
-		try {
-			const response = await authFetch("/api/dashboards", {
-				method: "POST",
-				headers: { "Content-Type": "application/json" },
-				body: JSON.stringify({
-					name: isCs ? tpl.nameCs : tpl.nameEn,
-					description: isCs ? tpl.descriptionCs : tpl.descriptionEn,
-					scope: tpl.scope,
-					withSuggestedWidgets: false,
-				}),
-			});
-			const data = (await response.json().catch(() => null)) as { dashboard?: { id: string }; error?: string } | null;
-			if (!response.ok || !data?.dashboard) throw new Error(data?.error ?? `HTTP ${response.status}`);
-			for (const w of tpl.widgets) {
-				await authFetch(`/api/dashboards/${data.dashboard.id}/widgets`, {
-					method: "POST",
-					headers: { "Content-Type": "application/json" },
-					body: JSON.stringify({ kind: w.kind, title: w.title, scope: tpl.scope, chart: w.chart, days: w.days }),
-				}).catch(() => {});
-			}
-			router.push(`/dashboards/${data.dashboard.id}`);
-		} catch (cause) {
-			const message = cause instanceof Error && cause.message ? cause.message : t("dashboards.createFailed");
-			setError(message);
-			toast.error(message);
-			setCreating(false);
-		}
-	}
-
 	return () => {
 			active = false;
 		};
@@ -171,12 +138,15 @@ export default function DashboardsPage() {
 							maxLength={1000}
 							className="rounded-full border border-line bg-canvas px-4 py-2 text-sm outline-none focus:border-teal-500"
 						/>
-						<Dropdown
-							label={t("dashboards.scope")}
-							value={scope}
-							options={SCOPES.map((value) => ({ value, label: t(`dashboards.scope.${value}` as DashboardsStringKey) }))}
-							onChange={(value) => setScope(value as (typeof SCOPES)[number])}
-						/>
+						<label className="block">
+							<span className="mb-1 block text-xs font-medium text-fg-muted">{t("dashboards.scope")}</span>
+							<Select aria-label={t("dashboards.scope")} value={scope}
+								onChange={(event) => setScope(event.target.value as (typeof SCOPES)[number])}>
+								{SCOPES.map((value) => (
+									<option key={value} value={value}>{t(`dashboards.scope.${value}` as DashboardsStringKey)}</option>
+								))}
+							</Select>
+						</label>
 						<label className="flex items-end gap-2 pb-2 text-sm">
 							<input
 								type="checkbox"

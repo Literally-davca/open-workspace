@@ -402,3 +402,122 @@ test("module is registered default-off with app tile, scopes, migrations and bac
 	assert.match(readFileSync(join(root, "src/lib/help/articles.ts"), "utf8"), /openwarehouse-stock/);
 	assert.ok(existsSync(join(root, "docs/warehouse.md")));
 });
+
+/* ------------------------------------------- patch46: tx, paging, CRM links */
+
+test("warehousePage clamps limit to the cap and offset to >= 0", () => {
+	assert.deepEqual(service.warehousePage(9999, 50, 200, -5), { limit: 200, offset: 0 });
+	assert.deepEqual(service.warehousePage(undefined, 50, 100, 25), { limit: 50, offset: 25 });
+	assert.deepEqual(service.warehousePage(0, 50, 100, Number.NaN), { limit: 1, offset: 0 });
+});
+
+test("service: transaction rollback, paging caps and CRM links", async () => {
+	const { db: baseDb, sqlite } = makeDb();
+	// A pooled-driver stand-in: withTransaction pins one connection and hands
+	// back a tx-bound view; a raw BEGIN through the outer handle is never used.
+	let txViews = 0;
+	const db = {
+		...baseDb,
+		withTransaction: async (work) => {
+			txViews += 1;
+			sqlite.exec("BEGIN");
+			try {
+				const result = await work({ prepare: baseDb.prepare });
+				sqlite.exec("COMMIT");
+				return result;
+			} catch (error) {
+				sqlite.exec("ROLLBACK");
+				throw error;
+			}
+		},
+	};
+	await service.setMember(db, admin, { email: "keeper@example.com", role: "keeper" });
+	await service.setMember(db, admin, { email: "manager@example.com", role: "manager" });
+	const main = await service.createWarehouse(db, manager, { code: "MAIN", name: "Main" });
+	const branch = await service.createWarehouse(db, manager, { code: "BRANCH", name: "Branch" });
+	const itemA = await service.createItem(db, manager, { sku: "A-1", name: "Alpha", unit: "pcs" });
+	const itemB = await service.createItem(db, manager, { sku: "B-1", name: "Beta", unit: "pcs" });
+	for (const item of [itemA, itemB]) {
+		await service.recordMovement(db, keeper, { itemId: item.id, warehouseId: main.id, kind: "receipt", qty: "5" });
+	}
+
+	// Stocktake approval rolls back as one unit when a later line cannot post:
+	// counted A=4 (diff -1) and B=0 (diff -5), but B drops to 2 meanwhile.
+	const stocktake = await service.createStocktake(db, keeper, { warehouseId: main.id });
+	await service.countStocktake(db, keeper, stocktake.id, stocktake.lines.map((line) => ({
+		lineId: line.id, qty: line.sku === "A-1" ? "4" : "0",
+	})));
+	await service.recordMovement(db, keeper, { itemId: itemB.id, warehouseId: main.id, kind: "issue", qty: "3" });
+	await assert.rejects(() => service.approveStocktake(db, manager, stocktake.id), /Not enough stock/);
+	assert.ok(txViews > 0, "multi-line ops ran through withTransaction");
+	const after = await service.getStocktake(db, stocktake.id);
+	assert.equal(after.status, "counting", "failed approval did not claim the stocktake");
+	const stockA = await service.listStock(db, { itemId: itemA.id });
+	assert.equal(stockA[0].qtyMilli, 5000, "first line's movement rolled back with the rest");
+	assert.equal(
+		sqlite.prepare("SELECT COUNT(*) AS n FROM ep_warehouse_movements WHERE kind = 'stocktake'").get().n, 0);
+
+	// A bad count line late in the batch writes nothing.
+	await assert.rejects(
+		() => service.countStocktake(db, keeper, stocktake.id, [
+			{ lineId: stocktake.lines[0].id, qty: "1" },
+			{ lineId: "missing", qty: "1" },
+		]),
+		/not found/,
+	);
+	assert.equal((await service.getStocktake(db, stocktake.id)).lines[0].countedMilli, 4000);
+
+	// Transfers/stocktakes page with caps (200/100) instead of fixed dumps.
+	for (let i = 0; i < 3; i += 1) {
+		await service.createTransfer(db, keeper, {
+			fromWarehouseId: main.id, toWarehouseId: branch.id, lines: [{ itemId: itemA.id, qty: "1" }],
+		});
+	}
+	assert.equal((await service.listTransfers(db, { limit: 2, offset: 0 })).length, 2);
+	assert.equal((await service.listTransfers(db, { limit: 2, offset: 2 })).length, 1);
+	assert.equal((await service.listTransfers(db, { status: "draft", limit: 9999 })).length, 3);
+	assert.equal((await service.listStocktakes(db, { limit: 1, offset: 0 })).length, 1);
+	assert.equal((await service.listItems(db, { limit: 1, offset: 1 })).length, 1);
+	assert.equal((await service.listMovements(db, { kind: "receipt" })).length, 2);
+	assert.equal((await service.listMovements(db, { search: "alpha" })).length, 1);
+
+	// CRM link seam: validated target, idempotent, manager-only, label resolved.
+	sqlite.exec(`CREATE TABLE ep_crm_companies (id TEXT PRIMARY KEY, name TEXT);
+		INSERT INTO ep_crm_companies VALUES ('co1', 'Acme s.r.o.');`);
+	await assert.rejects(
+		() => service.addItemCrmLink(db, reader, itemA.id, { crmEntityType: "company", crmEntityId: "co1" }),
+		/manager role/);
+	await assert.rejects(
+		() => service.addItemCrmLink(db, manager, itemA.id, { crmEntityType: "company", crmEntityId: "nope" }),
+		/CRM record not found/);
+	let links = await service.addItemCrmLink(db, manager, itemA.id, { crmEntityType: "company", crmEntityId: "co1" });
+	assert.equal(links.length, 1);
+	assert.equal(links[0].label, "Acme s.r.o.");
+	links = await service.addItemCrmLink(db, manager, itemA.id, { crmEntityType: "company", crmEntityId: "co1" });
+	assert.equal(links.length, 1, "re-adding the same link is a no-op");
+	assert.equal((await service.getItemDetail(db, itemA.id)).crmLinks.length, 1);
+	links = await service.removeItemCrmLink(db, manager, itemA.id, links[0].linkId ?? links[0].id);
+	assert.equal(links.length, 0);
+});
+
+test("patch46 wiring: export param, no pooled BEGIN, write UI present", () => {
+	const settings = readFileSync(join(root, "src/app/warehouse/settings/page.tsx"), "utf8");
+	assert.match(settings, /export\?kind=items/);
+	assert.match(settings, /export\?kind=stock/);
+	assert.doesNotMatch(settings, /export\?entity=/);
+	const exportRoute = readFileSync(join(root, "src/app/api/warehouse/export/route.ts"), "utf8");
+	assert.match(exportRoute, /params\.get\("entity"\)/, "legacy entity alias still accepted");
+	const store = readFileSync(join(root, "src/lib/warehouse/store.ts"), "utf8");
+	assert.doesNotMatch(store, /prepare\("BEGIN"\)/, "no BEGIN through the pooled handle");
+	assert.match(store, /withTransaction/);
+	const compat = readFileSync(join(root, "src/db/d1-compat.ts"), "utf8");
+	assert.match(compat, /async withTransaction/);
+	for (const page of ["movements", "items", "transfers", "stocktakes"]) {
+		const source = readFileSync(join(root, `src/app/warehouse/${page}/page.tsx`), "utf8");
+		assert.match(source, /method: "POST"|jsonInit\("POST"/, `${page} page can write`);
+		assert.match(source, /WarehousePager/, `${page} page pages`);
+	}
+	assert.ok(existsSync(join(root, "drizzle/migrations/0149_ep_warehouse_crm_links.sql")));
+	assert.ok(existsSync(join(root, "drizzle/migrations-pg/0073_ep_warehouse_crm_links.sql")));
+	assert.ok(existsSync(join(root, "drizzle/migrations-mysql/0073_ep_warehouse_crm_links.sql")));
+});

@@ -12,30 +12,31 @@ import {
 	applyTableQuery,
 	displayValue,
 	recordTitle,
-	TABLE_FIELD_TYPES,
 	TABLE_FILTER_OPS,
-	TABLE_VIEW_KINDS,
 	type AttachmentValue,
 	type TableField,
-	type TableFieldType,
 	type TableFilter,
 	type TableRecord,
 	type TableSort,
 	type TableValue,
 	type TableView,
-	type TableViewKind,
 } from "@/lib/tables/core";
 import { tablesText, type TablesStringKey } from "@/lib/tables/i18n";
+import {
+	AddFieldForm,
+	AddViewForm,
+	buttonClass,
+	Dropdown,
+	GalleryCover,
+	InlineNameForm,
+	inputClass,
+	MultiPicker,
+	primaryClass,
+	SharePanel,
+	type Member,
+	type TableDetail,
+} from "@/components/tables/table-controls";
 
-type TableDetail = {
-	id: string;
-	baseId: string;
-	name: string;
-	sortOrder: number;
-	fields: TableField[];
-	views: TableView[];
-};
-type Member = { userId: string; email: string; name: string; role: "editor" | "viewer" };
 type Detail = {
 	base: { id: string; name: string; description: string; role: "owner" | "editor" | "viewer"; publicLinkEnabled: boolean };
 	publicToken: string | null;
@@ -44,131 +45,6 @@ type Detail = {
 };
 type PersonOption = { id: string; name: string; email: string };
 
-const inputClass =
-	"rounded-lg border border-line bg-canvas px-2 py-1 text-sm outline-none focus:border-teal-500";
-const buttonClass =
-	"rounded-full border border-line px-3 py-1.5 text-sm hover:bg-surface-muted disabled:opacity-60";
-const primaryClass =
-	"rounded-full bg-teal-600 px-4 py-1.5 text-sm font-semibold text-white hover:bg-teal-700 disabled:opacity-60";
-
-/** Small custom dropdown (no native <select>, per the workspace UI rules). */
-function Dropdown({
-	label,
-	options,
-	onPick,
-	disabled,
-}: {
-	label: string;
-	options: { value: string; label: string }[];
-	onPick: (value: string) => void;
-	disabled?: boolean;
-}) {
-	const [open, setOpen] = useState(false);
-	const [pos, setPos] = useState<{ left: number; top: number }>({ left: 0, top: 0 });
-	return (
-		<span className="relative inline-block">
-			<button
-				type="button"
-				disabled={disabled}
-				onClick={(event) => {
-					const rect = event.currentTarget.getBoundingClientRect();
-					setPos({ left: rect.left, top: rect.bottom + 4 });
-					setOpen((value) => !value);
-				}}
-				className="max-w-56 truncate rounded-lg border border-line bg-canvas px-2 py-1 text-left text-sm hover:bg-surface-muted disabled:opacity-60"
-			>
-				{label || "—"} <span aria-hidden>▾</span>
-			</button>
-			{open ? (
-				<>
-					<span className="fixed inset-0 z-30" onClick={() => setOpen(false)} aria-hidden />
-					<span
-						className="fixed z-40 block max-h-64 min-w-44 overflow-auto rounded-xl border border-line bg-surface p-1 shadow-lg"
-						style={{ left: pos.left, top: pos.top }}
-					>
-						{options.map((option) => (
-							<button
-								key={option.value}
-								type="button"
-								className="block w-full truncate rounded-lg px-2 py-1.5 text-left text-sm hover:bg-surface-muted"
-								onClick={() => {
-									setOpen(false);
-									onPick(option.value);
-								}}
-							>
-								{option.label}
-							</button>
-						))}
-					</span>
-				</>
-			) : null}
-		</span>
-	);
-}
-
-/** Checkbox-list popover for multi-value cells (multi-select, link, person, attachment). */
-function MultiPicker({
-	label,
-	options,
-	selected,
-	onChange,
-	disabled,
-	footer,
-}: {
-	label: string;
-	options: { value: string; label: string }[];
-	selected: string[];
-	onChange: (next: string[]) => void;
-	disabled?: boolean;
-	footer?: React.ReactNode;
-}) {
-	const [open, setOpen] = useState(false);
-	const [pos, setPos] = useState<{ left: number; top: number }>({ left: 0, top: 0 });
-	return (
-		<span className="relative inline-block">
-			<button
-				type="button"
-				disabled={disabled}
-				onClick={(event) => {
-					const rect = event.currentTarget.getBoundingClientRect();
-					setPos({ left: rect.left, top: rect.bottom + 4 });
-					setOpen((value) => !value);
-				}}
-				className="max-w-64 truncate rounded-lg border border-line bg-canvas px-2 py-1 text-left text-sm hover:bg-surface-muted disabled:opacity-60"
-			>
-				{label || "—"} <span aria-hidden>▾</span>
-			</button>
-			{open ? (
-				<>
-					<span className="fixed inset-0 z-30" onClick={() => setOpen(false)} aria-hidden />
-					<span
-						className="fixed z-40 block max-h-72 min-w-52 overflow-auto rounded-xl border border-line bg-surface p-2 shadow-lg"
-						style={{ left: pos.left, top: pos.top }}
-					>
-						{options.length === 0 ? <span className="block px-1 py-1 text-sm text-fg-muted">—</span> : null}
-						{options.map((option) => (
-							<label key={option.value} className="flex cursor-pointer items-center gap-2 rounded-lg px-1 py-1 text-sm hover:bg-surface-muted">
-								<input
-									type="checkbox"
-									checked={selected.includes(option.value)}
-									onChange={(event) =>
-										onChange(
-											event.target.checked
-												? [...selected, option.value]
-												: selected.filter((value) => value !== option.value),
-										)
-									}
-								/>
-								<span className="truncate">{option.label}</span>
-							</label>
-						))}
-						{footer}
-					</span>
-				</>
-			) : null}
-		</span>
-	);
-}
 
 export default function TableBasePage() {
 	const { locale } = useLanguage();
@@ -185,6 +61,8 @@ export default function TableBasePage() {
 	const [tableId, setTableId] = useState<string | null>(null);
 	const [viewId, setViewId] = useState<string | null>(null);
 	const [records, setRecords] = useState<TableRecord[]>([]);
+	const [recordsPage, setRecordsPage] = useState<{ total: number; hasMore: boolean }>({ total: 0, hasMore: false });
+	const [loadingMore, setLoadingMore] = useState(false);
 	const [linked, setLinked] = useState<Record<string, string>>({});
 	const [people, setPeople] = useState<Record<string, string>>({});
 	const [peopleOptions, setPeopleOptions] = useState<PersonOption[]>([]);
@@ -222,8 +100,10 @@ export default function TableBasePage() {
 
 	const loadRecords = useCallback(
 		async (forTable: TableDetail) => {
-			const data = await api(`/api/tables/tables/${forTable.id}/records`);
+			const data = await api(`/api/tables/tables/${forTable.id}/records?limit=500&offset=0`);
 			setRecords((data.records as TableRecord[]) ?? []);
+			const page = data.page as { total?: number; hasMore?: boolean } | undefined;
+			setRecordsPage({ total: page?.total ?? ((data.records as TableRecord[]) ?? []).length, hasMore: Boolean(page?.hasMore) });
 			setLinked((data.linked as Record<string, string>) ?? {});
 			setPeople((data.people as Record<string, string>) ?? {});
 			// Options for link pickers: records of each linked table.
@@ -242,6 +122,25 @@ export default function TableBasePage() {
 		},
 		[api, detail?.tables],
 	);
+
+	/** Append the next server page (filters/sorts/search in the UI run over loaded records). */
+	const loadMoreRecords = useCallback(async () => {
+		if (!table || loadingMore || !recordsPage.hasMore) return;
+		setLoadingMore(true);
+		try {
+			const data = await api(`/api/tables/tables/${table.id}/records?limit=500&offset=${records.length}`);
+			const next = (data.records as TableRecord[]) ?? [];
+			setRecords((current) => [...current, ...next.filter((record) => !current.some((c) => c.id === record.id))]);
+			setLinked((current) => ({ ...current, ...(data.linked as Record<string, string> | undefined) }));
+			setPeople((current) => ({ ...current, ...(data.people as Record<string, string> | undefined) }));
+			const page = data.page as { total?: number; hasMore?: boolean } | undefined;
+			setRecordsPage({ total: page?.total ?? recordsPage.total, hasMore: Boolean(page?.hasMore) });
+		} catch {
+			toast.error(t("tables.loadFailed"));
+		} finally {
+			setLoadingMore(false);
+		}
+	}, [api, loadingMore, records.length, recordsPage.hasMore, recordsPage.total, table, t]);
 
 	useEffect(() => {
 		loadDetail().catch(() => setError(t("tables.notFound")));
@@ -677,11 +576,7 @@ export default function TableBasePage() {
 						: undefined;
 					return (
 						<div key={record.id}>
-							{cover ? (
-								<div className="flex h-28 items-center justify-center rounded-t-2xl border border-b-0 border-line bg-teal-600/10 px-3 text-center text-sm text-fg-muted">
-									{cover.name || cover.id}
-								</div>
-							) : null}
+							{cover ? <GalleryCover file={cover} /> : null}
 							{recordCard(record, table.fields)}
 						</div>
 					);
@@ -730,7 +625,7 @@ export default function TableBasePage() {
 					</span>
 					{!canEdit ? <span className="text-xs text-fg-muted">{t("tables.readOnly")}</span> : null}
 					<span className="ml-auto text-xs text-fg-muted">
-						{t("tables.recordsCount", { count: applied.records.length })}
+						{t("tables.recordsLoaded", { loaded: records.length, total: recordsPage.total })}
 					</span>
 				</div>
 
@@ -1013,6 +908,15 @@ export default function TableBasePage() {
 					</button>
 				</div>
 
+				{recordsPage.hasMore ? (
+					<div className="mt-4 flex flex-wrap items-center gap-3">
+						<button type="button" className={buttonClass} disabled={loadingMore} onClick={() => void loadMoreRecords()}>
+							{t("tables.loadMore")}
+						</button>
+						<span className="text-xs text-fg-muted">{t("tables.loadMoreHint", { loaded: records.length, total: recordsPage.total })}</span>
+					</div>
+				) : null}
+
 				<div className="mt-5">
 					{view.kind === "kanban"
 						? renderKanban()
@@ -1072,283 +976,5 @@ export default function TableBasePage() {
 				) : null}
 			</main>
 		</div>
-	);
-}
-
-type Translate = (key: TablesStringKey, vars?: Record<string, string | number>) => string;
-
-function InlineNameForm({
-	placeholder,
-	submitLabel,
-	onSubmit,
-}: {
-	placeholder: string;
-	submitLabel: string;
-	onSubmit: (name: string) => void;
-}) {
-	const [name, setName] = useState("");
-	return (
-		<span className="flex items-center gap-1">
-			<input
-				value={name}
-				onChange={(event) => setName(event.target.value)}
-				placeholder={placeholder}
-				maxLength={200}
-				className={`${inputClass} w-36`}
-			/>
-			<button
-				type="button"
-				disabled={!name.trim()}
-				className={buttonClass}
-				onClick={() => {
-					onSubmit(name.trim());
-					setName("");
-				}}
-			>
-				+ {submitLabel}
-			</button>
-		</span>
-	);
-}
-
-function AddFieldForm({
-	t,
-	tables,
-	onAdd,
-}: {
-	t: Translate;
-	tables: TableDetail[];
-	onAdd: (input: { name: string; type: TableFieldType; options: { choices?: string[]; linkedTableId?: string } }) => void;
-}) {
-	const [name, setName] = useState("");
-	const [type, setType] = useState<TableFieldType>("text");
-	const [choices, setChoices] = useState("");
-	const [linkedTableId, setLinkedTableId] = useState(tables[0]?.id ?? "");
-	return (
-		<section className="mt-8 rounded-2xl border border-line bg-surface p-4 shadow-sm">
-			<h2 className="text-sm font-semibold">{t("tables.addField")}</h2>
-			<div className="mt-3 flex flex-wrap items-start gap-2">
-				<input
-					value={name}
-					onChange={(event) => setName(event.target.value)}
-					placeholder={t("tables.fieldName")}
-					maxLength={200}
-					className={inputClass}
-				/>
-				<Dropdown
-					label={t(`tables.type.${type}` as TablesStringKey)}
-					options={TABLE_FIELD_TYPES.map((candidate) => ({
-						value: candidate,
-						label: t(`tables.type.${candidate}` as TablesStringKey),
-					}))}
-					onPick={(next) => setType(next as TableFieldType)}
-				/>
-				{type === "select" || type === "multi_select" ? (
-					<textarea
-						value={choices}
-						onChange={(event) => setChoices(event.target.value)}
-						placeholder={t("tables.choices")}
-						rows={3}
-						className={inputClass}
-					/>
-				) : null}
-				{type === "link" ? (
-					<Dropdown
-						label={tables.find((candidate) => candidate.id === linkedTableId)?.name ?? t("tables.linkedTable")}
-						options={tables.map((candidate) => ({ value: candidate.id, label: candidate.name }))}
-						onPick={setLinkedTableId}
-					/>
-				) : null}
-				<button
-					type="button"
-					disabled={!name.trim()}
-					className={primaryClass}
-					onClick={() => {
-						onAdd({
-							name: name.trim(),
-							type,
-							options: {
-								...(type === "select" || type === "multi_select"
-									? { choices: choices.split("\n").map((choice) => choice.trim()).filter(Boolean) }
-									: {}),
-								...(type === "link" ? { linkedTableId } : {}),
-							},
-						});
-						setName("");
-						setChoices("");
-					}}
-				>
-					{t("tables.addField")}
-				</button>
-			</div>
-		</section>
-	);
-}
-
-function AddViewForm({
-	t,
-	fields,
-	onAdd,
-}: {
-	t: Translate;
-	fields: TableField[];
-	onAdd: (input: { name: string; kind: TableViewKind; config: Record<string, unknown> }) => void;
-}) {
-	const [name, setName] = useState("");
-	const [kind, setKind] = useState<TableViewKind>("grid");
-	const [fieldId, setFieldId] = useState("");
-	const relevant =
-		kind === "kanban"
-			? fields.filter((field) => field.type === "select")
-			: kind === "calendar"
-				? fields.filter((field) => field.type === "date")
-				: kind === "gallery"
-					? fields.filter((field) => field.type === "attachment")
-					: [];
-	const chosen = relevant.find((field) => field.id === fieldId) ?? relevant[0];
-	return (
-		<div className="mt-3 flex flex-wrap items-center gap-2">
-			<input
-				value={name}
-				onChange={(event) => setName(event.target.value)}
-				placeholder={t("tables.viewName")}
-				maxLength={200}
-				className={inputClass}
-			/>
-			<Dropdown
-				label={t(`tables.kind.${kind}` as TablesStringKey)}
-				options={TABLE_VIEW_KINDS.map((candidate) => ({
-					value: candidate,
-					label: t(`tables.kind.${candidate}` as TablesStringKey),
-				}))}
-				onPick={(next) => setKind(next as TableViewKind)}
-			/>
-			{kind !== "grid" ? (
-				<Dropdown
-					label={
-						chosen?.name ??
-						(kind === "kanban" ? t("tables.groupField") : kind === "calendar" ? t("tables.dateField") : t("tables.coverField"))
-					}
-					options={relevant.map((field) => ({ value: field.id, label: field.name }))}
-					onPick={setFieldId}
-				/>
-			) : null}
-			<button
-				type="button"
-				disabled={!name.trim() || (kind !== "grid" && kind !== "gallery" && !chosen)}
-				className={buttonClass}
-				onClick={() => {
-					onAdd({
-						name: name.trim(),
-						kind,
-						config: {
-							filters: [],
-							sorts: [],
-							...(kind === "kanban" && chosen ? { groupFieldId: chosen.id } : {}),
-							...(kind === "calendar" && chosen ? { dateFieldId: chosen.id } : {}),
-							...(kind === "gallery" && chosen ? { coverFieldId: chosen.id } : {}),
-						},
-					});
-					setName("");
-				}}
-			>
-				+ {t("tables.newView")}
-			</button>
-		</div>
-	);
-}
-
-function SharePanel({
-	t,
-	members,
-	publicToken,
-	onShare,
-	onUnshare,
-	onPublicLink,
-}: {
-	t: Translate;
-	members: Member[];
-	publicToken: string | null;
-	onShare: (email: string, role: "viewer" | "editor") => void;
-	onUnshare: (userId: string) => void;
-	onPublicLink: (enabled: boolean) => void;
-}) {
-	const [email, setEmail] = useState("");
-	const [role, setRole] = useState<"viewer" | "editor">("viewer");
-	const [copied, setCopied] = useState(false);
-	const publicUrl = publicToken ? `${window.location.origin}/tables/public/${publicToken}` : "";
-	return (
-		<section className="mt-8 rounded-2xl border border-line bg-surface p-4 shadow-sm">
-			<h2 className="text-sm font-semibold">{t("tables.share")}</h2>
-			<ul className="mt-3 space-y-1.5">
-				{members.map((member) => (
-					<li key={member.userId} className="flex flex-wrap items-center gap-2 text-sm">
-						<span>{member.name ? `${member.name} (${member.email})` : member.email}</span>
-						<span className="rounded-full border border-line px-2 py-0.5 text-xs text-fg-muted">
-							{t(`tables.role.${member.role}` as TablesStringKey)}
-						</span>
-						<button type="button" className="text-fg-muted hover:text-red-600" onClick={() => onUnshare(member.userId)}>
-							{t("tables.shareRemove")}
-						</button>
-					</li>
-				))}
-			</ul>
-			<div className="mt-3 flex flex-wrap items-center gap-2">
-				<input
-					value={email}
-					onChange={(event) => setEmail(event.target.value)}
-					placeholder={t("tables.shareEmail")}
-					className={`${inputClass} min-w-64`}
-				/>
-				<Dropdown
-					label={t(`tables.role.${role}` as TablesStringKey)}
-					options={[
-						{ value: "viewer", label: t("tables.role.viewer") },
-						{ value: "editor", label: t("tables.role.editor") },
-					]}
-					onPick={(next) => setRole(next as "viewer" | "editor")}
-				/>
-				<button
-					type="button"
-					disabled={!email.trim()}
-					className={primaryClass}
-					onClick={() => {
-						onShare(email.trim(), role);
-						setEmail("");
-					}}
-				>
-					{t("tables.shareAdd")}
-				</button>
-			</div>
-			<div className="mt-5 border-t border-line pt-4">
-				<h3 className="text-sm font-semibold">{t("tables.publicLink")}</h3>
-				<p className="mt-1 text-xs text-fg-muted">{t("tables.publicLinkHint")}</p>
-				{publicToken ? (
-					<div className="mt-2 flex flex-wrap items-center gap-2">
-						<input readOnly value={publicUrl} className={`${inputClass} min-w-72 flex-1`} />
-						<button
-							type="button"
-							className={buttonClass}
-							onClick={async () => {
-								await navigator.clipboard.writeText(publicUrl).catch(() => undefined);
-								setCopied(true);
-							}}
-						>
-							{copied ? t("tables.copied") : t("tables.copy")}
-						</button>
-						<button type="button" className={buttonClass} onClick={() => onPublicLink(true)}>
-							{t("tables.publicLinkRegenerate")}
-						</button>
-						<button type="button" className={buttonClass} onClick={() => onPublicLink(false)}>
-							{t("tables.publicLinkOff")}
-						</button>
-					</div>
-				) : (
-					<button type="button" className={`${buttonClass} mt-2`} onClick={() => onPublicLink(true)}>
-						{t("tables.publicLinkOn")}
-					</button>
-				)}
-			</div>
-		</section>
 	);
 }

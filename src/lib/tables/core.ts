@@ -117,12 +117,34 @@ export const TABLES_LIMITS = {
 	fieldsPerTable: 100,
 	viewsPerTable: 50,
 	choicesPerField: 100,
+	/** Max records returned in one page; listRecords paginates with limit/offset beyond this. */
 	recordsPerQuery: 1000,
 	csvImportRows: 5000,
 	textLength: 10_000,
 	nameLength: 200,
 	arrayValues: 100,
 } as const;
+
+export type RecordsPage = { limit: number; offset: number; total: number; hasMore: boolean };
+
+/** Clamp client pagination input: limit 1..recordsPerQuery (default a full page), offset >= 0. */
+export function normalizeRecordsPage(limit?: number, offset?: number): { limit: number; offset: number } {
+	const cleanLimit = Number.isFinite(limit) && limit !== undefined
+		? Math.min(Math.max(Math.floor(limit), 1), TABLES_LIMITS.recordsPerQuery)
+		: TABLES_LIMITS.recordsPerQuery;
+	const cleanOffset = Number.isFinite(offset) && offset !== undefined ? Math.max(Math.floor(offset), 0) : 0;
+	return { limit: cleanLimit, offset: cleanOffset };
+}
+
+/** Slice one page out of an already filtered/sorted record list, with page metadata. */
+export function paginateRecords<T>(records: T[], limit?: number, offset?: number): { records: T[]; page: RecordsPage } {
+	const page = normalizeRecordsPage(limit, offset);
+	const slice = records.slice(page.offset, page.offset + page.limit);
+	return {
+		records: slice,
+		page: { ...page, total: records.length, hasMore: page.offset + slice.length < records.length },
+	};
+}
 
 type Result<T> = { ok: true; value: T } | { ok: false; error: string };
 const fail = (error: string): Result<never> => ({ ok: false, error });

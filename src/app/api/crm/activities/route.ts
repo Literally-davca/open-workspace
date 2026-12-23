@@ -11,6 +11,7 @@ export async function GET(request: Request) {
 			entityType: params.get("entityType") ?? undefined,
 			entityId: params.get("entityId") ?? undefined,
 			limit: Number(params.get("limit")) || undefined,
+			offset: Number(params.get("offset")) || undefined,
 		});
 		return NextResponse.json({ items }, NO_STORE);
 	} catch (e) {
@@ -21,7 +22,7 @@ export async function GET(request: Request) {
 export async function POST(request: Request) {
 	const origin = checkMutationOrigin(request);
 	if (origin) return origin;
-	const { env, actor, error } = await requireCrmAdmin(request);
+	const { env, actor, error } = await requireCrmAdmin(request, "write");
 	if (error) return error;
 	try {
 		const item = await createActivity(env.DB, actor as CrmActor, await readJsonBody(request));

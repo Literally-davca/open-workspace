@@ -176,6 +176,72 @@ export async function saveUserAiProvider(
 	};
 }
 
+/**
+ * Encryption secret for BYO keys, fail-closed like the other credential
+ * stores: a dedicated AI_BYO_ENCRYPTION_KEY, else DRIVE_ENCRYPTION_KEY,
+ * at least 32 chars. The old hardcoded fallback is gone — keys saved under
+ * it were never usable for model calls and must be re-entered.
+ */
+export function byoEncryptionSecret(env: Record<string, string | undefined>): string | null {
+	for (const key of ["AI_BYO_ENCRYPTION_KEY", "DRIVE_ENCRYPTION_KEY"]) {
+		const value = env[key]?.trim();
+		if (value && value.length >= 32) return value;
+	}
+	return null;
+}
+
+export const BYO_SECRET_HINT =
+	"Personal AI keys need AI_BYO_ENCRYPTION_KEY (or DRIVE_ENCRYPTION_KEY) of at least 32 characters in the server environment (openssl rand -hex 32). Keys are never stored under a known default key.";
+
+/** Legacy secrets only for reading keys saved before the fail-closed change. */
+export function byoLegacySecrets(env: Record<string, string | undefined>): string[] {
+	return [env.AUTH_SECRET, env.SESSION_SECRET].filter((v): v is string => Boolean(v?.trim()));
+}
+
+export type ResolvedByoProvider = {
+	preset: AiProviderPresetId;
+	baseUrl: string;
+	apiKey: string;
+	model: string;
+};
+
+const PRESET_BASE_URLS: Record<string, string> = {
+	openai: "https://api.openai.com/v1",
+	anthropic: "https://api.anthropic.com/v1",
+	openrouter: "https://openrouter.ai/api/v1",
+	groq: "https://api.groq.com/openai/v1",
+};
+
+/**
+ * The user's usable BYO provider for a model call, or null. Honors the
+ * admin policy (BYO allowed + preset allow-list) and requires an enabled
+ * record with a decryptable key and a model. Cloudflare Workers AI has no
+ * per-user key shape here (it needs an account binding), so it never
+ * resolves as BYO.
+ */
+export async function resolveUserByoProvider(
+	db: ProviderDb | undefined,
+	userId: string,
+	env: Record<string, string | undefined>,
+): Promise<ResolvedByoProvider | null> {
+	if (!db || !userId) return null;
+	const policy = await getAiProviderPolicy(db);
+	if (!policy.allowUserByoKeys) return null;
+	const secret = byoEncryptionSecret(env);
+	const secrets = [...(secret ? [secret] : []), ...byoLegacySecrets(env)];
+	if (!secrets.length) return null;
+	for (const candidate of secrets) {
+		const record = await getUserAiProvider(db, userId, candidate);
+		if (!record) return null;
+		if (!record.enabled || !record.apiKey || !record.model) continue;
+		if (!policy.allowedPresets.includes(record.preset)) return null;
+		const baseUrl = record.preset === "custom" ? record.baseUrl : PRESET_BASE_URLS[record.preset] ?? "";
+		if (!baseUrl) return null;
+		return { preset: record.preset, baseUrl, apiKey: record.apiKey, model: record.model };
+	}
+	return null;
+}
+
 export async function deleteUserAiProvider(db: ProviderDb, userId: string): Promise<void> {
 	await ensureUserAiProvidersTable(db);
 	await db.prepare(`DELETE FROM ep_user_ai_providers WHERE user_id = ?`).bind(userId).run();

@@ -20,7 +20,7 @@ const RAIL_WRAPPER =
 
 test("newer standalone modules reserve the rail on the wrapper, not just the header", () => {
 	for (const page of [
-		"src/app/automate/page.tsx",
+		"src/components/automate/automate-app.tsx",
 		"src/app/market/page.tsx",
 		"src/app/sign/page.tsx",
 		"src/app/sign/[id]/page.tsx",
@@ -33,7 +33,7 @@ test("newer standalone modules reserve the rail on the wrapper, not just the hea
 	// The header-only reservation left the centred content column under the
 	// rail between lg and ~1120px; it must not come back on those pages.
 	for (const page of [
-		"src/app/automate/page.tsx",
+		"src/components/automate/automate-app.tsx",
 		"src/app/sign/page.tsx",
 		"src/app/sign/[id]/page.tsx",
 	]) {
@@ -47,7 +47,7 @@ test("newer standalone modules reserve the rail on the wrapper, not just the hea
 test("every standalone module header has icon, title, palette search and own-home link", () => {
 	const headers = [
 		["src/app/market/page.tsx", "WORKSPACE_APP_ICONS.market", 'href="/market"'],
-		["src/app/automate/page.tsx", "WORKSPACE_APP_ICONS.automate", 'href="/automate"'],
+		["src/components/automate/automate-app.tsx", "WORKSPACE_APP_ICONS.automate", 'href="/automate"'],
 		["src/app/sign/page.tsx", "WORKSPACE_APP_ICONS.sign", 'href="/sign"'],
 		["src/app/mind/page.tsx", "WORKSPACE_APP_ICONS.mind", 'href="/mind"'],
 		["src/app/tasks/page.tsx", "WORKSPACE_APP_ICONS.tasks", 'href="/tasks"'],
@@ -75,7 +75,7 @@ test("every standalone module header has icon, title, palette search and own-hom
 
 test("hub-style pages clear the mobile companion pill at the bottom", () => {
 	for (const page of [
-		"src/app/automate/page.tsx",
+		"src/components/automate/automate-app.tsx",
 		"src/app/market/page.tsx",
 		"src/app/sign/page.tsx",
 		"src/app/sign/[id]/page.tsx",

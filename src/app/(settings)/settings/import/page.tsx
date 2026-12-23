@@ -15,6 +15,7 @@ import { CardContent } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
 import { ImportJobs } from "@/components/settings/import-jobs";
+import { ImportSourcesCard } from "@/components/settings/import-sources-card";
 import { importMessageFiles } from "@/components/settings/import-messages-utils";
 import { TakeoutDataImport } from "@/components/settings/takeout-data-import";
 import { TakeoutImport } from "@/components/settings/takeout-import";
@@ -195,6 +196,8 @@ export default function SettingsImportPage() {
       </div> */}
 
       <ImportJobs refreshKey={jobsRefresh} />
+
+      <ImportSourcesCard onUseImap={() => setActiveTab("imap")} />
 
       <section className="space-y-4">
         <SettingsHeading title={t("importPage.title")} description={t("importPage.description")} />

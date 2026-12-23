@@ -8,18 +8,30 @@ import { useBranding } from "@/components/branding-provider";
 import { useLanguage } from "@/components/language-provider";
 import {
 	HELP_CATEGORIES,
-	helpArticlesByCategory,
+	filterHelpArticles,
+	helpArticleModuleUnavailable,
 	searchHelpArticles,
 	type HelpArticle,
+	type HelpAudience,
 	type HelpLocale,
 } from "@/lib/help/articles";
+import { useVisibleApps } from "@/plugins/use-visible-apps";
 
 function useHelpLocale(): HelpLocale {
 	const { locale } = useLanguage();
 	return locale.toLocaleLowerCase().startsWith("cs") ? "cs" : "en";
 }
 
-function ArticleRow({ article, lang }: { article: HelpArticle; lang: HelpLocale }) {
+function ArticleRow({
+	article,
+	lang,
+	moduleUnavailable,
+}: {
+	article: HelpArticle;
+	lang: HelpLocale;
+	moduleUnavailable?: boolean;
+}) {
+	const isCs = lang === "cs";
 	return (
 		<Link
 			href={`/help/${article.slug}`}
@@ -31,6 +43,16 @@ function ArticleRow({ article, lang }: { article: HelpArticle; lang: HelpLocale 
 					{article.title[lang]}
 				</span>
 				<span className="mt-0.5 block text-sm text-fg-muted">{article.summary[lang]}</span>
+				<span className="mt-1.5 flex flex-wrap gap-1.5">
+					<span className="rounded-full bg-surface-muted px-2 py-0.5 text-[11px] font-medium text-fg-muted">
+						{article.audience === "admin" ? (isCs ? "Administrátor" : "Administrator") : isCs ? "Uživatel" : "User"}
+					</span>
+					{moduleUnavailable ? (
+						<span className="rounded-full bg-amber-100 px-2 py-0.5 text-[11px] font-medium text-amber-800 dark:bg-amber-950 dark:text-amber-200">
+							{isCs ? "Modul není zapnutý" : "Module not enabled"}
+						</span>
+					) : null}
+				</span>
 			</span>
 			<ChevronRight aria-hidden="true" className="mt-1 h-4 w-4 shrink-0 text-fg-muted rtl:rotate-180" />
 		</Link>
@@ -47,17 +69,39 @@ export function HelpCenter() {
 	const initialModule = searchParams?.get("module") ?? "";
 	const [query, setQuery] = useState(initialModule);
 	const [activeCategory, setActiveCategory] = useState<string>("all");
+	const [audience, setAudience] = useState<HelpAudience | "all">("all");
+	const [onlyEnabledModules, setOnlyEnabledModules] = useState(true);
+	const visibleApps = useVisibleApps();
+	const enabledModuleIds = useMemo(
+		() =>
+			visibleApps
+				? new Set(visibleApps.map((app) => app.id.replace(/^app-/, "")))
+				: null,
+		[visibleApps],
+	);
 
 	useEffect(() => {
 		if (initialModule) setQuery(initialModule);
 	}, [initialModule]);
 
 	const searching = query.trim().length > 0;
-	const results = useMemo(() => searchHelpArticles(query), [query]);
+	// Search covers everything (with badges); browsing honours the filters.
+	const results = useMemo(
+		() => filterHelpArticles(searchHelpArticles(query), { audience }),
+		[query, audience],
+	);
 
 	const categories = useMemo(
-		() => HELP_CATEGORIES.map((cat) => ({ ...cat, articles: helpArticlesByCategory(cat.id) })).filter((c) => c.articles.length > 0),
-		[],
+		() =>
+			HELP_CATEGORIES.map((cat) => ({
+				...cat,
+				articles: filterHelpArticles(searchHelpArticles(""), {
+					audience,
+					enabledModuleIds,
+					onlyEnabledModules,
+				}).filter((article) => article.category === cat.id),
+			})).filter((c) => c.articles.length > 0),
+		[audience, enabledModuleIds, onlyEnabledModules],
 	);
 
 	const visibleCategories = useMemo(
@@ -108,6 +152,39 @@ export function HelpCenter() {
 				</div>
 			</div>
 
+			<div className="mt-8 flex flex-wrap items-center gap-2">
+				{(
+					[
+						{ id: "all", label: isCs ? "Vše" : "All" },
+						{ id: "user", label: isCs ? "Uživatel" : "User" },
+						{ id: "admin", label: isCs ? "Administrátor" : "Administrator" },
+					] as const
+				).map((chip) => (
+					<button
+						key={chip.id}
+						type="button"
+						aria-pressed={audience === chip.id}
+						onClick={() => setAudience(chip.id)}
+						className={`rounded-full border px-3.5 py-1.5 text-sm font-medium transition-colors ${
+							audience === chip.id
+								? "border-teal-600 bg-teal-600/12 text-teal-700 dark:text-teal-300"
+								: "border-line bg-surface text-fg-secondary hover:bg-surface-muted"
+						}`}
+					>
+						{chip.label}
+					</button>
+				))}
+				<label className="ml-2 inline-flex cursor-pointer items-center gap-2 text-sm text-fg-secondary">
+					<input
+						type="checkbox"
+						checked={onlyEnabledModules}
+						onChange={(event) => setOnlyEnabledModules(event.target.checked)}
+						className="h-4 w-4 accent-teal-600"
+					/>
+					{isCs ? "Jen zapnuté moduly" : "Only enabled modules"}
+				</label>
+			</div>
+
 			<div className="mt-10 flex flex-col gap-6 lg:flex-row">
 				{!searching ? (
 					<aside className="w-full shrink-0 lg:w-56">
@@ -149,7 +226,7 @@ export function HelpCenter() {
 							) : (
 								<div className="mt-4 space-y-2">
 									{results.map((article) => (
-										<ArticleRow key={article.slug} article={article} lang={lang} />
+										<ArticleRow key={article.slug} article={article} lang={lang} moduleUnavailable={helpArticleModuleUnavailable(article, enabledModuleIds)} />
 									))}
 								</div>
 							)}
@@ -163,7 +240,7 @@ export function HelpCenter() {
 									</h2>
 									<div className="space-y-2">
 										{cat.articles.map((article) => (
-											<ArticleRow key={article.slug} article={article} lang={lang} />
+											<ArticleRow key={article.slug} article={article} lang={lang} moduleUnavailable={helpArticleModuleUnavailable(article, enabledModuleIds)} />
 										))}
 									</div>
 								</section>

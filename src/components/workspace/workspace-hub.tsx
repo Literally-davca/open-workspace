@@ -7,6 +7,7 @@ import { Pencil, Plus, Trash2 } from "@/components/icons";
 import { useLanguage } from "@/components/language-provider";
 import { AppHeader, HeaderPaletteSearch } from "@/components/app-header";
 import { Checkbox } from "@/design-system";
+import { useHideTemplates } from "@/hooks/use-hide-templates";
 import { WORKSPACE_APP_ICONS, WORKSPACE_KIND_FORMAT_ICON } from "@/lib/apps/workspace-icons";
 import { authFetch, AUTH_SESSION_CHANGED_EVENT } from "@/lib/auth/client";
 import { consumeEditorFlash, type EditorFlash } from "@/components/workspace/editor-trash";
@@ -154,6 +155,8 @@ const CATEGORY_KEYS: Record<string, TranslationKey> = {
 
 export function WorkspaceHub({ kind }: { kind: WorkspaceFileKind }) {
 	const { t, locale } = useLanguage();
+	const isCs = locale.startsWith("cs");
+	const { hidden: templatesHidden, setHidden: setTemplatesHidden } = useHideTemplates();
 	const cfg = CONFIG[kind];
 	const router = useRouter();
 	const [files, setFiles] = useState<HubFile[]>(() => hubFileCache.get(kind) ?? []);
@@ -300,7 +303,7 @@ export function WorkspaceHub({ kind }: { kind: WorkspaceFileKind }) {
 		}
 	}
 
-	const visibleTemplates = templates.filter((tpl) => {
+	const visibleTemplates = templatesHidden ? [] : templates.filter((tpl) => {
 		if (tplFilter === "builtin" && !tpl.builtin) return false;
 		if (tplFilter === "mine" && !tpl.isMine) return false;
 		if (tplFilter === "shared" && !tpl.isShared) return false;
@@ -333,6 +336,15 @@ export function WorkspaceHub({ kind }: { kind: WorkspaceFileKind }) {
 				<div className="mx-auto max-w-5xl px-4 sm:px-6">
 					<div className="mb-4 flex items-center justify-between">
 						<h2 className="text-sm font-medium text-neutral-700">{t(cfg.startKey)}</h2>
+						{templatesHidden ? (
+							<button
+								type="button"
+								onClick={() => void setTemplatesHidden(false)}
+								className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border border-line bg-surface px-3 py-1.5 text-xs font-medium text-fg-muted transition-colors hover:bg-surface-muted hover:text-fg"
+							>
+								{isCs ? "Zobrazit šablony" : "Show templates"}
+							</button>
+						) : (
 						<button
 							type="button"
 							onClick={() => setShowTemplateModal(true)}
@@ -341,8 +353,10 @@ export function WorkspaceHub({ kind }: { kind: WorkspaceFileKind }) {
 							<Plus size={14} />
 							{t("workspace.hub.createTemplate")}
 						</button>
+						)}
 					</div>
 
+					{!templatesHidden && (
 					<div className="mb-4 flex flex-wrap items-center gap-2">
 						<input
 							value={tplQuery}
@@ -369,7 +383,15 @@ export function WorkspaceHub({ kind }: { kind: WorkspaceFileKind }) {
 								{t(labelKey)}
 							</button>
 						))}
+						<button
+							type="button"
+							onClick={() => void setTemplatesHidden(true)}
+							className="ml-auto rounded-full border border-line bg-surface px-3 py-1.5 text-xs font-medium text-fg-muted transition-colors hover:bg-surface-muted hover:text-fg"
+						>
+							{isCs ? "Skrýt šablony" : "Hide templates"}
+						</button>
 					</div>
+					)}
 
 					<div className="grid grid-cols-2 gap-4 sm:grid-cols-3 md:grid-cols-5">
 						<button
@@ -386,7 +408,7 @@ export function WorkspaceHub({ kind }: { kind: WorkspaceFileKind }) {
 							<span className="mt-2 text-sm font-medium text-neutral-800">{creating === "blank" ? t("workspace.creating") : t(cfg.blankLabelKey)}</span>
 						</button>
 
-						{loading && templates.length === 0 &&
+						{!templatesHidden && loading && templates.length === 0 &&
 							[0, 1, 2, 3].map((i) => (
 								<div key={`skeleton-${i}`} aria-hidden="true" className="flex animate-pulse flex-col motion-reduce:animate-none">
 									<div className="flex h-36 w-full flex-col gap-2 rounded-xl border border-neutral-200 bg-white p-3">

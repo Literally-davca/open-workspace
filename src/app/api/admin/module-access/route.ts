@@ -35,7 +35,13 @@ export async function GET(request: Request) {
 		return NextResponse.json({ error: "Forbidden" }, { status: 403 });
 	}
 	const grants = await listModuleAccessGrants(env.DB);
-	return NextResponse.json({ grants }, { headers: { "Cache-Control": "no-store" } });
+	// Org groups for the subject picker (group grants match these ids).
+	const groups = await env.DB
+		.prepare(`SELECT id, name FROM ep_org_groups ORDER BY name ASC LIMIT 500`)
+		.all<{ id: string; name: string }>()
+		.then((r) => r.results ?? [])
+		.catch(() => []);
+	return NextResponse.json({ grants, groups }, { headers: { "Cache-Control": "no-store" } });
 }
 
 export async function PUT(request: Request) {

@@ -21,6 +21,7 @@ import { newId } from "@/lib/ids";
 import { isQuarantined } from "@/lib/scanning/store";
 import { ensureTaskTables } from "@/lib/workspace/planner-server";
 import { isWorkspaceModuleEnabled } from "@/lib/workspace/modules";
+import { checkModuleAccess } from "@/lib/workspace/module-access";
 import {
 	applyMindOp,
 	blankMindDoc,
@@ -79,6 +80,10 @@ export async function requireMindUser(
 		user = await requireUser(env, request);
 	} catch {
 		return { error: NextResponse.json({ error: "Unauthorized" }, { status: 401 }) };
+	}
+	const access = await checkModuleAccess(env.DB, user, "mind", request);
+	if (!access.allowed) {
+		return { error: NextResponse.json({ error: "OpenMind access denied" }, { status: 403 }) };
 	}
 	if (!(await orgAllowsModule(env.DB, user.id, "mind"))) {
 		return {

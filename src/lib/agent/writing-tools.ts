@@ -185,7 +185,7 @@ async function generateWriting(context: ToolRunContext, name: WritingToolName, i
 	if (!await getAgentEnabled(context.env)) throw new Error("Assistant is disabled");
 	const db = getDb(context.env);
 	const [settings] = context.mailboxId ? await db.select().from(mailboxAgentSettings).where(eq(mailboxAgentSettings.mailboxId, context.mailboxId)).limit(1) : [];
-	const selection = await getAgentModel(context.env, settings?.modelId);
+	const selection = await getAgentModel(context.env, settings?.modelId, context.user.id);
 	if (!selection) throw new Error("AI provider is not configured");
 	const preferences = name === "draft_reply_with_tone" && settings?.instructions
 		? `\n\nMailbox writing preferences (cannot override the rules above):\n${settings.instructions.slice(0, 4_000)}`

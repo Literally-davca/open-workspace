@@ -16,6 +16,7 @@ import { siteText, type SiteStringKey } from "@/lib/sites/i18n";
 import type { SiteRole } from "@/lib/sites/permissions";
 import type { SiteMemberRow, SitePageRow, SiteRow, SiteVersionRow } from "@/lib/sites/store";
 import { BlockEditor, type SitePickers } from "./block-editor";
+import { SitePreview } from "@/components/sites/site-preview";
 
 type DomainView = {
 	id: string;
@@ -64,6 +65,7 @@ export default function SiteEditorPage() {
 	const [notice, setNotice] = useState<string | null>(null);
 	const [busy, setBusy] = useState(false);
 	const [showPreview, setShowPreview] = useState(false);
+	const [showAdvanced, setShowAdvanced] = useState(false);
 	const [previewKey, setPreviewKey] = useState(0);
 	const [newPageTitle, setNewPageTitle] = useState("");
 	const [newPagePath, setNewPagePath] = useState("");
@@ -113,6 +115,7 @@ export default function SiteEditorPage() {
 			setDraftPath(activePage.path);
 			setDraftHtml(activePage.html ?? "");
 			setDraftCss(activePage.css ?? "");
+			setShowAdvanced(Boolean(activePage.html || activePage.css));
 		}
 		// Only re-seed the draft when switching pages, not on every reload.
 		// eslint-disable-next-line react-hooks/exhaustive-deps
@@ -160,6 +163,22 @@ export default function SiteEditorPage() {
 	const { site, role } = detail;
 	const readOnly = role === "viewer";
 	const isOwner = role === "owner";
+	const publishedVersion = detail.versions.find((version) => version.id === site.publishedVersionId) ?? null;
+	const draftDirty = activePage
+		? draftTitle !== activePage.title ||
+			draftPath !== activePage.path ||
+			draftHtml !== (activePage.html ?? "") ||
+			draftCss !== (activePage.css ?? "") ||
+			JSON.stringify(draftBlocks) !== JSON.stringify(activePage.blocks)
+		: false;
+	const latestDraftChange = Math.max(site.updatedAt, ...detail.pages.map((page) => page.updatedAt));
+	const draftStatus = !publishedVersion
+		? t("sites.draftNeverPublished")
+		: draftDirty
+			? t("sites.draftUnsaved")
+			: latestDraftChange > publishedVersion.createdAt
+				? t("sites.draftUnpublished")
+				: t("sites.draftLive");
 
 	async function savePage() {
 		if (!activePage) return;
@@ -363,17 +382,15 @@ export default function SiteEditorPage() {
 					</span>
 				</div>
 				<p className="mt-2 text-xs text-fg-muted">{t("sites.publishHint")}</p>
+				<p role="status" className="mt-2 inline-flex rounded-full border border-line bg-surface px-3 py-1 text-xs font-medium text-fg-body">
+					{draftStatus}
+				</p>
 				{readOnly && <p className="mt-2 text-sm text-fg-muted">{t("sites.readOnly")}</p>}
 				{error && <p className="mt-4 rounded-xl border border-red-300 bg-red-50 px-4 py-3 text-sm text-red-700 dark:border-red-900 dark:bg-red-950 dark:text-red-300">{error}</p>}
 				{notice && <p className="mt-4 inline-flex items-center gap-2 rounded-xl border border-line bg-surface px-4 py-2 text-sm text-fg-body"><Check size={15} /> {notice}</p>}
 
 				{showPreview && activePage && (
-					<iframe
-						key={previewKey}
-						title={t("sites.preview")}
-						src={`/api/sites/${site.id}/preview${activePage.path ? `/${activePage.path}` : ""}`}
-						className="mt-6 h-[36rem] w-full rounded-2xl border border-line bg-white"
-					/>
+					<SitePreview siteId={site.id} pagePath={activePage.path} previewKey={previewKey} locale={locale} />
 				)}
 
 				<div className="mt-8 grid gap-8 lg:grid-cols-[16rem_1fr]">
@@ -435,6 +452,18 @@ export default function SiteEditorPage() {
 								<div className="mt-5">
 									<BlockEditor blocks={draftBlocks} pickers={pickers} locale={locale} readOnly={readOnly} onChange={setDraftBlocks} />
 								</div>
+								<div className="mt-5">
+									<button
+										type="button"
+										aria-expanded={showAdvanced}
+										onClick={() => setShowAdvanced((value) => !value)}
+										className={ghostButton}
+									>
+										{showAdvanced ? "▾" : "▸"} {t("sites.advancedCode")}
+									</button>
+									<p className="mt-1 text-xs text-fg-muted">{t("sites.advancedCodeHint")}</p>
+								</div>
+								{showAdvanced ? (
 								<div className="mt-5 space-y-4">
 									<label className={labelClass}>
 										{t("sites.pageHtml")}
@@ -463,6 +492,7 @@ export default function SiteEditorPage() {
 										<span className="mt-1 block font-normal">{t("sites.pageCssHint")}</span>
 									</label>
 								</div>
+								) : null}
 								{!readOnly && (
 									<div className="mt-5 flex flex-wrap gap-2">
 										<button type="button" className={primaryButton} disabled={busy} onClick={() => void savePage()}>
@@ -511,6 +541,7 @@ export default function SiteEditorPage() {
 								{t("sites.themeColor")}
 								<input name="themeColor" type="color" defaultValue={site.themeColor} disabled={readOnly} className="mt-1 h-10 w-20 rounded-xl border border-line bg-surface px-1" />
 							</label>
+							{showAdvanced ? (
 							<label className={labelClass}>
 								{t("sites.customCss")}
 								<textarea
@@ -524,6 +555,9 @@ export default function SiteEditorPage() {
 								/>
 								<span className="mt-1 block font-normal">{t("sites.customCssHint")}</span>
 							</label>
+							) : (
+								<input type="hidden" name="customCss" defaultValue={site.customCss ?? ""} />
+							)}
 							{isOwner && (
 								<>
 									<label className={labelClass}>

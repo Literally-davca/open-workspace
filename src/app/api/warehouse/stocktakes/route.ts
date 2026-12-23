@@ -6,7 +6,14 @@ export async function GET(request: Request) {
 	const { env, error } = await requireWarehouseUser(request);
 	if (error) return error;
 	try {
-		return NextResponse.json({ stocktakes: await listStocktakes(env.DB) }, NO_STORE);
+		const params = new URL(request.url).searchParams;
+		return NextResponse.json({
+			stocktakes: await listStocktakes(env.DB, {
+				status: params.get("status") ?? undefined,
+				limit: Number(params.get("limit") ?? 50) || 50,
+				offset: Number(params.get("offset") ?? 0) || 0,
+			}),
+		}, NO_STORE);
 	} catch (e) { return warehouseErrorResponse(e); }
 }
 export async function POST(request: Request) {

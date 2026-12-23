@@ -5,7 +5,7 @@ import { requireUser } from "@/lib/auth/cookies";
 import { hasValidSessionMutationOrigin } from "@/lib/auth/origin";
 import { getEnv } from "@/lib/cloudflare";
 import { isWorkspaceModuleEnabled } from "@/lib/workspace/modules";
-import { getUserModuleAccess, accessLevelAtLeast, type ModuleAccessLevel } from "@/lib/workspace/module-access";
+import { checkModuleAccess, type ModuleAccessLevel } from "@/lib/workspace/module-access";
 import { CrmError, type CrmActor } from "./service";
 import { ensureCrmTables } from "./store";
 
@@ -26,13 +26,15 @@ export async function requireCrmModule() {
  * Central module access check for OpenCRM: admins always have manager access;
  * non-admins need an explicit grant (read/write/manager) in ep_module_access.
  */
-export async function requireCrmAdmin(request: Request, minLevel: Exclude<ModuleAccessLevel, "none"> = "read") {
+export async function requireCrmAdmin(request: Request, minLevel?: Exclude<ModuleAccessLevel, "none">) {
 	const gate = await requireCrmModule();
 	if (gate.error) return { env: gate.env, actor: null as CrmActor | null, error: gate.error };
 	try {
 		const user = await requireUser(gate.env, request);
-		const level = await getUserModuleAccess(gate.env.DB, user, "crm");
-		if (!accessLevelAtLeast(level, minLevel)) {
+		// No explicit level: derive it from the method, so a read grant can
+		// never write just because a route forgot to ask for "write".
+		const { level, allowed } = await checkModuleAccess(gate.env.DB, user, "crm", minLevel ?? request);
+		if (!allowed) {
 			return {
 				env: gate.env,
 				actor: null as CrmActor | null,

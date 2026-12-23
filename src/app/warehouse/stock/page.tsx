@@ -6,6 +6,9 @@ import { useLanguage } from "@/components/language-provider";
 import { authFetch } from "@/lib/auth/client";
 import { formatQtyMilli } from "@/lib/warehouse/core";
 import { WarehouseShell } from "@/components/warehouse/warehouse-shell";
+import { WarehousePager } from "@/components/warehouse/warehouse-ui";
+
+const PAGE_SIZE = 100;
 
 type Warehouse = { id: string; code: string; name: string };
 type StockRow = {
@@ -22,6 +25,7 @@ export default function WarehouseStockPage() {
 	const [search, setSearch] = useState("");
 	const [rows, setRows] = useState<StockRow[]>([]);
 	const [loading, setLoading] = useState(true);
+	const [offset, setOffset] = useState(0);
 	const [error, setError] = useState<string | null>(null);
 
 	useEffect(() => {
@@ -37,7 +41,7 @@ export default function WarehouseStockPage() {
 		setLoading(true);
 		setError(null);
 		try {
-			const params = new URLSearchParams({ limit: "200" });
+			const params = new URLSearchParams({ limit: String(PAGE_SIZE), offset: String(offset) });
 			if (warehouseId) params.set("warehouseId", warehouseId);
 			if (search.trim()) params.set("search", search.trim());
 			const res = await authFetch(`/api/warehouse/stock?${params.toString()}`, { cache: "no-store" });
@@ -49,7 +53,7 @@ export default function WarehouseStockPage() {
 		} finally {
 			setLoading(false);
 		}
-	}, [warehouseId, search]);
+	}, [warehouseId, search, offset]);
 
 	useEffect(() => {
 		void load();
@@ -61,11 +65,11 @@ export default function WarehouseStockPage() {
 			<div className="mt-4 flex flex-wrap items-center gap-2">
 				<Input
 					value={search}
-					onChange={(e) => setSearch(e.target.value)}
+					onChange={(e) => { setSearch(e.target.value); setOffset(0); }}
 					placeholder={isCs ? "Hledat SKU, název nebo šarži…" : "Search SKU, name, or batch…"}
 					className="w-64"
 				/>
-				<Select value={warehouseId} onChange={(e) => setWarehouseId(e.target.value)} aria-label="Warehouse">
+				<Select value={warehouseId} onChange={(e) => { setWarehouseId(e.target.value); setOffset(0); }} aria-label="Warehouse">
 					<option value="">{isCs ? "Všechny sklady" : "All warehouses"}</option>
 					{warehouses.map((w) => (
 						<option key={w.id} value={w.id}>{w.code} — {w.name}</option>
@@ -101,6 +105,7 @@ export default function WarehouseStockPage() {
 					)}
 				</div>
 			)}
+			<WarehousePager offset={offset} pageSize={PAGE_SIZE} count={rows.length} isCs={isCs} onOffset={setOffset} />
 		</WarehouseShell>
 	);
 }

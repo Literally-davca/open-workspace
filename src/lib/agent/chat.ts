@@ -94,7 +94,7 @@ export async function createAgentChatStream(context: AgentToolContext, text: str
 	// Mailbox settings (model choice, writing instructions) only exist with a mailbox; without one the
 	// provider's configured model and no extra instructions apply.
 	const [settings] = context.mailboxId ? await db.select().from(mailboxAgentSettings).where(eq(mailboxAgentSettings.mailboxId, context.mailboxId)).limit(1) : [];
-	const selection = await getAgentModel(context.env, settings?.modelId);
+	const selection = await getAgentModel(context.env, settings?.modelId, context.user.id);
 	if (!selection) throw new Error("AI provider is not configured");
 	// The side panel's context names the open email too; the explicit field stays for older clients.
 	if (!currentMessageId && assistantContext?.app === "mail") currentMessageId = assistantContext.itemId;

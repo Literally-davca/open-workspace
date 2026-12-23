@@ -14,6 +14,7 @@ export async function GET(request: Request) {
 				search: params.get("search") ?? undefined,
 				includeZero: params.get("zero") === "1",
 				limit: Number(params.get("limit") ?? 500) || 500,
+				offset: Number(params.get("offset") ?? 0) || 0,
 			}),
 		}, NO_STORE);
 	} catch (e) { return warehouseErrorResponse(e); }

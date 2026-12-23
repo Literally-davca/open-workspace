@@ -37,6 +37,10 @@ export async function getVisibleApps(env: CloudflareEnv, user: { id?: string; ca
 		? await hasAccountingAccess(env.DB, { id: user.id, role: user.role }).catch(() => false)
 		: false;
 	const accountingAccess = accessMap.accounting !== "none" || legacyAccountingAccess;
+	// Same legacy bridge for warehouse members (keeper/manager list).
+	const legacyWarehouseAccess = enabledModules.warehouse === true && user.role !== "admin" && user.id && accessMap.warehouse === "none"
+		? await env.DB.prepare("SELECT role FROM ep_warehouse_members WHERE user_id = ? LIMIT 1").bind(user.id).first().then((row) => Boolean(row)).catch(() => false)
+		: false;
 	const crmAccess = accessMap.crm !== "none";
 	const all = visibleApps(catalog.available, builtIds(), states, { ...user, accountingAccess, crmAccess });
 	return all.filter((app) => {
@@ -44,6 +48,7 @@ export async function getVisibleApps(env: CloudflareEnv, user: { id?: string; ca
 		if (!modId) return true;
 		if (enabledModules[modId] !== true) return false;
 		if (modId === "accounting") return accountingAccess;
+		if (modId === "warehouse") return accessMap.warehouse !== "none" || legacyWarehouseAccess;
 		return accessMap[modId] !== "none";
 	});
 }

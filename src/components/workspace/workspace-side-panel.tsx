@@ -7,7 +7,6 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { ArrowDown, ArrowUp, ChevronDown, ChevronLeft, ChevronRight, ExternalLink, Link2, Plus, Search, Settings2, Trash2, X } from "@/components/icons";
 import { openContextMenu } from "@/components/context-menu";
 import { useLanguage } from "@/components/language-provider";
-import { WORKSPACE_APP_ICONS } from "@/lib/apps/workspace-icons";
 import { authFetch } from "@/lib/auth/client";
 import { formatUserDate } from "@/lib/time/utils";
 import { useVisibleAppsState } from "@/plugins/use-visible-apps";
@@ -26,7 +25,7 @@ import {
 	QuickActionsMiniView,
 	WarehouseMiniView,
 } from "@/components/workspace/side-panel-phase5-views";
-import { RAIL_PLUGINS, RAIL_PLUGIN_MAP, type RailPluginId } from "@/components/workspace/rail-registry";
+import { RAIL_PLUGINS, visibleRailPluginIds, type RailPluginId } from "@/components/workspace/rail-registry";
 
 type RailAppId = RailPluginId;
 type CustomLinkItem = Extract<SidePanelItem, { kind: "custom-link" }>;
@@ -37,15 +36,17 @@ type RailPrefs = {
 	hiddenApps: RailAppId[];
 	customLinks?: CustomLinkItem[];
 	drawerWidthPx?: number;
+	/** "dashboardId:widgetId" KPI widgets pinned to the Dashboards mini-view. */
+	pinnedKpiWidgetIds?: string[];
 };
 
 const DEFAULT_ORDER: RailAppId[] = RAIL_PLUGINS.map((p) => p.id);
 const RAIL_HIDDEN_KEY = "ep-workspace:right-rail-hidden";
 const RAIL_PREFS_KEY = "ep-workspace:right-rail-prefs";
 
-const RAIL_META: Record<RailAppId, { appId: string | null; label: string; icon: string; href: string; activeRing: string }> = Object.fromEntries(
-	RAIL_PLUGINS.map((p) => [p.id, { appId: p.appId, label: p.labelEn, icon: p.icon, href: p.href, activeRing: p.activeRing }]),
-) as Record<RailAppId, { appId: string | null; label: string; icon: string; href: string; activeRing: string }>;
+const RAIL_META: Record<RailAppId, { appIds: readonly string[]; labelEn: string; labelCs: string; icon: string; href: string; activeRing: string }> = Object.fromEntries(
+	RAIL_PLUGINS.map((p) => [p.id, { appIds: p.appIds, labelEn: p.labelEn, labelCs: p.labelCs, icon: p.icon, href: p.href, activeRing: p.activeRing }]),
+) as Record<RailAppId, { appIds: readonly string[]; labelEn: string; labelCs: string; icon: string; href: string; activeRing: string }>;
 
 type KeepNote = { id: string; title: string; content: string; color: string; pinned: boolean; updatedAt: number };
 type WorkspaceTask = { id: string; title: string; dueDate: string | null; completed: boolean; sourceUrl: string | null };
@@ -77,7 +78,10 @@ function loadRailPrefs(): RailPrefs {
 			: [];
 		const customLinks = Array.isArray(parsed.customLinks) ? parsed.customLinks : [];
 		const drawerWidthPx = typeof parsed.drawerWidthPx === "number" ? Math.max(280, Math.min(560, parsed.drawerWidthPx)) : 320;
-		return { order: validOrder, hiddenApps, customLinks, drawerWidthPx };
+		const pinnedKpiWidgetIds = Array.isArray(parsed.pinnedKpiWidgetIds)
+			? parsed.pinnedKpiWidgetIds.filter((id): id is string => typeof id === "string" && id.includes(":")).slice(0, 12)
+			: [];
+		return { order: validOrder, hiddenApps, customLinks, drawerWidthPx, pinnedKpiWidgetIds };
 	} catch {
 		return { order: DEFAULT_ORDER, hiddenApps: [] };
 	}
@@ -135,7 +139,7 @@ export function WorkspaceSidePanel() {
 					}
 				}
 				for (const id of DEFAULT_ORDER) if (!order.includes(id)) order.push(id);
-				const merged: RailPrefs = { order, hiddenApps, customLinks, drawerWidthPx: cfg.drawerWidthPx };
+				const merged: RailPrefs = { order, hiddenApps, customLinks, drawerWidthPx: cfg.drawerWidthPx, pinnedKpiWidgetIds: cfg.pinnedKpiWidgetIds ?? [] };
 				setRailHidden(cfg.hidden);
 				setPrefs(merged);
 				try {
@@ -163,6 +167,7 @@ export function WorkspaceSidePanel() {
 			hidden: hiddenFlag,
 			drawerWidthPx: nextPrefs.drawerWidthPx ?? 320,
 			items,
+			pinnedKpiWidgetIds: (nextPrefs.pinnedKpiWidgetIds ?? []).slice(0, 12),
 			updatedAt: Date.now(),
 		};
 		void authFetch("/api/profile/side-panel", {
@@ -196,18 +201,25 @@ export function WorkspaceSidePanel() {
 		}
 	}, []);
 
-	const adminEnabledRailApps = useMemo(() => {
-		if (!enabledIds) return [] as RailAppId[];
-		return prefs.order.filter((id) => {
-			const reqApp = RAIL_PLUGIN_MAP[id]?.appId;
-			return reqApp === null || enabledIds.has(reqApp);
-		});
-	}, [enabledIds, prefs.order]);
+	// Access gating lives in the registry: module panels need their app,
+	// Notifications / Quick Actions need at least one source app they use.
+	const adminEnabledRailApps = useMemo(
+		() => visibleRailPluginIds(prefs.order, enabledIds),
+		[enabledIds, prefs.order],
+	);
 
 	const shownRailApps = useMemo(
-		() => adminEnabledRailApps.filter((id) => !prefs.hiddenApps.includes(id)),
-		[adminEnabledRailApps, prefs.hiddenApps],
+		() => visibleRailPluginIds(prefs.order, enabledIds, prefs.hiddenApps),
+		[enabledIds, prefs.order, prefs.hiddenApps],
 	);
+
+	// A panel whose access was revoked (module toggled off, grant removed)
+	// must not stay open in the drawer.
+	useEffect(() => {
+		if (tab && !tab.startsWith("clink:") && enabledIds && !adminEnabledRailApps.includes(tab as RailAppId)) {
+			setTab(null);
+		}
+	}, [tab, enabledIds, adminEnabledRailApps]);
 
 	const hidden = pathname === "/" || appsFailed || HIDDEN_PREFIXES.some((p) => pathname.startsWith(p));
 
@@ -294,7 +306,7 @@ export function WorkspaceSidePanel() {
 	// Active-task badge on the rail; the tasks API 403s when the module is
 	// disabled, in which case no badge is shown.
 	useEffect(() => {
-		if (hidden || (RAIL_META.tasks.appId && !enabledIds?.has(RAIL_META.tasks.appId))) return;
+		if (hidden || !enabledIds?.has("app-tasks")) return;
 		let cancelled = false;
 		// Lightweight count endpoint: this refetches on every navigation, and
 		// the full tasks payload cost ~25 sequential queries for one number.
@@ -321,6 +333,12 @@ export function WorkspaceSidePanel() {
 		const hiddenApps = isHidden ? prefs.hiddenApps.filter((x) => x !== id) : [...prefs.hiddenApps, id];
 		if (!isHidden && tab === id) setTab(null);
 		updatePrefs({ ...prefs, hiddenApps });
+	}
+
+	function togglePinnedKpi(pinId: string) {
+		const current = prefs.pinnedKpiWidgetIds ?? [];
+		const next = current.includes(pinId) ? current.filter((id) => id !== pinId) : [...current, pinId].slice(0, 12);
+		updatePrefs({ ...prefs, pinnedKpiWidgetIds: next });
 	}
 
 	function moveApp(id: RailAppId, delta: -1 | 1) {
@@ -417,8 +435,10 @@ export function WorkspaceSidePanel() {
 		);
 	}
 
+	const railLabel = (id: RailAppId) => (locale.startsWith("cs") ? RAIL_META[id].labelCs : RAIL_META[id].labelEn);
+
 	function railAriaLabel(id: RailAppId) {
-		const base = t("workspace.panel.toggle", { app: RAIL_META[id].label });
+		const base = t("workspace.panel.toggle", { app: railLabel(id) });
 		return id === "tasks" && activeTaskCount ? `${base} · ${t("workspace.panel.activeTasks", { count: activeTaskCount })}` : base;
 	}
 
@@ -427,13 +447,13 @@ export function WorkspaceSidePanel() {
 			event.preventDefault(); event.stopPropagation();
 			const meta = RAIL_META[id];
 			const idx = adminEnabledRailApps.indexOf(id);
-			openContextMenu({ x: event.clientX, y: event.clientY, label: meta.label, items: [
+			openContextMenu({ x: event.clientX, y: event.clientY, label: railLabel(id), items: [
 				{ label: tab === id ? t("contextMenu.closePanel") : t("contextMenu.openPanel"), icon: <ExternalLink size={15} />, onSelect: () => { setCustomizing(false); setTab((cur) => (cur === id ? null : id)); } },
 				{ label: t("contextMenu.open"), icon: <ExternalLink size={15} />, onSelect: () => { window.location.href = meta.href; } },
 				{ label: t("contextMenu.openInNewTab"), icon: <ExternalLink size={15} />, onSelect: () => window.open(meta.href, "_blank", "noopener") },
 				{ separator: true },
-				{ label: t("workspace.panel.moveUp", { app: meta.label }), icon: <ArrowUp size={15} />, disabled: idx <= 0, onSelect: () => moveApp(id, -1) },
-				{ label: t("workspace.panel.moveDown", { app: meta.label }), icon: <ArrowDown size={15} />, disabled: idx < 0 || idx >= adminEnabledRailApps.length - 1, onSelect: () => moveApp(id, 1) },
+				{ label: t("workspace.panel.moveUp", { app: railLabel(id) }), icon: <ArrowUp size={15} />, disabled: idx <= 0, onSelect: () => moveApp(id, -1) },
+				{ label: t("workspace.panel.moveDown", { app: railLabel(id) }), icon: <ArrowDown size={15} />, disabled: idx < 0 || idx >= adminEnabledRailApps.length - 1, onSelect: () => moveApp(id, 1) },
 				{ label: t("workspace.panel.customize"), icon: <Settings2 size={15} />, onSelect: () => { setTab(null); setCustomizing(true); } },
 				{ separator: true },
 				{ label: t("contextMenu.removeFromPanel"), icon: <X size={15} />, danger: true, onSelect: () => toggleAppVisibility(id) },
@@ -480,17 +500,17 @@ export function WorkspaceSidePanel() {
 					aria-label={t("workspace.panel.companion")}
 					className="fixed right-0 top-0 bottom-0 z-20 hidden w-12 flex-col items-center justify-between border-l border-[var(--ep-border-subtle)] bg-canvas/95 py-3 backdrop-blur-xs lg:flex"
 				>
-					<div className="flex flex-col items-center gap-2 pt-14">
+					<div className="flex min-h-0 w-full flex-1 flex-col items-center gap-2 overflow-y-auto pt-14 pb-2 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
 						<button
 							type="button"
 							onClick={() => window.dispatchEvent(new KeyboardEvent("keydown", { key: "k", ctrlKey: true, bubbles: true }))}
 							title={t("workspace.panel.searchShortcut")}
 							aria-label={t("workspace.panel.search")}
-							className="flex h-9 w-9 items-center justify-center rounded-full text-fg-muted transition-[transform,background-color,color] duration-150 ease-[var(--ep-ease-out)] hover:bg-surface-muted hover:text-fg active:scale-[0.95]"
+							className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-fg-muted transition-[transform,background-color,color] duration-150 ease-[var(--ep-ease-out)] hover:bg-surface-muted hover:text-fg active:scale-[0.95]"
 						>
 							<Search size={16} />
 						</button>
-						{shownRailApps.length > 0 && <div className="my-1 h-px w-5 bg-line" />}
+						{shownRailApps.length > 0 && <div className="my-1 h-px w-5 shrink-0 bg-line" />}
 						{shownRailApps.map((id) => {
 							const meta = RAIL_META[id];
 							return (
@@ -501,22 +521,22 @@ export function WorkspaceSidePanel() {
 										setCustomizing(false);
 										setTab((cur) => (cur === id ? null : id));
 									}}
-									title={meta.label}
+									title={railLabel(id)}
 									aria-label={railAriaLabel(id)}
 									onContextMenu={railAppContextMenu(id)}
 									aria-pressed={tab === id}
 									aria-current={isCurrentRailApp(id) ? "page" : undefined}
-									className={`relative flex h-9 w-9 items-center justify-center rounded-full transition-[transform,background-color,box-shadow] duration-150 ease-[var(--ep-ease-out)] active:scale-[0.95] ${
+									className={`relative flex h-9 w-9 shrink-0 items-center justify-center rounded-full transition-[transform,background-color,box-shadow] duration-150 ease-[var(--ep-ease-out)] active:scale-[0.95] ${
 										tab === id ? meta.activeRing : isCurrentRailApp(id) ? "bg-surface-muted hover:bg-surface-strong" : "hover:bg-surface-muted"
 									}`}
 								>
-									<img src={meta.icon} alt={meta.label} className="h-5 w-5" />
+									<img src={meta.icon} alt={railLabel(id)} className="h-5 w-5" />
 									{taskBadge(id)}
 								</button>
 							);
 						})}
 
-						{(prefs.customLinks ?? []).filter((l) => !l.hidden).length > 0 && <div className="my-1 h-px w-5 bg-line" />}
+						{(prefs.customLinks ?? []).filter((l) => !l.hidden).length > 0 && <div className="my-1 h-px w-5 shrink-0 bg-line" />}
 						{(prefs.customLinks ?? [])
 							.filter((l) => !l.hidden)
 							.map((link) => {
@@ -530,7 +550,7 @@ export function WorkspaceSidePanel() {
 											rel="noreferrer"
 											title={link.label}
 											onContextMenu={customLinkContextMenu(link)}
-											className="flex h-9 w-9 items-center justify-center rounded-full text-sm transition hover:bg-surface-muted"
+											className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-sm transition hover:bg-surface-muted"
 										>
 											{link.iconValue || "🔗"}
 										</a>
@@ -546,7 +566,7 @@ export function WorkspaceSidePanel() {
 										}}
 										title={link.label}
 										onContextMenu={customLinkContextMenu(link)}
-										className={`flex h-9 w-9 items-center justify-center rounded-full text-sm transition ${
+										className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-sm transition ${
 											tab === tabKey ? "bg-accent/15 ring-2 ring-accent/40" : "hover:bg-surface-muted"
 										}`}
 									>
@@ -557,7 +577,7 @@ export function WorkspaceSidePanel() {
 
 						{adminEnabledRailApps.length > 0 && (
 							<>
-								<div className="my-1 h-px w-5 bg-line" />
+								<div className="my-1 h-px w-5 shrink-0 bg-line" />
 								<button
 									type="button"
 									data-ow-highlight="side-panel-customize"
@@ -568,7 +588,7 @@ export function WorkspaceSidePanel() {
 									title={t("workspace.panel.customize")}
 									aria-label={t("workspace.panel.customize")}
 									aria-expanded={customizing}
-									className={`flex h-9 w-9 items-center justify-center rounded-full text-fg-muted transition-[transform,background-color,color] duration-150 ease-[var(--ep-ease-out)] hover:bg-surface-muted hover:text-fg active:scale-[0.95] ${
+									className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-fg-muted transition-[transform,background-color,color] duration-150 ease-[var(--ep-ease-out)] hover:bg-surface-muted hover:text-fg active:scale-[0.95] ${
 										customizing ? "bg-surface-muted text-fg" : ""
 									}`}
 								>
@@ -583,7 +603,7 @@ export function WorkspaceSidePanel() {
 						onClick={() => toggleRailHidden(true)}
 						title={t("workspace.panel.hide")}
 						aria-label={t("workspace.panel.hide")}
-						className="flex h-9 w-9 items-center justify-center rounded-full text-fg-muted transition-colors hover:bg-surface-muted hover:text-fg"
+						className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-fg-muted transition-colors hover:bg-surface-muted hover:text-fg"
 					>
 						<ChevronRight size={16} />
 					</button>
@@ -611,7 +631,7 @@ export function WorkspaceSidePanel() {
 									tab === id ? meta.activeRing : isCurrentRailApp(id) ? "bg-surface-muted" : "hover:bg-surface-muted"
 								}`}
 							>
-								<img src={meta.icon} alt={meta.label} className="h-5 w-5" />
+								<img src={meta.icon} alt={railLabel(id)} className="h-5 w-5" />
 								{taskBadge(id)}
 							</button>
 						);
@@ -668,7 +688,7 @@ export function WorkspaceSidePanel() {
 			{customizing && !railHidden && (
 				<section
 					aria-label={t("workspace.panel.customize")}
-					className="ep-popover-in fixed right-14 top-28 z-30 w-64 rounded-2xl border border-[var(--ep-border-strong)] bg-surface p-4 shadow-xl"
+					className="ep-popover-in fixed right-14 top-28 z-30 max-h-[calc(100dvh-8rem)] w-64 overflow-y-auto rounded-2xl border border-[var(--ep-border-strong)] bg-surface p-4 shadow-xl"
 				>
 					<div className="mb-3 flex items-center justify-between">
 						<h3 className="text-xs font-semibold uppercase tracking-wide text-fg-muted">{t("workspace.panel.apps")}</h3>
@@ -693,14 +713,14 @@ export function WorkspaceSidePanel() {
 											onChange={() => toggleAppVisibility(id)}
 										/>
 										<img src={meta.icon} alt="" className="h-4 w-4 shrink-0" />
-										<span className="truncate">{meta.label}</span>
+										<span className="truncate">{railLabel(id)}</span>
 									</label>
 									<div className="flex shrink-0 items-center gap-0.5">
 										<button
 											type="button"
 											disabled={idx === 0}
 											onClick={() => moveApp(id, -1)}
-											aria-label={t("workspace.panel.moveUp", { app: meta.label })}
+											aria-label={t("workspace.panel.moveUp", { app: railLabel(id) })}
 											className="rounded p-1 text-fg-muted hover:bg-surface-strong disabled:opacity-30"
 										>
 											<ArrowUp size={12} />
@@ -709,7 +729,7 @@ export function WorkspaceSidePanel() {
 											type="button"
 											disabled={idx === adminEnabledRailApps.length - 1}
 											onClick={() => moveApp(id, 1)}
-											aria-label={t("workspace.panel.moveDown", { app: meta.label })}
+											aria-label={t("workspace.panel.moveDown", { app: railLabel(id) })}
 											className="rounded p-1 text-fg-muted hover:bg-surface-strong disabled:opacity-30"
 										>
 											<ArrowDown size={12} />
@@ -804,7 +824,7 @@ export function WorkspaceSidePanel() {
 						) : (
 							<div className="flex items-center gap-2">
 								<img src={RAIL_META[tab as RailAppId].icon} alt="" className="h-5 w-5" />
-								<span className="text-sm font-semibold text-fg">{RAIL_META[tab as RailAppId].label}</span>
+								<span className="text-sm font-semibold text-fg">{railLabel(tab as RailAppId)}</span>
 							</div>
 						)}
 						<div className="flex items-center gap-2">
@@ -834,9 +854,9 @@ export function WorkspaceSidePanel() {
 						{tab === "mail" && <MailMiniView />}
 						{tab === "crm" && <CrmMiniView />}
 						{tab === "warehouse" && <WarehouseMiniView />}
-						{tab === "dashboards" && <DashboardsMiniView />}
-						{tab === "notifications" && <NotificationsMiniView />}
-						{tab === "quick-actions" && <QuickActionsMiniView />}
+						{tab === "dashboards" && <DashboardsMiniView pinnedKpiWidgetIds={prefs.pinnedKpiWidgetIds ?? []} onTogglePinnedKpi={togglePinnedKpi} />}
+						{tab === "notifications" && enabledIds && <NotificationsMiniView enabledAppIds={enabledIds} />}
+						{tab === "quick-actions" && enabledIds && <QuickActionsMiniView enabledAppIds={enabledIds} />}
 						{tab.startsWith("clink:") && (() => {
 							const link = (prefs.customLinks ?? []).find((l) => `clink:${l.id}` === tab);
 							return link ? <CustomLinkIframeView item={link} /> : null;

@@ -24,6 +24,15 @@ import type { MarketScope } from "./core";
 
 export type MarketCatalogStatus = "available" | "coming-soon";
 
+/**
+ * Where the capability lives: "built-in" entries are shortcuts to a surface
+ * that already ships in Open Workspace; "external" entries are integrations
+ * with outside services (the only true add-ons). The catalog UI renders the
+ * two groups as separate sections. rss-reader is external: no first-party
+ * reader exists, so it stays a coming-soon external add-on (patch46).
+ */
+export type MarketCatalogKind = "built-in" | "external";
+
 export type MarketCatalogEntry = {
 	id: string;
 	name: { en: string; cs: string };
@@ -31,6 +40,7 @@ export type MarketCatalogEntry = {
 	/** What is true today (built-in part / what is missing), EN + CS. */
 	note: { en: string; cs: string };
 	category: string;
+	kind: MarketCatalogKind;
 	status: MarketCatalogStatus;
 	version: string;
 	vendor: string;
@@ -52,6 +62,7 @@ export const MARKET_CATALOG: readonly MarketCatalogEntry[] = [
 			cs: "Dnes vestavěné: import Google Takeout a IMAP v Nastavení → Import. Přímá migrace z Nextcloudu / Microsoft 365 je samostatná, zatím nedostupná položka níže.",
 		},
 		category: "migration",
+		kind: "built-in",
 		status: "available",
 		version: "1.0.0",
 		vendor: "Open Workspace",
@@ -70,6 +81,7 @@ export const MARKET_CATALOG: readonly MarketCatalogEntry[] = [
 			cs: "Dnes vestavěné jako moduly OpenBooking a OpenMeet (admin je zapne v Admin → Moduly). Externí poskytovatelé jako Zoom/Teams integrovaní nejsou.",
 		},
 		category: "meetings",
+		kind: "built-in",
 		status: "available",
 		version: "1.0.0",
 		vendor: "Open Workspace",
@@ -88,6 +100,7 @@ export const MARKET_CATALOG: readonly MarketCatalogEntry[] = [
 			cs: "Dnes vestavěné: nastavení poskytovatele/modelů a limitů v Admin → AI asistent. Klíč poskytovatele zůstává na serveru; add-ony ho nikdy nedostanou.",
 		},
 		category: "ai",
+		kind: "built-in",
 		status: "available",
 		version: "1.0.0",
 		vendor: "Open Workspace",
@@ -106,6 +119,7 @@ export const MARKET_CATALOG: readonly MarketCatalogEntry[] = [
 			cs: "Dnes vestavěné: OCR běží v prohlížeči v PDF nástrojích (nic se neposílá třetí straně) a překlad je nástroj asistenta. Serverové OCR pro hromadné/DLP skenování součástí této položky není.",
 		},
 		category: "ai",
+		kind: "built-in",
 		status: "available",
 		version: "1.0.0",
 		vendor: "Open Workspace",
@@ -124,6 +138,7 @@ export const MARKET_CATALOG: readonly MarketCatalogEntry[] = [
 			cs: "Dnes vestavěné pro formáty dokumentů, tabulek a prezentací v Drive. Převody zvuku/videa zatím součástí nejsou.",
 		},
 		category: "files",
+		kind: "built-in",
 		status: "available",
 		version: "1.0.0",
 		vendor: "Open Workspace",
@@ -142,6 +157,7 @@ export const MARKET_CATALOG: readonly MarketCatalogEntry[] = [
 			cs: "Zatím nedostupné — integrace GitHub/GitLab dnes neexistuje. Do té doby může admin zaregistrovat soukromý add-on manifestem.",
 		},
 		category: "developer",
+		kind: "external",
 		status: "coming-soon",
 		version: "0.1.0",
 		vendor: "Open Workspace",
@@ -156,10 +172,11 @@ export const MARKET_CATALOG: readonly MarketCatalogEntry[] = [
 			cs: "Sledujte kanály ve sdílené čtečce a ukládejte články do Drive nebo Keep.",
 		},
 		note: {
-			en: "Not available yet — there is no RSS reader in Open Workspace today.",
-			cs: "Zatím nedostupné — RSS čtečka v Open Workspace dnes není.",
+			en: "Not available yet — there is no RSS reader in Open Workspace today. It is listed as an external add-on, not a built-in module.",
+			cs: "Zatím nedostupné — RSS čtečka v Open Workspace dnes není. Je vedená jako externí add-on, ne vestavěný modul.",
 		},
 		category: "productivity",
+		kind: "external",
 		status: "coming-soon",
 		version: "0.1.0",
 		vendor: "Open Workspace",

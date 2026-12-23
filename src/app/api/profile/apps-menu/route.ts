@@ -3,7 +3,7 @@ import { requireSessionUser } from "@/lib/api/auth";
 import { getEnv } from "@/lib/cloudflare";
 import { readJsonBody } from "@/lib/http/request";
 import {
-	getUserAppsMenuLayout,
+	getEffectiveAppsMenuLayout,
 	resetUserAppsMenuLayout,
 	saveUserAppsMenuLayout,
 } from "@/lib/workspace/apps-menu-prefs";
@@ -12,8 +12,8 @@ export async function GET(request: Request) {
 	const env = getEnv();
 	const auth = await requireSessionUser(env, request);
 	if (auth.error) return auth.error;
-	const layout = await getUserAppsMenuLayout(env.DB, auth.user.id);
-	return NextResponse.json({ layout }, { headers: { "Cache-Control": "no-store" } });
+	const { layout, source } = await getEffectiveAppsMenuLayout(env.DB, auth.user.id);
+	return NextResponse.json({ layout, source }, { headers: { "Cache-Control": "no-store" } });
 }
 
 export async function PUT(request: Request) {
@@ -35,6 +35,8 @@ export async function DELETE(request: Request) {
 	const env = getEnv();
 	const auth = await requireSessionUser(env, request);
 	if (auth.error) return auth.error;
-	const layout = await resetUserAppsMenuLayout(env.DB, auth.user.id);
-	return NextResponse.json({ layout }, { headers: { "Cache-Control": "no-store" } });
+	await resetUserAppsMenuLayout(env.DB, auth.user.id);
+	// Reset means back to the instance default, not necessarily empty.
+	const { layout, source } = await getEffectiveAppsMenuLayout(env.DB, auth.user.id);
+	return NextResponse.json({ layout, source }, { headers: { "Cache-Control": "no-store" } });
 }

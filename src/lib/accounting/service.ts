@@ -18,6 +18,8 @@
 
 import { newId } from "@/lib/ids";
 import { isWorkspaceModuleEnabled } from "@/lib/workspace/modules";
+import { emitAutomateModuleEvent } from "@/lib/automate/events";
+import { accessLevelAtLeast, getUserModuleAccessDetailed, type ModuleAccessLevel } from "@/lib/workspace/module-access";
 import {
 	ACCOUNTING_LIMITS,
 	buildReminderText,
@@ -123,8 +125,22 @@ export async function hasAccountingAccess(
 	return Boolean(row);
 }
 
-export async function requireAccountingAccess(db: AccountingDb, actor: AccountingActor): Promise<void> {
-	if (!(await hasAccountingAccess(db, actor))) {
+/** Effective accounting level: explicit central grant wins, else legacy selected list = write. */
+export async function accountingAccessLevel(
+	db: AccountingDb,
+	user: { id: string; role?: string | null },
+): Promise<ModuleAccessLevel> {
+	const central = await getUserModuleAccessDetailed(db, user, "accounting");
+	if (central.explicit) return central.level;
+	return (await hasAccountingAccess(db, user)) ? "write" : "none";
+}
+
+export async function requireAccountingAccess(
+	db: AccountingDb,
+	actor: AccountingActor,
+	minLevel: Exclude<ModuleAccessLevel, "none"> = "read",
+): Promise<void> {
+	if (!accessLevelAtLeast(await accountingAccessLevel(db, actor), minLevel)) {
 		throw new AccountingError("OpenAccounting is only for administrators and users an administrator selected", 403);
 	}
 }
@@ -549,6 +565,19 @@ export async function issueInvoice(db: AccountingDb, actor: AccountingActor, id:
 		}
 		throw error;
 	}
+	const issued = toInvoice(await invoiceRow(db, id));
+	await emitAutomateModuleEvent(db, {
+		triggerType: "accounting_event",
+		event: "invoice_issued",
+		dedupeKey: `accounting:invoice_issued:${id}`,
+		payload: {
+			event: "invoice_issued", invoiceId: id, number: issued.number, status: issued.status,
+			direction: issued.direction, totalMinor: issued.totalMinor, currency: issued.currency,
+			dueDate: issued.dueDate, partnerName: issued.partner.name,
+		},
+		artifactKind: "accounting_invoice",
+		artifactRefId: id,
+	});
 	if (!current.number) {
 		// Advance the series past the number just handed out.
 		const next = { ...settings };
@@ -630,6 +659,20 @@ export async function recordInvoicePayment(
 		.run();
 	const updated = toInvoice(await invoiceRow(db, id));
 	await syncInvoiceTransaction(db, actor, updated, settings);
+	if (updated.status === "paid") {
+		await emitAutomateModuleEvent(db, {
+			triggerType: "accounting_event",
+			event: "invoice_paid",
+			dedupeKey: `accounting:invoice_paid:${id}:${updated.paidMinor}`,
+			payload: {
+				event: "invoice_paid", invoiceId: id, number: updated.number, status: updated.status,
+				direction: updated.direction, totalMinor: updated.totalMinor, currency: updated.currency,
+				dueDate: updated.dueDate, partnerName: updated.partner.name,
+			},
+			artifactKind: "accounting_invoice",
+			artifactRefId: id,
+		});
+	}
 	return updated;
 }
 

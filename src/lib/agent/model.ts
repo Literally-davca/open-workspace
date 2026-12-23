@@ -7,6 +7,8 @@ import { defaultSettingsMiddleware, wrapLanguageModel } from "ai";
 import { createWorkersAI } from "workers-ai-provider";
 import { getAgentProviderConfig } from "./provider";
 import { PROVIDER_BASE_URLS } from "./provider-constants";
+import { resolveUserByoProvider } from "./user-provider";
+import { getAiProviderPolicy } from "@/lib/workspace/preferences";
 import { agentTimeContext } from "./time";
 
 // workers-ai-provider 4.0.0 maps both `response` and `choices[0].delta` from the same SSE event, so models that send
@@ -55,10 +57,45 @@ function withDedupedStreams(binding: Ai): Ai {
 	});
 }
 
-export async function getAgentModel(env: CloudflareEnv, requestedModel?: string | null) {
+export async function getAgentModel(env: CloudflareEnv, requestedModel?: string | null, userId?: string | null) {
+	// Per-user BYO key first (admin policy permitting); instance provider is
+	// the fallback only when the admin allows it. Usage is recorded under a
+	// `byo-<preset>` provider name so BYO spend never mixes with instance.
+	if (userId) {
+		const byo = await resolveUserByoProvider(env.DB, userId, env as unknown as Record<string, string | undefined>).catch(() => null);
+		if (byo) {
+			const modelId = byo.model;
+			const details = { modelId, provider: `byo-${byo.preset}`, rates: undefined, billing: "byo" as const };
+			if (byo.baseUrl.replace(/\/+$/, "") === PROVIDER_BASE_URLS.openai) {
+				const provider = createOpenAI({ baseURL: byo.baseUrl, apiKey: byo.apiKey });
+				const baseModelId = modelId.startsWith("ft:") ? modelId.split(":")[1] : modelId;
+				const gptVersion = /^gpt-(\d+)(?:[.-]|$)/.exec(baseModelId);
+				if (gptVersion && Number(gptVersion[1]) >= 5) {
+					return { model: wrapLanguageModel({ model: provider.responses(modelId), middleware: defaultSettingsMiddleware({ settings: { providerOptions: { openai: { store: false } } } }) }), ...details };
+				}
+				return { model: provider.chat(modelId), ...details };
+			}
+			if (byo.baseUrl.replace(/\/+$/, "") === PROVIDER_BASE_URLS.anthropic) {
+				return { model: createAnthropic({ baseURL: byo.baseUrl, apiKey: byo.apiKey })(modelId), ...details };
+			}
+			const guarded = byo.preset === "custom" && !isOperatorAgentEndpoint(env, byo.baseUrl);
+			const provider = createOpenAICompatible({ name: "byo", baseURL: byo.baseUrl, apiKey: byo.apiKey, fetch: async (input, init) => {
+				if (!guarded) return fetch(input, { ...init, redirect: "manual" });
+				await assertPublicAgentEndpoint(byo.baseUrl);
+				return publicFetch(input instanceof Request ? input.url : input, { ...init, redirect: "manual" });
+			} });
+			return { model: provider.chatModel(modelId), ...details };
+		}
+		const policy = await getAiProviderPolicy(env.DB).catch(() => null);
+		if (policy?.allowUserByoKeys && !policy.allowFallbackToInstance) {
+			// Admin requires personal keys: no usable BYO key, no model call
+			// on the instance's dime.
+			return null;
+		}
+	}
 	const config = await getAgentProviderConfig(env);
 	const modelId = requestedModel && config.models.includes(requestedModel) ? requestedModel : config.model;
-	const details = { modelId, provider: config.provider === "cloudflare" ? "cloudflare" : config.preset, rates: config.rates[modelId] };
+	const details = { modelId, provider: config.provider === "cloudflare" ? "cloudflare" : config.preset, rates: config.rates[modelId], billing: "instance" as const };
 	if (config.provider === "cloudflare") return env.AI ? { model: createWorkersAI({ binding: withDedupedStreams(env.AI) })(modelId), ...details } : null;
 	if (config.baseUrl && config.apiKey && modelId) {
 		// Match the endpoint so custom/environment configurations work too.

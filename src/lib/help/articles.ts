@@ -139,9 +139,19 @@ export const HELP_CATEGORIES: HelpCategory[] = [
 	},
 ];
 
+export type HelpAudience = "user" | "admin";
+
 export interface HelpArticle {
 	slug: string;
 	category: HelpCategoryId;
+	/** Who the article is for; shown as a tag and filterable in the help center. */
+	audience: HelpAudience;
+	/**
+	 * Workspace module the article belongs to (app id suffix, e.g. "tables"
+	 * for app-tables), when it is about one module. The help center badges /
+	 * filters articles whose module is not enabled for the reader.
+	 */
+	moduleId?: string;
 	title: Record<HelpLocale, string>;
 	summary: Record<HelpLocale, string>;
 	/** Extra search terms per locale (error codes, env vars, synonyms). */
@@ -153,6 +163,7 @@ export interface HelpArticle {
 export const HELP_ARTICLES: HelpArticle[] = [
 	{
 		slug: "getting-started-first-steps",
+		audience: "user",
 		category: "getting-started",
 		title: { cs: "První kroky v Open Workspace", en: "Getting started with Open Workspace" },
 		summary: {
@@ -203,6 +214,7 @@ export const HELP_ARTICLES: HelpArticle[] = [
 	},
 	{
 		slug: "import-google-takeout",
+		audience: "user",
 		category: "getting-started",
 		title: { cs: "Import dat z Google Takeoutu", en: "Importing your data from Google Takeout" },
 		summary: {
@@ -269,6 +281,8 @@ export const HELP_ARTICLES: HelpArticle[] = [
 	},
 	{
 		slug: "mail-categories-and-reading-pane",
+		audience: "user",
+		moduleId: "email",
 		category: "mail",
 		title: { cs: "Kategorie mailu a rozdělené čtení", en: "Mail categories and the reading pane" },
 		summary: {
@@ -323,6 +337,8 @@ export const HELP_ARTICLES: HelpArticle[] = [
 	},
 	{
 		slug: "drive-sharing-and-public-links",
+		audience: "user",
+		moduleId: "drive",
 		category: "drive",
 		title: { cs: "Sdílení souborů a veřejné odkazy", en: "Sharing files and public links" },
 		summary: {
@@ -373,6 +389,8 @@ export const HELP_ARTICLES: HelpArticle[] = [
 	},
 	{
 		slug: "storage-quotas",
+		audience: "admin",
+		moduleId: "drive",
 		category: "drive",
 		title: { cs: "Úložné kvóty", en: "Storage quotas" },
 		summary: {
@@ -421,6 +439,8 @@ export const HELP_ARTICLES: HelpArticle[] = [
 	},
 	{
 		slug: "drive-encryption-key",
+		audience: "admin",
+		moduleId: "drive",
 		category: "drive",
 		title: { cs: "Šifrování Drive a DRIVE_ENCRYPTION_KEY", en: "Drive encryption and DRIVE_ENCRYPTION_KEY" },
 		summary: {
@@ -475,6 +495,7 @@ export const HELP_ARTICLES: HelpArticle[] = [
 	},
 	{
 		slug: "two-factor-authentication",
+		audience: "user",
 		category: "admin",
 		title: { cs: "Dvoufázové ověření (TOTP a passkeys)", en: "Two-factor authentication (TOTP and passkeys)" },
 		summary: {
@@ -511,6 +532,8 @@ export const HELP_ARTICLES: HelpArticle[] = [
 	},
 	{
 		slug: "open-formats",
+		audience: "user",
+		moduleId: "drive",
 		category: "editors",
 		title: { cs: "Nativní formáty .open* a migrace starých souborů", en: "Native .open* formats and legacy file migration" },
 		summary: {
@@ -555,6 +578,7 @@ export const HELP_ARTICLES: HelpArticle[] = [
 	},
 	{
 		slug: "collabora-wopi-secret",
+		audience: "admin",
 		category: "editors",
 		title: { cs: "Collabora Online a WOPI_SECRET", en: "Collabora Online and WOPI_SECRET" },
 		summary: {
@@ -607,6 +631,8 @@ export const HELP_ARTICLES: HelpArticle[] = [
 	},
 	{
 		slug: "calendar-contacts-sync",
+		audience: "user",
+		moduleId: "calendar",
 		category: "calendar-contacts",
 		title: { cs: "Synchronizace kalendáře a kontaktů (CalDAV/CardDAV)", en: "Calendar and contacts sync (CalDAV/CardDAV)" },
 		summary: {
@@ -679,6 +705,8 @@ export const HELP_ARTICLES: HelpArticle[] = [
 	},
 	{
 		slug: "meet-call-not-working",
+		audience: "user",
+		moduleId: "meet",
 		category: "chat-meet",
 		title: { cs: "Meet hovor nefunguje (neslyšíme se / nevidíme se)", en: "Meet call is not working (no audio or video)" },
 		summary: {
@@ -729,6 +757,7 @@ export const HELP_ARTICLES: HelpArticle[] = [
 	},
 	{
 		slug: "desktop-install-and-update",
+		audience: "user",
 		category: "desktop",
 		title: { cs: "Desktopová aplikace: instalace a aktualizace", en: "Desktop app: installation and updates" },
 		summary: {
@@ -783,6 +812,8 @@ export const HELP_ARTICLES: HelpArticle[] = [
 	},
 	{
 		slug: "network-drive-webclient-errors",
+		audience: "user",
+		moduleId: "drive",
 		category: "desktop",
 		title: { cs: "Síťový disk se nepřipojí (chyba 67 / 53, WebClient)", en: "Network drive will not connect (error 67 / 53, WebClient)" },
 		summary: {
@@ -845,6 +876,7 @@ export const HELP_ARTICLES: HelpArticle[] = [
 	},
 	{
 		slug: "backups-and-restore",
+		audience: "admin",
 		category: "admin",
 		title: { cs: "Zálohy a obnova", en: "Backups and restore" },
 		summary: {
@@ -909,6 +941,7 @@ export const HELP_ARTICLES: HelpArticle[] = [
 	},
 	{
 		slug: "antivirus-scanning-clamav",
+		audience: "admin",
 		category: "admin",
 		title: { cs: "Antivirové skenování a ClamAV", en: "Antivirus scanning and ClamAV" },
 		summary: {
@@ -979,6 +1012,7 @@ export const HELP_ARTICLES: HelpArticle[] = [
 	},
 	{
 		slug: "ai-assistant-setup",
+		audience: "admin",
 		category: "admin",
 		title: { cs: "Nastavení AI asistenta", en: "Setting up the AI assistant" },
 		summary: {
@@ -1059,6 +1093,7 @@ export const HELP_ARTICLES: HelpArticle[] = [
 	},
 	{
 		slug: "registration-locked-first-admin",
+		audience: "admin",
 		category: "troubleshooting",
 		title: { cs: "Registrace je zamčená / první administrátor", en: "Registration is locked / the first administrator" },
 		summary: {
@@ -1105,6 +1140,8 @@ export const HELP_ARTICLES: HelpArticle[] = [
 	},
 	{
 		slug: "file-quarantined-or-blocked",
+		audience: "user",
+		moduleId: "drive",
 		category: "troubleshooting",
 		title: { cs: "Soubor nejde otevřít: karanténa nebo blokování", en: "A file will not open: quarantine or blocking" },
 		summary: {
@@ -1155,6 +1192,8 @@ export const HELP_ARTICLES: HelpArticle[] = [
 	},
 	{
 		slug: "opensites-websites-and-custom-code",
+		audience: "user",
+		moduleId: "sites",
 		category: "more-apps",
 		title: { cs: "OpenSites: weby a vlastní HTML/CSS", en: "OpenSites: websites and custom HTML/CSS" },
 		summary: {
@@ -1195,6 +1234,8 @@ export const HELP_ARTICLES: HelpArticle[] = [
 	},
 	{
 		slug: "openmind-mind-maps",
+		audience: "user",
+		moduleId: "mind",
 		category: "more-apps",
 		title: { cs: "OpenMind: myšlenkové mapy", en: "OpenMind: mind maps" },
 		summary: {
@@ -1229,6 +1270,8 @@ export const HELP_ARTICLES: HelpArticle[] = [
 	},
 	{
 		slug: "openmarket-add-ons",
+		audience: "admin",
+		moduleId: "market",
 		category: "more-apps",
 		title: { cs: "OpenMarket: add-ony a tokeny", en: "OpenMarket: add-ons and tokens" },
 		summary: {
@@ -1265,11 +1308,13 @@ export const HELP_ARTICLES: HelpArticle[] = [
 	},
 	{
 		slug: "opencrm-companies-deals-tickets",
+		audience: "user",
+		moduleId: "crm",
 		category: "more-apps",
 		title: { cs: "OpenCRM: firmy, dealy a tickety", en: "OpenCRM: companies, deals and tickets" },
 		summary: {
-			cs: "Klienti a zakázky pro administrátory: firmy, kontakty, pipeline dealů, support tickety a aktivity napojené na poštu, kalendář a úkoly.",
-			en: "Clients and jobs for administrators: companies, contacts, a deal pipeline, support tickets and activities linked to mail, calendar and tasks.",
+			cs: "Klienti a zakázky: firmy, kontakty, pipeline dealů, support tickety a aktivity napojené na poštu, kalendář a úkoly. Přístup řídí administrátor v matici přístupu k modulům.",
+			en: "Clients and jobs: companies, contacts, a deal pipeline, support tickets and activities linked to mail, calendar and tasks. Access is granted by an administrator in the module access matrix.",
 		},
 		keywords: {
 			cs: ["opencrm", "crm", "klienti", "deal", "ticket", "pipeline", "firma"],
@@ -1277,26 +1322,26 @@ export const HELP_ARTICLES: HelpArticle[] = [
 		},
 		body: {
 			cs: [
-				p("OpenCRM je modul pro administrátory: zapne ho administrátor v Administrace → Pluginy a dlaždici pak vidí jen administrátoři. Každý administrátor vidí celé CRM; vlastník a řešitel u záznamů označují odpovědnost, ne oprávnění."),
+				p("OpenCRM zapne administrátor v Administrace → Pluginy. Ve výchozím stavu k němu mají přístup jen administrátoři; administrátor může v matici přístupu k modulům udělit úroveň čtení, zápisu nebo správce rolím, skupinám i konkrétním uživatelům. Kdo má přístup, vidí celé CRM; vlastník a řešitel u záznamů označují odpovědnost, ne oprávnění."),
 				list(
 					"Firmy a kontakty se štítky a poznámkami; kontakt lze napojit na existující kontakt v OpenContacts.",
 					"Dealy mají pipeline fáze (lead → kvalifikováno → nabídka → vyjednávání → vyhráno/prohráno) v kanbanu i seznamu, hodnotu, měnu a pravděpodobnost.",
 					"Support tickety mají stav, prioritu, řešitele a termín.",
 					"Aktivity (poznámky, hovory, schůzky) se vážou na záznam a můžou odkazovat na vlákno pošty, událost v kalendáři, úkol nebo kontakt — data se nekopírují, zůstávají ve svém modulu.",
 					"Hledání a filtr podle štítku projdou všechny záznamy; firmy, kontakty, dealy i tickety jdou exportovat a importovat jako CSV.",
-					"AI asistent CRM přečte (přehled, hledání, aktivity) a poznámku navrhne ke schválení; sám nikdy neposílá poštu.",
+					"AI asistent CRM přečte (přehled, hledání, aktivity) a poznámku navrhne ke schválení; sám nikdy neposílá poštu. Veřejné API klíče potřebují scope crm:read/crm:write a stejný přístup k modulu jako přihlášený uživatel.",
 				),
 				links(["/crm", "OpenCRM"], ["/plugins", "Zapnout modul (administrátor)"]),
 			],
 			en: [
-				p("OpenCRM is an administrators-only module: an administrator enables it in Admin -> Plugins and only administrators ever see its tile. Every administrator sees the whole CRM; owner and assignee mark responsibility, not permissions."),
+				p("An administrator enables OpenCRM in Admin -> Plugins. By default only administrators have access; in the module access matrix an administrator can grant read, write or manager level to roles, groups or individual users. Everyone with access sees the whole CRM; owner and assignee mark responsibility, not permissions."),
 				list(
 					"Companies and contacts with tags and notes; a contact can link to an existing OpenContacts contact.",
 					"Deals have pipeline stages (lead -> qualified -> proposal -> negotiation -> won/lost) in a kanban and a list, with value, currency and probability.",
 					"Support tickets have status, priority, assignee and a due date.",
 					"Activities (notes, calls, meetings) attach to a record and can link to a mail thread, a calendar event, a task or a contact — the data is not copied, it stays in its module.",
 					"Search and the tag filter cover every record; companies, contacts, deals and tickets export and import as CSV.",
-					"The AI assistant can read the CRM (overview, search, activities) and proposes a note for your approval; it never sends mail itself.",
+					"The AI assistant can read the CRM (overview, search, activities) and proposes a note for your approval; it never sends mail itself. Public API keys need the crm:read/crm:write scope and the same module access as a signed-in user.",
 				),
 				links(["/crm", "OpenCRM"], ["/plugins", "Enable the module (administrator)"]),
 			],
@@ -1305,6 +1350,8 @@ export const HELP_ARTICLES: HelpArticle[] = [
 	},
 	{
 		slug: "openautomate-flows-and-app-script",
+		audience: "user",
+		moduleId: "automate",
 		category: "more-apps",
 		title: { cs: "OpenAutomate: toky a App Script", en: "OpenAutomate: flows and App Script" },
 		summary: {
@@ -1339,6 +1386,8 @@ export const HELP_ARTICLES: HelpArticle[] = [
 	},
 	{
 		slug: "opendashboards-reports-and-scopes",
+		audience: "user",
+		moduleId: "dashboards",
 		category: "more-apps",
 		title: { cs: "OpenDashboards: dashboardy, rozsahy a e-mailové reporty", en: "OpenDashboards: dashboards, scopes and e-mail reports" },
 		summary: {
@@ -1383,6 +1432,8 @@ export const HELP_ARTICLES: HelpArticle[] = [
 	},
 	{
 		slug: "openaccounting-invoices",
+		audience: "user",
+		moduleId: "accounting",
 		category: "more-apps",
 		title: { cs: "OpenAccounting: faktury a výdaje", en: "OpenAccounting: invoices and expenses" },
 		summary: {
@@ -1421,6 +1472,7 @@ export const HELP_ARTICLES: HelpArticle[] = [
 	},
 	{
 		slug: "openguard-and-openvault-admin",
+		audience: "admin",
 		category: "admin",
 		title: { cs: "OpenGuard a OpenVault (administrátor)", en: "OpenGuard and OpenVault (administrator)" },
 		summary: {
@@ -1455,6 +1507,8 @@ export const HELP_ARTICLES: HelpArticle[] = [
 	},
 	{
 		slug: "openwarehouse-stock",
+		audience: "user",
+		moduleId: "warehouse",
 		category: "more-apps",
 		title: { cs: "OpenWarehouse: správa skladu", en: "OpenWarehouse: stock management" },
 		summary: {
@@ -1499,6 +1553,58 @@ export const HELP_ARTICLES: HelpArticle[] = [
 		},
 		related: ["getting-started-first-steps"],
 	},
+	{
+		slug: "opentables-bases-records-views",
+		category: "more-apps",
+		audience: "user",
+		moduleId: "tables",
+		title: { cs: "OpenTables: báze, záznamy a pohledy", en: "OpenTables: bases, records and views" },
+		summary: {
+			cs: "Relační tabulky jako Airtable: báze s tabulkami, typované sloupce, propojené záznamy, pohledy mřížka/kanban/kalendář/galerie, sdílení a CSV.",
+			en: "Relational tables like Airtable: bases with tables, typed columns, linked records, grid/kanban/calendar/gallery views, sharing and CSV.",
+		},
+		keywords: {
+			cs: ["opentables", "tabulky", "báze", "záznamy", "kanban", "galerie", "csv", "airtable"],
+			en: ["opentables", "tables", "base", "records", "kanban", "gallery", "csv", "airtable"],
+		},
+		body: {
+			cs: [
+				p("OpenTables je ve výchozím stavu vypnutý; administrátor ho zapne v Administrace → Pluginy. Pak se objeví v nabídce aplikací jako ostatní moduly."),
+				h("Báze, tabulky a sloupce"),
+				list(
+					"Báze drží pohromadě související tabulky. Každá tabulka má typované sloupce: text, číslo, datum, zaškrtávátko, výběr, vícevýběr, odkaz na záznam jiné tabulky, přílohu z Drive a osobu.",
+					"Odkaz propojuje záznamy napříč tabulkami téže báze; smazání propojeného záznamu odkaz z ostatních záznamů uklidí.",
+					"Pohledy: mřížka, kanban podle výběrového sloupce, kalendář podle data a galerie s náhledy obrázkových příloh. Filtry, řazení a seskupení se ukládají do pohledu.",
+				),
+				h("Sdílení a data"),
+				list(
+					"Vlastník báze sdílí s editory a čtenáři podle e-mailu; čtenář nic nemění, editor nemůže sdílet dál.",
+					"Veřejný odkaz ukáže bázi jen ke čtení; id příloh a e-maily osob se přes něj nikdy neposílají.",
+					"CSV export stáhne všechny záznamy tabulky, import hlásí chybné řádky zvlášť. Velké tabulky se načítají po stránkách tlačítkem Načíst další záznamy.",
+					"AI asistent záznamy přečte a nové navrhne ke schválení; veřejné API klíče potřebují scope tables:read/tables:write.",
+				),
+				links(["/tables", "OpenTables"], ["/plugins", "Zapnout modul (administrátor)"]),
+			],
+			en: [
+				p("OpenTables is off by default; an administrator enables it in Admin -> Plugins. It then appears in the apps menu like the other modules."),
+				h("Bases, tables and columns"),
+				list(
+					"A base groups related tables. Each table has typed columns: text, number, date, checkbox, select, multi-select, a link to a record of another table, a Drive attachment and a person.",
+					"Links connect records across tables of the same base; deleting a linked record cleans the reference out of the other records.",
+					"Views: grid, kanban by a select column, calendar by date and gallery with image-attachment thumbnails. Filters, sorts and grouping are saved into the view.",
+				),
+				h("Sharing and data"),
+				list(
+					"The base owner shares with editors and viewers by email; viewers change nothing, editors cannot re-share.",
+					"A public link shows the base read-only; attachment ids and people's emails never leave through it.",
+					"CSV export downloads every record of the table, import reports bad rows separately. Large tables load page by page with Load more records.",
+					"The AI assistant reads records and proposes new ones for approval; public API keys need the tables:read/tables:write scope.",
+				),
+				links(["/tables", "OpenTables"], ["/plugins", "Enable the module (administrator)"]),
+			],
+		},
+		related: ["opendashboards-reports-and-scopes", "getting-started-first-steps"],
+	},
 ];
 
 export function getHelpArticle(slug: string): HelpArticle | undefined {
@@ -1517,24 +1623,74 @@ export function normalizeHelpQuery(value: string): string {
 		.replace(/[\u0300-\u036f]/g, "");
 }
 
+/** Every searchable string of an article: titles, summaries, keywords and the full body in both locales. */
+function helpArticleText(article: HelpArticle): { head: string; body: string } {
+	const head = normalizeHelpQuery(
+		[
+			article.title.cs,
+			article.title.en,
+			article.summary.cs,
+			article.summary.en,
+			...article.keywords.cs,
+			...article.keywords.en,
+		].join(" "),
+	);
+	const bodyParts: string[] = [];
+	for (const lang of ["cs", "en"] as const) {
+		for (const block of article.body[lang]) {
+			if (block.kind === "links") bodyParts.push(...block.items.map((item) => item.label));
+			else if (block.kind === "steps" || block.kind === "list") bodyParts.push(...block.items);
+			else bodyParts.push(block.text);
+		}
+	}
+	return { head, body: normalizeHelpQuery(bodyParts.join(" ")) };
+}
+
 /**
- * Client-side search over titles, summaries and keywords in both locales, so
- * an English error string still finds the article while browsing in Czech.
+ * Full-text client-side search over titles, summaries, keywords and article
+ * bodies in both locales, so an English error string still finds the article
+ * while browsing in Czech. Head matches rank before body-only matches.
  */
 export function searchHelpArticles(query: string): HelpArticle[] {
 	const terms = normalizeHelpQuery(query).split(/\s+/).filter(Boolean);
 	if (terms.length === 0) return HELP_ARTICLES;
-	return HELP_ARTICLES.filter((article) => {
-		const haystack = normalizeHelpQuery(
-			[
-				article.title.cs,
-				article.title.en,
-				article.summary.cs,
-				article.summary.en,
-				...article.keywords.cs,
-				...article.keywords.en,
-			].join(" "),
-		);
-		return terms.every((term) => haystack.includes(term));
+	const scored: { article: HelpArticle; score: number }[] = [];
+	for (const article of HELP_ARTICLES) {
+		const { head, body } = helpArticleText(article);
+		if (!terms.every((term) => head.includes(term) || body.includes(term))) continue;
+		const score = terms.reduce((sum, term) => sum + (head.includes(term) ? 2 : 1), 0);
+		scored.push({ article, score });
+	}
+	return scored.sort((a, b) => b.score - a.score).map((entry) => entry.article);
+}
+
+/**
+ * Audience + module-aware filtering for the help center. `enabledModuleIds`
+ * is the set of app ids (without the "app-" prefix) the reader can open, or
+ * null when unknown (then nothing is hidden on module grounds).
+ */
+export function filterHelpArticles(
+	articles: HelpArticle[],
+	filter: { audience?: HelpAudience | "all"; enabledModuleIds?: ReadonlySet<string> | null; onlyEnabledModules?: boolean },
+): HelpArticle[] {
+	return articles.filter((article) => {
+		if (filter.audience && filter.audience !== "all" && article.audience !== filter.audience) return false;
+		if (
+			filter.onlyEnabledModules &&
+			filter.enabledModuleIds &&
+			article.moduleId &&
+			!filter.enabledModuleIds.has(article.moduleId)
+		) {
+			return false;
+		}
+		return true;
 	});
+}
+
+/** True when the article is about a module the reader cannot open (for badging). */
+export function helpArticleModuleUnavailable(
+	article: HelpArticle,
+	enabledModuleIds: ReadonlySet<string> | null,
+): boolean {
+	return Boolean(article.moduleId && enabledModuleIds && !enabledModuleIds.has(article.moduleId));
 }

@@ -59,7 +59,7 @@ test("no window.confirm outside the confirm-dialog fallback", () => {
 	for (const path of [
 		"src/app/forms/page.tsx",
 		"src/components/workspace/overview-hub.tsx",
-		"src/app/automate/page.tsx",
+		"src/components/automate/automate-app.tsx",
 		"src/app/(admin)/workspace-security/page.tsx",
 		"src/components/workspace/editor-header.tsx",
 	]) {

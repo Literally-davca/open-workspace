@@ -3,6 +3,7 @@ import { getCurrentUser } from "@/lib/auth/cookies";
 import { authenticateApiRequest, hasScope } from "@/lib/api/key-auth";
 import type { ApiAuthResult } from "@/lib/api/key-auth-types";
 import type { CalendarAuthorization } from "./api-auth-types";
+import { checkModuleAccess } from "@/lib/workspace/module-access";
 
 /** Calendar is a per-user app an admin can switch off; off applies to API keys and booking too. */
 export function calendarAccessError(user: { calendarEnabled: boolean } | null | undefined) {
@@ -18,12 +19,16 @@ export async function authorizeCalendarRequest(env: CloudflareEnv, request: Requ
 		if (!key) return { user: null, key: null, error: NextResponse.json({ error: "Unauthorized" }, { status: 401 }) };
 		if (!hasScope(key.scopes, scope)) return { user: null, key: null, error: NextResponse.json({ error: "Permission denied" }, { status: 403 }) };
 		const denied = calendarAccessError(key.user);
-		return denied ? { user: null, key: null, error: denied } : { user: key.user, key, error: null };
+		if (denied) return { user: null, key: null, error: denied };
+		const check = await checkModuleAccess(env.DB, key.user, "calendar", scope === "calendar:write" ? "write" : "read");
+		return check.allowed ? { user: key.user, key, error: null } : { user: null, key: null, error: NextResponse.json({ error: "OpenCal access denied" }, { status: 403 }) };
 	}
 	const user = await getCurrentUser(env, request);
 	if (!user) return { user: null, key: null, error: NextResponse.json({ error: "Unauthorized" }, { status: 401 }) };
 	const denied = calendarAccessError(user);
-	return denied ? { user: null, key: null, error: denied } : { user, key: null, error: null };
+	if (denied) return { user: null, key: null, error: denied };
+	const check = await checkModuleAccess(env.DB, user, "calendar", scope === "calendar:write" ? "write" : "read");
+	return check.allowed ? { user, key: null, error: null } : { user: null, key: null, error: NextResponse.json({ error: "OpenCal access denied" }, { status: 403 }) };
 }
 
 export function calendarKeyCanSendInvitations(key: ApiAuthResult | null, mailboxId: string | null | undefined): boolean {

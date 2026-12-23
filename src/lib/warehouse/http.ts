@@ -5,7 +5,8 @@ import { requireUser } from "@/lib/auth/cookies";
 import { hasValidSessionMutationOrigin } from "@/lib/auth/origin";
 import { getEnv } from "@/lib/cloudflare";
 import { isWorkspaceModuleEnabled } from "@/lib/workspace/modules";
-import { WarehouseError, type WarehouseActor } from "./service";
+import { accessLevelAtLeast, checkModuleAccess, type ModuleAccessLevel } from "@/lib/workspace/module-access";
+import { WarehouseError, warehouseAccess, type WarehouseActor } from "./service";
 import { ensureWarehouseTables } from "./store";
 
 /**
@@ -22,12 +23,22 @@ export async function requireWarehouseModule() {
 	return { env, error: null };
 }
 
-export async function requireWarehouseUser(request: Request) {
+export async function requireWarehouseUser(request: Request, minLevel?: Exclude<ModuleAccessLevel, "none">) {
 	const gate = await requireWarehouseModule();
 	if (gate.error) return { env: gate.env, actor: null as WarehouseActor | null, error: gate.error };
 	try {
 		const user = await requireUser(gate.env, request);
 		const actor: WarehouseActor = { id: user.id, email: user.email, name: user.name, role: user.role };
+		// Central matrix first (method-derived level); a legacy warehouse
+		// membership still counts when no explicit central grant decided.
+		const check = await checkModuleAccess(gate.env.DB, user, "warehouse", minLevel ?? request);
+		if (!check.allowed) {
+			const legacy = check.explicit ? "none" : await warehouseAccess(gate.env.DB, actor);
+			const legacyLevel = legacy === "admin" || legacy === "manager" ? "manager" : legacy === "keeper" ? "write" : "none";
+			if (!accessLevelAtLeast(legacyLevel, check.required)) {
+				return { env: gate.env, actor: null as WarehouseActor | null, error: NextResponse.json({ error: "OpenWarehouse access denied" }, { status: 403 }) };
+			}
+		}
 		return { env: gate.env, actor, error: null };
 	} catch {
 		return {

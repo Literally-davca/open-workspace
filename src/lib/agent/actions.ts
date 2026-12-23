@@ -27,7 +27,7 @@ const proposalSchema = z.union([
 ]);
 
 type McpProposal = Extract<z.infer<typeof proposalSchema>, { action: "mcp_call_tool" }>;
-type ConfirmOptions = { mcpServers?: McpTemporaryServer[]; always?: boolean; deny?: boolean; link?: string };
+type ConfirmOptions = { mcpServers?: McpTemporaryServer[]; always?: boolean; deny?: boolean; undo?: boolean; link?: string };
 
 async function runMcpProposal(env: CloudflareEnv, user: SessionUser, proposal: McpProposal, options: ConfirmOptions) {
 	// The address must still be the one the user was shown when the call was proposed.
@@ -44,9 +44,36 @@ export async function confirmAgentAction(env: CloudflareEnv, user: SessionUser, 
 		.innerJoin(agentConversations, eq(agentChatMessages.conversationId, agentConversations.id))
 		.where(and(eq(agentChatMessages.id, toolMessageId), eq(agentChatMessages.role, "tool"), eq(agentConversations.userId, user.id))).limit(1);
 	if (!row) throw new Error("Action not found");
+	if (options.undo) {
+		// Undo an approved registry write: the stored result names the inverse
+		// tool + input; it must still be offered to this account right now.
+		const stored = JSON.parse(row.message.content) as { status?: string; result?: { undo?: { action?: unknown; input?: unknown } } };
+		const undoAction = stored.result?.undo?.action;
+		const undoInput = stored.result?.undo?.input;
+		if (stored.status !== "approved" || typeof undoAction !== "string" || !undoInput || typeof undoInput !== "object" || Array.isArray(undoInput)) {
+			throw new Error("This action cannot be undone");
+		}
+		const claimedUndo = await db.update(agentChatMessages).set({ content: JSON.stringify({ ...stored, status: "processing" }) })
+			.where(and(eq(agentChatMessages.id, toolMessageId), eq(agentChatMessages.content, row.message.content))).returning({ id: agentChatMessages.id });
+		if (!claimedUndo.length) throw new Error("Action is already being processed");
+		try {
+			const tool = (await activeTools(env, user)).find((candidate) => candidate.name === undoAction && candidate.confirmInChat);
+			if (!tool) throw new Error("Undo is unavailable");
+			auditToolCall("assistant", tool.name, user.id, row.conversation.mailboxId ?? undefined);
+			const result = await (tool.run as (context: unknown, input: unknown) => Promise<unknown>)({ env, user, mailboxId: row.conversation.mailboxId ?? "", origin: "auto" }, undoInput);
+			const updated = { ...stored, status: "undone", undoResult: result };
+			await db.update(agentChatMessages).set({ content: JSON.stringify(updated) }).where(eq(agentChatMessages.id, toolMessageId));
+			return updated;
+		} catch (error) {
+			await db.update(agentChatMessages).set({ content: row.message.content }).where(eq(agentChatMessages.id, toolMessageId));
+			throw error;
+		}
+	}
 	const proposal = proposalSchema.safeParse(JSON.parse(row.message.content));
 	if (!proposal.success || row.message.toolName !== proposal.data.action) throw new Error("Action is unavailable or already approved");
-	if (options.deny && proposal.data.action !== "mcp_call_tool") throw new Error("This action cannot be declined");
+	if (options.deny && proposal.data.action !== "mcp_call_tool" && !("input" in proposal.data && "changes" in proposal.data)) {
+		throw new Error("This action cannot be declined");
+	}
 	const claimed = await db.update(agentChatMessages).set({ content: JSON.stringify({ ...JSON.parse(row.message.content), status: "processing" }) })
 		.where(and(eq(agentChatMessages.id, toolMessageId), eq(agentChatMessages.content, row.message.content))).returning({ id: agentChatMessages.id });
 	if (!claimed.length) throw new Error("Action is already being processed");
@@ -58,6 +85,11 @@ export async function confirmAgentAction(env: CloudflareEnv, user: SessionUser, 
 			return updated;
 		}
 		if ("input" in proposal.data && "changes" in proposal.data) {
+			if (options.deny) {
+				const updated = { ...JSON.parse(row.message.content), status: "denied" };
+				await db.update(agentChatMessages).set({ content: JSON.stringify(updated) }).where(eq(agentChatMessages.id, toolMessageId));
+				return updated;
+			}
 			// A confirmInChat registry tool the user just approved. It must still be offered to this account
 			// (module on, account allowed) and still flagged, and it re-checks ownership when it runs.
 			const tool = (await activeTools(env, user)).find((candidate) => candidate.name === proposal.data.action && candidate.confirmInChat);

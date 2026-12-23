@@ -12,7 +12,10 @@ export async function GET(request: Request) {
 			movements: await listMovements(env.DB, {
 				itemId: params.get("itemId") ?? undefined,
 				warehouseId: params.get("warehouseId") ?? undefined,
+				kind: params.get("kind") ?? undefined,
+				search: params.get("search") ?? undefined,
 				limit: Number(params.get("limit") ?? 100) || 100,
+				offset: Number(params.get("offset") ?? 0) || 0,
 			}),
 		}, NO_STORE);
 	} catch (e) { return warehouseErrorResponse(e); }

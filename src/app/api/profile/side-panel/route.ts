@@ -47,6 +47,11 @@ const sidePanelConfigSchema = z.object({
 	hidden: z.boolean().default(false),
 	drawerWidthPx: z.number().int().min(280).max(560).default(320),
 	items: z.array(sidePanelItemSchema).max(60),
+	/** "dashboardId:widgetId" KPI widgets pinned to the rail Dashboards view. */
+	pinnedKpiWidgetIds: z
+		.array(z.string().min(3).max(400).regex(/^[^:]+:[^:]+$/))
+		.max(12)
+		.default([]),
 	updatedAt: z.number().int().min(0).default(0),
 });
 

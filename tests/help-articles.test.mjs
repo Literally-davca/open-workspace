@@ -27,7 +27,7 @@ await build({
 	logLevel: "silent",
 });
 
-const { HELP_ARTICLES, HELP_CATEGORIES, getHelpArticle, searchHelpArticles } = await import(
+const { HELP_ARTICLES, HELP_CATEGORIES, getHelpArticle, searchHelpArticles, filterHelpArticles, helpArticleModuleUnavailable } = await import(
 	pathToFileURL(outfile).href
 );
 
@@ -88,4 +88,33 @@ test("every article deep-links into existing app routes in both locales", () => 
 		}
 		assert.deepEqual(hrefsByLang.cs, hrefsByLang.en, `${article.slug}: cs/en link targets differ`);
 	}
+});
+
+test("help articles carry audience/module tags, OpenTables exists, CRM is not admin-only", () => {
+	for (const article of HELP_ARTICLES) {
+		assert.ok(["user", "admin"].includes(article.audience), `${article.slug}: audience`);
+	}
+	const tables = getHelpArticle("opentables-bases-records-views");
+	assert.ok(tables, "OpenTables article exists");
+	assert.equal(tables.moduleId, "tables");
+	assert.equal(tables.audience, "user");
+	const crm = getHelpArticle("opencrm-companies-deals-tickets");
+	assert.equal(crm.moduleId, "crm");
+	assert.ok(!JSON.stringify(crm.body).includes("administrators-only"), "CRM article must not claim admin-only");
+	assert.ok(JSON.stringify(crm.body).includes("access matrix"), "CRM article describes the access matrix");
+});
+
+test("help search is full-text over bodies and filters by audience/module", () => {
+	// "thumbnails" appears only in the OpenTables body, not title/summary/keywords.
+	assert.ok(searchHelpArticles("thumbnails").some((a) => a.slug === "opentables-bases-records-views"));
+	// Diacritic-insensitive body search in Czech.
+	assert.ok(searchHelpArticles("nahledy obrazkovych").some((a) => a.slug === "opentables-bases-records-views"));
+	const adminOnly = filterHelpArticles(HELP_ARTICLES, { audience: "admin" });
+	assert.ok(adminOnly.length > 0 && adminOnly.every((a) => a.audience === "admin"));
+	const enabled = new Set(["drive"]);
+	const visible = filterHelpArticles(HELP_ARTICLES, { enabledModuleIds: enabled, onlyEnabledModules: true });
+	assert.ok(!visible.some((a) => a.slug === "opentables-bases-records-views"));
+	assert.ok(visible.some((a) => a.slug === "getting-started-first-steps"), "module-less articles stay");
+	assert.equal(helpArticleModuleUnavailable(getHelpArticle("opentables-bases-records-views"), enabled), true);
+	assert.equal(helpArticleModuleUnavailable(getHelpArticle("opentables-bases-records-views"), null), false);
 });

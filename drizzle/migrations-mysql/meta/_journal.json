@@ -505,6 +505,20 @@
       "when": 1797806614516,
       "tag": "0071_ep_warehouse",
       "breakpoints": true
+    },
+    {
+      "idx": 72,
+      "version": "6",
+      "when": 1797806615516,
+      "tag": "0073_ep_warehouse_crm_links",
+      "breakpoints": true
+    },
+    {
+      "idx": 73,
+      "version": "6",
+      "when": 1797806616516,
+      "tag": "0074_ep_automate_events",
+      "breakpoints": true
     }
   ]
 }

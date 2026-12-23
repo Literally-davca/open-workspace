@@ -258,3 +258,23 @@ test("catalog order is stable across reloads", () => {
 	assert.ok(read("src/app/market/layout.tsx").includes("AppToaster"));
 	assert.ok(read("src/lib/market/store.ts").includes("ORDER BY created_at ASC, id ASC"));
 });
+
+test("catalog separates built-in features from external add-ons; rss-reader is external", () => {
+	for (const entry of catalog.MARKET_CATALOG) {
+		assert.ok(["built-in", "external"].includes(entry.kind), entry.id);
+		if (entry.kind === "built-in") assert.equal(entry.status, "available", entry.id);
+		if (entry.status === "coming-soon") assert.equal(entry.kind, "external", entry.id);
+	}
+	assert.equal(catalog.catalogEntry("rss-reader").kind, "external");
+	assert.equal(catalog.catalogEntry("github-gitlab").kind, "external");
+	// Moved out of the market entirely (Admin -> Backups / Settings -> Import / OpenSign).
+	for (const id of ["backups-s3-webdav", "import-nextcloud-m365", "qualified-signatures"]) {
+		assert.equal(catalog.catalogEntry(id), null, id);
+	}
+	const read = (path) => readFileSync(join(root, path), "utf8");
+	const page = read("src/app/market/page.tsx");
+	assert.ok(page.includes("market.sectionBuiltIn") && page.includes("market.sectionExternal"), "two catalog sections");
+	assert.ok(read("src/app/api/backups/[id]/external-copy/route.ts").includes("uploadMountFile"), "S3/WebDAV backup copy endpoint");
+	assert.ok(read("src/app/(admin)/backups/page.tsx").includes("ExternalCopyCard"), "Admin -> Backups hosts the copy card");
+	assert.ok(read("src/app/(settings)/settings/import/page.tsx").includes("ImportSourcesCard"), "Settings -> Import hosts Nextcloud/M365");
+});

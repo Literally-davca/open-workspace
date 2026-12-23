@@ -20,8 +20,9 @@ import { crmTools } from "@/lib/crm/tools";
 import { accountingTools } from "@/lib/accounting/tools";
 import { warehouseTools } from "@/lib/warehouse/tools";
 import { personalizationTools } from "@/lib/agent/personalization-tools";
-import { accessLevelAtLeast, listModuleAccessGrants, resolveModuleAccess } from "@/lib/workspace/module-access";
-import { evaluateToolPolicy, inferToolModuleId, listAssistantToolPolicies } from "@/lib/agent/tool-policies";
+import { writeTools } from "./write-tools";
+import { accessLevelAtLeast, listModuleAccessGrants, resolveModuleAccess, withUserGroups } from "@/lib/workspace/module-access";
+import { evaluateToolPolicy, inferToolIsWrite, inferToolModuleId, listAssistantToolPolicies, toolCategory } from "@/lib/agent/tool-policies";
 import type { WorkspaceModuleId } from "@/lib/workspace/modules";
 
 /*
@@ -37,31 +38,45 @@ import type { WorkspaceModuleId } from "@/lib/workspace/modules";
 
 const run = (tool: ToolEntry) => tool.run as (context: unknown, input: unknown) => Promise<unknown>;
 
-const RESTRICTED_BY_DEFAULT_MODULES = new Set<string>(["crm", "accounting", "guard", "vault"]);
+const RESTRICTED_BY_DEFAULT_MODULES = new Set<string>(["crm", "dashboards", "accounting", "warehouse", "guard", "vault", "sign", "whiteboard"]);
+
+/** A tool plus the policy decision made for this user (confirm_mode). */
+export type PolicyToolEntry = ToolEntry & { autoConfirm?: boolean };
 
 /** The tools of every active plugin and enabled core module that this account may see, in plugin order. */
-export async function activeTools(env: CloudflareEnv, user: SessionUser): Promise<ToolEntry[]> {
+export async function activeTools(env: CloudflareEnv, rawUser: SessionUser): Promise<PolicyToolEntry[]> {
+	// Group grants/policies only apply when groupIds are actually loaded.
+	const user = await withUserGroups(env.DB, rawUser);
 	const [plugins, accessGrants, toolPolicies] = await Promise.all([
 		activePlugins(env, (plugin) => !!plugin.registers?.tools),
 		listModuleAccessGrants(env.DB),
 		listAssistantToolPolicies(env.DB),
 	]);
-	const lists = await Promise.all([...plugins.map((plugin) => plugin.registers!.tools!()), workspaceTools(env), moduleTools(env), writingTools(env), productivityTools(env), tablesTools(env), dashboardsTools(env), crmTools(env), accountingTools(env), warehouseTools(env), personalizationTools()]);
-	return [...lists.flat(), ...driveFileTools, ...ragTools, ...driveSearchTools].filter((tool) => {
-		if (tool.available && !tool.available(user)) return false;
-		const isWrite = tool.mcp ? tool.mcp.readOnly !== true : Boolean(tool.confirmInChat);
+	const lists = await Promise.all([...plugins.map((plugin) => plugin.registers!.tools!()), workspaceTools(env), moduleTools(env), writingTools(env), productivityTools(env), tablesTools(env), dashboardsTools(env), crmTools(env), accountingTools(env), warehouseTools(env), personalizationTools(), writeTools(env)]);
+	const out: PolicyToolEntry[] = [];
+	for (const tool of [...lists.flat(), ...driveFileTools, ...ragTools, ...driveSearchTools]) {
+		if (tool.available && !tool.available(user)) continue;
+		const isWrite = inferToolIsWrite(tool);
 		const moduleId = inferToolModuleId(tool.name);
 		if (moduleId) {
 			const hasExplicitRules = accessGrants.some((g) => g.moduleId === moduleId);
 			if (hasExplicitRules || RESTRICTED_BY_DEFAULT_MODULES.has(moduleId)) {
 				const level = resolveModuleAccess(user, moduleId as WorkspaceModuleId, accessGrants);
 				const required = isWrite ? "write" : "read";
-				if (!accessLevelAtLeast(level, required)) return false;
+				if (!accessLevelAtLeast(level, required)) continue;
 			}
 		}
-		const decision = evaluateToolPolicy(user, { name: tool.name, moduleId, isWrite }, toolPolicies);
-		return decision.allowed;
-	});
+		const decision = evaluateToolPolicy(
+			user,
+			{ name: tool.name, moduleId, category: toolCategory({ name: tool.name, moduleId, isWrite }), isWrite },
+			toolPolicies,
+		);
+		if (!decision.allowed) continue;
+		// confirm_mode=auto: the admin explicitly waived the in-chat approval
+		// for this tool/user, so the assistant runs it directly (origin auto).
+		out.push(decision.confirmMode === "auto" && tool.confirmInChat ? { ...tool, autoConfirm: true } : tool);
+	}
+	return out;
 }
 
 /** One line per tool call, on either surface, so reads and writes done by an agent can be traced afterwards. */
@@ -79,7 +94,7 @@ export async function assistantPluginTools(env: CloudflareEnv, context: ToolRunC
 	for (const tool of await activeTools(env, context.user)) {
 		if (tool.assistant === false) continue;
 		if (!context.mailboxId && (tool.mailbox || tool.mcp?.mailbox)) continue;
-		out[tool.name] = { description: tool.description, inputSchema: tool.inputSchema as z.ZodType, execute: async (input: unknown) => { auditToolCall("assistant", tool.name, context.user.id, context.mailboxId || undefined); return run(tool)(context, input); } } as ToolSet[string];
+		out[tool.name] = { description: tool.description, inputSchema: tool.inputSchema as z.ZodType, execute: async (input: unknown) => { auditToolCall("assistant", tool.name, context.user.id, context.mailboxId || undefined); return run(tool)(tool.autoConfirm ? { ...context, origin: "auto" } : context, input); } } as ToolSet[string];
 	}
 	return out;
 }

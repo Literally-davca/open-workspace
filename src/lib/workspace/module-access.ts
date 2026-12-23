@@ -4,10 +4,16 @@
  *   Layer 2: module x (role | group | user) -> none | read | write | manager
  *
  * Precedence: explicit user grant > highest matching group grant > role grant > default.
- * Default when no grant matches:
+ * Default when no grant matches (patch46, segment A):
  *   - primary_admin / admin -> manager
- *   - drive (default-enabled core module) -> write
- *   - all other modules -> none (admin-only by default on enable; admin grants roles/groups/users)
+ *   - business modules (crm, dashboards, accounting, warehouse) and the
+ *     admin-only / unavailable modules (guard, vault, sign, whiteboard)
+ *     -> none for non-admins (admin-only by default on enable)
+ *   - every ordinary module -> write for signed-in members, so enabling
+ *     e.g. OpenTasks does not hide it from everyone until an admin writes
+ *     grants; an explicit grant (user > group > role) can still lower it
+ *     to read/none
+ *   - guests -> write on drive only (shared-item collaboration), none else
  */
 
 // @ts-expect-error TS5097: allowImportingTsExtensions is off
@@ -46,6 +52,46 @@ export type AccessSubjectUser = {
 	groupIds?: string[] | null;
 };
 
+/** Modules a non-admin only reaches through an explicit grant (or a legacy membership list). */
+export const ADMIN_ONLY_DEFAULT_MODULES: ReadonlySet<WorkspaceModuleId> = new Set([
+	"crm", "dashboards", "accounting", "warehouse", "guard", "vault", "sign", "whiteboard",
+]);
+
+export function defaultModuleAccessLevel(user: AccessSubjectUser, moduleId: WorkspaceModuleId): ModuleAccessLevel {
+	const role = resolveWorkspaceRole({ role: user.role, isPrimaryAdmin: user.isPrimaryAdmin });
+	if (role === "primary_admin" || role === "admin") return "manager";
+	if (ADMIN_ONLY_DEFAULT_MODULES.has(moduleId)) return "none";
+	if (role === "guest") return moduleId === "drive" ? "write" : "none";
+	return "write";
+}
+
+export type ModuleAccessResolution = {
+	level: ModuleAccessLevel;
+	/** True when a user/group/role grant (or admin role) decided, false for the built-in default. */
+	explicit: boolean;
+	source: "admin" | "user" | "group" | "role" | "default";
+};
+
+const READ_ONLY_POST_SUFFIXES = ["/search", "/lookup", "/export", "/query", "/preview", "/free-busy"];
+
+/**
+ * Minimum level an HTTP request needs: reads are read, mutations are write.
+ * A few POST endpoints only read (search/export/lookup…); they stay usable
+ * with a read grant. `manager` is never derived from the method — routes
+ * that need it ask explicitly.
+ */
+export function requiredLevelForRequest(request: { method: string; url?: string }): "read" | "write" {
+	const method = request.method.toUpperCase();
+	if (method === "GET" || method === "HEAD" || method === "OPTIONS") return "read";
+	if (method === "POST" && request.url) {
+		try {
+			const path = new URL(request.url).pathname.replace(/\/+$/, "");
+			if (READ_ONLY_POST_SUFFIXES.some((suffix) => path.endsWith(suffix))) return "read";
+		} catch { /* relative or malformed URL: fall through to write */ }
+	}
+	return "write";
+}
+
 export function accessLevelAtLeast(actual: ModuleAccessLevel, required: ModuleAccessLevel): boolean {
 	return LEVEL_RANK[actual] >= LEVEL_RANK[required];
 }
@@ -62,18 +108,18 @@ export function isValidSubjectType(value: string): value is ModuleSubjectType {
  * Pure resolver used by runtime checks and unit tests.
  * Precedence: user grant > highest matching group grant > role grant > default.
  */
-export function resolveModuleAccess(
+export function resolveModuleAccessDetailed(
 	user: AccessSubjectUser,
 	moduleId: WorkspaceModuleId,
 	grants: readonly ModuleAccessGrant[],
-): ModuleAccessLevel {
+): ModuleAccessResolution {
 	const workspaceRole: WorkspaceRole = resolveWorkspaceRole({
 		role: user.role,
 		isPrimaryAdmin: user.isPrimaryAdmin,
 	});
 	// Primary admins and workspace admins always retain manager access to enabled modules.
 	if (workspaceRole === "primary_admin" || workspaceRole === "admin") {
-		return "manager";
+		return { level: "manager", explicit: true, source: "admin" };
 	}
 
 	const forModule = grants.filter((g) => g.moduleId === moduleId);
@@ -81,7 +127,7 @@ export function resolveModuleAccess(
 	// 1. Explicit per-user grant (highest precedence, can elevate or revoke to 'none')
 	if (user.id) {
 		const userGrant = forModule.find((g) => g.subjectType === "user" && g.subjectId === user.id);
-		if (userGrant) return userGrant.level;
+		if (userGrant) return { level: userGrant.level, explicit: true, source: "user" };
 	}
 
 	// 2. Group grants (if the user belongs to multiple groups, pick the highest granted level)
@@ -90,21 +136,31 @@ export function resolveModuleAccess(
 		const groupSet = new Set(groupIds);
 		const matchingGroups = forModule.filter((g) => g.subjectType === "group" && groupSet.has(g.subjectId));
 		if (matchingGroups.length > 0) {
-			return matchingGroups.reduce<ModuleAccessLevel>(
-				(best, g) => (LEVEL_RANK[g.level] > LEVEL_RANK[best] ? g.level : best),
-				"none",
-			);
+			return {
+				level: matchingGroups.reduce<ModuleAccessLevel>(
+					(best, g) => (LEVEL_RANK[g.level] > LEVEL_RANK[best] ? g.level : best),
+					"none",
+				),
+				explicit: true,
+				source: "group",
+			};
 		}
 	}
 
 	// 3. Role grant
 	const roleGrant = forModule.find((g) => g.subjectType === "role" && g.subjectId === workspaceRole);
-	if (roleGrant) return roleGrant.level;
+	if (roleGrant) return { level: roleGrant.level, explicit: true, source: "role" };
 
-	// 4. Default: Drive is the default-enabled workspace module for signed-in users;
-	// every other newly enabled module defaults to admin-only ('none' for non-admins).
-	if (moduleId === "drive") return "write";
-	return "none";
+	// 4. Built-in default (see header): ordinary modules write, business none.
+	return { level: defaultModuleAccessLevel(user, moduleId), explicit: false, source: "default" };
+}
+
+export function resolveModuleAccess(
+	user: AccessSubjectUser,
+	moduleId: WorkspaceModuleId,
+	grants: readonly ModuleAccessGrant[],
+): ModuleAccessLevel {
+	return resolveModuleAccessDetailed(user, moduleId, grants).level;
 }
 
 type AccessDb = Pick<D1Database, "prepare">;
@@ -200,13 +256,60 @@ export async function deleteModuleAccessGrant(db: AccessDb, id: string): Promise
 	return listModuleAccessGrants(db);
 }
 
+const groupCache = new WeakMap<object, Map<string, { at: number; groupIds: string[] }>>();
+
+/**
+ * The org groups (ep_org_group_members) a user belongs to. Callers almost
+ * never pass groupIds themselves, so every DB-backed check loads them here;
+ * without this, group grants in the matrix silently never applied.
+ * Cached briefly per DB binding, like the grants themselves.
+ */
+export async function getUserGroupIds(db: AccessDb | undefined, userId: string | null | undefined): Promise<string[]> {
+	if (!db || !userId) return [];
+	let perDb = groupCache.get(db);
+	if (!perDb) { perDb = new Map(); groupCache.set(db, perDb); }
+	const cached = perDb.get(userId);
+	if (cached && Date.now() - cached.at < ACCESS_CACHE_MS) return cached.groupIds;
+	try {
+		const { results } = await db
+			.prepare(`SELECT group_id FROM ep_org_group_members WHERE user_id = ? LIMIT 200`)
+			.bind(userId)
+			.all<{ group_id: string }>();
+		const groupIds = (results ?? []).map((r) => r.group_id).filter(Boolean);
+		perDb.set(userId, { at: Date.now(), groupIds });
+		return groupIds;
+	} catch {
+		// Org tables may not exist yet on a fresh install: no groups, not an error.
+		return [];
+	}
+}
+
+export function invalidateUserGroupCache(db: AccessDb): void {
+	groupCache.delete(db);
+}
+
+/** Fills in groupIds from the DB when the caller did not supply them. */
+export async function withUserGroups<T extends AccessSubjectUser>(db: AccessDb | undefined, user: T): Promise<T> {
+	if (user.groupIds !== undefined && user.groupIds !== null) return user;
+	if (!user.id) return user;
+	return { ...user, groupIds: await getUserGroupIds(db, user.id) };
+}
+
+export async function getUserModuleAccessDetailed(
+	db: AccessDb | undefined,
+	user: AccessSubjectUser,
+	moduleId: WorkspaceModuleId,
+): Promise<ModuleAccessResolution> {
+	const [grants, enriched] = await Promise.all([listModuleAccessGrants(db), withUserGroups(db, user)]);
+	return resolveModuleAccessDetailed(enriched, moduleId, grants);
+}
+
 export async function getUserModuleAccess(
 	db: AccessDb | undefined,
 	user: AccessSubjectUser,
 	moduleId: WorkspaceModuleId,
 ): Promise<ModuleAccessLevel> {
-	const grants = await listModuleAccessGrants(db);
-	return resolveModuleAccess(user, moduleId, grants);
+	return (await getUserModuleAccessDetailed(db, user, moduleId)).level;
 }
 
 export async function hasModuleAccess(
@@ -219,14 +322,76 @@ export async function hasModuleAccess(
 	return accessLevelAtLeast(level, minLevel);
 }
 
+/**
+ * One-call API guard: resolves the level (groups included) and compares it
+ * with what the request needs (derived from the method unless given).
+ */
+export async function checkModuleAccess(
+	db: AccessDb | undefined,
+	user: AccessSubjectUser,
+	moduleId: WorkspaceModuleId,
+	required: Exclude<ModuleAccessLevel, "none"> | { method: string; url?: string },
+): Promise<ModuleAccessResolution & { allowed: boolean; required: Exclude<ModuleAccessLevel, "none"> }> {
+	const minLevel = typeof required === "string" ? required : requiredLevelForRequest(required);
+	const resolution = await getUserModuleAccessDetailed(db, user, moduleId);
+	return { ...resolution, required: minLevel, allowed: accessLevelAtLeast(resolution.level, minLevel) };
+}
+
 export async function getUserModuleAccessMap(
 	db: AccessDb | undefined,
 	user: AccessSubjectUser,
 ): Promise<Record<WorkspaceModuleId, ModuleAccessLevel>> {
-	const grants = await listModuleAccessGrants(db);
+	const [grants, enriched] = await Promise.all([listModuleAccessGrants(db), withUserGroups(db, user)]);
 	const map = {} as Record<WorkspaceModuleId, ModuleAccessLevel>;
 	for (const mod of WORKSPACE_MODULES) {
-		map[mod.id] = resolveModuleAccess(user, mod.id, grants);
+		map[mod.id] = resolveModuleAccess(enriched, mod.id, grants);
 	}
 	return map;
+}
+
+/**
+ * API path -> owning module for the ordinary modules that have no shared
+ * http guard of their own (enforced centrally in src/proxy.ts). Modules
+ * with a guard (crm, warehouse, dashboards, accounting, tables, automate,
+ * market, sites, mind, guard, vault, sign) return null here so they are
+ * never double-gated, and public endpoints (form submit/upload, public
+ * booking page) are excluded. Only explicit grants can restrict these
+ * modules (default is write), so the proxy skips the session lookup
+ * entirely while no grant exists for the module.
+ */
+const API_MODULE_PREFIXES: [string, WorkspaceModuleId][] = [
+	["/api/drive", "drive"],
+	["/api/shared-files", "drive"],
+	["/api/uploads", "drive"],
+	["/api/mail", "mail"],
+	["/api/messages", "mail"],
+	["/api/drafts", "mail"],
+	["/api/send", "mail"],
+	["/api/folders", "mail"],
+	["/api/email-client", "mail"],
+	["/api/follow-ups", "mail"],
+	["/api/calendar", "calendar"],
+	["/api/contacts", "contacts"],
+	["/api/workspace/chat", "chat"],
+	["/api/workspace/meet", "meet"],
+	["/api/calls", "meet"],
+	["/api/workspace/keep", "keep"],
+	["/api/workspace/tasks", "tasks"],
+	["/api/workspace/mini-calendar", "calendar"],
+	["/api/workspace/location-reminders", "tasks"],
+];
+
+export function moduleIdForApiPath(pathname: string, searchParams?: URLSearchParams): WorkspaceModuleId | null {
+	if (/^\/api\/workspace\/forms\/[^/]+\/(submit|upload)$/.test(pathname)) return null;
+	if (pathname.startsWith("/api/workspace/forms")) return "forms";
+	if (pathname === "/api/booking" || pathname.startsWith("/api/booking/bookings") || pathname.startsWith("/api/booking/settings")) return "booking";
+	if (pathname.startsWith("/api/workspace/files") || pathname.startsWith("/api/workspace/templates")) {
+		const kind = searchParams?.get("kind") ?? "";
+		const map: Record<string, WorkspaceModuleId> = { doc: "docs", sheet: "sheets", slide: "slides", form: "forms", task: "tasks", keep: "keep", mind: "mind" };
+		return map[kind] ?? null;
+	}
+	for (const [prefix, moduleId] of API_MODULE_PREFIXES) {
+		if (pathname === prefix || pathname.startsWith(`${prefix}/`)) return moduleId;
+	}
+	return null;
 }

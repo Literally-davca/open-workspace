@@ -5,7 +5,7 @@ import { hasValidSessionMutationOrigin } from "@/lib/auth/origin";
 import { confirmAgentAction } from "@/lib/agent/actions";
 import { temporaryMcpServersSchema } from "@/lib/agent/mcp/schema";
 
-const schema = z.object({ toolMessageId: z.string().min(1), mcpServers: temporaryMcpServersSchema.optional(), always: z.boolean().optional(), deny: z.boolean().optional(), link: z.string().url().max(2_000).regex(/^https?:\/\//i).optional() });
+const schema = z.object({ toolMessageId: z.string().min(1), mcpServers: temporaryMcpServersSchema.optional(), always: z.boolean().optional(), deny: z.boolean().optional(), undo: z.boolean().optional(), link: z.string().url().max(2_000).regex(/^https?:\/\//i).optional() });
 
 export async function POST(request: Request) {
 	const env = getEnv();
@@ -14,6 +14,6 @@ export async function POST(request: Request) {
 	if (!hasValidSessionMutationOrigin(request)) return Response.json({ error: "Invalid origin" }, { status: 403 });
 	const parsed = schema.safeParse(await request.json().catch(() => null));
 	if (!parsed.success) return Response.json({ error: "Invalid request" }, { status: 400 });
-	try { return Response.json(await confirmAgentAction(env, user, parsed.data.toolMessageId, { mcpServers: parsed.data.mcpServers, always: parsed.data.always, deny: parsed.data.deny, link: parsed.data.link })); }
+	try { return Response.json(await confirmAgentAction(env, user, parsed.data.toolMessageId, { mcpServers: parsed.data.mcpServers, always: parsed.data.always, deny: parsed.data.deny, undo: parsed.data.undo, link: parsed.data.link })); }
 	catch (error) { return Response.json({ error: error instanceof Error ? error.message : "Could not approve action" }, { status: 409 }); }
 }

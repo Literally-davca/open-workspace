@@ -58,7 +58,7 @@ test("a flow stored with broken code before the check still loads for fixing", (
 /* ------------------------------------------- automate errors/history wiring */
 
 test("automate page toasts errors, surfaces run failures and history load errors", () => {
-	const page = read("src/app/automate/page.tsx");
+	const page = read("src/components/automate/automate-app.tsx");
 	const layout = read("src/app/automate/layout.tsx");
 	assert.match(layout, /AppToaster/);
 	assert.match(page, /toast\.error\(message/);

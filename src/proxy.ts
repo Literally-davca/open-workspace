@@ -4,6 +4,8 @@ import { isAppHost, isForeignHost, normalizeHostHeader } from "@/lib/sites/domai
 import { listVerifiedSiteDomains, resolveSiteSlugForDomain } from "@/lib/sites/store";
 import { getPublicFormHeaders, PUBLIC_FORM_PREFIX } from "@/lib/security/headers";
 import { isWorkspaceModuleEnabled } from "@/lib/workspace/modules";
+import { checkModuleAccess, listModuleAccessGrants, moduleIdForApiPath } from "@/lib/workspace/module-access";
+import { getUserFromSession, SESSION_COOKIE } from "@/lib/auth/session";
 
 /**
  * Host routing for OpenSites custom domains.
@@ -32,6 +34,39 @@ export async function proxy(request: NextRequest) {
 		appUrl = process.env.APP_URL;
 	}
 	if (isAppHost(host, appUrl)) {
+		// Central access-matrix gate for ordinary modules without their own
+		// http guard. Only explicit grants restrict them (default write), so
+		// with no grant for the module this costs one cached grants lookup
+		// and no session query. No session cookie (public/API-key traffic)
+		// passes through to the route's own auth.
+		const apiModule = request.nextUrl.pathname.startsWith("/api/")
+			? moduleIdForApiPath(request.nextUrl.pathname, request.nextUrl.searchParams)
+			: null;
+		if (apiModule) {
+			try {
+				const env = getEnv();
+				const grants = await listModuleAccessGrants(env.DB);
+				if (grants.some((g) => g.moduleId === apiModule)) {
+					const cookie = request.headers.get("cookie") ?? "";
+					const token = new RegExp(`(?:^|;\\s*)${SESSION_COOKIE}=([^;]+)`).exec(cookie)?.[1];
+					if (token) {
+						const user = await getUserFromSession(env, decodeURIComponent(token));
+						if (user && !user.disabled && !user.deletedAt) {
+							const check = await checkModuleAccess(env.DB, user, apiModule, request);
+							if (!check.allowed) {
+								return NextResponse.json(
+									{ error: "Module access denied", module: apiModule, required: check.required },
+									{ status: 403, headers: { "Cache-Control": "no-store" } },
+								);
+							}
+						}
+					}
+				}
+			} catch {
+				// Fail open to the route's own auth on infrastructure errors;
+				// the module-enabled gate in each route still applies.
+			}
+		}
 		const requestHeaders = new Headers(request.headers);
 		requestHeaders.delete("x-ow-sites-host");
 		const response = NextResponse.next({ request: { headers: requestHeaders } });

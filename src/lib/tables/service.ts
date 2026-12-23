@@ -12,6 +12,7 @@
 
 import { newId } from "@/lib/ids";
 import { isWorkspaceModuleEnabled } from "@/lib/workspace/modules";
+import { emitAutomateModuleEvent } from "@/lib/automate/events";
 import {
 	applyTableQuery,
 	canEditBase,
@@ -19,6 +20,7 @@ import {
 	cleanName,
 	csvToRecordValues,
 	emptyViewConfig,
+	paginateRecords,
 	parseJsonColumn,
 	recordTitle,
 	recordsToCsv,
@@ -733,12 +735,24 @@ async function resolversFor(db: TablesDb, detail: TableDetail, records: TableRec
 	return { linked, people };
 }
 
-async function readRecords(db: TablesDb, detail: TableDetail, limit: number = TABLES_LIMITS.recordsPerQuery) {
-	const { results } = await db
-		.prepare("SELECT * FROM ep_tables_records WHERE table_id = ? ORDER BY created_at ASC, id ASC LIMIT ?")
-		.bind(detail.id, Math.min(Math.max(limit, 1), TABLES_LIMITS.recordsPerQuery))
-		.all<RecordRow>();
-	const records = (results ?? []).map(toRecord);
+/**
+ * Every record of a table, read in recordsPerQuery-sized chunks. There is no
+ * total cap: filters/sorts/search run over the whole table in listRecords and
+ * only the returned page is sliced, so page 2+ is reachable and CSV export,
+ * public links and field maintenance never silently stop at 1,000 rows.
+ * (Memory grows with table size; the page size bounds the response, not the scan.)
+ */
+async function readRecords(db: TablesDb, detail: TableDetail) {
+	const records: TableRecord[] = [];
+	for (let offset = 0; ; offset += TABLES_LIMITS.recordsPerQuery) {
+		const { results } = await db
+			.prepare("SELECT * FROM ep_tables_records WHERE table_id = ? ORDER BY created_at ASC, id ASC LIMIT ? OFFSET ?")
+			.bind(detail.id, TABLES_LIMITS.recordsPerQuery, offset)
+			.all<RecordRow>();
+		const chunk = (results ?? []).map(toRecord);
+		records.push(...chunk);
+		if (chunk.length < TABLES_LIMITS.recordsPerQuery) break;
+	}
 	const { linked, people } = await resolversFor(db, detail, records);
 	return { records, linked, people };
 }
@@ -747,11 +761,11 @@ export async function listRecords(
 	db: TablesDb,
 	actor: TablesActor,
 	tableId: string,
-	query: TableQuery & { viewId?: string; limit?: number } = {},
+	query: TableQuery & { viewId?: string; limit?: number; offset?: number } = {},
 ) {
 	const { table, role } = await requireTable(db, actor, tableId, "viewer");
 	const detail = await tableDetail(db, table);
-	const { records, linked, people } = await readRecords(db, detail, query.limit);
+	const { records, linked, people } = await readRecords(db, detail);
 	let effective: TableQuery = query;
 	if (query.viewId) {
 		const view = detail.views.find((candidate) => candidate.id === query.viewId);
@@ -764,7 +778,12 @@ export async function listRecords(
 		};
 	}
 	const applied = applyTableQuery(detail.fields, records, effective, { linked, people });
-	return { table: detail, role, records: applied.records, groups: applied.groups, linked, people };
+	const { records: pageRecords, page } = paginateRecords(applied.records, query.limit, query.offset);
+	// Groups describe the returned page, not the whole filtered set.
+	const groups = effective.groupByFieldId
+		? applyTableQuery(detail.fields, pageRecords, { groupByFieldId: effective.groupByFieldId }, { linked, people }).groups
+		: null;
+	return { table: detail, role, records: pageRecords, groups, linked, people, page };
 }
 
 export async function getRecord(db: TablesDb, actor: TablesActor, tableId: string, recordId: string) {
@@ -859,6 +878,14 @@ export async function createRecord(
 		)
 		.bind(id, tableId, JSON.stringify(values), actor.id, now, now)
 		.run();
+	await emitAutomateModuleEvent(db, {
+		triggerType: "tables_event",
+		event: "record_created",
+		dedupeKey: `tables:record_created:${id}`,
+		payload: { event: "record_created", tableId, recordId: id, valuesJson: JSON.stringify(values).slice(0, 4_000) },
+		artifactKind: "tables_record",
+		artifactRefId: id,
+	});
 	return { id, tableId, values, createdBy: actor.id, createdAt: now, updatedAt: now };
 }
 
@@ -888,6 +915,14 @@ export async function updateRecord(
 		.prepare("UPDATE ep_tables_records SET values_json = ?, updated_at = ? WHERE id = ? AND table_id = ?")
 		.bind(JSON.stringify(merged), now, recordId, tableId)
 		.run();
+	await emitAutomateModuleEvent(db, {
+		triggerType: "tables_event",
+		event: "record_updated",
+		dedupeKey: `tables:record_updated:${recordId}:${now}`,
+		payload: { event: "record_updated", tableId, recordId, valuesJson: JSON.stringify(merged).slice(0, 4_000) },
+		artifactKind: "tables_record",
+		artifactRefId: recordId,
+	});
 	return { ...toRecord(row), values: merged, updatedAt: now };
 }
 
@@ -908,20 +943,19 @@ export async function deleteRecord(
 	// Clean up stale link references in other tables of the same base so deleted record IDs never linger.
 	const { results: linkFields } = await db
 		.prepare(
-			`SELECT f.id, f.table_id, f.config_json
+			`SELECT f.id, f.table_id, f.options_json
 			 FROM ep_tables_fields f
 			 JOIN ep_tables_tables t ON t.id = f.table_id
 			 WHERE t.base_id = ? AND f.type = 'link'`,
 		)
 		.bind(table.base_id)
-		.all<{ id: string; table_id: string; config_json: string }>()
-		.catch(() => ({ results: [] as { id: string; table_id: string; config_json: string }[] }));
+		.all<{ id: string; table_id: string; options_json: string }>();
 
 	for (const lf of linkFields ?? []) {
 		let targetTableId = "";
 		try {
-			const cfg = JSON.parse(lf.config_json || "{}") as { targetTableId?: string };
-			targetTableId = cfg.targetTableId ?? "";
+			const cfg = JSON.parse(lf.options_json || "{}") as { linkedTableId?: string };
+			targetTableId = cfg.linkedTableId ?? "";
 		} catch {
 			continue;
 		}

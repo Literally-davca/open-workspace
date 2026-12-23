@@ -30,6 +30,7 @@ export const WIDGET_KINDS = [
 	"tables",
 	"crm",
 	"warehouse",
+	"accounting",
 	"instance",
 ] as const;
 export type WidgetKind = (typeof WIDGET_KINDS)[number];
@@ -80,6 +81,7 @@ export const DASHBOARD_STARTER_TEMPLATES: readonly DashboardStarterTemplate[] = 
 			{ kind: "instance", title: "Instance Overview", chart: "stat", days: 30 },
 			{ kind: "crm", title: "CRM Overview", chart: "bar", days: 30 },
 			{ kind: "warehouse", title: "Warehouse Overview", chart: "bar", days: 30 },
+			{ kind: "accounting", title: "Accounting Overview", chart: "bar", days: 30 },
 			{ kind: "ai_usage", title: "AI Usage", chart: "line", days: 30 },
 		],
 	},

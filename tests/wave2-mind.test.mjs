@@ -340,3 +340,13 @@ test("display name hides .openmind like the other native extensions", () => {
 	assert.equal(lib.workspaceDisplayName("form.openforms", "application/octet-stream"), "form.openforms");
 	assert.equal(lib.workspaceDisplayName(".openmind", "application/octet-stream"), ".openmind");
 });
+
+test("editor: Map/Outline toggle and floating toolbar", () => {
+	const read = (path) => readFileSync(join(root, path), "utf8");
+	const page = read("src/app/mind/[id]/page.tsx");
+	assert.ok(page.includes("MindOutline") && page.includes("MindFloatingToolbar"));
+	assert.ok(page.includes('mode === "outline"'));
+	const parts = read("src/components/mind/mind-editor-parts.tsx");
+	assert.ok(parts.includes("absolute bottom-4 left-1/2"), "toolbar floats over the canvas");
+	assert.ok(parts.includes("OutlineRow"), "recursive outline rows");
+});

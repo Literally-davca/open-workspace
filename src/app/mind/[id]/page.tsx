@@ -19,6 +19,7 @@ import { useLanguage } from "@/components/language-provider";
 import { WORKSPACE_APP_ICONS } from "@/lib/apps/workspace-icons";
 import { authFetch } from "@/lib/auth/client";
 import { mindText, type MindStringKey } from "@/lib/mind/i18n";
+import { MindFloatingToolbar, MindOutline } from "@/components/mind/mind-editor-parts";
 import {
 	applyMindOp,
 	createMindNode,
@@ -26,7 +27,6 @@ import {
 	findMindParent,
 	layoutMind,
 	visibleMindNodes,
-	MIND_COLORS,
 	MIND_NODE_HEIGHT,
 	MIND_NODE_WIDTH,
 	type MindColor,
@@ -54,16 +54,6 @@ const COLOR_STYLES: Record<MindColor, string> = {
 	purple: "bg-purple-50 border-purple-300 dark:bg-purple-950/40 dark:border-purple-700",
 	pink: "bg-rose-50 border-rose-300 dark:bg-rose-950/40 dark:border-rose-700",
 	teal: "bg-teal-50 border-teal-300 dark:bg-teal-950/40 dark:border-teal-700",
-};
-const COLOR_DOTS: Record<MindColor, string> = {
-	default: "bg-white border-neutral-300",
-	blue: "bg-blue-400 border-blue-500",
-	green: "bg-emerald-400 border-emerald-500",
-	amber: "bg-amber-400 border-amber-500",
-	red: "bg-red-400 border-red-500",
-	purple: "bg-purple-400 border-purple-500",
-	pink: "bg-rose-400 border-rose-500",
-	teal: "bg-teal-400 border-teal-500",
 };
 const PEER_COLORS = ["#2563eb", "#059669", "#d97706", "#7c3aed", "#db2777", "#0891b2", "#ea580c"];
 function peerColor(userId: string): string {
@@ -97,6 +87,7 @@ export default function MindEditorPage() {
 	const [notice, setNotice] = useState<string | null>(null);
 	const [connected, setConnected] = useState(true);
 	const [view, setView] = useState({ x: 60, y: 60, k: 1 });
+	const [mode, setMode] = useState<"map" | "outline">("map");
 
 	const docRef = useRef<MindDoc | null>(null);
 	const seqRef = useRef(0);
@@ -535,55 +526,19 @@ export default function MindEditorPage() {
 					← {t("mind.back")}
 				</Link>
 				<span className="mx-1 h-5 w-px bg-line" aria-hidden />
-				<button type="button" disabled={!canWrite || !selectedId} onClick={() => selectedId && addChild(selectedId)} className="rounded-full border border-line px-3 py-1 hover:bg-surface-muted disabled:opacity-50">
-					+ {t("mind.addChild")}
-				</button>
-				<button type="button" disabled={!canWrite || !selectedId} onClick={() => selectedId && addSibling(selectedId)} className="rounded-full border border-line px-3 py-1 hover:bg-surface-muted disabled:opacity-50">
-					+ {t("mind.addSibling")}
-				</button>
-				<button
-					type="button"
-					disabled={!canWrite || !selected || selected.children.length === 0}
-					onClick={() =>
-						selected &&
-						void sendOp({
-							type: "update",
-							nodeId: selected.id,
-							patch: { collapsed: !selected.collapsed },
-						})
-					}
-					className="rounded-full border border-line px-3 py-1 hover:bg-surface-muted disabled:opacity-50"
-				>
-					{selected?.collapsed ? t("mind.expand") : t("mind.collapse")}
-				</button>
-				<span className="flex items-center gap-1" aria-label={t("mind.color")}>
-					{MIND_COLORS.map((color) => (
+				<span className="flex rounded-full border border-line p-0.5" role="group" aria-label={`${t("mind.viewMap")} / ${t("mind.viewOutline")}`}>
+					{(["map", "outline"] as const).map((candidate) => (
 						<button
-							key={color}
+							key={candidate}
 							type="button"
-							disabled={!canWrite || !selectedId}
-							aria-label={`${t("mind.color")}: ${color}`}
-							onClick={() =>
-								selectedId &&
-								void sendOp({ type: "update", nodeId: selectedId, patch: { color } })
-							}
-							className={`h-5 w-5 rounded-full border ${COLOR_DOTS[color]} disabled:opacity-50`}
-						/>
+							aria-pressed={mode === candidate}
+							onClick={() => setMode(candidate)}
+							className={`rounded-full px-3 py-1 ${mode === candidate ? "bg-purple-600 font-semibold text-white" : "hover:bg-surface-muted"}`}
+						>
+							{candidate === "map" ? t("mind.viewMap") : t("mind.viewOutline")}
+						</button>
 					))}
 				</span>
-				<span className="mx-1 h-5 w-px bg-line" aria-hidden />
-				<button type="button" disabled={!selectedId} onClick={() => void convert("tasks")} className="rounded-full border border-line px-3 py-1 hover:bg-surface-muted disabled:opacity-50">
-					{t("mind.toTasks")}
-				</button>
-				<button type="button" disabled={!selectedId} onClick={() => void convert("doc")} className="rounded-full border border-line px-3 py-1 hover:bg-surface-muted disabled:opacity-50">
-					{t("mind.toDoc")}
-				</button>
-				<span className="mx-1 h-5 w-px bg-line" aria-hidden />
-				<button type="button" aria-label={t("mind.zoomOut")} onClick={() => setView((v) => ({ ...v, k: Math.max(0.2, v.k / 1.2) }))} className="rounded-full border border-line px-2.5 py-1 hover:bg-surface-muted">−</button>
-				<button type="button" aria-label={t("mind.zoomIn")} onClick={() => setView((v) => ({ ...v, k: Math.min(2.5, v.k * 1.2) }))} className="rounded-full border border-line px-2.5 py-1 hover:bg-surface-muted">+</button>
-				<button type="button" onClick={fit} className="rounded-full border border-line px-3 py-1 hover:bg-surface-muted">
-					{t("mind.fit")}
-				</button>
 				{doc ? (
 					<Link
 						href={parentId ? `/drive?folder=${encodeURIComponent(parentId)}` : "/drive"}
@@ -622,6 +577,23 @@ export default function MindEditorPage() {
 			</div>
 
 			<div className="relative flex-1">
+				{mode === "outline" && doc ? (
+					<MindOutline
+						root={doc.root}
+						t={t}
+						canWrite={canWrite}
+						selectedId={selectedId}
+						editingId={editingId}
+						draft={draft}
+						onSelect={setSelectedId}
+						onStartEdit={(node) => { setSelectedId(node.id); setEditingId(node.id); setDraft(node.text); }}
+						onDraftChange={setDraft}
+						onCommitEdit={commitEdit}
+						onCancelEdit={() => setEditingId(null)}
+						onToggleCollapse={(node) => { setSelectedId(node.id); if (canWrite) void sendOp({ type: "update", nodeId: node.id, patch: { collapsed: !node.collapsed } }); }}
+						onAddChild={addChild}
+					/>
+				) : (
 				<div
 					ref={canvasRef}
 					tabIndex={0}
@@ -748,8 +720,22 @@ export default function MindEditorPage() {
 					)}
 				</div>
 
+				)}
+				<MindFloatingToolbar
+					t={t}
+					canWrite={canWrite}
+					selected={selected}
+					onAddChild={() => selectedId && addChild(selectedId)}
+					onAddSibling={() => selectedId && addSibling(selectedId)}
+					onToggleCollapse={() => selected && void sendOp({ type: "update", nodeId: selected.id, patch: { collapsed: !selected.collapsed } })}
+					onColor={(color) => selectedId && void sendOp({ type: "update", nodeId: selectedId, patch: { color } })}
+					onConvert={(target) => void convert(target)}
+					onZoomOut={() => setView((v) => ({ ...v, k: Math.max(0.2, v.k / 1.2) }))}
+					onZoomIn={() => setView((v) => ({ ...v, k: Math.min(2.5, v.k * 1.2) }))}
+					onFit={fit}
+				/>
 				{selected ? (
-					<aside className="absolute bottom-4 right-4 w-72 rounded-2xl border border-line bg-surface p-4 shadow-md">
+					<aside className="absolute bottom-20 right-4 w-72 rounded-2xl border border-line bg-surface p-4 shadow-md">
 						<p className="truncate text-sm font-semibold">{selected.text}</p>
 						<label className="mt-2 block text-xs font-medium text-fg-muted">
 							{t("mind.note")}

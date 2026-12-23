@@ -30,6 +30,8 @@ export function ModuleAccessMatrixCard({
 	users: UserOption[];
 }) {
 	const [grants, setGrants] = useState<ModuleAccessGrant[]>([]);
+	const [groups, setGroups] = useState<{ id: string; name: string }[]>([]);
+	const [appsDefaultStatus, setAppsDefaultStatus] = useState<string | null>(null);
 	const [moduleId, setModuleId] = useState("crm");
 	const [subjectType, setSubjectType] = useState<ModuleSubjectType>("role");
 	const [subjectId, setSubjectId] = useState("user");
@@ -41,8 +43,9 @@ export function ModuleAccessMatrixCard({
 		try {
 			const res = await authFetch("/api/admin/module-access", { cache: "no-store" });
 			if (!res.ok) return;
-			const data = (await res.json()) as { grants?: ModuleAccessGrant[] };
+			const data = (await res.json()) as { grants?: ModuleAccessGrant[]; groups?: { id: string; name: string }[] };
 			setGrants(data.grants ?? []);
+			setGroups(data.groups ?? []);
 		} catch {
 			// Ignore transient load error
 		}
@@ -103,7 +106,7 @@ export function ModuleAccessMatrixCard({
 				<div>
 					<h2 className="text-base font-semibold text-fg">Module Access Matrix</h2>
 					<p className="mt-0.5 text-xs text-fg-muted">
-						Newly enabled modules default to Admins only. Grant roles, groups, or specific users Read, Write, or Manager access.
+						Business modules (CRM, Dashboards, Accounting, Warehouse) default to Admins only; ordinary modules default to Write for signed-in users. Grant roles, groups, or specific users Read, Write, Manager — or None to hide a module.
 					</p>
 				</div>
 				<Badge variant="secondary">{grants.length} rules</Badge>
@@ -127,13 +130,13 @@ export function ModuleAccessMatrixCard({
 						setSubjectType(typed);
 						if (typed === "role") setSubjectId("user");
 						else if (typed === "user") setSubjectId(users[0]?.id ?? "");
-						else setSubjectId("");
+						else setSubjectId(groups[0]?.id ?? "");
 					}}
 					aria-label="Target type"
 				>
 					<option value="role">Role</option>
 					<option value="user">User</option>
-					<option value="group">Group ID</option>
+					<option value="group">Group</option>
 				</Select>
 
 				{subjectType === "role" ? (
@@ -152,11 +155,17 @@ export function ModuleAccessMatrixCard({
 							</option>
 						))}
 					</Select>
+				) : groups.length > 0 ? (
+					<Select value={subjectId} onChange={(e) => setSubjectId(e.target.value)} aria-label="Group">
+						{groups.map((g) => (
+							<option key={g.id} value={g.id}>{g.name}</option>
+						))}
+					</Select>
 				) : (
 					<Input
 						value={subjectId}
 						onChange={(e) => setSubjectId(e.target.value)}
-						placeholder="Group ID"
+						placeholder="Group ID (create groups in Admin → Organization)"
 					/>
 				)}
 
@@ -198,9 +207,63 @@ export function ModuleAccessMatrixCard({
 				</div>
 			) : (
 				<p className="mt-4 text-xs text-fg-muted">
-					No custom module access rules yet. Admins always have Manager access; Drive defaults to Write for signed-in users.
+					No custom module access rules yet. Admins always have Manager access; ordinary modules default to Write, business modules to Admins only.
 				</p>
 			)}
+			<div className="mt-5 border-t border-line pt-4">
+				<h3 className="text-sm font-semibold text-fg">Apps Menu instance default</h3>
+				<p className="mt-0.5 text-xs text-fg-muted">
+					Users who never customised their Apps Menu see this layout. Arrange your own Apps Menu first, then save it as the default.
+				</p>
+				<div className="mt-2 flex flex-wrap items-center gap-2">
+					<Button
+						variant="outline"
+						size="sm"
+						disabled={busy}
+						onClick={async () => {
+							setBusy(true);
+							setAppsDefaultStatus(null);
+							try {
+								const mine = await authFetch("/api/profile/apps-menu", { cache: "no-store" });
+								const data = (await mine.json().catch(() => ({}))) as { layout?: unknown; source?: string };
+								if (!mine.ok || data.source !== "user") {
+									setAppsDefaultStatus("Customise your own Apps Menu first (pin/hide/reorder), then save it as the default.");
+									return;
+								}
+								const res = await authFetch("/api/admin/apps-menu-default", {
+									method: "PUT",
+									headers: { "Content-Type": "application/json" },
+									body: JSON.stringify({ layout: data.layout }),
+								});
+								setAppsDefaultStatus(res.ok ? "Instance default saved." : "Could not save the instance default.");
+							} catch {
+								setAppsDefaultStatus("Could not save the instance default.");
+							} finally {
+								setBusy(false);
+							}
+						}}
+					>
+						Use my Apps Menu as instance default
+					</Button>
+					<Button
+						variant="ghost"
+						size="sm"
+						disabled={busy}
+						onClick={async () => {
+							setBusy(true);
+							try {
+								const res = await authFetch("/api/admin/apps-menu-default", { method: "DELETE" });
+								setAppsDefaultStatus(res.ok ? "Instance default cleared." : "Could not clear the instance default.");
+							} finally {
+								setBusy(false);
+							}
+						}}
+					>
+						Clear default
+					</Button>
+					{appsDefaultStatus ? <span className="text-xs text-fg-muted">{appsDefaultStatus}</span> : null}
+				</div>
+			</div>
 		</section>
 	);
 }

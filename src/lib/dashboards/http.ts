@@ -5,6 +5,7 @@ import { requireUser } from "@/lib/auth/cookies";
 import { hasValidSessionMutationOrigin } from "@/lib/auth/origin";
 import { getEnv } from "@/lib/cloudflare";
 import { isWorkspaceModuleEnabled } from "@/lib/workspace/modules";
+import { checkModuleAccess, type ModuleAccessLevel } from "@/lib/workspace/module-access";
 import { DashboardsError, type DashboardsActor } from "./service";
 import { ensureDashboardsTables } from "./store";
 
@@ -23,12 +24,18 @@ export async function requireDashboardsModule() {
 	return { env, error: null };
 }
 
-export async function requireDashboardsUser(request: Request) {
+export async function requireDashboardsUser(request: Request, minLevel?: Exclude<ModuleAccessLevel, "none">) {
 	const gate = await requireDashboardsModule();
 	if (gate.error) return { env: gate.env, actor: null as DashboardsActor | null, error: gate.error };
 	try {
 		const user = await requireUser(gate.env, request);
 		const actor: DashboardsActor = { id: user.id, email: user.email, name: user.name, role: user.role };
+		// Business module: admin-only by default, explicit grant for others;
+		// read grants cannot create/edit dashboards (method-derived level).
+		const check = await checkModuleAccess(gate.env.DB, user, "dashboards", minLevel ?? request);
+		if (!check.allowed) {
+			return { env: gate.env, actor: null as DashboardsActor | null, error: NextResponse.json({ error: "OpenDashboards access denied" }, { status: 403 }) };
+		}
 		return { env: gate.env, actor, error: null };
 	} catch {
 		return {

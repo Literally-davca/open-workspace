@@ -131,7 +131,7 @@ async function extractWithProvider(context: ToolRunContext, source: ThreadSource
 		if (!await getAgentEnabled(context.env)) return null;
 		const db = getDb(context.env);
 		const [settings] = context.mailboxId ? await db.select().from(mailboxAgentSettings).where(eq(mailboxAgentSettings.mailboxId, context.mailboxId)).limit(1) : [];
-		const selection = await getAgentModel(context.env, settings?.modelId);
+		const selection = await getAgentModel(context.env, settings?.modelId, context.user.id);
 		if (!selection) return null;
 		const generated = await generateText({
 			model: selection.model,

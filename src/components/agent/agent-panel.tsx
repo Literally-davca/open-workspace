@@ -11,9 +11,7 @@ import { authFetch } from "@/lib/auth/client";
 import { getUserTimeZone } from "@/lib/time/utils";
 import { useSelectedMailbox } from "@/components/mailbox-provider";
 import { useCompose } from "@/components/compose/compose-context";
-import { Button } from "@/components/ui/button";
-import { Switch } from "@/components/ui/switch";
-import { Dialog, DialogContent, DialogTitle, IconButton, Input, Tooltip } from "@/design-system";
+import { Button, Dialog, DialogContent, DialogTitle, IconButton, Input, Select, Switch, Tooltip } from "@/design-system";
 import { cn } from "@/lib/utils";
 import { ChatFileChips } from "./chat-file-chips";
 import { addChatFiles, CHAT_FILE_ACCEPT } from "./chat-files";
@@ -27,13 +25,14 @@ import { approveAgentAction, requestDraftReview, requestUnsubscribe } from "./cl
 import { offerToSaveMcpServers } from "./mcp-offer";
 import { McpPendingServers } from "./mcp-pending-servers";
 import { WritingStyleSettings } from "./writing-style-settings";
+import { ByoProviderSettings } from "./byo-provider-settings";
+import { ComposerAssist } from "./composer-assist";
 import { saveMcpServer } from "@/components/settings/mcp-credentials-utils";
 import { writeAlwaysSaveMcp } from "@/components/settings/mcp-preferences-utils";
 import { hasMcpRequest, hideSecrets, looksLikeSecret, parseMcpText } from "@/lib/agent/mcp/parse-utils";
 import type { McpTemporaryServer } from "@/lib/agent/mcp/types";
 import type { McpApprovalChoice, AgentConversation, AgentConversationsResponse, AgentErrorResponse, AgentEvent, AgentHistoryResponse, AgentJob, AgentJobsResponse, AgentMessage, AgentPanelProps, AgentPanelView, AgentSettings, AgentSettingsResponse, QueuedAgentMessage } from "./types";
 import { agentActionProposal, appendAgentReasoning, consumeAgentStream, editQueuedAgentMessage, enqueueAgentMessage, groupAgentMessages, isAgentScrollAtBottom, markAgentDraftSent, moveAgentTextToNote, normalizeAgentHistory, readAgentConversationId, removeQueuedAgentMessage, resizeAgentInput, saveAgentConversationId, shouldSubmitAgentInput, steerQueuedAgentMessage, uniqueAgentDraftActions } from "./utils";
-import { Select } from "@/components/ui/select";
 import { assistantContextFromRoute, assistantQuickActions, type AssistantApp, type AssistantContext } from "@/lib/agent/assistant-context";
 import {
 	dispatchEditorAction,
@@ -549,7 +548,9 @@ export function AgentPanel({ open, fullSize, onClose, onToggleFullSize, variant 
 			const isMcp = item.toolName === "mcp_call_tool";
 			const proposal = agentActionProposal(item.content);
 			const unsubscribed = proposal?.action === "unsubscribe_sender" ? await requestUnsubscribe(String(proposal.input?.emailId ?? "")) : {};
-			const result = await approveAgentAction(item.recordId, isMcp ? { always: choice === "always", deny: choice === "deny", ...(temporaryMcpRef.current.length ? { mcpServers: temporaryMcpRef.current } : {}) } : unsubscribed);
+			const result = await approveAgentAction(item.recordId, isMcp
+				? { always: choice === "always", deny: choice === "deny", ...(temporaryMcpRef.current.length ? { mcpServers: temporaryMcpRef.current } : {}) }
+				: choice === "deny" ? { deny: true } : choice === "undo" ? { undo: true } : unsubscribed);
 			if (generation !== queueGenerationRef.current) return;
 			setMessages((current) => current.map((message) => message.id === item.id ? { ...message, content: JSON.stringify(result) } : message));
 			if (!isMcp) { window.dispatchEvent(new Event("mailflare:messages-changed")); return; }
@@ -637,6 +638,7 @@ export function AgentPanel({ open, fullSize, onClose, onToggleFullSize, variant 
 				<Button type="button" size="sm" disabled={!canManage || busy} onClick={() => void saveSettings()}>{t("agent.panel.save")}</Button>
 			</>}
 			<WritingStyleSettings mailboxId={mailboxId} />
+			<ByoProviderSettings />
 			<p className="text-xs text-neutral-500">{t("agent.panel.privacy")}</p>
 			{jobs.filter((job) => job.status === "failed" || job.status === "skipped").slice(0, 5).map((job) => <p key={job.id} className="text-xs">{job.status}: {job.reason}{job.status === "failed" && <button type="button" className="ml-2 text-blue-700 underline" onClick={() => void retryJob(job.id)}>{t("agent.panel.retry")}</button>}</p>)}
 		
@@ -758,6 +760,7 @@ export function AgentPanel({ open, fullSize, onClose, onToggleFullSize, variant 
 					))}
 				</div>
 			)}
+			{!collapsed && <ComposerAssist value={input} onChange={setInput} />}
 			<form className={cn("pointer-events-auto relative mx-auto w-full max-w-3xl pb-2", !page && "px-4 pb-3")} onSubmit={(event) => { event.preventDefault(); void submitMessage(input); }}><textarea ref={inputRef} rows={1} className={cn("block w-full resize-none rounded-4xl pr-14 outline-none focus:border-line-strong disabled:opacity-50", page ? "border border-line bg-surface dark:bg-neutral-50 py-3.5 pl-14 text-base leading-6 shadow-xl shadow-neutral-200/70 dark:shadow-black/15" : "bg-blue-100/40 py-3 pl-12 text-sm leading-5")} value={input} onChange={(event) => setInput(event.target.value)} onKeyDown={(event) => { if (!shouldSubmitAgentInput(event)) return; event.preventDefault(); if ((input.trim() || files.length) && settings && providerConfigured && !loadingConversation) event.currentTarget.form?.requestSubmit(); }} placeholder={t("agent.panel.promptPlaceholder")} name="message" disabled={!settings || !providerConfigured || loadingConversation} />
 				<Input ref={fileInputRef} type="file" multiple accept={CHAT_FILE_ACCEPT} className="hidden" onChange={(event) => { const picked = Array.from(event.target.files ?? []); event.target.value = ""; if (picked.length) void attachFiles(picked); }} />
 				<div className={cn("absolute flex", page ? "bottom-4.75 left-6" : "bottom-3.5 left-5")}>

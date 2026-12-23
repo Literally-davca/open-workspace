@@ -77,7 +77,26 @@ export class CompatDatabase {
 			}
 			return results;
 		};
+		// Already inside a transaction (this database is the tx-bound view, or a
+		// drizzle batch pinned the connection): join it instead of nesting.
+		const active = this.active();
+		if (active) return run(active);
+		if (this.base !== this.executor()) return run(this.executor());
 		return this.base.transaction ? this.base.transaction(run) : run(this.base);
+	}
+
+	/**
+	 * Run `work` atomically on ONE pooled connection. The callback receives a
+	 * tx-bound view of this database and MUST issue every statement through
+	 * it — statements sent through the outer handle go back to the pool and
+	 * land on other connections, outside the transaction (that is exactly
+	 * what a raw `BEGIN` via `prepare()` did, which is why this exists).
+	 * Drivers without interactive transactions (HTTP) run sequentially.
+	 */
+	async withTransaction<T>(work: (tx: CompatDatabase) => Promise<T>): Promise<T> {
+		if (this.active() || this.base !== this.executor()) return work(this);
+		if (!this.base.transaction) return work(this);
+		return this.base.transaction((tx) => work(new CompatDatabase(this.dialect, tx, () => tx)));
 	}
 
 	async exec(sql: string) {

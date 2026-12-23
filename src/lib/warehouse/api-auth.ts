@@ -11,6 +11,8 @@ import { NextResponse } from "next/server";
 import { authenticateApiRequest, hasScope } from "@/lib/api/key-auth";
 import { ADMIN_API_KEY_SCOPES } from "@/lib/api/scopes";
 import { requireWarehouseModule } from "./http";
+import { accessLevelAtLeast, checkModuleAccess } from "@/lib/workspace/module-access";
+import { warehouseAccess } from "./service";
 import type { WarehouseActor } from "./service";
 
 export async function requireWarehouseApiKey(request: Request, write: boolean) {
@@ -40,5 +42,13 @@ export async function requireWarehouseApiKey(request: Request, write: boolean) {
 		};
 	}
 	const actor: WarehouseActor = { id: key.userId, email: key.email, name: key.user.name, role: key.user.role };
+	const check = await checkModuleAccess(gate.env.DB, key.user, "warehouse", write ? "write" : "read");
+	if (!check.allowed) {
+		const legacy = check.explicit ? "none" : await warehouseAccess(gate.env.DB, actor);
+		const legacyLevel = legacy === "admin" || legacy === "manager" ? "manager" : legacy === "keeper" ? "write" : "none";
+		if (!accessLevelAtLeast(legacyLevel, check.required)) {
+			return { env: gate.env, actor: null as WarehouseActor | null, error: NextResponse.json({ error: "OpenWarehouse access denied" }, { status: 403 }) };
+		}
+	}
 	return { env: gate.env, actor, error: null };
 }

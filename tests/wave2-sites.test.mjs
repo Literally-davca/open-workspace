@@ -289,3 +289,14 @@ test("validation/undo strings exist in EN and CS", () => {
 	}
 	assert.match(i18n.siteText("en", "sites.deleteSiteConfirm"), /cannot be undone/);
 });
+
+test("editor: Advanced/Code toggle, responsive preview, draft vs live bar", () => {
+	const read = (path) => readFileSync(join(root, path), "utf8");
+	const page = read("src/app/sites/[id]/page.tsx");
+	assert.ok(page.includes("sites.advancedCode"), "advanced toggle");
+	assert.ok(page.includes('name="customCss"'), "hidden customCss input preserves the value while collapsed");
+	assert.ok(page.includes("SitePreview"), "responsive preview component");
+	assert.ok(page.includes("draftStatus"), "draft vs live status");
+	const preview = read("src/components/sites/site-preview.tsx");
+	for (const width of ["768px", "390px"]) assert.ok(preview.includes(width), width);
+});

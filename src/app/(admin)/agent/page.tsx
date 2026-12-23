@@ -19,6 +19,7 @@ import type { AgentAdminForm } from "./types";
 import { baseUrlForPreset, loadAgentAdminSettings, loadAgentModels, PROVIDER_PRESETS, saveAgentAdminSettings, saveAgentEnabled, updateAgentModelRate } from "./utils";
 import { Select } from "@/components/ui/select";
 import { RagAdminPolicy } from "@/components/agent/rag-admin-policy";
+import { AssistantAdminPolicies } from "@/components/admin/assistant-admin-policies";
 import { ImageModelSettings } from "@/components/agent/image-model-settings";
 
 const initialForm: AgentAdminForm = { provider: "cloudflare", preset: "openai", baseUrl: "", apiKey: "", model: DEFAULT_CLOUDFLARE_MODEL, rates: {} };
@@ -124,6 +125,7 @@ export default function AdminAgentPage() {
 			</form></CardContent>
 		</Card>
 		<ImageModelSettings />
+		<AssistantAdminPolicies />
 		<RagAdminPolicy />
 	</div>;
 }

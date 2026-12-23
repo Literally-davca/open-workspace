@@ -120,53 +120,79 @@ async function defaultResolve(hostname: string): Promise<string[]> {
  */
 export async function assertFetchAllowed(
 	rawUrl: string,
-	domains: string[],
+	domains: string[] | null,
 	resolveHost: (hostname: string) => Promise<string[]> = defaultResolve,
+	label = "ow.fetch",
 ): Promise<URL> {
 	let url: URL;
 	try {
 		url = new URL(rawUrl);
 	} catch {
-		throw new Error("ow.fetch: invalid URL");
+		throw new Error(`${label}: invalid URL`);
 	}
-	if (url.protocol !== "https:") throw new Error("ow.fetch: only https:// URLs are allowed");
-	if (url.username || url.password) throw new Error("ow.fetch: URLs with credentials are not allowed");
-	if (url.port && url.port !== "443") throw new Error("ow.fetch: only the default HTTPS port (443) is allowed");
-	const host = url.hostname.toLowerCase().replace(/\.$/, "");
-	if (!domains.length) throw new Error("ow.fetch: no domains are allowed for this step (set Allowed fetch domains)");
-	if (!hostAllowedByDomains(host, domains)) throw new Error(`ow.fetch: domain "${host}" is not in this step's allowed domains`);
+	if (url.protocol !== "https:") throw new Error(`${label}: only https:// URLs are allowed`);
+	if (url.username || url.password) throw new Error(`${label}: URLs with credentials are not allowed`);
+	if (url.port && url.port !== "443") throw new Error(`${label}: only the default HTTPS port (443) is allowed`);
+	// URL keeps IPv6 brackets in hostname ("[::1]"); strip them or net.isIP
+	// misses the literal and the address slips past the private-IP check.
+	const host = url.hostname.toLowerCase().replace(/^\[|\]$/g, "").replace(/\.$/, "");
+	// `domains: null` skips only the allowlist (the http_request step names
+	// its exact URL in the approved flow definition); every SSRF rule below
+	// — local names, private IPs literally and after DNS — always applies.
+	if (domains !== null) {
+		if (!domains.length) throw new Error(`${label}: no domains are allowed for this step (set Allowed fetch domains)`);
+		if (!hostAllowedByDomains(host, domains)) throw new Error(`${label}: domain "${host}" is not in this step's allowed domains`);
+	}
 	if (host === "localhost" || host.endsWith(".localhost") || host.endsWith(".local") || host.endsWith(".internal")) {
-		throw new Error("ow.fetch: local addresses are blocked");
+		throw new Error(`${label}: local addresses are blocked`);
 	}
 	if (net.isIP(host)) {
-		if (isPrivateIp(host)) throw new Error("ow.fetch: private addresses are blocked");
+		if (isPrivateIp(host)) throw new Error(`${label}: private addresses are blocked`);
 		return url;
 	}
 	let addresses: string[];
 	try {
 		addresses = await resolveHost(host);
 	} catch {
-		throw new Error(`ow.fetch: could not resolve "${host}"`);
+		throw new Error(`${label}: could not resolve "${host}"`);
 	}
 	if (!addresses.length || addresses.some((address) => isPrivateIp(address))) {
-		throw new Error(`ow.fetch: "${host}" resolves to a private/local address and is blocked`);
+		throw new Error(`${label}: "${host}" resolves to a private/local address and is blocked`);
 	}
 	return url;
 }
 
 type FetchRequest = { url: string; method?: string; headers?: Record<string, string>; body?: string };
 
-async function performFetch(
+export type GuardedFetchOptions = {
+	/** Domain allowlist, or null to skip only the allowlist (SSRF rules stay). */
+	domains: string[] | null;
+	timeoutMs: number;
+	maxResponseBytes: number;
+	maxRequestBytes: number;
+	label?: string;
+	deps?: CodeStepDeps;
+};
+
+/**
+ * The one guarded outbound fetch for OpenAutomate (App Script ow.fetch and
+ * the http_request step): SSRF validation before every hop, manual
+ * redirects re-validated, hard time/size caps, hop-by-hop headers dropped.
+ * Honest limit (shared with ow.fetch): DNS is checked before connecting, so
+ * a rebinding race between check and connect is narrowed, not eliminated.
+ */
+export async function performGuardedFetch(
 	request: FetchRequest,
-	domains: string[],
-	deps: CodeStepDeps,
-	deadline: number,
+	options: GuardedFetchOptions,
 ): Promise<{ status: number; ok: boolean; headers: Record<string, string>; text: string }> {
+	const deps = options.deps ?? {};
+	const label = options.label ?? "ow.fetch";
+	const deadline = Date.now() + options.timeoutMs;
 	const fetchImpl = deps.fetchImpl ?? ((url: string, init: Record<string, unknown>) => fetch(url, init as RequestInit) as never);
 	const method = (request.method ?? "GET").toUpperCase();
-	if (!["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE"].includes(method)) throw new Error(`ow.fetch: method ${method} is not allowed`);
-	if (request.body !== undefined && new TextEncoder().encode(request.body).byteLength > CODE_FETCH_MAX_REQUEST_BYTES) {
-		throw new Error("ow.fetch: request body is too large");
+	if (!["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE"].includes(method)) throw new Error(`${label}: method ${method} is not allowed`);
+	if (request.body !== undefined && new TextEncoder().encode(request.body).byteLength > options.maxRequestBytes) {
+		throw new Error(`${label}: request body is too large`);
 	}
 	const headers: Record<string, string> = {};
 	for (const [key, value] of Object.entries(request.headers ?? {}).slice(0, 20)) {
@@ -176,11 +202,11 @@ async function performFetch(
 	}
 	let current = request.url;
 	for (let redirect = 0; redirect <= 3; redirect += 1) {
-		const url = await assertFetchAllowed(current, domains, deps.resolveHost);
+		const url = await assertFetchAllowed(current, options.domains, deps.resolveHost, label);
 		const remaining = deadline - Date.now();
-		if (remaining <= 0) throw new Error("ow.fetch: timed out");
+		if (remaining <= 0) throw new Error(`${label}: timed out`);
 		const controller = new AbortController();
-		const timer = setTimeout(() => controller.abort(), Math.min(CODE_FETCH_TIMEOUT_MS, remaining));
+		const timer = setTimeout(() => controller.abort(), Math.min(options.timeoutMs, remaining));
 		let response: Awaited<ReturnType<FetchImpl>>;
 		try {
 			response = await fetchImpl(url.toString(), {
@@ -191,14 +217,14 @@ async function performFetch(
 				signal: controller.signal,
 			});
 		} catch (error) {
-			throw new Error(`ow.fetch: request failed (${error instanceof Error ? error.message : String(error)})`.slice(0, 300));
+			throw new Error(`${label}: request failed (${error instanceof Error ? error.message : String(error)})`.slice(0, 300));
 		} finally {
 			clearTimeout(timer);
 		}
 		if ([301, 302, 303, 307, 308].includes(response.status)) {
 			const location = response.headers.get("location");
-			if (!location) throw new Error("ow.fetch: redirect without a location");
-			if (redirect === 3) throw new Error("ow.fetch: too many redirects");
+			if (!location) throw new Error(`${label}: redirect without a location`);
+			if (redirect === 3) throw new Error(`${label}: too many redirects`);
 			current = new URL(location, url).toString(); // re-validated at the top of the loop
 			continue;
 		}
@@ -212,9 +238,9 @@ async function performFetch(
 				if (done) break;
 				if (value) {
 					total += value.byteLength;
-					if (total > CODE_FETCH_MAX_RESPONSE_BYTES) {
+					if (total > options.maxResponseBytes) {
 						await reader.cancel().catch(() => undefined);
-						throw new Error("ow.fetch: response is too large");
+						throw new Error(`${label}: response is too large`);
 					}
 					chunks.push(value);
 				}
@@ -224,7 +250,7 @@ async function performFetch(
 			for (const chunk of chunks) { bytes.set(chunk, offset); offset += chunk.byteLength; }
 		} else {
 			bytes = new Uint8Array(await response.arrayBuffer());
-			if (bytes.byteLength > CODE_FETCH_MAX_RESPONSE_BYTES) throw new Error("ow.fetch: response is too large");
+			if (bytes.byteLength > options.maxResponseBytes) throw new Error(`${label}: response is too large`);
 		}
 		const outHeaders: Record<string, string> = {};
 		response.headers.forEach?.((value, key) => { outHeaders[key.toLowerCase()] = value.slice(0, 500); });
@@ -235,7 +261,22 @@ async function performFetch(
 			text: new TextDecoder().decode(bytes),
 		};
 	}
-	throw new Error("ow.fetch: too many redirects");
+	throw new Error(`${label}: too many redirects`);
+}
+
+async function performFetch(
+	request: FetchRequest,
+	domains: string[],
+	deps: CodeStepDeps,
+	deadline: number,
+): Promise<{ status: number; ok: boolean; headers: Record<string, string>; text: string }> {
+	return performGuardedFetch(request, {
+		domains,
+		timeoutMs: Math.max(1, Math.min(CODE_FETCH_TIMEOUT_MS, deadline - Date.now())),
+		maxResponseBytes: CODE_FETCH_MAX_RESPONSE_BYTES,
+		maxRequestBytes: CODE_FETCH_MAX_REQUEST_BYTES,
+		deps,
+	});
 }
 
 /* ----------------------------------------------------------------- worker */

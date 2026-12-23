@@ -22,7 +22,7 @@ import type { SessionUser } from "@/lib/auth/types";
 import { consumeStepUpGrant } from "@/lib/auth/webauthn/grants";
 import { newId } from "@/lib/ids";
 import { getMailboxAccessLevel } from "@/lib/mailboxes/access";
-import { catalogEntry, MARKET_CATALOG, type MarketCatalogEntry } from "./catalog";
+import { catalogEntry, MARKET_CATALOG, type MarketCatalogEntry, type MarketCatalogKind } from "./catalog";
 import {
 	grantedNeedsMailboxes,
 	marketScopesForToken,
@@ -63,6 +63,7 @@ export type MarketAddonView = {
 	description: { en: string; cs: string };
 	note: { en: string; cs: string } | null;
 	category: string;
+	kind: MarketCatalogKind;
 	status: "available" | "coming-soon";
 	version: string;
 	vendor: string;
@@ -108,6 +109,7 @@ function officialView(entry: MarketCatalogEntry): MarketAddonView {
 		description: entry.description,
 		note: entry.note,
 		category: entry.category,
+		kind: entry.kind,
 		status: entry.status,
 		version: entry.version,
 		vendor: entry.vendor,
@@ -127,6 +129,7 @@ function privateView(manifest: MarketManifest): MarketAddonView {
 		description: manifest.description,
 		note: null,
 		category: "private",
+		kind: "external",
 		status: "available",
 		version: manifest.version,
 		vendor: manifest.vendor,

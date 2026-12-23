@@ -47,6 +47,8 @@ export const WAREHOUSE_LIMITS = {
 	stockRowsPerQuery: 1000,
 	movementsPerQuery: 500,
 	transferLines: 200,
+	transfersPerQuery: 200,
+	stocktakesPerQuery: 100,
 	csvImportRows: 5000,
 	nameLength: 200,
 	codeLength: 64,

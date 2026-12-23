@@ -5,6 +5,7 @@ import { requireUser } from "@/lib/auth/cookies";
 import { hasValidSessionMutationOrigin } from "@/lib/auth/origin";
 import { getEnv } from "@/lib/cloudflare";
 import { isWorkspaceModuleEnabled } from "@/lib/workspace/modules";
+import { checkModuleAccess, type ModuleAccessLevel } from "@/lib/workspace/module-access";
 import { AccountingError, hasAccountingAccess, type AccountingActor } from "./service";
 import { ensureAccountingTables } from "./store";
 
@@ -26,14 +27,18 @@ const actorOf = (user: { id: string; email: string; name?: string | null; role?:
 	id: user.id, email: user.email, name: user.name, role: user.role,
 });
 
-/** Module on + signed in + (admin or admin-selected user). */
-export async function requireAccountingUser(request: Request) {
+/** Module on + signed in + central grant (method-derived) or legacy admin-selected user. */
+export async function requireAccountingUser(request: Request, minLevel?: Exclude<ModuleAccessLevel, "none">) {
 	const gate = await requireAccountingModule();
 	if (gate.error) return { env: gate.env, actor: null as AccountingActor | null, error: gate.error };
 	try {
 		const user = await requireUser(gate.env, request);
 		const actor = actorOf(user);
-		if (!(await hasAccountingAccess(gate.env.DB, actor))) {
+		const check = await checkModuleAccess(gate.env.DB, user, "accounting", minLevel ?? request);
+		// Legacy selected users keep full access until an explicit central
+		// grant for them/their group/role says otherwise.
+		const legacyOk = !check.explicit && (await hasAccountingAccess(gate.env.DB, actor));
+		if (!check.allowed && !legacyOk) {
 			return {
 				env: gate.env,
 				actor: null as AccountingActor | null,

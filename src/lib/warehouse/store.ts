@@ -40,6 +40,7 @@ export const WAREHOUSE_TABLE_NAMES = [
 	"ep_warehouse_stocktakes",
 	"ep_warehouse_stocktake_lines",
 	"ep_warehouse_members",
+	"ep_warehouse_crm_links",
 ] as const;
 
 export const WAREHOUSE_DDL = [
@@ -159,6 +160,15 @@ export const WAREHOUSE_DDL = [
 		expected_milli BIGINT NOT NULL DEFAULT 0,
 		counted_milli BIGINT
 	)`,
+	`CREATE TABLE IF NOT EXISTS ep_warehouse_crm_links (
+		id VARCHAR(191) PRIMARY KEY,
+		item_id VARCHAR(191) NOT NULL,
+		crm_entity_type VARCHAR(16) NOT NULL,
+		crm_entity_id VARCHAR(191) NOT NULL,
+		created_by VARCHAR(191) NOT NULL DEFAULT '',
+		created_at BIGINT NOT NULL,
+		UNIQUE (item_id, crm_entity_type, crm_entity_id)
+	)`,
 	`CREATE TABLE IF NOT EXISTS ep_warehouse_members (
 		user_id VARCHAR(191) PRIMARY KEY,
 		role VARCHAR(16) NOT NULL DEFAULT 'keeper',
@@ -178,6 +188,8 @@ export const WAREHOUSE_INDEXES = [
 	"CREATE INDEX ep_warehouse_transfer_lines_idx ON ep_warehouse_transfer_lines (transfer_id)",
 	"CREATE INDEX ep_warehouse_stocktakes_wh_idx ON ep_warehouse_stocktakes (warehouse_id, created_at)",
 	"CREATE INDEX ep_warehouse_stocktake_lines_idx ON ep_warehouse_stocktake_lines (stocktake_id)",
+	"CREATE INDEX ep_warehouse_crm_links_item_idx ON ep_warehouse_crm_links (item_id)",
+	"CREATE INDEX ep_warehouse_crm_links_crm_idx ON ep_warehouse_crm_links (crm_entity_type, crm_entity_id)",
 ];
 
 export async function ensureWarehouseTables(db: WarehouseDb): Promise<void> {
@@ -192,26 +204,26 @@ export async function ensureWarehouseTables(db: WarehouseDb): Promise<void> {
 }
 
 /**
- * Runs a multi-statement warehouse operation inside a DB transaction when the
- * underlying driver supports BEGIN/COMMIT/ROLLBACK (SQLite/PostgreSQL/MySQL),
- * gracefully falling back on single-statement D1 bindings that forbid explicit BEGIN.
+ * Runs a multi-statement warehouse operation atomically. On pooled
+ * PostgreSQL/MySQL (and external SQLite) the DB handle exposes
+ * `withTransaction`, which pins ONE connection and hands back a tx-bound
+ * view — every statement inside `work` must go through that view. Issuing
+ * a raw BEGIN through the pooled handle (the old approach) opened the
+ * transaction on whichever connection the pool picked, ran the real work
+ * on others, and could leak an open transaction back into the pool.
+ * Plain D1 has no interactive transaction, so work runs sequentially there;
+ * callers claim state transitions with conditional UPDATEs first so a
+ * concurrent duplicate still fails instead of double-posting.
  */
-export async function withWarehouseTransaction<T>(db: WarehouseDb, work: () => Promise<T>): Promise<T> {
-	let started = false;
-	try {
-		await db.prepare("BEGIN").run();
-		started = true;
-	} catch {
-		started = false;
+export async function withWarehouseTransaction<T>(
+	db: WarehouseDb,
+	work: (tx: WarehouseDb) => Promise<T>,
+): Promise<T> {
+	const candidate = db as WarehouseDb & {
+		withTransaction?: (fn: (tx: WarehouseDb) => Promise<T>) => Promise<T>;
+	};
+	if (typeof candidate.withTransaction === "function") {
+		return candidate.withTransaction((tx) => work(tx as WarehouseDb));
 	}
-	try {
-		const result = await work();
-		if (started) await db.prepare("COMMIT").run();
-		return result;
-	} catch (error) {
-		if (started) {
-			await db.prepare("ROLLBACK").run().catch(() => undefined);
-		}
-		throw error;
-	}
+	return work(db);
 }

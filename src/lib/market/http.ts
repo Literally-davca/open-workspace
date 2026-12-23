@@ -5,6 +5,7 @@ import { requireUser } from "@/lib/auth/cookies";
 import { hasValidSessionMutationOrigin } from "@/lib/auth/origin";
 import { getEnv } from "@/lib/cloudflare";
 import { isWorkspaceModuleEnabled, type WorkspaceModuleId } from "@/lib/workspace/modules";
+import { checkModuleAccess, type ModuleAccessLevel } from "@/lib/workspace/module-access";
 import { MarketError } from "./service";
 import { ensureMarketTables } from "./store";
 
@@ -22,11 +23,15 @@ export async function requireMarketModule() {
 	return { env, error: null };
 }
 
-export async function requireMarketUser(request: Request) {
+export async function requireMarketUser(request: Request, minLevel?: Exclude<ModuleAccessLevel, "none">) {
 	const gate = await requireMarketModule();
 	if (gate.error) return { env: gate.env, user: null, error: gate.error };
 	try {
 		const user = await requireUser(gate.env, request);
+		const check = await checkModuleAccess(gate.env.DB, user, "market", minLevel ?? request);
+		if (!check.allowed) {
+			return { env: gate.env, user: null, error: NextResponse.json({ error: "OpenMarket access denied" }, { status: 403 }) };
+		}
 		return { env: gate.env, user, error: null };
 	} catch {
 		return { env: gate.env, user: null, error: NextResponse.json({ error: "Unauthorized" }, { status: 401 }) };

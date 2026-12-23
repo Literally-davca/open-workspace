@@ -5,7 +5,7 @@ export type ChatFileChipsProps = { files: AgentChatFile[]; onRemove: (name: stri
 export type EmailBatchCardProps = { item: AgentMessage; onUpdate: (id: string, content: string) => void };
 export type EmailBatchEditorProps = { email: AgentBatchEmail; editable: boolean; onChange: (email: AgentBatchEmail) => void; onClose: () => void };
 
-export type McpApprovalChoice = "always" | "deny";
+export type McpApprovalChoice = "always" | "deny" | "undo";
 export type McpOfferResult = { temporary: McpTemporaryServer[]; saved: McpServerInput[]; known: McpServerInput[]; error: string | null };
 export type McpPendingServersProps = { servers: McpTemporaryServer[]; busy: boolean; onSave: (server: McpTemporaryServer, always: boolean) => void; onRemove: (server: McpTemporaryServer) => void };
 

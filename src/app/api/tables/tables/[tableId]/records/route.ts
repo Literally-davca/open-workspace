@@ -13,6 +13,7 @@ export async function GET(request: Request, { params }: Params) {
 			viewId: url.searchParams.get("viewId") ?? undefined,
 			search: url.searchParams.get("search") ?? undefined,
 			limit: Number(url.searchParams.get("limit")) || undefined,
+			offset: Number(url.searchParams.get("offset")) || undefined,
 		});
 		return NextResponse.json(result, NO_STORE);
 	} catch (e) {

@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { ArrowLeft, ChevronRight } from "@/components/icons";
+import { ArrowLeft, ChevronRight, Sparkles } from "@/components/icons";
 import { useLanguage } from "@/components/language-provider";
 import {
 	HELP_CATEGORIES,
@@ -116,6 +116,25 @@ export function HelpArticleView({ slug }: { slug: string }) {
 
 			<h1 className="mt-5 text-3xl font-medium leading-tight text-fg">{article.title[lang]}</h1>
 			<p className="mt-3 text-[15px] leading-relaxed text-fg-muted">{article.summary[lang]}</p>
+			<div className="mt-4 flex flex-wrap items-center gap-2">
+				<span className="rounded-full bg-surface-muted px-2.5 py-1 text-xs font-medium text-fg-muted">
+					{article.audience === "admin"
+						? lang === "cs"
+							? "Administrátor"
+							: "Administrator"
+						: lang === "cs"
+							? "Uživatel"
+							: "User"}
+				</span>
+				<button
+					type="button"
+					onClick={() => window.dispatchEvent(new CustomEvent("ep:assistant-open"))}
+					className="inline-flex items-center gap-1.5 rounded-full border border-line bg-surface px-3.5 py-1.5 text-xs font-medium text-fg-secondary transition-colors hover:bg-surface-muted hover:text-fg"
+				>
+					<Sparkles size={14} className="text-teal-600" />
+					<span>{lang === "cs" ? "Zeptat se asistenta" : "Ask the assistant"}</span>
+				</button>
+			</div>
 
 			<div className="mt-6 rounded-3xl border border-line bg-surface px-5 py-6 sm:px-8">
 				{article.body[lang].map((block, index) => (

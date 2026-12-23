@@ -15,6 +15,7 @@ import {
 	type TemplateKind,
 } from "@/lib/workspace/templates";
 import { isWorkspaceModuleEnabled, WORKSPACE_KIND_MODULE } from "@/lib/workspace/modules";
+import { checkModuleAccess } from "@/lib/workspace/module-access";
 
 /**
  * The table is created by migration 0132 (0056 on pg/mysql); this keeps
@@ -163,6 +164,9 @@ export async function POST(request: Request) {
 	}
 	if (!(await isWorkspaceModuleEnabled(env.DB, WORKSPACE_KIND_MODULE[parsed.data.kind]))) {
 		return NextResponse.json({ error: "This module is disabled" }, { status: 403 });
+	}
+	if (!(await checkModuleAccess(env.DB, user, WORKSPACE_KIND_MODULE[parsed.data.kind], "write")).allowed) {
+		return NextResponse.json({ error: "Module access denied" }, { status: 403 });
 	}
 	if (!isValidAnyTemplateContent(parsed.data.kind, parsed.data.content)) {
 		return NextResponse.json({ error: "Template content does not match its kind" }, { status: 400 });

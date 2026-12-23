@@ -327,3 +327,64 @@ test("guardrails: module registration, gates, migrations, backups, help", () => 
 	assert.match(read("src/lib/i18n/en.json"), /"apps\.dashboards"/);
 	assert.match(read("public/locales/cs.json"), /"apps\.dashboards"/);
 });
+
+test("service: accounting widget is permission-aware per viewer", async () => {
+	const db = makeDb();
+	// Rebuild the fixture tables the accounting provider reads.
+	const now = Date.now();
+	const today = new Date(now).toISOString().slice(0, 10);
+	const past = new Date(now - 10 * 86_400_000).toISOString().slice(0, 10);
+	// makeDb hides sqlite; reach the tables through the service DB handle.
+	const exec = async (sql, ...binds) => db.prepare(sql).bind(...binds).run();
+	await exec("INSERT INTO ep_workspace_modules VALUES ('accounting', 1, ?)", now);
+	await exec(`CREATE TABLE ep_accounting_invoices (
+		id TEXT PRIMARY KEY, direction TEXT, status TEXT, issue_date TEXT, due_date TEXT,
+		currency TEXT, total_minor INTEGER, paid_minor INTEGER)`);
+	await exec(`CREATE TABLE ep_accounting_transactions (
+		id TEXT PRIMARY KEY, kind TEXT, date TEXT, amount_minor INTEGER)`);
+	await exec("CREATE TABLE ep_accounting_access (user_id TEXT PRIMARY KEY, granted_by TEXT, created_at INTEGER)");
+	await exec("INSERT INTO ep_accounting_invoices VALUES ('i1','issued','issued',?,?, 'CZK', 100000, 0)", past, past);
+	await exec("INSERT INTO ep_accounting_invoices VALUES ('i2','issued','issued',?,?, 'CZK', 50000, 50000)", today, today);
+	await exec("INSERT INTO ep_accounting_invoices VALUES ('i3','received','paid',?,?, 'EUR', 20000, 20000)", today, today);
+	await exec("INSERT INTO ep_accounting_transactions VALUES ('x1','income',?, 123400)", today);
+	await exec("INSERT INTO ep_accounting_transactions VALUES ('x2','expense',?, 23400)", today);
+
+	const dash = await service.createDashboard(db, admin, { name: "Money", scope: "personal" });
+	const widget = await service.addWidget(db, admin, dash.id, {
+		kind: "accounting", config: { scope: "personal", chart: "bar", days: 30 },
+	});
+	let detail = await service.getDashboardDetail(db, admin, dash.id);
+	let data = detail.data[detail.widgets.findIndex((w) => w.id === widget.id)];
+	assert.equal(data.unavailable, null);
+	assert.equal(data.stats.find((s) => s.key === "accounting_unpaid").value, 1);
+	assert.equal(data.stats.find((s) => s.key === "accounting_overdue").value, 1);
+	assert.equal(data.stats.find((s) => s.key === "accounting_income_in_period").value, 1234);
+	assert.deepEqual(data.rows, [{ label: "unpaid CZK", value: "1000.00" }]);
+
+	// Sharing the dashboard does not share accounting access.
+	await service.shareDashboard(db, admin, dash.id, { email: "viewer@example.com", role: "viewer" });
+	detail = await service.getDashboardDetail(db, viewer, dash.id);
+	data = detail.data[detail.widgets.findIndex((w) => w.id === widget.id)];
+	assert.equal(data.unavailable, "source_forbidden");
+	// A selected-user grant (ep_accounting_access) unlocks it for that viewer.
+	await exec("INSERT INTO ep_accounting_access VALUES ('u2', 'admin', ?)", now);
+	detail = await service.getDashboardDetail(db, viewer, dash.id);
+	data = detail.data[detail.widgets.findIndex((w) => w.id === widget.id)];
+	assert.equal(data.unavailable, null);
+});
+
+test("patch46 wiring: provider registry covers every kind, no custom Dropdown", () => {
+	const registry = readFileSync(join(root, "src/lib/dashboards/widget-providers.ts"), "utf8");
+	for (const kind of core.WIDGET_KINDS) {
+		assert.match(registry, new RegExp(`${kind}: \\{ kind: "${kind}"`), `provider for ${kind}`);
+	}
+	assert.ok(core.WIDGET_KINDS.includes("accounting"));
+	const ui = readFileSync(join(root, "src/app/dashboards/ui.tsx"), "utf8");
+	assert.doesNotMatch(ui, /function Dropdown/);
+	for (const page of ["src/app/dashboards/page.tsx", "src/app/dashboards/[dashboardId]/page.tsx"]) {
+		const source = readFileSync(join(root, page), "utf8");
+		assert.doesNotMatch(source, /<Dropdown/);
+		assert.match(source, /from "@\/design-system"/);
+		assert.match(source, /<Select/);
+	}
+});

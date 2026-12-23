@@ -164,11 +164,75 @@ export function AgentPendingActions({ item, onApproveAction, onAdjustStyle, appr
 			<div className="flex justify-end"><Button type="button" size="sm" disabled={!item.recordId || approvingId === item.id} onClick={() => onApproveAction(item)}>{approvingId === item.id ? t("agent.activity.approving") : t("agent.action.approve")}</Button></div>
 		</div>;
 	}
-	return <div className="space-y-2 text-xs">
+	const summary = typeof proposal.changes?.summary === "string" ? proposal.changes.summary : null;
+	return <div className="space-y-2 rounded-2xl border border-line bg-surface p-3 text-xs">
+		<p className="font-medium">{summary ?? proposal.action}</p>
 		{proposal.emails && <ul className="space-y-1">{proposal.emails.map((email) => <li key={email.id}><AgentEmailLink email={email} className="text-blue-700 hover:underline" /></li>)}</ul>}
 		{proposal.changes && <pre className="max-h-60 overflow-auto whitespace-pre-wrap break-words rounded bg-muted p-3">{JSON.stringify(proposal.changes, null, 2)}</pre>}
-		<div className="flex flex-wrap items-center justify-end gap-3">
-			<button type="button" className="rounded-lg bg-blue-600 px-3 py-2 font-medium text-white disabled:opacity-50" disabled={!item.recordId || approvingId === item.id} onClick={() => onApproveAction(item)}>{approvingId === item.id ? t("agent.activity.approving") : proposal.action === "edit_draft" ? t("agent.calendarReview.confirmUpdate") : proposal.action === "discard_draft" ? t("agent.activity.approveDiscard") : proposal.action === "mark_email_read" ? t("agent.activity.approveStatus") : proposal.action === "move_email" || proposal.action === "move_emails" ? t("agent.activity.approveMove", { destination: proposal.destination }) : t("agent.action.approve")}</button>
+		<div className="flex flex-wrap items-center justify-end gap-2">
+			<Button type="button" variant="ghost" size="sm" disabled={!item.recordId || approvingId === item.id} onClick={() => onApproveAction(item, "deny")}>{t("agent.mcp.deny")}</Button>
+			<Button type="button" size="sm" disabled={!item.recordId || approvingId === item.id} onClick={() => onApproveAction(item)}>{approvingId === item.id ? t("agent.activity.approving") : proposal.action === "edit_draft" ? t("agent.calendarReview.confirmUpdate") : proposal.action === "discard_draft" ? t("agent.activity.approveDiscard") : proposal.action === "mark_email_read" ? t("agent.activity.approveStatus") : proposal.action === "move_email" || proposal.action === "move_emails" ? t("agent.activity.approveMove", { destination: proposal.destination }) : t("agent.action.approve")}</Button>
 		</div>
 	</div>;
+}
+
+/**
+ * Inline result card/chart for an approved (or auto-run) write tool, plus
+ * Undo when the tool declared a safe inverse. Renders only the structured
+ * `result.card` / `result.chart` shapes — never raw HTML from a tool.
+ */
+export function AgentResultCard({ item, onApproveAction, approvingId }: Pick<AgentTurnProps, "onApproveAction" | "approvingId"> & { item: AgentMessage }) {
+	const { locale } = useLanguage();
+	const isCs = locale.startsWith("cs");
+	let parsed: Record<string, unknown>;
+	try {
+		parsed = JSON.parse(item.content) as Record<string, unknown>;
+	} catch {
+		return null;
+	}
+	const status = typeof parsed.status === "string" ? parsed.status : null;
+	const result = (parsed.result && typeof parsed.result === "object" ? parsed.result : parsed) as Record<string, unknown>;
+	const card = result.card && typeof result.card === "object" ? result.card as { title?: unknown; subtitle?: unknown; url?: unknown } : null;
+	const chart = result.chart && typeof result.chart === "object" ? result.chart as { title?: unknown; series?: unknown } : null;
+	const series = Array.isArray(chart?.series)
+		? chart.series.filter((row): row is { label: string; value: number } =>
+			!!row && typeof row === "object" && typeof (row as { label?: unknown }).label === "string" && typeof (row as { value?: unknown }).value === "number")
+		: [];
+	const hasUndo = status === "approved" && !!result.undo && typeof result.undo === "object";
+	if (!card && !series.length && !hasUndo && status !== "denied" && status !== "undone") return null;
+	const max = Math.max(1, ...series.map((row) => Math.abs(row.value)));
+	const title = typeof card?.title === "string" ? card.title : null;
+	const subtitle = typeof card?.subtitle === "string" ? card.subtitle : null;
+	const url = typeof card?.url === "string" && card.url.startsWith("/") ? card.url : null;
+	return (
+		<div className="space-y-2 rounded-2xl border border-line bg-surface p-3 text-xs">
+			{status === "denied" ? <p className="text-fg-muted">{isCs ? "Akce byla zamítnuta." : "Action denied."}</p> : null}
+			{status === "undone" ? <p className="text-fg-muted">{isCs ? "Akce byla vrácena zpět." : "Action undone."}</p> : null}
+			{title ? (
+				<p className="font-medium">
+					{url ? <a href={url} className="text-blue-700 hover:underline">{title}</a> : title}
+				</p>
+			) : null}
+			{subtitle ? <p className="text-fg-muted">{subtitle}</p> : null}
+			{series.length ? (
+				<div className="space-y-1">
+					{typeof chart?.title === "string" ? <p className="font-medium">{chart.title}</p> : null}
+					{series.slice(0, 12).map((row, index) => (
+						<div key={`${row.label}-${index}`} className="flex items-center gap-2">
+							<span className="w-28 shrink-0 truncate text-fg-muted">{row.label}</span>
+							<span className="h-2.5 rounded-full bg-blue-500/70" style={{ width: `${Math.max(2, Math.round((Math.abs(row.value) / max) * 100))}%` }} />
+							<span className="shrink-0 font-medium">{row.value}</span>
+						</div>
+					))}
+				</div>
+			) : null}
+			{hasUndo ? (
+				<div className="flex justify-end">
+					<Button type="button" variant="outline" size="sm" disabled={!item.recordId || approvingId === item.id} onClick={() => onApproveAction(item, "undo")}>
+						{isCs ? "Vrátit zpět" : "Undo"}
+					</Button>
+				</div>
+			) : null}
+		</div>
+	);
 }

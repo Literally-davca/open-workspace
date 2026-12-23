@@ -242,7 +242,7 @@ test("module is registered default-off, admin-only tile, scopes, migrations, bac
 	const tools = readFileSync(join(root, "src/lib/crm/tools.ts"), "utf8");
 	assert.match(tools, /crm_add_activity[\s\S]*confirmInChat: true/);
 	assert.match(tools, /pending_approval/);
-	assert.match(tools, /available: adminOnly/);
+	assert.match(tools, /checkModuleAccess\(context\.env\.DB, context\.user, "crm"/);
 	for (const [dirName, tag] of [
 		["drizzle/migrations", "0145_ep_crm.sql"],
 		["drizzle/migrations-pg", "0069_ep_crm.sql"],
@@ -274,7 +274,7 @@ test("module is registered default-off, admin-only tile, scopes, migrations, bac
 	const http = readFileSync(join(root, "src/lib/crm/http.ts"), "utf8");
 	assert.match(http, /isWorkspaceModuleEnabled\(env\.DB, "crm"\)/);
 	assert.match(http, /status: 404/);
-	assert.match(http, /getUserModuleAccess\(gate\.env\.DB, user, "crm"\)[\s\S]*status: 403/);
+	assert.match(http, /checkModuleAccess\(gate\.env\.DB, user, "crm"[\s\S]*status: 403/);
 	const apiAuth = readFileSync(join(root, "src/lib/crm/api-auth.ts"), "utf8");
 	assert.match(apiAuth, /hasModuleAccess\(gate\.env\.DB, key\.user, "crm"/);
 	// Help article exists and the market article no longer calls CRM thinking-phase.
@@ -344,4 +344,49 @@ test("service on PostgreSQL: members + owner check (users.disabled is BOOLEAN)",
 	// MySQL cannot index TEXT without a prefix length (migration + lazy DDL).
 	assert.match(readFileSync(join(root, "drizzle/migrations-mysql/0069_ep_crm.sql"), "utf8"), /ep_crm_companies \(name\(191\)\)/);
 	assert.match(readFileSync(join(root, "src/lib/crm/store.ts"), "utf8"), /name\(191\)/);
+});
+
+test("patch46: warehouse links are best-effort and cleaned up on delete", async () => {
+	const db = makeDb();
+	const company = await service.createEntity(db, admin, "companies", { name: "Linked s.r.o." });
+	// Warehouse tables do not exist yet: empty, not a 500.
+	assert.deepEqual(await service.listWarehouseLinksForCrm(db, admin, "company", company.id), []);
+	await assert.rejects(
+		() => service.listWarehouseLinksForCrm(db, admin, "ticket", company.id), /company.*deal/);
+	const exec = async (sql, ...binds) => db.prepare(sql).bind(...binds).run();
+	await exec("CREATE TABLE ep_warehouse_items (id TEXT PRIMARY KEY, sku TEXT, name TEXT, unit TEXT)");
+	await exec("CREATE TABLE ep_warehouse_stock (item_id TEXT, qty_milli INTEGER)");
+	await exec(`CREATE TABLE ep_warehouse_crm_links (
+		id TEXT PRIMARY KEY, item_id TEXT, crm_entity_type TEXT, crm_entity_id TEXT,
+		created_by TEXT, created_at INTEGER)`);
+	await exec("INSERT INTO ep_warehouse_items VALUES ('item1', 'WID-1', 'Widget', 'pcs')");
+	await exec("INSERT INTO ep_warehouse_stock VALUES ('item1', 7000)");
+	await exec("INSERT INTO ep_warehouse_crm_links VALUES ('l1', 'item1', 'company', ?, 'admin1', 1)", company.id);
+	const links = await service.listWarehouseLinksForCrm(db, admin, "company", company.id);
+	assert.equal(links.length, 1);
+	assert.equal(links[0].sku, "WID-1");
+	assert.equal(links[0].totalMilli, 7000);
+	await service.deleteEntity(db, admin, "companies", company.id);
+	assert.deepEqual(await service.listWarehouseLinksForCrm(db, admin, "company", company.id), [],
+		"deleting the company removes its warehouse link rows");
+});
+
+test("patch46 wiring: read-level grants cannot write; detail + kanban UI", () => {
+	const handlers = readFileSync(join(root, "src/lib/crm/route-handlers.ts"), "utf8");
+	assert.match(handlers, /write \? "write" : "read"/);
+	for (const route of [
+		"src/app/api/crm/activities/route.ts",
+		"src/app/api/crm/activities/[id]/route.ts",
+		"src/app/api/crm/import/route.ts",
+	]) {
+		assert.match(readFileSync(join(root, route), "utf8"), /requireCrmAdmin\(request, "write"\)/, route);
+	}
+	const view = readFileSync(join(root, "src/components/crm/crm-entity-view.tsx"), "utf8");
+	assert.match(view, /KANBAN_PER_STAGE = 200/);
+	assert.match(view, /stage: oneStage/, "kanban fetches per stage, not one 50-row page");
+	assert.match(view, /CrmRecordDetail/);
+	const detail = readFileSync(join(root, "src/components/crm/crm-record-detail.tsx"), "utf8");
+	assert.match(detail, /\/api\/crm\/activities/);
+	assert.match(detail, /method: "PATCH"|jsonInit\("PATCH"/);
+	assert.match(detail, /warehouse-links/);
 });

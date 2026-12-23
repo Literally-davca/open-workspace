@@ -10,6 +10,7 @@ import { NextResponse } from "next/server";
 import { authenticateApiRequest, hasScope } from "@/lib/api/key-auth";
 import { ADMIN_API_KEY_SCOPES } from "@/lib/api/scopes";
 import { requireTablesModule } from "./http";
+import { checkModuleAccess } from "@/lib/workspace/module-access";
 import type { TablesActor } from "./service";
 
 export async function requireTablesApiKey(request: Request, write: boolean) {
@@ -39,5 +40,9 @@ export async function requireTablesApiKey(request: Request, write: boolean) {
 		};
 	}
 	const actor: TablesActor = { id: key.userId, email: key.email, name: key.user.name };
+	const check = await checkModuleAccess(gate.env.DB, key.user, "tables", write ? "write" : "read");
+	if (!check.allowed) {
+		return { env: gate.env, actor: null as TablesActor | null, error: NextResponse.json({ error: "OpenTables access denied" }, { status: 403 }) };
+	}
 	return { env: gate.env, actor, error: null };
 }

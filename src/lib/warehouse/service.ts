@@ -12,6 +12,7 @@
  */
 
 import { newId } from "@/lib/ids";
+import { emitAutomateModuleEvent } from "@/lib/automate/events";
 import {
 	canManageWarehouse,
 	canWriteStock,
@@ -43,7 +44,7 @@ import {
 	type WarehouseRole,
 } from "./core";
 import { ensureWarehouseTables, withWarehouseTransaction, type WarehouseDb } from "./store";
-import { getUserModuleAccess } from "@/lib/workspace/module-access";
+import { getUserModuleAccessDetailed } from "@/lib/workspace/module-access";
 
 export class WarehouseError extends Error {
 	constructor(
@@ -128,11 +129,17 @@ async function run(db: WarehouseDb, sql: string, ...binds: unknown[]): Promise<n
 export async function warehouseAccess(db: WarehouseDb, actor: WarehouseActor): Promise<WarehouseAccess> {
 	if (actor.role === "admin") return "admin";
 	await ensureWarehouseTables(db);
-	const centralLevel = await getUserModuleAccess(db, actor, "warehouse");
-	if (centralLevel === "manager") return "manager";
+	const central = await getUserModuleAccessDetailed(db, actor, "warehouse");
+	if (central.explicit) {
+		// An explicit matrix grant is authoritative: a legacy membership
+		// must not resurrect access an admin lowered to read/none.
+		if (central.level === "manager") return "manager";
+		if (central.level === "write") return "keeper";
+		return "reader";
+	}
 	const member = await first(db, "SELECT role FROM ep_warehouse_members WHERE user_id = ? LIMIT 1", actor.id);
 	if (member?.role === "manager") return "manager";
-	if (centralLevel === "write" || member?.role === "keeper") return "keeper";
+	if (member?.role === "keeper") return "keeper";
 	return "reader";
 }
 
@@ -203,6 +210,13 @@ async function locationRow(db: WarehouseDb, warehouseId: string, locationId: str
 }
 
 const likePattern = (search: string) => `%${search.toLowerCase().replace(/[%_\\]/g, "\\$&")}%`;
+
+/** Clamp a caller-supplied page window: limit in 1..cap, offset >= 0 (both finite integers). */
+export function warehousePage(limit: unknown, fallback: number, cap: number, offset: unknown): { limit: number; offset: number } {
+	const rawLimit = typeof limit === "number" && Number.isFinite(limit) ? Math.trunc(limit) : fallback;
+	const rawOffset = typeof offset === "number" && Number.isFinite(offset) ? Math.trunc(offset) : 0;
+	return { limit: Math.min(Math.max(rawLimit, 1), cap), offset: Math.max(rawOffset, 0) };
+}
 
 /* --------------------------------------------------------------- warehouses */
 
@@ -330,10 +344,10 @@ export async function deleteLocation(db: WarehouseDb, actor: WarehouseActor, id:
 
 export async function listItems(
 	db: WarehouseDb,
-	options: { search?: string; includeArchived?: boolean; limit?: number } = {},
+	options: { search?: string; includeArchived?: boolean; limit?: number; offset?: number } = {},
 ): Promise<WarehouseItem[]> {
 	await ensureWarehouseTables(db);
-	const limit = Math.min(Math.max(options.limit ?? 200, 1), WAREHOUSE_LIMITS.itemsPerQuery);
+	const { limit, offset } = warehousePage(options.limit, 200, WAREHOUSE_LIMITS.itemsPerQuery, options.offset);
 	const search = options.search?.trim();
 	const where: string[] = [];
 	const binds: unknown[] = [];
@@ -343,8 +357,8 @@ export async function listItems(
 		binds.push(likePattern(search), likePattern(search), search.replace(/[\s-]/g, ""), search);
 	}
 	const rows = await all(db,
-		`SELECT * FROM ep_warehouse_items ${where.length ? `WHERE ${where.join(" AND ")}` : ""} ORDER BY archived ASC, sku ASC LIMIT ?`,
-		...binds, limit);
+		`SELECT * FROM ep_warehouse_items ${where.length ? `WHERE ${where.join(" AND ")}` : ""} ORDER BY archived ASC, sku ASC LIMIT ? OFFSET ?`,
+		...binds, limit, offset);
 	const totals = await itemTotals(db);
 	return rows.map((row) => toItem(row, totals.get(str(row.id)) ?? 0));
 }
@@ -425,6 +439,7 @@ export async function deleteItem(db: WarehouseDb, actor: WarehouseActor, id: str
 		await run(db, "UPDATE ep_warehouse_items SET archived = 1, updated_at = ? WHERE id = ?", Date.now(), id);
 		return { archived: true };
 	}
+	await run(db, "DELETE FROM ep_warehouse_crm_links WHERE item_id = ?", id).catch(() => 0);
 	await run(db, "DELETE FROM ep_warehouse_stock WHERE item_id = ?", id);
 	await run(db, "DELETE FROM ep_warehouse_items WHERE id = ?", id);
 	return { archived: false };
@@ -469,7 +484,7 @@ const toStockRow = (row: Row): StockRow => ({
 
 export async function listStock(
 	db: WarehouseDb,
-	options: { warehouseId?: string; itemId?: string; search?: string; includeZero?: boolean; limit?: number } = {},
+	options: { warehouseId?: string; itemId?: string; search?: string; includeZero?: boolean; limit?: number; offset?: number } = {},
 ): Promise<StockRow[]> {
 	await ensureWarehouseTables(db);
 	const where: string[] = [];
@@ -482,10 +497,10 @@ export async function listStock(
 		const pattern = likePattern(options.search.trim());
 		binds.push(pattern, pattern, options.search.trim().replace(/[\s-]/g, ""), pattern);
 	}
-	const limit = Math.min(Math.max(options.limit ?? 500, 1), WAREHOUSE_LIMITS.stockRowsPerQuery);
+	const { limit, offset } = warehousePage(options.limit, 500, WAREHOUSE_LIMITS.stockRowsPerQuery, options.offset);
 	const rows = await all(db,
-		`${STOCK_SELECT} ${where.length ? `WHERE ${where.join(" AND ")}` : ""} ORDER BY w.code ASC, i.sku ASC, s.batch ASC LIMIT ?`,
-		...binds, limit);
+		`${STOCK_SELECT} ${where.length ? `WHERE ${where.join(" AND ")}` : ""} ORDER BY w.code ASC, i.sku ASC, s.batch ASC LIMIT ? OFFSET ?`,
+		...binds, limit, offset);
 	return rows.map(toStockRow);
 }
 
@@ -541,6 +556,30 @@ async function postMovement(db: WarehouseDb, actor: WarehouseActor, post: PostMo
 			before, Date.now(), itemId, post.warehouseId, post.locationId, post.batch, post.expiryDate).catch(() => undefined);
 		throw error;
 	}
+	// OpenAutomate hook: every posted movement (manual, transfer, stocktake)
+	// may start flows. Best-effort outbox append; never fails the movement.
+	await emitAutomateModuleEvent(db, {
+		triggerType: "warehouse_event",
+		event: "movement_posted",
+		dedupeKey: `warehouse:movement_posted:${id}`,
+		payload: {
+			event: "movement_posted",
+			movementId: id,
+			itemId,
+			sku: str(post.item.sku),
+			itemName: str(post.item.name),
+			warehouseId: post.warehouseId,
+			warehouseCode: "",
+			kind: post.kind,
+			qty: formatQtyMilli(post.deltaMilli),
+			qtyMilli: post.deltaMilli,
+			qtyAfterMilli: after,
+			batch: post.batch,
+			expiryDate: post.expiryDate,
+		},
+		artifactKind: "warehouse_movement",
+		artifactRefId: id,
+	});
 	return { id, qtyAfterMilli: after };
 }
 
@@ -564,23 +603,55 @@ export async function recordMovement(
 	});
 	const totals = await itemTotals(db);
 	const total = totals.get(itemId) ?? 0;
+	const lowStock = num(item.min_stock_milli) > 0 && total <= num(item.min_stock_milli);
+	if (lowStock) {
+		// OpenAutomate hook: crossing to/below the minimum may start flows.
+		// Deduped per movement; the sweep also re-checks daily.
+		await emitAutomateModuleEvent(db, {
+			triggerType: "warehouse_event",
+			event: "low_stock",
+			dedupeKey: `warehouse:low_stock:${itemId}:${posted.id}`,
+			payload: {
+				event: "low_stock",
+				movementId: posted.id,
+				itemId,
+				sku: str(item.sku),
+				itemName: str(item.name),
+				warehouseId: parsed.value.warehouseId,
+				warehouseCode: str(warehouse.code),
+				qty: formatQtyMilli(total),
+				qtyMilli: total,
+				minStockMilli: num(item.min_stock_milli),
+				batch: parsed.value.batch,
+				expiryDate: parsed.value.expiryDate,
+			},
+			artifactKind: "warehouse_item",
+			artifactRefId: itemId,
+		});
+	}
 	return {
 		movementId: posted.id, qtyAfterMilli: posted.qtyAfterMilli,
 		item: toItem(item, total),
-		lowStock: num(item.min_stock_milli) > 0 && total <= num(item.min_stock_milli),
+		lowStock,
 	};
 }
 
 export async function listMovements(
 	db: WarehouseDb,
-	options: { itemId?: string; warehouseId?: string; limit?: number } = {},
+	options: { itemId?: string; warehouseId?: string; kind?: string; search?: string; limit?: number; offset?: number } = {},
 ): Promise<Movement[]> {
 	await ensureWarehouseTables(db);
 	const where: string[] = [];
 	const binds: unknown[] = [];
 	if (options.itemId) { where.push("m.item_id = ?"); binds.push(options.itemId); }
 	if (options.warehouseId) { where.push("m.warehouse_id = ?"); binds.push(options.warehouseId); }
-	const limit = Math.min(Math.max(options.limit ?? 100, 1), WAREHOUSE_LIMITS.movementsPerQuery);
+	if (options.kind) { where.push("m.kind = ?"); binds.push(options.kind); }
+	if (options.search?.trim()) {
+		where.push("(LOWER(i.sku) LIKE ? OR LOWER(i.name) LIKE ? OR LOWER(m.reason) LIKE ? OR LOWER(m.batch) LIKE ?)");
+		const pattern = likePattern(options.search.trim());
+		binds.push(pattern, pattern, pattern, pattern);
+	}
+	const { limit, offset } = warehousePage(options.limit, 100, WAREHOUSE_LIMITS.movementsPerQuery, options.offset);
 	const rows = await all(db,
 		`SELECT m.*, i.sku, i.name AS item_name, i.unit, w.code AS warehouse_code,
 			COALESCE(l.code, '') AS location_code, COALESCE(u.name, '') AS user_name
@@ -590,8 +661,8 @@ export async function listMovements(
 		 LEFT JOIN ep_warehouse_locations l ON l.id = m.location_id
 		 LEFT JOIN users u ON u.id = m.user_id
 		 ${where.length ? `WHERE ${where.join(" AND ")}` : ""}
-		 ORDER BY m.created_at DESC, m.id DESC LIMIT ?`,
-		...binds, limit);
+		 ORDER BY m.created_at DESC, m.id DESC LIMIT ? OFFSET ?`,
+		...binds, limit, offset);
 	return rows.map((row) => ({
 		id: str(row.id), itemId: str(row.item_id), sku: str(row.sku), itemName: str(row.item_name), unit: str(row.unit),
 		warehouseId: str(row.warehouse_id), warehouseCode: str(row.warehouse_code),
@@ -605,20 +676,16 @@ export async function listMovements(
 
 /* ----------------------------------------------------------------- transfers */
 
-async function transferDetail(db: WarehouseDb, id: string): Promise<Transfer> {
-	const row = await first(db,
-		`SELECT t.*, fw.code AS from_code, tw.code AS to_code,
-			COALESCE(fl.code, '') AS from_location_code, COALESCE(tl.code, '') AS to_location_code
-		 FROM ep_warehouse_transfers t
-		 JOIN ep_warehouse_warehouses fw ON fw.id = t.from_warehouse_id
-		 JOIN ep_warehouse_warehouses tw ON tw.id = t.to_warehouse_id
-		 LEFT JOIN ep_warehouse_locations fl ON fl.id = t.from_location_id
-		 LEFT JOIN ep_warehouse_locations tl ON tl.id = t.to_location_id
-		 WHERE t.id = ? LIMIT 1`, id);
-	if (!row) throw new WarehouseError("Transfer not found", 404);
-	const lines = await all(db,
-		`SELECT tl.*, i.sku, i.name AS item_name, i.unit FROM ep_warehouse_transfer_lines tl
-		 JOIN ep_warehouse_items i ON i.id = tl.item_id WHERE tl.transfer_id = ? ORDER BY i.sku ASC`, id);
+const TRANSFER_SELECT = `
+	SELECT t.*, fw.code AS from_code, tw.code AS to_code,
+		COALESCE(fl.code, '') AS from_location_code, COALESCE(tl.code, '') AS to_location_code
+	 FROM ep_warehouse_transfers t
+	 JOIN ep_warehouse_warehouses fw ON fw.id = t.from_warehouse_id
+	 JOIN ep_warehouse_warehouses tw ON tw.id = t.to_warehouse_id
+	 LEFT JOIN ep_warehouse_locations fl ON fl.id = t.from_location_id
+	 LEFT JOIN ep_warehouse_locations tl ON tl.id = t.to_location_id`;
+
+function toTransfer(row: Row, lines: Row[]): Transfer {
 	return {
 		id: str(row.id),
 		fromWarehouseId: str(row.from_warehouse_id), fromWarehouseCode: str(row.from_code),
@@ -638,14 +705,39 @@ async function transferDetail(db: WarehouseDb, id: string): Promise<Transfer> {
 	};
 }
 
-export async function listTransfers(db: WarehouseDb, status?: string): Promise<Transfer[]> {
+async function transferDetails(db: WarehouseDb, ids: string[]): Promise<Transfer[]> {
+	if (ids.length === 0) return [];
+	const marks = ids.map(() => "?").join(", ");
+	const rows = await all(db, `${TRANSFER_SELECT} WHERE t.id IN (${marks})`, ...ids);
+	const lineRows = await all(db,
+		`SELECT tl.*, i.sku, i.name AS item_name, i.unit FROM ep_warehouse_transfer_lines tl
+		 JOIN ep_warehouse_items i ON i.id = tl.item_id WHERE tl.transfer_id IN (${marks}) ORDER BY i.sku ASC`, ...ids);
+	const linesByTransfer = new Map<string, Row[]>();
+	for (const line of lineRows) {
+		const list = linesByTransfer.get(str(line.transfer_id)) ?? [];
+		list.push(line);
+		linesByTransfer.set(str(line.transfer_id), list);
+	}
+	const byId = new Map(rows.map((row) => [str(row.id), toTransfer(row, linesByTransfer.get(str(row.id)) ?? [])]));
+	return ids.map((id) => byId.get(id)).filter((t): t is Transfer => Boolean(t));
+}
+
+async function transferDetail(db: WarehouseDb, id: string): Promise<Transfer> {
+	const [transfer] = await transferDetails(db, [id]);
+	if (!transfer) throw new WarehouseError("Transfer not found", 404);
+	return transfer;
+}
+
+export async function listTransfers(
+	db: WarehouseDb,
+	options: { status?: string; limit?: number; offset?: number } = {},
+): Promise<Transfer[]> {
 	await ensureWarehouseTables(db);
-	const rows = status
-		? await all(db, "SELECT id FROM ep_warehouse_transfers WHERE status = ? ORDER BY created_at DESC LIMIT 200", status)
-		: await all(db, "SELECT id FROM ep_warehouse_transfers ORDER BY created_at DESC LIMIT 200");
-	const transfers: Transfer[] = [];
-	for (const row of rows) transfers.push(await transferDetail(db, str(row.id)));
-	return transfers;
+	const { limit, offset } = warehousePage(options.limit, 50, WAREHOUSE_LIMITS.transfersPerQuery, options.offset);
+	const rows = options.status
+		? await all(db, "SELECT id FROM ep_warehouse_transfers WHERE status = ? ORDER BY created_at DESC, id DESC LIMIT ? OFFSET ?", options.status, limit, offset)
+		: await all(db, "SELECT id FROM ep_warehouse_transfers ORDER BY created_at DESC, id DESC LIMIT ? OFFSET ?", limit, offset);
+	return transferDetails(db, rows.map((row) => str(row.id)));
 }
 
 export async function getTransfer(db: WarehouseDb, id: string): Promise<Transfer> {
@@ -689,16 +781,18 @@ export async function createTransfer(db: WarehouseDb, actor: WarehouseActor, inp
 	}
 	const now = Date.now();
 	const id = newId("tr");
-	await run(db,
-		`INSERT INTO ep_warehouse_transfers
-		 (id, from_warehouse_id, from_location_id, to_warehouse_id, to_location_id, status, note, created_by, created_at, updated_at)
-		 VALUES (?, ?, ?, ?, ?, 'draft', ?, ?, ?, ?)`,
-		id, fromWarehouseId, fromLocationId, toWarehouseId, toLocationId, note.value, actor.id, now, now);
-	for (const line of lines) {
-		await run(db,
-			"INSERT INTO ep_warehouse_transfer_lines (id, transfer_id, item_id, batch, expiry_date, qty_milli) VALUES (?, ?, ?, ?, ?, ?)",
-			newId("trl"), id, str(line.item.id), line.batch, line.expiryDate, line.qtyMilli);
-	}
+	await withWarehouseTransaction(db, async (tx) => {
+		await run(tx,
+			`INSERT INTO ep_warehouse_transfers
+			 (id, from_warehouse_id, from_location_id, to_warehouse_id, to_location_id, status, note, created_by, created_at, updated_at)
+			 VALUES (?, ?, ?, ?, ?, 'draft', ?, ?, ?, ?)`,
+			id, fromWarehouseId, fromLocationId, toWarehouseId, toLocationId, note.value, actor.id, now, now);
+		for (const line of lines) {
+			await run(tx,
+				"INSERT INTO ep_warehouse_transfer_lines (id, transfer_id, item_id, batch, expiry_date, qty_milli) VALUES (?, ?, ?, ?, ?, ?)",
+				newId("trl"), id, str(line.item.id), line.batch, line.expiryDate, line.qtyMilli);
+		}
+	});
 	return transferDetail(db, id);
 }
 
@@ -720,17 +814,20 @@ export async function sendTransfer(db: WarehouseDb, actor: WarehouseActor, id: s
 			);
 		}
 	}
-	await withWarehouseTransaction(db, async () => {
+	await withWarehouseTransaction(db, async (tx) => {
+		// Claim the transition first: a concurrent send loses here instead of
+		// double-posting movements and only then discovering the status moved.
+		const claimed = await run(tx, "UPDATE ep_warehouse_transfers SET status = 'sent', sent_by = ?, sent_at = ?, updated_at = ? WHERE id = ? AND status = 'draft'",
+			actor.id, Date.now(), Date.now(), id);
+		if (!claimed) throw new WarehouseError("This transfer was already sent or cancelled", 409);
 		for (const line of transfer.lines) {
-			await postMovement(db, actor, {
-				item: await itemRow(db, line.itemId),
+			await postMovement(tx, actor, {
+				item: await itemRow(tx, line.itemId),
 				warehouseId: transfer.fromWarehouseId, locationId: transfer.fromLocationId,
 				batch: line.batch, expiryDate: line.expiryDate, kind: "transfer_out",
 				deltaMilli: -line.qtyMilli, reason: transfer.note, refType: "transfer", refId: id,
 			});
 		}
-		await run(db, "UPDATE ep_warehouse_transfers SET status = 'sent', sent_by = ?, sent_at = ?, updated_at = ? WHERE id = ? AND status = 'draft'",
-			actor.id, Date.now(), Date.now(), id);
 	});
 	return transferDetail(db, id);
 }
@@ -758,12 +855,15 @@ export async function receiveTransfer(
 		}
 		plan.push({ line, receivedMilli });
 	}
-	await withWarehouseTransaction(db, async () => {
+	await withWarehouseTransaction(db, async (tx) => {
+		const claimed = await run(tx, "UPDATE ep_warehouse_transfers SET status = 'received', received_by = ?, received_at = ?, updated_at = ? WHERE id = ? AND status = 'sent'",
+			actor.id, Date.now(), Date.now(), id);
+		if (!claimed) throw new WarehouseError("This transfer was already received or cancelled", 409);
 		for (const { line, receivedMilli } of plan) {
-			await run(db, "UPDATE ep_warehouse_transfer_lines SET received_qty_milli = ? WHERE id = ?", receivedMilli, line.id);
+			await run(tx, "UPDATE ep_warehouse_transfer_lines SET received_qty_milli = ? WHERE id = ?", receivedMilli, line.id);
 			if (receivedMilli > 0) {
-				await postMovement(db, actor, {
-					item: await itemRow(db, line.itemId),
+				await postMovement(tx, actor, {
+					item: await itemRow(tx, line.itemId),
 					warehouseId: transfer.toWarehouseId, locationId: transfer.toLocationId,
 					batch: line.batch, expiryDate: line.expiryDate, kind: "transfer_in",
 					deltaMilli: receivedMilli,
@@ -774,8 +874,6 @@ export async function receiveTransfer(
 				});
 			}
 		}
-		await run(db, "UPDATE ep_warehouse_transfers SET status = 'received', received_by = ?, received_at = ?, updated_at = ? WHERE id = ? AND status = 'sent'",
-			actor.id, Date.now(), Date.now(), id);
 	});
 	return transferDetail(db, id);
 }
@@ -786,37 +884,35 @@ export async function cancelTransfer(db: WarehouseDb, actor: WarehouseActor, id:
 	const transfer = await transferDetail(db, id);
 	const transition = transferCanTransition(transfer.status, "cancel");
 	if (!transition.ok) throw new WarehouseError(transition.error, 409);
-	if (transfer.status === "sent") {
-		for (const line of transfer.lines) {
-			await postMovement(db, actor, {
-				item: await itemRow(db, line.itemId),
-				warehouseId: transfer.fromWarehouseId, locationId: transfer.fromLocationId,
-				batch: line.batch, expiryDate: line.expiryDate, kind: "transfer_in",
-				deltaMilli: line.qtyMilli, reason: "Transfer cancelled — stock returned",
-				refType: "transfer", refId: id,
-			});
+	await withWarehouseTransaction(db, async (tx) => {
+		const claimed = await run(tx,
+			"UPDATE ep_warehouse_transfers SET status = 'cancelled', updated_at = ? WHERE id = ? AND status = ?",
+			Date.now(), id, transfer.status);
+		if (!claimed) throw new WarehouseError("This transfer changed at the same time — reload and try again", 409);
+		if (transfer.status === "sent") {
+			for (const line of transfer.lines) {
+				await postMovement(tx, actor, {
+					item: await itemRow(tx, line.itemId),
+					warehouseId: transfer.fromWarehouseId, locationId: transfer.fromLocationId,
+					batch: line.batch, expiryDate: line.expiryDate, kind: "transfer_in",
+					deltaMilli: line.qtyMilli, reason: "Transfer cancelled — stock returned",
+					refType: "transfer", refId: id,
+				});
+			}
 		}
-	}
-	await run(db, "UPDATE ep_warehouse_transfers SET status = 'cancelled', updated_at = ? WHERE id = ?", Date.now(), id);
+	});
 	return transferDetail(db, id);
 }
 
 /* ---------------------------------------------------------------- stocktakes */
 
-async function stocktakeDetail(db: WarehouseDb, id: string): Promise<Stocktake> {
-	const row = await first(db,
-		`SELECT st.*, w.code AS warehouse_code, COALESCE(l.code, '') AS location_code
-		 FROM ep_warehouse_stocktakes st
-		 JOIN ep_warehouse_warehouses w ON w.id = st.warehouse_id
-		 LEFT JOIN ep_warehouse_locations l ON l.id = st.location_id
-		 WHERE st.id = ? LIMIT 1`, id);
-	if (!row) throw new WarehouseError("Stocktake not found", 404);
-	const lines = await all(db,
-		`SELECT sl.*, i.sku, i.name AS item_name, i.unit, COALESCE(l.code, '') AS location_code
-		 FROM ep_warehouse_stocktake_lines sl
-		 JOIN ep_warehouse_items i ON i.id = sl.item_id
-		 LEFT JOIN ep_warehouse_locations l ON l.id = sl.location_id
-		 WHERE sl.stocktake_id = ? ORDER BY i.sku ASC, sl.batch ASC`, id);
+const STOCKTAKE_SELECT = `
+	SELECT st.*, w.code AS warehouse_code, COALESCE(l.code, '') AS location_code
+	 FROM ep_warehouse_stocktakes st
+	 JOIN ep_warehouse_warehouses w ON w.id = st.warehouse_id
+	 LEFT JOIN ep_warehouse_locations l ON l.id = st.location_id`;
+
+function toStocktake(row: Row, lines: Row[]): Stocktake {
 	return {
 		id: str(row.id), warehouseId: str(row.warehouse_id), warehouseCode: str(row.warehouse_code),
 		locationId: str(row.location_id), locationCode: str(row.location_code),
@@ -833,12 +929,42 @@ async function stocktakeDetail(db: WarehouseDb, id: string): Promise<Stocktake> 
 	};
 }
 
-export async function listStocktakes(db: WarehouseDb): Promise<Stocktake[]> {
+async function stocktakeDetails(db: WarehouseDb, ids: string[]): Promise<Stocktake[]> {
+	if (ids.length === 0) return [];
+	const marks = ids.map(() => "?").join(", ");
+	const rows = await all(db, `${STOCKTAKE_SELECT} WHERE st.id IN (${marks})`, ...ids);
+	const lineRows = await all(db,
+		`SELECT sl.*, i.sku, i.name AS item_name, i.unit, COALESCE(l.code, '') AS location_code
+		 FROM ep_warehouse_stocktake_lines sl
+		 JOIN ep_warehouse_items i ON i.id = sl.item_id
+		 LEFT JOIN ep_warehouse_locations l ON l.id = sl.location_id
+		 WHERE sl.stocktake_id IN (${marks}) ORDER BY i.sku ASC, sl.batch ASC`, ...ids);
+	const linesByStocktake = new Map<string, Row[]>();
+	for (const line of lineRows) {
+		const list = linesByStocktake.get(str(line.stocktake_id)) ?? [];
+		list.push(line);
+		linesByStocktake.set(str(line.stocktake_id), list);
+	}
+	const byId = new Map(rows.map((row) => [str(row.id), toStocktake(row, linesByStocktake.get(str(row.id)) ?? [])]));
+	return ids.map((id) => byId.get(id)).filter((t): t is Stocktake => Boolean(t));
+}
+
+async function stocktakeDetail(db: WarehouseDb, id: string): Promise<Stocktake> {
+	const [stocktake] = await stocktakeDetails(db, [id]);
+	if (!stocktake) throw new WarehouseError("Stocktake not found", 404);
+	return stocktake;
+}
+
+export async function listStocktakes(
+	db: WarehouseDb,
+	options: { status?: string; limit?: number; offset?: number } = {},
+): Promise<Stocktake[]> {
 	await ensureWarehouseTables(db);
-	const rows = await all(db, "SELECT id FROM ep_warehouse_stocktakes ORDER BY created_at DESC LIMIT 100");
-	const stocktakes: Stocktake[] = [];
-	for (const row of rows) stocktakes.push(await stocktakeDetail(db, str(row.id)));
-	return stocktakes;
+	const { limit, offset } = warehousePage(options.limit, 50, WAREHOUSE_LIMITS.stocktakesPerQuery, options.offset);
+	const rows = options.status
+		? await all(db, "SELECT id FROM ep_warehouse_stocktakes WHERE status = ? ORDER BY created_at DESC, id DESC LIMIT ? OFFSET ?", options.status, limit, offset)
+		: await all(db, "SELECT id FROM ep_warehouse_stocktakes ORDER BY created_at DESC, id DESC LIMIT ? OFFSET ?", limit, offset);
+	return stocktakeDetails(db, rows.map((row) => str(row.id)));
 }
 
 export async function getStocktake(db: WarehouseDb, id: string): Promise<Stocktake> {
@@ -862,14 +988,16 @@ export async function createStocktake(db: WarehouseDb, actor: WarehouseActor, in
 		: await all(db, "SELECT * FROM ep_warehouse_stock WHERE warehouse_id = ? AND qty_milli <> 0 ORDER BY item_id ASC LIMIT ?", warehouseId, WAREHOUSE_LIMITS.stockRowsPerQuery);
 	const now = Date.now();
 	const id = newId("stk");
-	await run(db,
-		"INSERT INTO ep_warehouse_stocktakes (id, warehouse_id, location_id, status, note, created_by, created_at, updated_at) VALUES (?, ?, ?, 'counting', ?, ?, ?, ?)",
-		id, warehouseId, locationId, note.value, actor.id, now, now);
-	for (const row of stock) {
-		await run(db,
-			"INSERT INTO ep_warehouse_stocktake_lines (id, stocktake_id, item_id, location_id, batch, expiry_date, expected_milli) VALUES (?, ?, ?, ?, ?, ?, ?)",
-			newId("stkl"), id, str(row.item_id), str(row.location_id), str(row.batch), str(row.expiry_date), num(row.qty_milli));
-	}
+	await withWarehouseTransaction(db, async (tx) => {
+		await run(tx,
+			"INSERT INTO ep_warehouse_stocktakes (id, warehouse_id, location_id, status, note, created_by, created_at, updated_at) VALUES (?, ?, ?, 'counting', ?, ?, ?, ?)",
+			id, warehouseId, locationId, note.value, actor.id, now, now);
+		for (const row of stock) {
+			await run(tx,
+				"INSERT INTO ep_warehouse_stocktake_lines (id, stocktake_id, item_id, location_id, batch, expiry_date, expected_milli) VALUES (?, ?, ?, ?, ?, ?, ?)",
+				newId("stkl"), id, str(row.item_id), str(row.location_id), str(row.batch), str(row.expiry_date), num(row.qty_milli));
+		}
+	});
 	return stocktakeDetail(db, id);
 }
 
@@ -886,6 +1014,13 @@ export async function countStocktake(
 	const stocktake = await stocktakeDetail(db, id);
 	const transition = stocktakeCanTransition(stocktake.status as "counting", "count");
 	if (!transition.ok) throw new WarehouseError(transition.error, 409);
+	if (counts.length > WAREHOUSE_LIMITS.stockRowsPerQuery) throw new WarehouseError("Too many count lines");
+	// Validate the whole batch first, then write it in one transaction: a bad
+	// line late in the list must not leave earlier lines half-counted.
+	type Planned =
+		| { kind: "update"; lineId: string; countedMilli: number }
+		| { kind: "insert"; itemId: string; locationId: string; batch: string; expiryDate: string; expectedMilli: number; countedMilli: number };
+	const plan: Planned[] = [];
 	for (const count of counts) {
 		if (count.lineId) {
 			const line = stocktake.lines.find((candidate) => candidate.id === count.lineId);
@@ -893,7 +1028,7 @@ export async function countStocktake(
 			const parsed = parseQtyMilli(count.qty, line.unit, "Counted quantity");
 			if (!parsed.ok) throw new WarehouseError(`${line.sku}: ${parsed.error}`);
 			if (parsed.value < 0) throw new WarehouseError(`${line.sku}: counted quantity must not be negative`);
-			await run(db, "UPDATE ep_warehouse_stocktake_lines SET counted_milli = ? WHERE id = ?", parsed.value, line.id);
+			plan.push({ kind: "update", lineId: line.id, countedMilli: parsed.value });
 		} else if (count.itemId) {
 			const item = await itemRow(db, count.itemId);
 			const locationId = count.locationId ?? stocktake.locationId;
@@ -908,21 +1043,35 @@ export async function countStocktake(
 			const existing = stocktake.lines.find((line) =>
 				line.itemId === count.itemId && line.locationId === locationId && line.batch === batch.value && line.expiryDate === expiry.value);
 			if (existing) {
-				await run(db, "UPDATE ep_warehouse_stocktake_lines SET counted_milli = ? WHERE id = ?", parsed.value, existing.id);
+				plan.push({ kind: "update", lineId: existing.id, countedMilli: parsed.value });
 			} else {
 				const current = await first(db,
 					"SELECT qty_milli FROM ep_warehouse_stock WHERE item_id = ? AND warehouse_id = ? AND location_id = ? AND batch = ? AND expiry_date = ? LIMIT 1",
 					count.itemId, stocktake.warehouseId, locationId, batch.value, expiry.value);
-				await run(db,
-					"INSERT INTO ep_warehouse_stocktake_lines (id, stocktake_id, item_id, location_id, batch, expiry_date, expected_milli, counted_milli) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
-					newId("stkl"), id, count.itemId, locationId, batch.value, expiry.value,
-					current ? num(current.qty_milli) : 0, parsed.value);
+				plan.push({
+					kind: "insert", itemId: count.itemId, locationId, batch: batch.value, expiryDate: expiry.value,
+					expectedMilli: current ? num(current.qty_milli) : 0, countedMilli: parsed.value,
+				});
 			}
 		} else {
 			throw new WarehouseError("Each count needs a lineId or an itemId");
 		}
 	}
-	await run(db, "UPDATE ep_warehouse_stocktakes SET updated_at = ? WHERE id = ?", Date.now(), id);
+	await withWarehouseTransaction(db, async (tx) => {
+		// Re-check the status inside the transaction so counting cannot race approval.
+		const still = await first(tx, "SELECT status FROM ep_warehouse_stocktakes WHERE id = ? LIMIT 1", id);
+		if (str(still?.status) !== "counting") throw new WarehouseError("This stocktake is no longer being counted", 409);
+		for (const step of plan) {
+			if (step.kind === "update") {
+				await run(tx, "UPDATE ep_warehouse_stocktake_lines SET counted_milli = ? WHERE id = ?", step.countedMilli, step.lineId);
+			} else {
+				await run(tx,
+					"INSERT INTO ep_warehouse_stocktake_lines (id, stocktake_id, item_id, location_id, batch, expiry_date, expected_milli, counted_milli) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+					newId("stkl"), id, step.itemId, step.locationId, step.batch, step.expiryDate, step.expectedMilli, step.countedMilli);
+			}
+		}
+		await run(tx, "UPDATE ep_warehouse_stocktakes SET updated_at = ? WHERE id = ?", Date.now(), id);
+	});
 	return stocktakeDetail(db, id);
 }
 
@@ -940,12 +1089,15 @@ export async function approveStocktake(db: WarehouseDb, actor: WarehouseActor, i
 	if (uncounted.length > 0) {
 		throw new WarehouseError(`${uncounted.length} line(s) are not counted yet (${uncounted.slice(0, 5).map((line) => line.sku).join(", ")})`, 409);
 	}
-	await withWarehouseTransaction(db, async () => {
+	await withWarehouseTransaction(db, async (tx) => {
+		const claimed = await run(tx, "UPDATE ep_warehouse_stocktakes SET status = 'approved', approved_by = ?, approved_at = ?, updated_at = ? WHERE id = ? AND status = 'counting'",
+			actor.id, Date.now(), Date.now(), id);
+		if (!claimed) throw new WarehouseError("This stocktake was already approved or cancelled", 409);
 		for (const line of stocktake.lines) {
 			const diff = (line.countedMilli ?? 0) - line.expectedMilli;
 			if (diff === 0) continue;
-			await postMovement(db, actor, {
-				item: await itemRow(db, line.itemId),
+			await postMovement(tx, actor, {
+				item: await itemRow(tx, line.itemId),
 				warehouseId: stocktake.warehouseId, locationId: line.locationId,
 				batch: line.batch, expiryDate: line.expiryDate, kind: "stocktake",
 				deltaMilli: diff,
@@ -953,8 +1105,6 @@ export async function approveStocktake(db: WarehouseDb, actor: WarehouseActor, i
 				refType: "stocktake", refId: id,
 			});
 		}
-		await run(db, "UPDATE ep_warehouse_stocktakes SET status = 'approved', approved_by = ?, approved_at = ?, updated_at = ? WHERE id = ? AND status = 'counting'",
-			actor.id, Date.now(), Date.now(), id);
 	});
 	return stocktakeDetail(db, id);
 }
@@ -964,7 +1114,10 @@ export async function cancelStocktake(db: WarehouseDb, actor: WarehouseActor, id
 	const stocktake = await stocktakeDetail(db, id);
 	const transition = stocktakeCanTransition(stocktake.status as "counting", "cancel");
 	if (!transition.ok) throw new WarehouseError(transition.error, 409);
-	await run(db, "UPDATE ep_warehouse_stocktakes SET status = 'cancelled', updated_at = ? WHERE id = ?", Date.now(), id);
+	const claimed = await run(db,
+		"UPDATE ep_warehouse_stocktakes SET status = 'cancelled', updated_at = ? WHERE id = ? AND status = 'counting'",
+		Date.now(), id);
+	if (!claimed) throw new WarehouseError("This stocktake changed at the same time — reload and try again", 409);
 	return stocktakeDetail(db, id);
 }
 
@@ -1146,8 +1299,79 @@ export async function importStockCsv(
 	return { applied, errors };
 }
 
+/* ------------------------------------------------------- CRM link seam */
+
+/**
+ * Optional CRM <-> Warehouse links. The link row lives with the warehouse
+ * item and points at a CRM company/deal by id only — no CRM data is copied
+ * and neither module needs the other enabled to keep working: with CRM off
+ * the links simply render as ids, and creating one requires the CRM record
+ * to actually exist (fail closed, no dangling pointers). `externalRef` stays
+ * as the free-text reference for outside systems.
+ */
+export type WarehouseCrmLink = {
+	id: string; itemId: string;
+	crmEntityType: "company" | "deal"; crmEntityId: string;
+	/** Display label resolved from CRM when its tables exist, else "". */
+	label: string; createdAt: number;
+};
+
+const CRM_LINK_TABLE: Record<string, string> = { company: "ep_crm_companies", deal: "ep_crm_deals" };
+
+export async function listItemCrmLinks(db: WarehouseDb, itemId: string): Promise<WarehouseCrmLink[]> {
+	await ensureWarehouseTables(db);
+	const rows = await all(db,
+		"SELECT * FROM ep_warehouse_crm_links WHERE item_id = ? ORDER BY created_at ASC LIMIT 100", itemId)
+		.catch(() => [] as Row[]);
+	const links: WarehouseCrmLink[] = [];
+	for (const row of rows) {
+		const type = str(row.crm_entity_type) === "deal" ? "deal" : "company";
+		const labelColumn = type === "deal" ? "title" : "name";
+		const target = await first(db,
+			`SELECT ${labelColumn} AS label FROM ${CRM_LINK_TABLE[type]} WHERE id = ? LIMIT 1`,
+			str(row.crm_entity_id)).catch(() => null);
+		links.push({
+			id: str(row.id), itemId: str(row.item_id), crmEntityType: type,
+			crmEntityId: str(row.crm_entity_id), label: str(target?.label), createdAt: num(row.created_at),
+		});
+	}
+	return links;
+}
+
+export async function addItemCrmLink(
+	db: WarehouseDb, actor: WarehouseActor, itemId: string, input: unknown,
+): Promise<WarehouseCrmLink[]> {
+	await requireAccess(db, actor, "manager");
+	await itemRow(db, itemId);
+	const raw = (typeof input === "object" && input !== null ? input : {}) as Row;
+	const type = str(raw.crmEntityType);
+	const entityId = str(raw.crmEntityId).trim();
+	if (type !== "company" && type !== "deal") throw new WarehouseError('crmEntityType must be "company" or "deal"');
+	if (!entityId || entityId.length > 191) throw new WarehouseError("crmEntityId is required");
+	const target = await first(db, `SELECT id FROM ${CRM_LINK_TABLE[type]} WHERE id = ? LIMIT 1`, entityId)
+		.catch(() => null);
+	if (!target) throw new WarehouseError("CRM record not found (is OpenCRM enabled and the record still there?)", 404);
+	const existing = await first(db,
+		"SELECT id FROM ep_warehouse_crm_links WHERE item_id = ? AND crm_entity_type = ? AND crm_entity_id = ? LIMIT 1",
+		itemId, type, entityId);
+	if (!existing) {
+		await run(db,
+			"INSERT INTO ep_warehouse_crm_links (id, item_id, crm_entity_type, crm_entity_id, created_by, created_at) VALUES (?, ?, ?, ?, ?, ?)",
+			newId("wcl"), itemId, type, entityId, actor.id, Date.now());
+	}
+	return listItemCrmLinks(db, itemId);
+}
+
+export async function removeItemCrmLink(
+	db: WarehouseDb, actor: WarehouseActor, itemId: string, linkId: string,
+): Promise<WarehouseCrmLink[]> {
+	await requireAccess(db, actor, "manager");
+	await run(db, "DELETE FROM ep_warehouse_crm_links WHERE id = ? AND item_id = ?", linkId, itemId);
+	return listItemCrmLinks(db, itemId);
+}
+
 /** Item detail for the UI and the assistant: the item, its stock rows, recent ledger. */
-export async function getItemDetail(db: WarehouseDb, id: string): Promise<{ item: WarehouseItem; stock: StockRow[]; movements: Movement[] }> {
+export async function getItemDetail(db: WarehouseDb, id: string): Promise<{ item: WarehouseItem; stock: StockRow[]; movements: Movement[]; crmLinks: WarehouseCrmLink[] }> {
 	await ensureWarehouseTables(db);
 	const row = await itemRow(db, id);
 	const totals = await itemTotals(db);
@@ -1155,5 +1379,6 @@ export async function getItemDetail(db: WarehouseDb, id: string): Promise<{ item
 		item: toItem(row, totals.get(id) ?? 0),
 		stock: await listStock(db, { itemId: id, includeZero: true }),
 		movements: await listMovements(db, { itemId: id, limit: 50 }),
+		crmLinks: await listItemCrmLinks(db, id),
 	};
 }

@@ -16,7 +16,8 @@ import {
 } from "@/lib/dashboards/core";
 import { dashboardsText, type DashboardsStringKey } from "@/lib/dashboards/i18n";
 import { CHART_PALETTE, pieSlices } from "@/lib/workspace/sheets-charts";
-import { Dropdown, formatStatValue } from "../ui";
+import { Select } from "@/design-system";
+import { formatStatValue } from "../ui";
 
 type Detail = {
 	dashboard: {
@@ -406,15 +407,30 @@ export default function DashboardDetailPage() {
 							{editingId ? t("dashboards.edit") : t("dashboards.addWidget")}
 						</h2>
 						<div className="mt-3 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-							<Dropdown label={t("dashboards.widgetKind")} value={kind}
-								options={WIDGET_KINDS.map((value) => ({ value, label: t(`dashboards.kind.${value}` as DashboardsStringKey) }))}
-								onChange={setKind} />
-							<Dropdown label={t("dashboards.scope")} value={kind === "instance" ? "instance" : scope}
-								options={SCOPES.map((value) => ({ value, label: t(`dashboards.scope.${value}` as DashboardsStringKey) }))}
-								onChange={setScope} disabled={kind === "instance"} />
-							<Dropdown label={t("dashboards.chart")} value={chart}
-								options={WIDGET_CHARTS.map((value) => ({ value, label: t(`dashboards.chart.${value}` as DashboardsStringKey) }))}
-								onChange={setChart} />
+							<label className="block">
+								<span className="mb-1 block text-xs font-medium text-fg-muted">{t("dashboards.widgetKind")}</span>
+								<Select aria-label={t("dashboards.widgetKind")} value={kind} onChange={(event) => (setKind)(event.target.value)}>
+									{WIDGET_KINDS.map((value) => (
+										<option key={value} value={value}>{t(`dashboards.kind.${value}` as DashboardsStringKey)}</option>
+									))}
+								</Select>
+							</label>
+							<label className="block">
+								<span className="mb-1 block text-xs font-medium text-fg-muted">{t("dashboards.scope")}</span>
+								<Select aria-label={t("dashboards.scope")} value={kind === "instance" ? "instance" : scope} disabled={kind === "instance"} onChange={(event) => (setScope)(event.target.value)}>
+									{SCOPES.map((value) => (
+										<option key={value} value={value}>{t(`dashboards.scope.${value}` as DashboardsStringKey)}</option>
+									))}
+								</Select>
+							</label>
+							<label className="block">
+								<span className="mb-1 block text-xs font-medium text-fg-muted">{t("dashboards.chart")}</span>
+								<Select aria-label={t("dashboards.chart")} value={chart} onChange={(event) => (setChart)(event.target.value)}>
+									{WIDGET_CHARTS.map((value) => (
+										<option key={value} value={value}>{t(`dashboards.chart.${value}` as DashboardsStringKey)}</option>
+									))}
+								</Select>
+							</label>
 							<label className="block">
 								<span className="mb-1 block text-xs font-medium text-fg-muted">{t("dashboards.widgetTitle")}</span>
 								<input value={title} onChange={(event) => setTitle(event.target.value)} maxLength={200}
@@ -476,12 +492,13 @@ export default function DashboardDetailPage() {
 							<input value={shareEmail} onChange={(event) => setShareEmail(event.target.value)}
 								placeholder={t("dashboards.shareEmail")} type="email"
 								className="rounded-full border border-line bg-canvas px-4 py-2 text-sm outline-none focus:border-teal-500" />
-							<Dropdown label={t("dashboards.share")} value={shareRole}
-								options={[
-									{ value: "viewer", label: t("dashboards.role.viewer") },
-									{ value: "editor", label: t("dashboards.role.editor") },
-								]}
-								onChange={setShareRole} />
+							<label className="block">
+								<span className="mb-1 block text-xs font-medium text-fg-muted">{t("dashboards.share")}</span>
+								<Select aria-label={t("dashboards.share")} value={shareRole} onChange={(event) => (setShareRole)(event.target.value)}>
+									<option value="viewer">{t("dashboards.role.viewer")}</option>
+									<option value="editor">{t("dashboards.role.editor")}</option>
+								</Select>
+							</label>
 							<button type="button" disabled={busy || !shareEmail.trim()}
 								onClick={() => void mutate(() => authFetch(`/api/dashboards/${dashboardId}/members`, jsonInit("POST", { email: shareEmail.trim(), role: shareRole }))).then(() => setShareEmail(""))}
 								className="rounded-full bg-teal-600 px-5 py-2 text-sm font-semibold text-white hover:bg-teal-700 disabled:opacity-60">
@@ -502,12 +519,14 @@ export default function DashboardDetailPage() {
 							{t("dashboards.reportEnabled")}
 						</label>
 						<div className="mt-3 grid gap-3 sm:grid-cols-3">
-							<Dropdown label={t("dashboards.reportFrequency")} value={report.frequency}
-								options={(["daily", "weekly", "monthly"] as const).map((value) => ({
-									value,
-									label: t(`dashboards.frequency.${value}` as DashboardsStringKey),
-								}))}
-								onChange={(value) => setReport({ ...report, frequency: value as Report["frequency"] })} />
+							<label className="block">
+								<span className="mb-1 block text-xs font-medium text-fg-muted">{t("dashboards.reportFrequency")}</span>
+								<Select aria-label={t("dashboards.reportFrequency")} value={report.frequency} onChange={(event) => ((value: string) => setReport({ ...report, frequency: value as Report["frequency"] }))(event.target.value)}>
+									{(["daily", "weekly", "monthly"] as const).map((value) => (
+										<option key={value} value={value}>{t(`dashboards.frequency.${value}` as DashboardsStringKey)}</option>
+									))}
+								</Select>
+							</label>
 							<label className="block">
 								<span className="mb-1 block text-xs font-medium text-fg-muted">{t("dashboards.reportHour")}</span>
 								<input value={report.hourUtc} inputMode="numeric" min={0} max={23}

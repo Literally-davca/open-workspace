@@ -4,28 +4,33 @@ import { getEnv } from "@/lib/cloudflare";
 import { readJsonBody } from "@/lib/http/request";
 import { getAiProviderPolicy } from "@/lib/workspace/preferences";
 import {
+	BYO_SECRET_HINT,
+	byoEncryptionSecret,
 	deleteUserAiProvider,
 	getUserAiProvider,
 	saveUserAiProvider,
 } from "@/lib/agent/user-provider";
 
-function resolveSecret(env: CloudflareEnv): string {
-	return (env as unknown as Record<string, string | undefined>).AUTH_SECRET
-		|| (env as unknown as Record<string, string | undefined>).SESSION_SECRET
-		|| "open-workspace-byo-fallback";
+function resolveSecret(env: CloudflareEnv): string | null {
+	return byoEncryptionSecret(env as unknown as Record<string, string | undefined>);
 }
 
 export async function GET(request: Request) {
 	const env = getEnv();
 	const auth = await requireSessionUser(env, request);
 	if (auth.error) return auth.error;
+	const secret = resolveSecret(env);
 	const [policy, saved] = await Promise.all([
 		getAiProviderPolicy(env.DB),
-		getUserAiProvider(env.DB, auth.user.id, resolveSecret(env)),
+		secret
+			? getUserAiProvider(env.DB, auth.user.id, secret)
+			: Promise.resolve(null),
 	]);
 	return NextResponse.json(
 		{
 			policy,
+			encryptionReady: Boolean(secret),
+			...(secret ? {} : { encryptionHint: BYO_SECRET_HINT }),
 			provider: saved
 				? {
 					userId: saved.userId,
@@ -53,8 +58,12 @@ export async function PUT(request: Request) {
 		return NextResponse.json({ error: "Invalid JSON body" }, { status: 400 });
 	}
 	const body = (raw && typeof raw === "object" && !Array.isArray(raw)) ? raw as Record<string, unknown> : {};
+	const secret = resolveSecret(env);
+	if (!secret) {
+		return NextResponse.json({ error: BYO_SECRET_HINT }, { status: 503 });
+	}
 	try {
-		const provider = await saveUserAiProvider(env.DB, auth.user.id, resolveSecret(env), {
+		const provider = await saveUserAiProvider(env.DB, auth.user.id, secret, {
 			preset: String(body.preset ?? ""),
 			baseUrl: typeof body.baseUrl === "string" ? body.baseUrl : undefined,
 			apiKey: typeof body.apiKey === "string" ? body.apiKey : undefined,

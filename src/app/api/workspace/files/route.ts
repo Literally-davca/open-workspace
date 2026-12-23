@@ -32,6 +32,7 @@ import {
 	type WorkspaceFileKind,
 } from "@/lib/workspace/files";
 import { getEnabledModulesMap, isWorkspaceModuleEnabled, WORKSPACE_KIND_MODULE } from "@/lib/workspace/modules";
+import { checkModuleAccess } from "@/lib/workspace/module-access";
 
 const createFileSchema = z.object({
 	kind: z.enum(["doc", "sheet", "slide"]),
@@ -152,6 +153,9 @@ export async function POST(request: Request) {
 	// with Docs/Sheets/Slides off this must not mint files nobody can open.
 	if (!(await isWorkspaceModuleEnabled(env.DB, WORKSPACE_KIND_MODULE[parsed.data.kind]))) {
 		return NextResponse.json({ error: "This module is disabled" }, { status: 403 });
+	}
+	if (!(await checkModuleAccess(env.DB, user, WORKSPACE_KIND_MODULE[parsed.data.kind], "write")).allowed) {
+		return NextResponse.json({ error: "Module access denied" }, { status: 403 });
 	}
 
 	const db = getDb(env);

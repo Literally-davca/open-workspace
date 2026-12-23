@@ -5,7 +5,7 @@ import { ChevronRight } from "@/components/icons";
 import { useLanguage } from "@/components/language-provider";
 import type { AgentTurnProps } from "./types";
 import { formatAgentDuration, groupAgentActivity, agentActionProposal } from "./utils";
-import { AgentDraftActions, AgentPendingActions, AgentThinking, AgentToolActivity, AgentToolGroup } from "./tool-activity";
+import { AgentDraftActions, AgentPendingActions, AgentResultCard, AgentThinking, AgentToolActivity, AgentToolGroup } from "./tool-activity";
 import { AgentMarkdown } from "./markdown";
 import { EmailBatchCard } from "./email-batch-card";
 import { AgentChoiceCard } from "./choice-card";
@@ -43,6 +43,7 @@ export function AgentTurnView({ turn, draftActions, onOpenDraft, onApproveDraft,
 			{turn.activity.filter((item) => item.role === "tool" && item.toolName === "save_memory").map((item) => <AgentMemorySavedBadge key={`${item.id}:mem`} item={item} />)}
 			{turn.activity.filter((item) => item.role === "tool" && item.toolName === "propose_emails").map((item) => <EmailBatchCard key={`${item.id}:emails`} item={item} onUpdate={onUpdateItem} />)}
 			{turnDraftActions.map((action) => <AgentDraftActions key={action.draftId} action={action} onOpenDraft={onOpenDraft} onApproveDraft={onApproveDraft} approvingId={approvingId} />)}
+			{turn.activity.filter((item) => item.role === "tool").map((item) => <AgentResultCard key={`${item.id}:result`} item={item} onApproveAction={onApproveAction} approvingId={approvingId} />)}
 			{turn.activity.filter((item) => item.role === "tool" && item.toolName === "ask_user_choice").map((item) => <AgentChoiceCard key={`${item.id}:choice`} item={item} onAnswerChoice={onAnswerChoice} approvingId={approvingId} />)}
 			{(() => {
 				const pendingByTool = new Map<string, typeof turn.activity>();

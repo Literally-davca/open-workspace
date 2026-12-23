@@ -5,6 +5,7 @@ import { requireUser } from "@/lib/auth/cookies";
 import { hasValidSessionMutationOrigin } from "@/lib/auth/origin";
 import { getEnv } from "@/lib/cloudflare";
 import { isWorkspaceModuleEnabled } from "@/lib/workspace/modules";
+import { checkModuleAccess } from "@/lib/workspace/module-access";
 import { getSiteById, getSiteRole, type SiteRow } from "./store";
 import { siteRoleAtLeast, type SiteRole } from "./permissions";
 
@@ -32,6 +33,10 @@ export async function requireSitesUser(request: Request): Promise<SitesContext |
 	}
 	if (request.method !== "GET" && request.method !== "HEAD" && !hasValidSessionMutationOrigin(request)) {
 		return NextResponse.json({ error: "Invalid origin" }, { status: 403 });
+	}
+	const access = await checkModuleAccess(env.DB, user, "sites", request);
+	if (!access.allowed) {
+		return NextResponse.json({ error: "Sites access denied" }, { status: 403 });
 	}
 	if (!(await orgAllowsModule(env.DB, user.id, "sites"))) {
 		return NextResponse.json({ error: "Sites is disabled for your organization unit" }, { status: 403 });

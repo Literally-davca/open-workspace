@@ -6,7 +6,7 @@ import { CrmError, importEntityCsv, type CrmActor } from "@/lib/crm/service";
 export async function POST(request: Request) {
 	const origin = checkMutationOrigin(request);
 	if (origin) return origin;
-	const { env, actor, error } = await requireCrmAdmin(request);
+	const { env, actor, error } = await requireCrmAdmin(request, "write");
 	if (error) return error;
 	try {
 		const body = await readJsonBody(request);

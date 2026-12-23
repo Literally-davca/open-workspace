@@ -8,6 +8,8 @@
 import { ensureOnce } from "../ensure-once.ts";
 // @ts-expect-error TS5097: allowImportingTsExtensions is off
 import { APP_ID_TO_MODULE_ID, MODULE_CATEGORY_MAP, type WorkspaceModuleCategory } from "./modules.ts";
+// @ts-expect-error TS5097: allowImportingTsExtensions is off
+import { deletePreference, getPreference, INSTANCE_SCOPE, setPreference } from "./preferences.ts";
 
 export type AppsMenuFolder = {
 	id: string;
@@ -143,4 +145,41 @@ export async function resetUserAppsMenuLayout(db: PrefsDb, userId: string): Prom
 	await ensureAppsMenuTable(db);
 	await db.prepare(`DELETE FROM ep_user_apps_menu WHERE user_id = ?`).bind(userId).run();
 	return sanitizeAppsMenuLayout(null);
+}
+
+export const PREF_APPS_MENU_DEFAULT = "apps_menu_default";
+
+/** Admin-configured instance default layout (users without their own). */
+export async function getInstanceAppsMenuDefault(db: PrefsDb | undefined): Promise<AppsMenuLayout | null> {
+	const raw = await getPreference<unknown>(db, INSTANCE_SCOPE, PREF_APPS_MENU_DEFAULT);
+	return raw ? sanitizeAppsMenuLayout(raw) : null;
+}
+
+export async function setInstanceAppsMenuDefault(db: PrefsDb, layout: unknown): Promise<AppsMenuLayout> {
+	const clean = sanitizeAppsMenuLayout(layout);
+	await setPreference(db, INSTANCE_SCOPE, PREF_APPS_MENU_DEFAULT, clean);
+	return clean;
+}
+
+export async function clearInstanceAppsMenuDefault(db: PrefsDb): Promise<void> {
+	await deletePreference(db, INSTANCE_SCOPE, PREF_APPS_MENU_DEFAULT);
+}
+
+export type EffectiveAppsMenuLayout = { layout: AppsMenuLayout; source: "user" | "instance" | "empty" };
+
+/** User layout wins; then the admin instance default; then empty. */
+export async function getEffectiveAppsMenuLayout(db: PrefsDb | undefined, userId: string): Promise<EffectiveAppsMenuLayout> {
+	if (db && userId) {
+		try {
+			await ensureAppsMenuTable(db);
+			const row = await db
+				.prepare(`SELECT layout_json FROM ep_user_apps_menu WHERE user_id = ? LIMIT 1`)
+				.bind(userId)
+				.first<{ layout_json: string }>();
+			if (row?.layout_json) return { layout: sanitizeAppsMenuLayout(JSON.parse(row.layout_json)), source: "user" };
+		} catch { /* fall through to the instance default */ }
+	}
+	const instance = await getInstanceAppsMenuDefault(db);
+	if (instance) return { layout: instance, source: "instance" };
+	return { layout: sanitizeAppsMenuLayout(null), source: "empty" };
 }

@@ -12,6 +12,8 @@
 import { ensureOnce } from "../ensure-once.ts";
 // @ts-expect-error TS5097: allowImportingTsExtensions is off
 import { resolveWorkspaceRole, type WorkspaceRole } from "../auth/roles.ts";
+// @ts-expect-error TS5097: allowImportingTsExtensions is off
+import { MODULE_CATEGORY_MAP, type WorkspaceModuleId } from "../workspace/modules.ts";
 
 export const TOOL_POLICY_TARGET_TYPES = ["module", "category", "tool"] as const;
 export type ToolPolicyTargetType = (typeof TOOL_POLICY_TARGET_TYPES)[number];
@@ -71,8 +73,39 @@ export function inferToolModuleId(toolName: string): string | undefined {
 	if (toolName.includes("_note")) return "keep";
 	if (toolName.includes("_task")) return "tasks";
 	if (toolName.includes("_form")) return "forms";
-	if (toolName.includes("_chat_")) return "chat";
+	if (toolName.includes("_chat_") || toolName.startsWith("chat_")) return "chat";
+	if (toolName.startsWith("drive_") || toolName.includes("_drive_") || toolName === "read_drive_file" || toolName === "search_documents") return "drive";
+	if (toolName.includes("calendar") || toolName.includes("_event")) return "calendar";
+	if (toolName.includes("contact")) return "contacts";
+	if (toolName.includes("email") || toolName.includes("_mail") || toolName.includes("draft") || toolName.includes("inbox") || toolName.includes("thread")) return "mail";
+	if (toolName.startsWith("booking_")) return "booking";
+	if (toolName.startsWith("meet_")) return "meet";
 	return undefined;
+}
+
+/** Policy category of a tool: its module's category (communication/office/…). */
+export function toolCategory(tool: ToolDescriptor): string | undefined {
+	if (tool.category) return tool.category;
+	const moduleId = tool.moduleId ?? inferToolModuleId(tool.name);
+	return moduleId ? MODULE_CATEGORY_MAP[moduleId as WorkspaceModuleId] : undefined;
+}
+
+const WRITE_NAME = /(^|_)(create|update|delete|add|remove|set|send|publish|run|toggle|approve|move|trash|edit|draft|propose|convert|import|share|rename|archive|complete|assign)(_|$)/;
+
+/** Whether a tool writes, from its MCP hint, confirm flag, or name. */
+export function inferToolIsWrite(tool: { name: string; confirmInChat?: boolean; mcp?: { readOnly?: boolean } }): boolean {
+	if (tool.mcp) return tool.mcp.readOnly !== true;
+	if (tool.confirmInChat) return true;
+	return WRITE_NAME.test(tool.name);
+}
+
+const ACCESS_RANK: Record<ToolPolicyAccess, number> = { off: 0, read: 1, write: 2 };
+
+function mostRestrictive(policies: AssistantToolPolicy[]): AssistantToolPolicy | null {
+	return policies.reduce<AssistantToolPolicy | null>(
+		(best, p) => (!best || ACCESS_RANK[p.access] < ACCESS_RANK[best.access] ? p : best),
+		null,
+	);
 }
 
 function matchSubject(
@@ -87,7 +120,9 @@ function matchSubject(
 	const groups = user.groupIds ?? [];
 	if (groups.length > 0) {
 		const groupSet = new Set(groups);
-		const byGroup = policies.find((p) => p.subjectType === "group" && groupSet.has(p.subjectId));
+		// Several group policies: the most restrictive one wins, so adding a
+		// user to a restricted group can never widen their tool access.
+		const byGroup = mostRestrictive(policies.filter((p) => p.subjectType === "group" && groupSet.has(p.subjectId)));
 		if (byGroup) return byGroup;
 	}
 	const byRole = policies.find((p) => p.subjectType === "role" && p.subjectId === workspaceRole);
@@ -105,10 +140,11 @@ export function evaluateToolPolicy(
 	const workspaceRole = resolveWorkspaceRole({ role: user.role, isPrimaryAdmin: user.isPrimaryAdmin });
 	const moduleId = tool.moduleId ?? inferToolModuleId(tool.name);
 
+	const category = toolCategory(tool);
 	const candidates: (AssistantToolPolicy | null)[] = [
 		matchSubject(policies.filter((p) => p.targetType === "tool" && p.targetId === tool.name), user, workspaceRole),
-		tool.category
-			? matchSubject(policies.filter((p) => p.targetType === "category" && p.targetId === tool.category), user, workspaceRole)
+		category
+			? matchSubject(policies.filter((p) => p.targetType === "category" && p.targetId === category), user, workspaceRole)
 			: null,
 		moduleId
 			? matchSubject(policies.filter((p) => p.targetType === "module" && p.targetId === moduleId), user, workspaceRole)
