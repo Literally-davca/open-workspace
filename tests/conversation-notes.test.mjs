@@ -61,9 +61,11 @@ const mcpMocks = {
 	"@/lib/email/scheduled": `export const scheduledMessageCondition = () => undefined; export const cancelScheduledSend = () => { throw new Error("not under test"); }; export const getScheduledTime = () => { throw new Error("not under test"); }; export const rescheduleScheduledSend = () => { throw new Error("not under test"); };`,
 	"@/lib/calendar/tools": `export const CALENDAR_TOOL_NAMES = []; export const calendarToolDescriptions = {}; export const calendarToolSchemas = {}; export const calendarToolScope = () => "mcp:calendar-read"; export const runCalendarTool = () => { throw new Error("not under test"); };`,
 	"./admin-tools": `export const registerAdminMcpTools = () => {};`,
-	// The writing/productivity tools pull the `ai` package into the bundle; they are not under test here.
+	// The writing/productivity/write tools pull the `ai` package (and next/server, via the mind
+	// server module) into the bundle; they are not under test here.
 	"@/lib/agent/writing-tools": `export const writingTools = async () => [];`,
 	"@/lib/agent/productivity-tools": `export const productivityTools = async () => [];`,
+	"./write-tools": `export const writeTools = async () => [];`,
 };
 await build({
 	stdin: {

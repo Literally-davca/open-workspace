@@ -473,7 +473,7 @@ test("module is registered default-off with tile, scopes, migrations, backups, h
 	assert.match(http, /isWorkspaceModuleEnabled\(env\.DB, "accounting"\)/);
 	assert.match(http, /hasAccountingAccess/);
 	const apiAuth = readFileSync(join(root, "src/lib/accounting/api-auth.ts"), "utf8");
-	assert.match(apiAuth, /hasAccountingAccess/);
+	assert.match(apiAuth, /accountingAccessLevel/);
 	assert.match(apiAuth, /accounting:write/);
 	const pluginsPage = readFileSync(join(root, "src/app/(admin)/plugins/page.tsx"), "utf8");
 	assert.match(pluginsPage, /AccountingSettingsForm/);

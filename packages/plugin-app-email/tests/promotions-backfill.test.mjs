@@ -74,10 +74,13 @@ async function fixture(t, { mode = "show", status = "pending", updatedAt = sec()
 	const files = bucket(objects);
 	const insert = database.db.prepare("INSERT INTO messages (id, user_id, mailbox_id, direction, from_addr, to_addr, status, has_unsubscribe, category, raw_r2_key, created_at) VALUES (?, 'u', ?, ?, ?, 'o@one.test', 'received', ?, ?, ?, ?)");
 	let serial = 0;
+	// One base second for every row: calling sec() per insert lets a second boundary
+	// crossing mid-loop shift later rows up and break the id/age ordering below.
+	const base = sec();
 	/** Newest rows get the lowest serial, so ids sort by age: m000 is the newest. */
 	const add = (id, { raw = MARKETING, mailbox = "a", direction = "inbound", from = "Acme <news@acme.com>", unsub = 1, category = null, key = `raw/${id}`, age = 1 * DAY, at } = {}) => {
 		if (raw !== null && key) objects.set(key, raw);
-		insert.run(id, mailbox, direction, from, unsub, category, key, at ?? sec() - age - serial++);
+		insert.run(id, mailbox, direction, from, unsub, category, key, at ?? base - age - serial++);
 	};
 	const env = { DB: database, BUCKET: files };
 	const settings = () => database.db.prepare("SELECT * FROM mailbox_promotion_settings WHERE mailbox_id = 'a'").get();

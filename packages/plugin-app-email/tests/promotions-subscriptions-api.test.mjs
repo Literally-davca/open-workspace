@@ -25,8 +25,11 @@ async function fixture(t, { mode = "show", ...options } = {}) {
 	if (mode) database.db.exec(`INSERT INTO mailbox_promotion_settings (mailbox_id, mode, updated_at) VALUES ('a', '${mode}', 1), ('s', '${mode}', 1)`);
 	const insert = database.db.prepare("INSERT INTO messages (id, user_id, mailbox_id, direction, from_addr, to_addr, status, category, sender_address, read, has_unsubscribe, starred, created_at) VALUES (?, 'u', ?, ?, ?, 'o@one.test', ?, ?, ?, ?, ?, ?, ?)");
 	let serial = 0;
+	// One base second for every row, so a second boundary crossing mid-loop cannot
+	// shift later rows up and break the id/age ordering.
+	const base = now();
 	const add = (id, { mailbox = "a", direction = "inbound", sender = "news@acme.com", from, status = "received", category = "promotions", read = 0, unsub = 1, starred = 0, age = 0, at } = {}) =>
-		insert.run(id, mailbox, direction, from ?? (sender ? `Acme News <${sender}>` : "x@x.test"), status, category, sender, read, unsub, starred, at ?? now() - age * DAY - serial++);
+		insert.run(id, mailbox, direction, from ?? (sender ? `Acme News <${sender}>` : "x@x.test"), status, category, sender, read, unsub, starred, at ?? base - age * DAY - serial++);
 	return { database, add };
 }
 
